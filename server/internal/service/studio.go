@@ -1,0 +1,634 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+// MaxPriceCents caps prices and offers ($100M) so fee math cannot overflow.
+const MaxPriceCents int64 = 10_000_000_000
+
+const (
+	maxServices   = 30
+	maxInclusions = 20
+)
+
+var errProductNotFound = apierr.NotFound("Product not found.")
+
+// StudioService is the seller's workspace: products, readiness and listings.
+type StudioService struct {
+	pool      *pgxpool.Pool
+	lookupTXT TXTLookup // nil uses the system resolver
+}
+
+// NewStudioService creates a StudioService.
+func NewStudioService(pool *pgxpool.Pool) *StudioService { return &StudioService{pool: pool} }
+
+func cardFrom(r repos.StudioRow) models.StudioProductCard {
+	c := r.Card
+	items := Readiness(r.Ready)
+	c.ReadyCount, c.ReadyTotal = readyCount(items), len(items)
+	c.Column = studioColumn(c.Stage, c.ListingStatus)
+	if c.Column == models.ColumnListed {
+		// Publishing required a complete checklist.
+		c.ReadyCount = c.ReadyTotal
+	}
+	return c
+}
+
+// Products lists the owner's products for the pipeline.
+func (s *StudioService) Products(ctx context.Context, ownerID uuid.UUID) ([]models.StudioProductCard, error) {
+	rows, err := repos.StudioProducts(ctx, s.pool, ownerID, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.StudioProductCard, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, cardFrom(r))
+	}
+	return out, nil
+}
+
+// Listings lists every listing the owner has made, live ones first.
+func (s *StudioService) Listings(ctx context.Context, ownerID uuid.UUID) ([]models.StudioListingRow, error) {
+	return repos.SellerListings(ctx, s.pool, ownerID)
+}
+
+// Product returns the Studio detail panel for one of the owner's products.
+func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	rows, err := repos.StudioProducts(ctx, s.pool, ownerID, &productID)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	if len(rows) == 0 {
+		return models.StudioProduct{}, errProductNotFound
+	}
+	row := rows[0]
+	card := cardFrom(row)
+
+	f, err := repos.GetStudioProductFields(ctx, s.pool, productID)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	p := models.StudioProduct{
+		ID: card.ID, Name: card.Name, Tagline: card.Tagline, Description: f.Description, Runbook: f.Runbook,
+		Category: f.Category, BillingModel: f.BillingModel, Stage: card.Stage, Column: card.Column,
+		TechStack: f.TechStack, WebsiteURL: f.WebsiteURL, MRRCents: card.MRRCents,
+		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
+		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts,
+		SuggestedPriceCents:  suggestedPrice(card.MRRCents), Offers: []models.Offer{}, ActiveDealID: card.ActiveDealID,
+	}
+	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
+		return p, err
+	}
+	if err := s.attachDomainChallenge(ctx, productID, &p); err != nil {
+		return p, err
+	}
+	if p.Services, err = repos.ProductServices(ctx, s.pool, productID); err != nil {
+		return p, err
+	}
+	listing, err := repos.CurrentListing(ctx, s.pool, productID, false)
+	switch {
+	case err == nil:
+		p.Listing = &listing
+		if p.Offers, err = repos.PendingOffersForListing(ctx, s.pool, listing.ID); err != nil {
+			return p, err
+		}
+	case !errors.Is(err, repos.ErrNotFound):
+		return p, err
+	}
+	return p, nil
+}
+
+// CreateProductInput is a new product from the Studio.
+type CreateProductInput struct {
+	Name         string   `json:"name"`
+	Tagline      string   `json:"tagline"`
+	Description  string   `json:"description"`
+	Category     string   `json:"category"`
+	BillingModel string   `json:"billingModel"`
+	Stage        string   `json:"stage"`
+	TechStack    []string `json:"techStack"`
+	WebsiteURL   string   `json:"websiteUrl"`
+}
+
+// CreateProduct adds a product to the owner's Studio.
+func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in CreateProductInput) (models.StudioProduct, error) {
+	name, tagline, description := strings.TrimSpace(in.Name), strings.TrimSpace(in.Tagline), strings.TrimSpace(in.Description)
+	if err := checkLen("Name", name, 1, 80); err != nil {
+		return models.StudioProduct{}, err
+	}
+	if err := checkLen("Tagline", tagline, 0, 160); err != nil {
+		return models.StudioProduct{}, err
+	}
+	if err := checkLen("Description", description, 0, 10000); err != nil {
+		return models.StudioProduct{}, err
+	}
+	if !models.Valid(in.Category, models.Categories) {
+		return models.StudioProduct{}, apierr.Validation("Choose a category.")
+	}
+	if !models.Valid(in.BillingModel, models.BillingModels) {
+		return models.StudioProduct{}, apierr.Validation("Choose a billing model.")
+	}
+	if !models.Valid(in.Stage, models.ProductStages) {
+		return models.StudioProduct{}, apierr.Validation("Choose a stage.")
+	}
+	stack, err := cleanTechStack(in.TechStack)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	var website *string
+	if w := strings.TrimSpace(in.WebsiteURL); w != "" {
+		u, err := url.Parse(w)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(w) > 200 {
+			return models.StudioProduct{}, apierr.Validation("Website must be an http(s) URL.")
+		}
+		website = &w
+	}
+
+	id, err := repos.CreateProduct(ctx, s.pool, repos.NewProduct{
+		OwnerID: ownerID, Name: name, Tagline: tagline, Description: description, Category: in.Category, BillingModel: in.BillingModel,
+		Stage: in.Stage, TechStack: stack, WebsiteURL: website,
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, id)
+}
+
+// UpdateProductInput patches product fields; nil fields are unchanged.
+type UpdateProductInput struct {
+	Name        *string `json:"name"`
+	Tagline     *string `json:"tagline"`
+	Description *string `json:"description"`
+	Runbook     *string `json:"runbook"`
+	Stage       *string `json:"stage"`
+}
+
+// UpdateProduct edits a product the owner has not yet listed for sale.
+func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uuid.UUID, in UpdateProductInput) (models.StudioProduct, error) {
+	patch := repos.ProductPatch{Name: trimPtr(in.Name), Tagline: trimPtr(in.Tagline),
+		Description: trimPtr(in.Description), Runbook: trimPtr(in.Runbook), Stage: in.Stage}
+	for _, c := range []struct {
+		label    string
+		v        *string
+		min, max int
+	}{{"Name", patch.Name, 1, 80}, {"Tagline", patch.Tagline, 0, 160}, {"Description", patch.Description, 0, 10000},
+		{"Runbook", patch.Runbook, 0, 20000}} {
+		if c.v != nil {
+			if err := checkLen(c.label, *c.v, c.min, c.max); err != nil {
+				return models.StudioProduct{}, err
+			}
+		}
+	}
+	if in.Stage != nil && !models.Valid(*in.Stage, models.ProductStages) {
+		return models.StudioProduct{}, apierr.Validation("Choose a stage.")
+	}
+
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		return repos.UpdateProduct(ctx, tx, productID, patch)
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// ReplaceServices sets the third-party account inventory.
+func (s *StudioService) ReplaceServices(ctx context.Context, ownerID, productID uuid.UUID, services []models.ProductService, none bool) (models.StudioProduct, error) {
+	if len(services) > maxServices {
+		return models.StudioProduct{}, apierr.Validation(fmt.Sprintf("List at most %d services.", maxServices))
+	}
+	if none && len(services) > 0 {
+		return models.StudioProduct{}, apierr.Validation("Clear the account list before marking that there are no third-party accounts.")
+	}
+	clean := make([]models.ProductService, 0, len(services))
+	for i, svc := range services {
+		svc.Layer, svc.Service = strings.TrimSpace(svc.Layer), strings.TrimSpace(svc.Service)
+		svc.TransfersAs, svc.CostNote = strings.TrimSpace(svc.TransfersAs), strings.TrimSpace(svc.CostNote)
+		row := fmt.Sprintf("Service %d: ", i+1)
+		if err := checkLen(row+"layer", svc.Layer, 1, 40); err != nil {
+			return models.StudioProduct{}, err
+		}
+		if err := checkLen(row+"service", svc.Service, 1, 80); err != nil {
+			return models.StudioProduct{}, err
+		}
+		if err := checkLen(row+"transfers as", svc.TransfersAs, 0, 120); err != nil {
+			return models.StudioProduct{}, err
+		}
+		if err := checkLen(row+"cost note", svc.CostNote, 0, 40); err != nil {
+			return models.StudioProduct{}, err
+		}
+		if svc.MonthlyCostCents != nil && (*svc.MonthlyCostCents < 0 || *svc.MonthlyCostCents > MaxPriceCents) {
+			return models.StudioProduct{}, apierr.Validation(row + "monthly cost is out of range.")
+		}
+		clean = append(clean, svc)
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		return repos.ReplaceServices(ctx, tx, productID, clean, none)
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// UpdateListingInput edits the draft listing; nil fields are unchanged.
+type UpdateListingInput struct {
+	// ListingType is fixed_price or auction. For auctions, AskingPriceCents
+	// is the starting bid and ReservePriceCents the minimum price.
+	ListingType       *string   `json:"listingType"`
+	ReservePriceCents *int64    `json:"reservePriceCents"`
+	AuctionDays       *int      `json:"auctionDays"`
+	AskingPriceCents  *int64    `json:"askingPriceCents"`
+	SaleReason        *string   `json:"saleReason"`
+	Inclusions        *[]string `json:"inclusions"`
+	SupportDays       *int      `json:"supportDays"`
+	NonCompeteMonths  *int      `json:"nonCompeteMonths"`
+	SignedName        string    `json:"signedName"`
+}
+
+// UpdateListing edits (creating if needed) the product's draft listing.
+// Changing the format, price, reserve or duration clears the price confirmation.
+func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uuid.UUID, in UpdateListingInput) (models.StudioProduct, error) {
+	rules, err := loadAuctionRules(ctx, s.pool)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	if in.ListingType != nil && !models.Valid(*in.ListingType, models.ListingTypes) {
+		return models.StudioProduct{}, apierr.Validation("Choose fixed price or auction.")
+	}
+	if in.ReservePriceCents != nil {
+		if err := checkPrice(*in.ReservePriceCents); err != nil {
+			return models.StudioProduct{}, apierr.Validation("Minimum price must be between $1 and $100,000,000.")
+		}
+	}
+	if in.AuctionDays != nil && !validDuration(rules, *in.AuctionDays) {
+		return models.StudioProduct{}, apierr.Validation(fmt.Sprintf("Auction duration must be one of %v days.", rules.DurationsDays))
+	}
+	if in.AskingPriceCents != nil {
+		if err := checkPrice(*in.AskingPriceCents); err != nil {
+			return models.StudioProduct{}, err
+		}
+	}
+	reason := trimPtr(in.SaleReason)
+	if reason != nil {
+		if err := checkLen("Why you are selling", *reason, 0, 4000); err != nil {
+			return models.StudioProduct{}, err
+		}
+	}
+	var inclusions []string
+	if in.Inclusions != nil {
+		if len(*in.Inclusions) > maxInclusions {
+			return models.StudioProduct{}, apierr.Validation(fmt.Sprintf("List at most %d included items.", maxInclusions))
+		}
+		for _, label := range *in.Inclusions {
+			if label = strings.TrimSpace(label); label != "" {
+				if err := checkLen("Included item", label, 1, 120); err != nil {
+					return models.StudioProduct{}, err
+				}
+				inclusions = append(inclusions, label)
+			}
+		}
+	}
+	if in.SupportDays != nil && (*in.SupportDays < 0 || *in.SupportDays > 365) {
+		return models.StudioProduct{}, apierr.Validation("Support window must be 0 to 365 days.")
+	}
+	if in.NonCompeteMonths != nil && (*in.NonCompeteMonths < 0 || *in.NonCompeteMonths > 60) {
+		return models.StudioProduct{}, apierr.Validation("Non-compete must be 0 to 60 months.")
+	}
+	// Saving the handover terms signs that contract. The typed name is the signature.
+	var signedName *string
+	if in.SupportDays != nil || in.NonCompeteMonths != nil {
+		name, err := signatureName(in.SignedName)
+		if err != nil {
+			return models.StudioProduct{}, err
+		}
+		signedName = &name
+	}
+
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		listing, err := draftListing(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		patch := repos.ListingPatch{
+			SaleReason: reason, SupportDays: in.SupportDays, NonCompeteMonths: in.NonCompeteMonths,
+			HandoverSignedName: signedName,
+		}
+		changed := func(next *int64, cur int64) bool { return next != nil && *next != cur }
+		if changed(in.AskingPriceCents, listing.AskingPriceCents) {
+			patch.AskingPriceCents = in.AskingPriceCents
+		}
+		if in.ListingType != nil && *in.ListingType != listing.ListingType {
+			patch.ListingType = in.ListingType
+		}
+		if in.ReservePriceCents != nil && (listing.ReservePriceCents == nil || *in.ReservePriceCents != *listing.ReservePriceCents) {
+			patch.ReservePriceCents = in.ReservePriceCents
+		}
+		if in.AuctionDays != nil && (listing.AuctionDays == nil || *in.AuctionDays != *listing.AuctionDays) {
+			patch.AuctionDays = in.AuctionDays
+		}
+		patch.ClearPriceConfirmation = patch.AskingPriceCents != nil || patch.ListingType != nil ||
+			patch.ReservePriceCents != nil || patch.AuctionDays != nil
+
+		// Check the merged values: a fixed price carries no auction settings,
+		// and an auction's minimum price can't sit below its starting bid.
+		kind, price, reserve := listing.ListingType, listing.AskingPriceCents, listing.ReservePriceCents
+		if patch.ListingType != nil {
+			kind = *patch.ListingType
+		}
+		if patch.AskingPriceCents != nil {
+			price = *patch.AskingPriceCents
+		}
+		if patch.ReservePriceCents != nil {
+			reserve = patch.ReservePriceCents
+		}
+		if kind == models.ListingTypeFixed {
+			patch.ReservePriceCents, patch.AuctionDays = nil, nil
+			patch.ClearAuction = listing.ReservePriceCents != nil || listing.AuctionDays != nil
+		} else if reserve != nil && *reserve < price {
+			return apierr.Validation("The minimum price can't be lower than the starting bid.")
+		}
+		if err := repos.UpdateListing(ctx, tx, listing.ID, patch); err != nil {
+			return err
+		}
+		if in.Inclusions != nil {
+			return repos.ReplaceInclusions(ctx, tx, listing.ID, inclusions)
+		}
+		return nil
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// ConfirmPrice confirms the draft listing's price and format. An auction
+// needs its starting bid, minimum price and duration set first.
+func (s *StudioService) ConfirmPrice(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		listing, err := draftListing(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		if listing.ListingType == models.ListingTypeAuction && (listing.ReservePriceCents == nil || listing.AuctionDays == nil) {
+			return apierr.Validation("Set the auction's minimum price and duration before confirming.")
+		}
+		return repos.UpdateListing(ctx, tx, listing.ID, repos.ListingPatch{ConfirmPrice: true})
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// AcceptHighBid sells an auction that ended below its minimum price to the
+// highest bidder, at their bid.
+func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uuid.UUID, signedName string) (uuid.UUID, error) {
+	name, err := signatureName(signedName)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	terms, err := loadDealTerms(ctx, s.pool)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var dealID uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		listing, err := lockEndedAuction(ctx, tx, ownerID, productID)
+		if err != nil {
+			return err
+		}
+		if listing.BidCount == 0 {
+			return apierr.Conflict("This auction ended with no bids. Relist it instead.")
+		}
+		top, err := repos.TopBid(ctx, tx, listing.ID)
+		if err != nil {
+			return err
+		}
+		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
+			buyerID: top.BidderID, amountCents: top.AmountCents, bidID: &top.ID, actorID: &ownerID,
+			sellerSignedName: name,
+		})
+		if err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, ownerID, "auction.high_bid_accepted", "deal", dealID,
+			map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.feeBps})
+	})
+	return dealID, err
+}
+
+// Relist withdraws an ended auction and starts a new draft with the same
+// copy and settings, so the seller can adjust and publish again.
+func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := lockEndedAuction(ctx, tx, ownerID, productID)
+		if err != nil {
+			return err
+		}
+		prev, err := repos.CurrentListing(ctx, tx, productID, true)
+		if err != nil {
+			return err
+		}
+		if err := repos.SetListingStatus(ctx, tx, old.ID, models.ListingWithdrawn); err != nil {
+			return err
+		}
+		id, err := repos.CreateDraftListing(ctx, tx, productID, prev.AskingPriceCents)
+		if err != nil {
+			return err
+		}
+		if err := repos.UpdateListing(ctx, tx, id, repos.ListingPatch{
+			ListingType: &prev.ListingType, ReservePriceCents: prev.ReservePriceCents, AuctionDays: prev.AuctionDays,
+			SaleReason: &prev.SaleReason, SupportDays: prev.SupportDays, NonCompeteMonths: prev.NonCompeteMonths,
+		}); err != nil {
+			return err
+		}
+		return repos.ReplaceInclusions(ctx, tx, id, prev.Inclusions)
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// lockEndedAuction locks the owner's product and its ended auction listing.
+func lockEndedAuction(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) (repos.ListingForOffer, error) {
+	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
+		return repos.ListingForOffer{}, errProductNotFound
+	}
+	if err != nil {
+		return repos.ListingForOffer{}, err
+	}
+	current, err := repos.CurrentListing(ctx, tx, productID, false)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && current.Status != models.ListingEnded) {
+		return repos.ListingForOffer{}, apierr.Conflict("Only an auction that has ended can be accepted or relisted.")
+	}
+	if err != nil {
+		return repos.ListingForOffer{}, err
+	}
+	return repos.LockListing(ctx, tx, current.ID)
+}
+
+// Publish lists the product for sale once every readiness item is done.
+func (s *StudioService) Publish(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	var requireKYC bool
+	if err := repos.GetSetting(ctx, s.pool, "publish_requires_kyc", &requireKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return models.StudioProduct{}, err
+	}
+
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		listing, err := repos.CurrentListing(ctx, tx, productID, true)
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingDraft) {
+			return apierr.Conflict("Set an asking price before listing.")
+		}
+		if err != nil {
+			return err
+		}
+		rows, err := repos.StudioProducts(ctx, tx, ownerID, &productID)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return errProductNotFound
+		}
+		if rows[0].Ready.Stage == models.StageBuilding {
+			return apierr.Conflict("Move the product to pre-revenue or post-revenue before listing.")
+		}
+		items := Readiness(rows[0].Ready)
+		if left := len(items) - readyCount(items); left > 0 {
+			return apierr.Conflict(fmt.Sprintf("Finish the readiness checklist first (%d left).", left))
+		}
+		if requireKYC {
+			kyc, err := repos.GetUserKYC(ctx, tx, ownerID)
+			if err != nil {
+				return err
+			}
+			if kyc != models.KYCVerified {
+				return apierr.Forbidden("Verify your identity before listing.")
+			}
+		}
+		if err := repos.PublishListing(ctx, tx, listing.ID); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, ownerID, "listing.published", "listing", listing.ID,
+			map[string]any{"askingPriceCents": listing.AskingPriceCents})
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
+// lockOwnedEditable locks the product and rejects it unless the caller owns it
+// and it is not currently listed or in a deal.
+func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) error {
+	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
+		return errProductNotFound // never reveal other sellers' products
+	}
+	if err != nil {
+		return err
+	}
+	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if err == nil && listing.Status != models.ListingDraft && listing.Status != models.ListingWithdrawn &&
+		listing.Status != models.ListingSold {
+		return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
+	}
+	if err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// draftListing returns the product's draft, creating one at the suggested price.
+func draftListing(ctx context.Context, tx pgx.Tx, productID uuid.UUID) (models.StudioListing, error) {
+	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if err == nil && listing.Status == models.ListingDraft {
+		return listing, nil
+	}
+	if err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return listing, err
+	}
+	mrr, err := repos.LatestMRR(ctx, tx, productID)
+	if err != nil {
+		return listing, err
+	}
+	if _, err := repos.CreateDraftListing(ctx, tx, productID, suggestedPrice(mrr)); err != nil {
+		return listing, err
+	}
+	return repos.CurrentListing(ctx, tx, productID, true)
+}
+
+func checkLen(label, v string, minLen, maxLen int) error {
+	n := utf8.RuneCountInString(v)
+	if n < minLen {
+		return apierr.Validation(label + " is required.")
+	}
+	if n > maxLen {
+		return apierr.Validation(fmt.Sprintf("%s must be at most %d characters.", label, maxLen))
+	}
+	return nil
+}
+
+func checkPrice(cents int64) error {
+	if cents < 100 || cents > MaxPriceCents {
+		return apierr.Validation("Price must be between $1 and $100,000,000.")
+	}
+	return nil
+}
+
+func trimPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*s)
+	return &t
+}
+
+func cleanTechStack(stack []string) ([]string, error) {
+	out := []string{}
+	for _, t := range stack {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if err := checkLen("Tech stack entry", t, 1, maxTechNameLen); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if len(out) > maxTechStackFilters {
+		return nil, apierr.Validation(fmt.Sprintf("List at most %d technologies.", maxTechStackFilters))
+	}
+	return out, nil
+}

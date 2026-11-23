@@ -1,0 +1,157 @@
+package httpserver
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/service"
+)
+
+func writeProduct(w http.ResponseWriter, status int, p models.StudioProduct) {
+	writeJSON(w, status, map[string]any{"product": p})
+}
+
+func (h *handlers) studioProducts(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	products, err := h.deps.Studio.Products(r.Context(), userID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"products": products})
+	return nil
+}
+
+func (h *handlers) createProduct(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	var in service.CreateProductInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	p, err := h.deps.Studio.CreateProduct(r.Context(), userID, in)
+	if err != nil {
+		return err
+	}
+	writeProduct(w, http.StatusCreated, p)
+	return nil
+}
+
+// autofillProduct reads a website and returns suggested listing fields.
+func (h *handlers) autofillProduct(w http.ResponseWriter, r *http.Request, _ uuid.UUID) error {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	d, err := h.deps.Autofill.Draft(r.Context(), in.URL)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"draft": d})
+	return nil
+}
+
+// productAction wraps Studio handlers that act on {productId}.
+func (h *handlers) productAction(fn func(r *http.Request, w http.ResponseWriter, userID, productID uuid.UUID) (models.StudioProduct, error)) http.HandlerFunc {
+	return withUser(func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+		productID, err := uuidParam(r, "productId")
+		if err != nil {
+			return err
+		}
+		p, err := fn(r, w, userID, productID)
+		if err != nil {
+			return err
+		}
+		writeProduct(w, http.StatusOK, p)
+		return nil
+	})
+}
+
+func (h *handlers) studioRoutes(r chi.Router) {
+	r.Get("/studio/products", withUser(h.studioProducts))
+	r.Post("/studio/products", withUser(h.createProduct))
+	r.Post("/studio/products/autofill", withUser(h.autofillProduct))
+	r.Get("/studio/listings", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
+		listings, err := h.deps.Studio.Listings(r.Context(), u)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"listings": listings})
+		return nil
+	}))
+	r.Get("/studio/offers", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
+		offers, err := h.deps.Offers.ReceivedOffers(r.Context(), u)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"offers": offers})
+		return nil
+	}))
+	r.Get("/studio/products/{productId}", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.Product(r.Context(), u, p)
+	}))
+	r.Patch("/studio/products/{productId}", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in service.UpdateProductInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.UpdateProduct(r.Context(), u, p, in)
+	}))
+	r.Post("/studio/products/{productId}/domain", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			Domain string `json:"domain"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.StartDomainCheck(r.Context(), u, p, in.Domain)
+	}))
+	r.Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.CheckDomain(r.Context(), u, p)
+	}))
+	r.Put("/studio/products/{productId}/services", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			Services []models.ProductService `json:"services"`
+			None     bool                    `json:"none"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.ReplaceServices(r.Context(), u, p, in.Services, in.None)
+	}))
+	r.Put("/studio/products/{productId}/listing", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in service.UpdateListingInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.UpdateListing(r.Context(), u, p, in)
+	}))
+	r.Post("/studio/products/{productId}/listing/confirm-price", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.ConfirmPrice(r.Context(), u, p)
+	}))
+	r.Post("/studio/products/{productId}/listing/publish", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.Publish(r.Context(), u, p)
+	}))
+	r.Post("/studio/products/{productId}/listing/relist", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.Relist(r.Context(), u, p)
+	}))
+	r.Post("/studio/products/{productId}/listing/accept-high-bid", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
+		productID, err := uuidParam(r, "productId")
+		if err != nil {
+			return err
+		}
+		var in struct {
+			SignedName string `json:"signedName"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		dealID, err := h.deps.Studio.AcceptHighBid(r.Context(), u, productID, in.SignedName)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"dealId": dealID})
+		return nil
+	}))
+}

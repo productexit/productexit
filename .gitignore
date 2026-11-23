@@ -1,0 +1,26 @@
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Go
+server/bin/
+server/tmp/
+server/data/
+*.test
+coverage.out
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Playwright
+test-results/
+playwright-report/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

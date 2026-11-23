@@ -1,0 +1,94 @@
+import { formatMoney } from './money'
+
+const count = new Intl.NumberFormat('en-US')
+
+/** 1940 → "1,940". */
+export function formatCount(n: number): string {
+  return count.format(n)
+}
+
+/** Whole-dollar money where possible: $64,000 (cents shown only if non-zero). */
+export function money(cents: number, currency = 'USD'): string {
+  return formatMoney(cents, currency, 'en-US', { trimZeroFraction: true })
+}
+
+/** Compact money for chart labels: $2.1k, $880. */
+export function moneyCompact(cents: number, currency = 'USD'): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(Math.round(cents / 100))
+}
+
+/** Basis points as a percentage: 310 → "3.1%", 10400 → "104%". */
+export function percentFromBps(bps: number): string {
+  return new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(bps / 10_000)
+}
+
+/** "Nov 12". Add the year when it isn't this year. */
+export function shortDate(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  })
+}
+
+/** "Nov 12, 2026". */
+export function longDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** "Today, 9:12 am" / "Yesterday" / "Nov 15". */
+export function activityTime(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diffDays = Math.round((day(now) - day(d)) / 86_400_000)
+  if (diffDays === 0) {
+    return `Today, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}`
+  }
+  if (diffDays === 1) return 'Yesterday'
+  return shortDate(iso, now)
+}
+
+/** "2 h ago", "6 days ago", "just now". */
+export function timeAgo(iso: string, now = new Date()): string {
+  const minutes = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`
+}
+
+/** Countdown to an end time: "2d 4h", "3h 12m", "12m 30s", or "Ended". */
+export function timeLeft(endsAt: string, now = new Date()): string {
+  const total = Math.floor((new Date(endsAt).getTime() - now.getTime()) / 1000)
+  if (total <= 0) return 'Ended'
+  const d = Math.floor(total / 86_400)
+  const h = Math.floor((total % 86_400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m ${s}s`
+}
+
+/** "Priya N." → "PN". */
+export function initials(name: string): string {
+  const parts = name.replace(/\./g, '').trim().split(/\s+/).filter(Boolean)
+  return (parts.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?').slice(0, 2)
+}
+
+/** Parse a whole-dollar text input to cents. Returns null for empty/invalid. */
+export function dollarsToCents(text: string): number | null {
+  const digits = text.replace(/[^\d]/g, '')
+  if (digits === '') return null
+  const dollars = Number(digits)
+  const cents = dollars * 100
+  return Number.isSafeInteger(cents) ? cents : null
+}

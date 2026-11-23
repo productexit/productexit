@@ -1,0 +1,207 @@
+package repos
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+)
+
+// Listing sort orders.
+const (
+	SortNewest     = "newest"
+	SortPriceAsc   = "price_asc"
+	SortPriceDesc  = "price_desc"
+	SortMRRDesc    = "mrr_desc"
+	SortEndingSoon = "ending_soon"
+)
+
+// priceSQL is what a buyer would pay now: the fixed price, or an auction's
+// current bid (its starting bid before anyone bids). Filters and sorts use it.
+const priceSQL = `(CASE WHEN l.listing_type = 'auction' THEN COALESCE(l.current_bid_cents, l.asking_price_cents) ELSE l.asking_price_cents END)`
+
+// ListingFilter selects published listings. Zero values mean "no filter".
+type ListingFilter struct {
+	Query           string
+	Categories      []string
+	BillingModels   []string
+	Stage           string
+	ListingType     string
+	MinPriceCents   int64
+	MaxPriceCents   int64
+	RevenueVerified bool
+	CodeScanPassed  bool
+	TechStack       []string // matches listings using any of these
+	Sort            string
+	Limit           int
+	Offset          int
+}
+
+// where builds the shared WHERE clause and its arguments.
+func (f ListingFilter) where() (string, []any) {
+	conds := []string{"l.status = 'published'"}
+	var args []any
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+
+	if f.Query != "" {
+		p := arg("%" + escapeLike(f.Query) + "%")
+		conds = append(conds, fmt.Sprintf(
+			`(p.name ILIKE %[1]s OR p.tagline ILIKE %[1]s OR replace(p.category, '_', ' ') ILIKE %[1]s
+			  OR array_to_string(p.tech_stack, ' ') ILIKE %[1]s)`, p))
+	}
+	if len(f.Categories) > 0 {
+		conds = append(conds, "p.category = ANY("+arg(f.Categories)+")")
+	}
+	if len(f.BillingModels) > 0 {
+		conds = append(conds, "p.billing_model = ANY("+arg(f.BillingModels)+")")
+	}
+	if f.Stage != "" {
+		conds = append(conds, "p.stage = "+arg(f.Stage))
+	}
+	if f.ListingType != "" {
+		conds = append(conds, "l.listing_type = "+arg(f.ListingType))
+	}
+	if f.MinPriceCents > 0 {
+		conds = append(conds, priceSQL+" >= "+arg(f.MinPriceCents))
+	}
+	if f.MaxPriceCents > 0 {
+		conds = append(conds, priceSQL+" <= "+arg(f.MaxPriceCents))
+	}
+	if f.RevenueVerified {
+		conds = append(conds, verifiedSQL(models.VerificationRevenue))
+	}
+	if f.CodeScanPassed {
+		conds = append(conds, verifiedSQL(models.VerificationCodeScan))
+	}
+	if len(f.TechStack) > 0 {
+		conds = append(conds, "p.tech_stack && "+arg(f.TechStack)+"::text[]")
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+func verifiedSQL(kind string) string {
+	// kind is a package constant, never user input.
+	return `EXISTS (SELECT 1 FROM product_verifications v
+	                WHERE v.product_id = p.id AND v.kind = '` + kind + `' AND v.status = 'passed')`
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+func orderBy(sort string) string {
+	switch sort {
+	case SortPriceAsc:
+		return priceSQL + " ASC, l.id"
+	case SortPriceDesc:
+		return priceSQL + " DESC, l.id"
+	case SortEndingSoon:
+		return "(l.listing_type = 'auction') DESC, l.ends_at ASC NULLS LAST, l.published_at DESC, l.id"
+	case SortMRRDesc:
+		return "m.mrr_cents DESC NULLS LAST, l.published_at DESC, l.id"
+	default:
+		return "l.published_at DESC, l.id"
+	}
+}
+
+// SearchPublishedListings returns one page of published listings and the
+// total number that match f.
+func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]models.ListingSummary, int, error) {
+	where, args := f.where()
+
+	var total int
+	if err := db.QueryRow(ctx,
+		`SELECT count(*) FROM listings l JOIN products p ON p.id = l.product_id WHERE `+where,
+		args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return []models.ListingSummary{}, 0, nil
+	}
+
+	limit := fmt.Sprintf("$%d", len(args)+1)
+	offset := fmt.Sprintf("$%d", len(args)+2)
+	rows, err := db.Query(ctx, `
+		SELECT l.id, p.name, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
+		       l.listing_type, l.asking_price_cents, l.current_bid_cents, l.bid_count, l.ends_at,
+		       COALESCE(l.current_bid_cents >= l.reserve_price_cents, false),
+		       l.currency, l.published_at,
+		       (EXTRACT(YEAR FROM age(current_date, p.started_on)) * 12
+		        + EXTRACT(MONTH FROM age(current_date, p.started_on)))::int,
+		       m.mrr_cents, m.paying_customers,
+		       COALESCE((SELECT jsonb_agg(jsonb_build_object('label', t.label, 'value', t.value) ORDER BY t.position, t.id)
+		                 FROM traction_signals t WHERE t.product_id = p.id), '[]'::jsonb),
+		       `+verifiedSQL(models.VerificationRevenue)+`,
+		       `+verifiedSQL(models.VerificationCodeScan)+`
+		FROM listings l
+		JOIN products p ON p.id = l.product_id
+		LEFT JOIN LATERAL (
+		    SELECT pm.mrr_cents, pm.paying_customers
+		    FROM product_metrics pm
+		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue'
+		    ORDER BY pm.period DESC, (pm.source = 'self_reported'), pm.id DESC
+		    LIMIT 1
+		) m ON true
+		WHERE `+where+`
+		ORDER BY `+orderBy(f.Sort)+`
+		LIMIT `+limit+` OFFSET `+offset,
+		append(args, f.Limit, f.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	listings := []models.ListingSummary{}
+	for rows.Next() {
+		var s models.ListingSummary
+		var currency string
+		var a models.AuctionSummary
+		if err := rows.Scan(&s.ID, &s.Name, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
+			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
+			&currency, &s.PublishedAt, &s.AgeMonths,
+			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed); err != nil {
+			return nil, 0, err
+		}
+		s.Currency = strings.TrimSpace(currency)
+		if s.ListingType == models.ListingTypeAuction {
+			a.StartingBidCents = s.AskingPriceCents
+			s.Auction = &a
+		}
+		if s.TechStack == nil {
+			s.TechStack = []string{}
+		}
+		listings = append(listings, s)
+	}
+	return listings, total, rows.Err()
+}
+
+// TopTechStacks returns the technologies used by the most published listings.
+func TopTechStacks(ctx context.Context, db DBTX, limit int) ([]models.TechStackCount, error) {
+	rows, err := db.Query(ctx, `
+		SELECT tech, count(*)::int
+		FROM listings l
+		JOIN products p ON p.id = l.product_id
+		CROSS JOIN LATERAL unnest(p.tech_stack) AS tech
+		WHERE l.status = 'published'
+		GROUP BY tech
+		ORDER BY count(*) DESC, lower(tech)
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.TechStackCount{}
+	for rows.Next() {
+		var t models.TechStackCount
+		if err := rows.Scan(&t.Name, &t.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

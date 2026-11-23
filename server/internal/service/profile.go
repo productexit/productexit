@@ -1,0 +1,422 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/checkr"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+const (
+	maxAboutLen     = 2000
+	maxExpertise    = 12
+	maxExpertiseLen = 80
+	maxAvatarBytes  = 2 << 20
+	maxWorkCityLen  = 80
+)
+
+// ProfileOptions configures photo storage and Checkr.
+type ProfileOptions struct {
+	AvatarDir             string
+	Package               string
+	Node                  string
+	WebhookSecret         string
+	AllowUnsignedWebhooks bool
+}
+
+// ProfileService owns profile edits, photos, and Checkr background checks.
+type ProfileService struct {
+	pool                  *pgxpool.Pool
+	checkr                *checkr.Client
+	avatarDir             string
+	pkg                   string
+	node                  string
+	webhookSecret         string
+	allowUnsignedWebhooks bool
+}
+
+// NewProfileService creates a ProfileService. A nil Checkr client disables
+// starting new checks; webhooks still apply when they arrive.
+func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOptions) *ProfileService {
+	dir := opts.AvatarDir
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "sellbility-avatars")
+	}
+	pkg := opts.Package
+	if pkg == "" {
+		pkg = "tasker_standard"
+	}
+	return &ProfileService{
+		pool:                  pool,
+		checkr:                client,
+		avatarDir:             dir,
+		pkg:                   pkg,
+		node:                  opts.Node,
+		webhookSecret:         opts.WebhookSecret,
+		allowUnsignedWebhooks: opts.AllowUnsignedWebhooks,
+	}
+}
+
+// Public returns the profile other people can see.
+func (s *ProfileService) Public(ctx context.Context, id uuid.UUID) (models.PublicProfile, error) {
+	p, err := repos.GetPublicProfile(ctx, s.pool, id)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.PublicProfile{}, apierr.NotFound("Profile not found.")
+	}
+	return p, err
+}
+
+// Update saves the owner's profile. The display name becomes "First Last".
+func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, email, about string, expertise []string) (models.User, error) {
+	fields, err := cleanProfile(first, last, email, about, expertise)
+	if err != nil {
+		return models.User{}, err
+	}
+	user, err := repos.UpdateProfile(ctx, s.pool, userID, fields.first, fields.last, fields.display, fields.email, fields.about, fields.expertise)
+	if errors.Is(err, repos.ErrConflict) {
+		return models.User{}, apierr.Conflict("An account with that email already exists.")
+	}
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.User{}, apierr.Unauthorized("Account not found.")
+	}
+	return user, err
+}
+
+// SaveAvatar stores a JPEG, PNG, or WebP and points the profile at it.
+func (s *ProfileService) SaveAvatar(ctx context.Context, userID uuid.UUID, data []byte) (models.User, error) {
+	if len(data) == 0 || len(data) > maxAvatarBytes {
+		return models.User{}, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+	}
+	ext, ok := sniffImage(data)
+	if !ok {
+		return models.User{}, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+	}
+	if err := os.MkdirAll(s.avatarDir, 0o755); err != nil {
+		return models.User{}, err
+	}
+	name := userID.String() + ext
+	path := filepath.Join(s.avatarDir, name)
+	tmp, err := os.CreateTemp(s.avatarDir, "avatar-*")
+	if err != nil {
+		return models.User{}, err
+	}
+	tmpName := tmp.Name()
+	_, writeErr := tmp.Write(data)
+	closeErr := tmp.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(tmpName)
+		if writeErr != nil {
+			return models.User{}, writeErr
+		}
+		return models.User{}, closeErr
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return models.User{}, err
+	}
+	for _, other := range []string{".jpg", ".png", ".webp"} {
+		if other != ext {
+			_ = os.Remove(filepath.Join(s.avatarDir, userID.String()+other))
+		}
+	}
+	user, err := repos.SetAvatarFile(ctx, s.pool, userID, name)
+	if err != nil {
+		return models.User{}, err
+	}
+	return user, nil
+}
+
+// OpenAvatar opens the user's photo. The caller closes the file.
+func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) (*os.File, string, error) {
+	user, err := repos.GetUserByID(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) || user.AvatarFile == "" {
+		return nil, "", apierr.NotFound("Profile photo not found.")
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if strings.Contains(user.AvatarFile, "/") || strings.Contains(user.AvatarFile, "..") {
+		return nil, "", apierr.NotFound("Profile photo not found.")
+	}
+	f, err := os.Open(filepath.Join(s.avatarDir, user.AvatarFile))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", apierr.NotFound("Profile photo not found.")
+		}
+		return nil, "", err
+	}
+	return f, contentType(user.AvatarFile), nil
+}
+
+// StartBackgroundCheck opens a Checkr invitation. A clear result, delivered
+// later by webhook, is what adds the green check.
+func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.UUID, workState, workCity string) (models.User, string, error) {
+	if s.checkr == nil {
+		return models.User{}, "", apierr.Unavailable("Background checks are not configured. Add a Checkr API key to enable them.")
+	}
+	state, city, err := cleanWorkLocation(workState, workCity)
+	if err != nil {
+		return models.User{}, "", err
+	}
+
+	var user models.User
+	var invitationURL string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		u, err := repos.LockUser(ctx, tx, userID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.Unauthorized("Account not found.")
+		}
+		if err != nil {
+			return err
+		}
+		if u.FirstName == "" || u.LastName == "" {
+			return apierr.Validation("Save your first and last name before starting a background check.")
+		}
+		switch u.BackgroundCheckStatus {
+		case models.BackgroundClear:
+			return apierr.Conflict("Your background check is already clear.")
+		case models.BackgroundSuspended:
+			return apierr.Conflict("Checkr is waiting on more information for your current background check.")
+		}
+		if u.BackgroundCheckStatus == models.BackgroundPending && u.CheckrInvitationURL != "" &&
+			u.CheckrInvitationExpiresAt != nil && time.Now().Before(*u.CheckrInvitationExpiresAt) {
+			user = u
+			invitationURL = u.CheckrInvitationURL
+			return nil
+		}
+
+		candidateID := u.CheckrCandidateID
+		if candidateID == "" {
+			candidateID, err = s.checkr.CreateCandidate(ctx, u.FirstName, u.LastName, u.Email, u.ID.String())
+			if err != nil {
+				return checkrFailure(ctx, err)
+			}
+		} else if err := s.checkr.UpdateCandidate(ctx, candidateID, u.Email); err != nil {
+			// The apply link still works if Checkr refuses the email sync.
+			var apiErr *checkr.APIError
+			if errors.As(err, &apiErr) {
+				slog.ErrorContext(ctx, "checkr candidate email update failed", "status", apiErr.Status)
+			} else {
+				slog.ErrorContext(ctx, "checkr candidate email update failed", "err", err)
+			}
+		}
+		inv, err := s.checkr.CreateInvitation(ctx, candidateID, s.pkg, s.node, state, city)
+		if err != nil {
+			return checkrFailure(ctx, err)
+		}
+		if !checkrHostedURL(inv.URL) {
+			slog.ErrorContext(ctx, "checkr invitation url rejected", "url", inv.URL)
+			return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Checkr returned an unexpected invitation link.")
+		}
+		user, err = repos.SaveCheckrInvitation(ctx, tx, userID, candidateID, inv.ID, inv.URL, inv.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		invitationURL = inv.URL
+		return repos.AddAudit(ctx, tx, userID, "user.background_check_started", "user", userID, map[string]any{
+			"status": models.BackgroundPending,
+		})
+	})
+	return user, invitationURL, err
+}
+
+// HandleCheckrWebhook applies a signed Checkr event. A clear report result is
+// the only outcome that marks the profile verified. The body is not stored.
+func (s *ProfileService) HandleCheckrWebhook(ctx context.Context, body []byte, signature string) error {
+	if s.webhookSecret == "" {
+		if !s.allowUnsignedWebhooks {
+			return apierr.Unauthorized("Webhook signature is not configured.")
+		}
+	} else if !checkr.ValidSignature(s.webhookSecret, signature, body) {
+		return apierr.Unauthorized("Invalid Checkr signature.")
+	}
+	ev, err := checkr.ParseEvent(body)
+	if err != nil {
+		return apierr.BadRequest("Invalid Checkr event.")
+	}
+	if ev.CandidateID == "" {
+		return nil
+	}
+	user, err := repos.GetUserByCheckrCandidateID(ctx, s.pool, ev.CandidateID)
+	if errors.Is(err, repos.ErrNotFound) {
+		slog.InfoContext(ctx, "checkr webhook for unknown candidate", "type", ev.Type)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if ev.InvitationID != "" && user.CheckrInvitationID != "" && ev.InvitationID != user.CheckrInvitationID {
+		return nil
+	}
+	next, changed := checkr.NextStatus(user.BackgroundCheckStatus, ev)
+	if !changed && (ev.ReportID == "" || ev.ReportID == user.CheckrReportID) {
+		return nil
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		updated, err := repos.ApplyBackgroundCheck(ctx, tx, ev.CandidateID, next, ev.ReportID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return nil
+		}
+		if err != nil || !changed {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, updated.ID, "user.background_check", "user", updated.ID, map[string]any{
+			"from": user.BackgroundCheckStatus,
+			"to":   next,
+		})
+	})
+}
+
+func checkrFailure(ctx context.Context, err error) error {
+	var apiErr *checkr.APIError
+	if errors.As(err, &apiErr) {
+		body := apiErr.Body
+		if len(body) > 200 {
+			body = body[:200]
+		}
+		slog.ErrorContext(ctx, "checkr request failed", "status", apiErr.Status, "body", body)
+		if apiErr.Status >= 400 && apiErr.Status < 500 {
+			return apierr.Validation("Checkr couldn't start the background check. Check the work location and try again.")
+		}
+	} else {
+		slog.ErrorContext(ctx, "checkr request failed", "err", err)
+	}
+	return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Checkr couldn't start the background check. Try again shortly.")
+}
+
+func checkrHostedURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "checkr.com" || host == "checkr-staging.com" ||
+		strings.HasSuffix(host, ".checkr.com") || strings.HasSuffix(host, ".checkr-staging.com")
+}
+
+type profileFields struct {
+	first, last, display, email, about string
+	expertise                          []string
+}
+
+func cleanProfile(first, last, email, about string, expertise []string) (profileFields, error) {
+	first = strings.TrimSpace(first)
+	last = strings.TrimSpace(last)
+	email = normalizeEmail(email)
+	about = strings.TrimSpace(about)
+	if first == "" || utf8.RuneCountInString(first) > maxDisplayNameLen {
+		return profileFields{}, apierr.Validation(fmt.Sprintf("First name is required (max %d characters).", maxDisplayNameLen))
+	}
+	if last == "" || utf8.RuneCountInString(last) > maxDisplayNameLen {
+		return profileFields{}, apierr.Validation(fmt.Sprintf("Last name is required (max %d characters).", maxDisplayNameLen))
+	}
+	display := first + " " + last
+	if utf8.RuneCountInString(display) > maxDisplayNameLen {
+		return profileFields{}, apierr.Validation(fmt.Sprintf("First and last name together must be %d characters or fewer.", maxDisplayNameLen))
+	}
+	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
+		return profileFields{}, apierr.Validation("Enter a valid email address.")
+	}
+	if utf8.RuneCountInString(about) > maxAboutLen {
+		return profileFields{}, apierr.Validation(fmt.Sprintf("About you must be %d characters or fewer.", maxAboutLen))
+	}
+	cleaned := make([]string, 0, len(expertise))
+	seen := map[string]struct{}{}
+	for _, item := range expertise {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if strings.ContainsAny(item, "\r\n") || utf8.RuneCountInString(item) > maxExpertiseLen {
+			return profileFields{}, apierr.Validation(fmt.Sprintf("Each qualification must be %d characters or fewer.", maxExpertiseLen))
+		}
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		cleaned = append(cleaned, item)
+	}
+	if len(cleaned) > maxExpertise {
+		return profileFields{}, apierr.Validation(fmt.Sprintf("List up to %d qualifications.", maxExpertise))
+	}
+	return profileFields{first: first, last: last, display: display, email: email, about: about, expertise: cleaned}, nil
+}
+
+func cleanWorkLocation(state, city string) (string, string, error) {
+	state = strings.ToUpper(strings.TrimSpace(state))
+	city = strings.TrimSpace(city)
+	if !validUSState(state) {
+		return "", "", apierr.Validation("Choose a US state. Checkr needs a work location to run the check.")
+	}
+	if utf8.RuneCountInString(city) > maxWorkCityLen {
+		return "", "", apierr.Validation(fmt.Sprintf("City must be %d characters or fewer.", maxWorkCityLen))
+	}
+	return state, city, nil
+}
+
+func validUSState(code string) bool {
+	switch code {
+	case "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN",
+		"IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+		"NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT",
+		"VT", "VA", "WA", "WV", "WI", "WY":
+		return true
+	default:
+		return false
+	}
+}
+
+func sniffImage(b []byte) (string, bool) {
+	if len(b) >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF {
+		return ".jpg", true
+	}
+	if len(b) >= 8 && bytes.Equal(b[:8], []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}) {
+		return ".png", true
+	}
+	if len(b) >= 12 && bytes.Equal(b[:4], []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WEBP")) {
+		return ".webp", true
+	}
+	return "", false
+}
+
+func contentType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	default:
+		return "image/jpeg"
+	}
+}
+
+// ReadAvatar limits how much of an upload is kept in memory.
+func ReadAvatar(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxAvatarBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxAvatarBytes {
+		return nil, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+	}
+	return data, nil
+}

@@ -1,0 +1,207 @@
+import { useId, useState, type ReactNode } from 'react'
+import { emptyFilters, hasActiveFilters, parseDollars, toggle, type MarketplaceFilters } from './filters'
+import { billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
+
+type Props = {
+  filters: MarketplaceFilters
+  onChange: (next: MarketplaceFilters) => void
+  techStacks: string[]
+}
+
+function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="mt-7 first:mt-0">
+      <legend className="text-xs font-semibold tracking-wider text-slate-500 uppercase">{title}</legend>
+      <div className="mt-2.5">{children}</div>
+    </fieldset>
+  )
+}
+
+function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-3 py-1.5 text-[15px] text-ink">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+        className="size-[18px] cursor-pointer rounded accent-brand-600"
+      />
+      {label}
+    </label>
+  )
+}
+
+/** Whole-dollar input that applies its value on blur or Enter, not on every keystroke. */
+function PriceInput({
+  label,
+  placeholder,
+  value,
+  onCommit,
+}: {
+  label: string
+  placeholder: string
+  value: number | null
+  onCommit: (value: number | null) => void
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState(value === null ? '' : String(value))
+  const commit = () => {
+    const next = parseDollars(draft)
+    setDraft(next === null ? '' : String(next))
+    if (next !== value) onCommit(next)
+  }
+
+  return (
+    <div className="min-w-0 flex-1">
+      <label htmlFor={id} className="text-xs text-slate-500">
+        {label}
+      </label>
+      <div className="relative mt-1">
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+        <input
+          id={id}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={placeholder}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/[^\d,]/g, ''))}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+          }}
+          className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+        />
+      </div>
+    </div>
+  )
+}
+
+export function FilterSidebar({ filters, onChange, techStacks }: Props) {
+  const set = (patch: Partial<MarketplaceFilters>) => onChange({ ...filters, ...patch })
+  const [categoryQuery, setCategoryQuery] = useState('')
+
+  // Keep selected stacks visible even if they fall out of the facet list.
+  const stackOptions = [...new Set([...techStacks, ...filters.techStack])]
+  const visibleCategories = categories.filter(
+    (category) => categoryMatches(category, categoryQuery) || filters.categories.includes(category),
+  )
+
+  return (
+    <div>
+      <FilterGroup title="Category">
+        <input
+          type="search"
+          value={categoryQuery}
+          onChange={(event) => setCategoryQuery(event.target.value)}
+          placeholder="Find a category"
+          aria-label="Find a category"
+          className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+        />
+        {visibleCategories.map((c) => (
+          <Checkbox
+            key={c}
+            label={categoryLabel(c)}
+            checked={filters.categories.includes(c)}
+            onChange={() => set({ categories: toggle(filters.categories, c) })}
+          />
+        ))}
+        {visibleCategories.length === 0 && <p className="py-1.5 text-sm text-slate-500">No categories match.</p>}
+      </FilterGroup>
+
+      <FilterGroup title="Billing model">
+        {billingModels.map((b) => (
+          <Checkbox
+            key={b}
+            label={billingModelLabel(b)}
+            checked={filters.billingModels.includes(b)}
+            onChange={() => set({ billingModels: toggle(filters.billingModels, b) })}
+          />
+        ))}
+      </FilterGroup>
+
+      <FilterGroup title="Format">
+        {listingTypes.map((t) => (
+          <Checkbox
+            key={t}
+            label={listingTypeLabel(t)}
+            checked={filters.listingType === t}
+            onChange={() => set({ listingType: filters.listingType === t ? null : t })}
+          />
+        ))}
+      </FilterGroup>
+
+      <FilterGroup title="Price">
+        <div className="flex gap-2">
+          {/* key resets the draft when the URL changes (e.g. "Clear all"). */}
+          <PriceInput
+            key={`min-${filters.minPrice}`}
+            label="Min"
+            placeholder="0"
+            value={filters.minPrice}
+            onCommit={(minPrice) => set({ minPrice })}
+          />
+          <PriceInput
+            key={`max-${filters.maxPrice}`}
+            label="Max"
+            placeholder="Any"
+            value={filters.maxPrice}
+            onCommit={(maxPrice) => set({ maxPrice })}
+          />
+        </div>
+        {filters.minPrice !== null && filters.maxPrice !== null && filters.minPrice > filters.maxPrice && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            Min price is higher than max price.
+          </p>
+        )}
+      </FilterGroup>
+
+      <FilterGroup title="Verification">
+        <Checkbox
+          label="Revenue verified"
+          checked={filters.revenueVerified}
+          onChange={() => set({ revenueVerified: !filters.revenueVerified })}
+        />
+        <Checkbox
+          label="Code scan passed"
+          checked={filters.codeScanPassed}
+          onChange={() => set({ codeScanPassed: !filters.codeScanPassed })}
+        />
+      </FilterGroup>
+
+      {stackOptions.length > 0 && (
+        <FilterGroup title="Tech stack">
+          <div className="flex flex-wrap gap-2">
+            {stackOptions.map((tech) => {
+              const active = filters.techStack.includes(tech)
+              return (
+                <button
+                  key={tech}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => set({ techStack: toggle(filters.techStack, tech) })}
+                  className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                    active
+                      ? 'border-brand-600 bg-brand-50 font-medium text-brand-700'
+                      : 'border-slate-300 text-ink hover:border-slate-400'
+                  }`}
+                >
+                  {tech}
+                </button>
+              )
+            })}
+          </div>
+        </FilterGroup>
+      )}
+
+      {hasActiveFilters(filters) && (
+        <button
+          type="button"
+          onClick={() => onChange({ ...emptyFilters, sort: filters.sort })}
+          className="mt-7 text-sm font-semibold text-brand-600 hover:text-brand-800"
+        >
+          Clear all filters
+        </button>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,149 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// StageBuilding is a Studio-only stage: tracked, but not yet listable.
+const StageBuilding = "building"
+
+// ProductStages are every stage a product can be in (Stages are the listable ones).
+var ProductStages = []string{StageBuilding, StagePreRevenue, StagePostRevenue}
+
+// MRRPoint is one month of revenue history.
+type MRRPoint struct {
+	Period   string `json:"period"` // YYYY-MM-DD, first of the month
+	MRRCents int64  `json:"mrrCents"`
+}
+
+// ListingMetrics are the headline numbers on a listing.
+type ListingMetrics struct {
+	MRRCents             *int64     `json:"mrrCents"`
+	TrailingRevenueCents *int64     `json:"trailingRevenueCents"`
+	PayingCustomers      *int       `json:"payingCustomers"`
+	ChurnBps             *int       `json:"churnBps"`
+	NRRBps               *int       `json:"nrrBps"`
+	MonthlyCostsCents    *int64     `json:"monthlyCostsCents"`
+	RevenueSource        string     `json:"revenueSource"` // self_reported | stripe | paddle | lemon_squeezy | ""
+	RevenueSyncedAt      *time.Time `json:"revenueSyncedAt"`
+}
+
+// Verification is a platform check on a product.
+type Verification struct {
+	Kind       string     `json:"kind"`
+	Status     string     `json:"status"`
+	Detail     string     `json:"detail"`
+	VerifiedAt *time.Time `json:"verifiedAt"`
+}
+
+// Language is a share of the repository's code.
+type Language struct {
+	Name     string `json:"name"`
+	ShareBps int    `json:"shareBps"`
+}
+
+// ProductService is a third-party account that transfers with a product.
+type ProductService struct {
+	Layer            string `json:"layer"`
+	Service          string `json:"service"`
+	TransfersAs      string `json:"transfersAs"`
+	MonthlyCostCents *int64 `json:"monthlyCostCents"`
+	CostNote         string `json:"costNote"`
+}
+
+// ListingTech is the "Tech & infrastructure" section.
+type ListingTech struct {
+	CommitCount     *int             `json:"commitCount"`
+	TestCoverageBps *int             `json:"testCoverageBps"`
+	CodeScanPassed  bool             `json:"codeScanPassed"`
+	Languages       []Language       `json:"languages"`
+	Services        []ProductService `json:"services"`
+}
+
+// PublicSeller is what buyers see about a seller. Never includes contact details.
+type PublicSeller struct {
+	ID               uuid.UUID `json:"id"`
+	DisplayName      string    `json:"displayName"`
+	Headline         string    `json:"headline"`
+	MemberSince      time.Time `json:"memberSince"`
+	ProductsSold     int       `json:"productsSold"`
+	IdentityVerified bool      `json:"identityVerified"`
+	BackgroundClear  bool      `json:"backgroundClear"`
+	AvatarURL        string    `json:"avatarUrl"`
+}
+
+// ListingViewer describes the signed-in visitor's relation to a listing.
+type ListingViewer struct {
+	IsSeller     bool       `json:"isSeller"`
+	PendingOffer *OfferRef  `json:"pendingOffer"`
+	DealID       *uuid.UUID `json:"dealId"`
+}
+
+// OfferRef is a minimal reference to an offer.
+type OfferRef struct {
+	ID          uuid.UUID `json:"id"`
+	AmountCents int64     `json:"amountCents"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// BidView is one entry in an auction's public bid history. Bidders are
+// shown by alias ("Bidder 2"); IsViewer marks the visitor's own bids.
+type BidView struct {
+	Alias       string    `json:"alias"`
+	AmountCents int64     `json:"amountCents"`
+	CreatedAt   time.Time `json:"createdAt"`
+	IsViewer    bool      `json:"isViewer"`
+}
+
+// Auction viewer states.
+const (
+	BidderNone    = "none"
+	BidderLeading = "leading"
+	BidderOutbid  = "outbid"
+)
+
+// AuctionDetail is the auction panel on a listing page.
+type AuctionDetail struct {
+	AuctionSummary
+	Open            bool      `json:"open"`
+	MinNextBidCents int64     `json:"minNextBidCents"`
+	Bids            []BidView `json:"bids"`
+	ViewerStatus    string    `json:"viewerStatus"` // none | leading | outbid
+}
+
+// ListingDetail is the public listing page.
+type ListingDetail struct {
+	ID               uuid.UUID        `json:"id"`
+	Status           string           `json:"status"`
+	Name             string           `json:"name"`
+	Tagline          string           `json:"tagline"`
+	Description      string           `json:"description"`
+	SaleReason       string           `json:"saleReason"`
+	Category         string           `json:"category"`
+	BillingModel     string           `json:"billingModel"`
+	Stage            string           `json:"stage"`
+	TechStack        []string         `json:"techStack"`
+	ListingType      string           `json:"listingType"`
+	AskingPriceCents int64            `json:"askingPriceCents"`
+	Auction          *AuctionDetail   `json:"auction"`
+	Currency         string           `json:"currency"`
+	PublishedAt      time.Time        `json:"publishedAt"`
+	AgeMonths        int              `json:"ageMonths"`
+	Metrics          ListingMetrics   `json:"metrics"`
+	MRRHistory       []MRRPoint       `json:"mrrHistory"`
+	Traction         []TractionSignal `json:"traction"`
+	Verifications    []Verification   `json:"verifications"`
+	Inclusions       []string         `json:"inclusions"`
+	Tech             ListingTech      `json:"tech"`
+	Seller           PublicSeller     `json:"seller"`
+	SupportDays      *int             `json:"supportDays"`
+	NonCompeteMonths *int             `json:"nonCompeteMonths"`
+	InspectionDays   int              `json:"inspectionDays"`
+	Viewer           *ListingViewer   `json:"viewer"`
+
+	// Internal, for the auction panel.
+	ReservePriceCents *int64     `json:"-"`
+	HighBidderID      *uuid.UUID `json:"-"`
+}

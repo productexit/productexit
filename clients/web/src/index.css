@@ -1,0 +1,151 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+@theme {
+  --color-brand-50: #f4f1ff;
+  --color-brand-100: #ebe5ff;
+  --color-brand-200: #d4c9ff;
+  --color-brand-300: #b8a6fd;
+  --color-brand-600: #5b2fe0;
+  --color-brand-700: #4c22c9;
+  --color-brand-800: #3d1ba3;
+
+  /* Chart marks: validated with the dataviz palette script (all checks pass on white). */
+  --color-chart-past: #8f77f2;
+  --color-chart-current: #5b2fe0;
+
+  --color-ink: #16141f;
+  --color-ink-soft: #2a2736;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
+
+  /*
+   * Motion. Short durations with curves that decelerate hard: things move
+   * immediately and settle quickly. Never linear and never the browser's `ease`.
+   */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Damped spring (zeta 0.72, ~4% overshoot). Use it for things that slide or are pressed. */
+  --ease-spring: linear(0, 0.019, 0.07, 0.141, 0.226, 0.318, 0.411, 0.502, 0.587, 0.666, 0.737, 0.799, 0.853, 0.898, 0.936, 0.966, 0.989, 1.007, 1.02, 1.029, 1.035, 1.038, 1.038, 1.038, 1.035, 1.033, 1.029, 1.026, 1.022, 1.019, 1.016, 1.013, 1.01, 1.007, 1.005, 1.004, 1.002, 1.001, 1, 1, 1);
+
+  /* Bare `transition` utilities pick these up. */
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: var(--ease-out-quart);
+
+  --animate-enter: enter 320ms var(--ease-out-expo) both;
+  --animate-pop: pop 180ms var(--ease-out-expo) both;
+  --animate-fade: fade 200ms var(--ease-out-quart) both;
+  /* Loading text only appears if the wait is long enough to notice, so fast loads don't flash. */
+  --animate-loading: fade 240ms var(--ease-out-quart) 250ms both;
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      scale: 0.96;
+      translate: 0 -4px;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes shimmer {
+    to {
+      translate: 100% 0;
+    }
+  }
+}
+
+html {
+  @apply bg-white text-ink antialiased;
+  /* Lets <details> (and anything else) transition to and from `auto` heights. */
+  interpolate-size: allow-keywords;
+}
+
+@layer base {
+  /*
+   * Every interactive element eases its hover, focus and active states.
+   * Utilities such as `transition-opacity` still override this.
+   */
+  :where(a, button, input, select, textarea, summary, [role='menuitem']) {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow, opacity, scale;
+    transition-duration: var(--default-transition-duration);
+    transition-timing-function: var(--default-transition-timing-function);
+  }
+
+  /*
+   * Press feedback: buttons (and links styled as buttons, via `.press`) dip
+   * slightly, then spring back on release. Wide targets set
+   * --press-scale closer to 1 so the dip stays subtle.
+   */
+  :where(button:not(:disabled), .press) {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow, opacity, scale;
+    transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms, 160ms, 160ms, 160ms, 160ms, 420ms;
+    transition-timing-function: var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-out-quart), var(--ease-spring);
+  }
+  :where(button:not(:disabled), .press):active {
+    scale: var(--press-scale, 0.97);
+    transition-duration: 80ms;
+    transition-timing-function: var(--ease-out-quart);
+  }
+
+  /* Errors arrive with a short rise instead of a jolt. */
+  [role='alert'] {
+    animation: var(--animate-enter);
+  }
+
+  /* <details> opens and closes smoothly where the browser supports ::details-content. */
+  details::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition:
+      block-size 260ms var(--ease-out-quart),
+      content-visibility 260ms allow-discrete;
+  }
+  details[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* Skeleton loading: a soft highlight sweeps across instead of the whole block blinking. */
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    translate: -100% 0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.7), transparent);
+    animation: shimmer 1.3s var(--ease-out-quart) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  :where(button:not(:disabled), .press):active {
+    scale: none;
+  }
+}
+
+/* Tight display headings, as in the design. */
+.font-display {
+  @apply font-sans font-extrabold tracking-[-0.035em];
+}

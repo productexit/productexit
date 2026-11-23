@@ -1,0 +1,371 @@
+package repos
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+)
+
+// ReadinessInput is everything the listing-readiness checklist is derived from.
+type ReadinessInput struct {
+	Stage                string
+	RepoRef              *string
+	CommitCount          *int
+	CodeScanPassed       bool
+	CodeScanDetail       string
+	RevenueVerified      bool
+	RevenueSource        *string
+	HasTraction          bool
+	PlausibleRef         *string
+	DomainVerified       bool
+	DomainRef            *string
+	HasRunbook           bool
+	ServiceCount         int
+	NoThirdPartyAccounts bool
+	HasDescription       bool
+	HasSaleReason        bool
+	PriceConfirmed       bool
+	HasHandoverTerms     bool
+	HandoverSigned       bool
+}
+
+// StudioRow is a product with its readiness inputs and listing state.
+type StudioRow struct {
+	Card  models.StudioProductCard
+	Ready ReadinessInput
+	// Listing fields (nil when the product has never had a listing).
+	ListingID *uuid.UUID
+}
+
+// The product's current listing: the live one, else the most recent.
+const currentListingJoin = `
+	LEFT JOIN LATERAL (
+	    SELECT * FROM listings cl WHERE cl.product_id = p.id
+	    ORDER BY (cl.status IN ('draft', 'published', 'under_offer', 'ended')) DESC, cl.created_at DESC LIMIT 1
+	) l ON true`
+
+const studioSelect = `
+	SELECT p.id, p.name, p.tagline, p.stage,
+	       gh.external_ref, gh.commit_count,
+	       COALESCE(cs.status = 'passed', false), COALESCE(cs.detail, ''),
+	       COALESCE(rv.status = 'passed', false),
+	       (SELECT source FROM product_metrics pm WHERE pm.product_id = p.id ORDER BY period DESC, (source = 'self_reported') LIMIT 1),
+	       EXISTS (SELECT 1 FROM traction_signals t WHERE t.product_id = p.id),
+	       pl.external_ref,
+	       COALESCE(dv.status = 'passed', false), dn.external_ref,
+	       p.runbook <> '',
+	       (SELECT count(*)::int FROM product_services s WHERE s.product_id = p.id),
+	       p.no_third_party_accounts,
+	       p.description <> '', COALESCE(l.sale_reason <> '', false),
+	       l.price_confirmed_at IS NOT NULL,
+	       COALESCE(l.support_days IS NOT NULL AND l.non_compete_months IS NOT NULL, false),
+	       COALESCE(l.handover_signed_at IS NOT NULL, false),
+	       m.mrr_cents, m.paying_customers,
+	       (SELECT jsonb_build_object('label', t.label, 'value', t.value) FROM traction_signals t
+	         WHERE t.product_id = p.id ORDER BY t.position, t.id LIMIT 1),
+	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, COALESCE(l.bid_count, 0), l.ends_at,
+	       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
+	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1)
+	FROM products p` + currentListingJoin + `
+	LEFT JOIN product_sources gh ON gh.product_id = p.id AND gh.kind = 'github'
+	LEFT JOIN product_sources pl ON pl.product_id = p.id AND pl.kind = 'plausible'
+	LEFT JOIN product_sources dn ON dn.product_id = p.id AND dn.kind = 'domain'
+	LEFT JOIN product_verifications cs ON cs.product_id = p.id AND cs.kind = 'code_scan'
+	LEFT JOIN product_verifications rv ON rv.product_id = p.id AND rv.kind = 'revenue'
+	LEFT JOIN product_verifications dv ON dv.product_id = p.id AND dv.kind = 'domain'
+	LEFT JOIN LATERAL (
+	    SELECT mrr_cents, paying_customers FROM product_metrics pm WHERE pm.product_id = p.id
+	    ORDER BY period DESC, (source = 'self_reported') LIMIT 1
+	) m ON true`
+
+// StudioProducts lists an owner's products (or one product when productID is set).
+func StudioProducts(ctx context.Context, db DBTX, ownerID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
+	sql := studioSelect + ` WHERE p.owner_id = $1`
+	args := []any{ownerID}
+	if productID != nil {
+		sql += ` AND p.id = $2`
+		args = append(args, *productID)
+	}
+	rows, err := db.Query(ctx, sql+` ORDER BY p.created_at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []StudioRow
+	for rows.Next() {
+		var r StudioRow
+		c, in := &r.Card, &r.Ready
+		if err := rows.Scan(&c.ID, &c.Name, &c.Tagline, &c.Stage,
+			&in.RepoRef, &in.CommitCount, &in.CodeScanPassed, &in.CodeScanDetail,
+			&in.RevenueVerified, &in.RevenueSource, &in.HasTraction, &in.PlausibleRef,
+			&in.DomainVerified, &in.DomainRef, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
+			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
+			&c.MRRCents, &c.PayingCustomers, &c.Traction,
+			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.BidCount, &c.EndsAt,
+			&c.PendingOffers, &c.ActiveDealID); err != nil {
+			return nil, err
+		}
+		in.Stage = c.Stage
+		c.CommitCount = in.CommitCount
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// StudioProductFields are the editable product fields shown in the Studio.
+type StudioProductFields struct {
+	OwnerID      uuid.UUID
+	Description  string
+	Runbook      string
+	Category     string
+	BillingModel string
+	TechStack    []string
+	WebsiteURL   *string
+}
+
+// GetStudioProductFields loads the product fields for the Studio detail panel.
+func GetStudioProductFields(ctx context.Context, db DBTX, productID uuid.UUID) (StudioProductFields, error) {
+	var f StudioProductFields
+	err := db.QueryRow(ctx, `
+		SELECT owner_id, description, runbook, category, billing_model, tech_stack, website_url
+		FROM products WHERE id = $1`, productID).
+		Scan(&f.OwnerID, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL)
+	if f.TechStack == nil {
+		f.TechStack = []string{}
+	}
+	return f, translate(err)
+}
+
+// LockProductOwner locks a product row and returns its owner and stage.
+func LockProductOwner(ctx context.Context, db DBTX, productID uuid.UUID) (owner uuid.UUID, stage string, err error) {
+	err = db.QueryRow(ctx, `SELECT owner_id, stage FROM products WHERE id = $1 FOR UPDATE`, productID).Scan(&owner, &stage)
+	return owner, stage, translate(err)
+}
+
+// NewProduct holds the fields for a new product.
+type NewProduct struct {
+	OwnerID      uuid.UUID
+	Name         string
+	Tagline      string
+	Description  string
+	Category     string
+	BillingModel string
+	Stage        string
+	TechStack    []string
+	WebsiteURL   *string
+}
+
+// CreateProduct inserts a product started today.
+func CreateProduct(ctx context.Context, db DBTX, p NewProduct) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `
+		INSERT INTO products (owner_id, name, tagline, description, category, billing_model, stage, tech_stack, website_url, started_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, current_date) RETURNING id`,
+		p.OwnerID, p.Name, p.Tagline, p.Description, p.Category, p.BillingModel, p.Stage, p.TechStack, p.WebsiteURL).Scan(&id)
+	return id, translate(err)
+}
+
+// ProductPatch updates the given product fields (nil = unchanged).
+type ProductPatch struct {
+	Name, Tagline, Description, Runbook, Stage *string
+}
+
+// UpdateProduct applies a patch.
+func UpdateProduct(ctx context.Context, db DBTX, productID uuid.UUID, p ProductPatch) error {
+	_, err := db.Exec(ctx, `
+		UPDATE products SET
+		    name = COALESCE($2, name), tagline = COALESCE($3, tagline), description = COALESCE($4, description),
+		    runbook = COALESCE($5, runbook), stage = COALESCE($6, stage), updated_at = now()
+		WHERE id = $1`, productID, p.Name, p.Tagline, p.Description, p.Runbook, p.Stage)
+	return err
+}
+
+// ReplaceServices replaces a product's third-party account inventory.
+func ReplaceServices(ctx context.Context, db DBTX, productID uuid.UUID, services []models.ProductService, none bool) error {
+	if _, err := db.Exec(ctx, `DELETE FROM product_services WHERE product_id = $1`, productID); err != nil {
+		return err
+	}
+	for i, s := range services {
+		if _, err := db.Exec(ctx, `
+			INSERT INTO product_services (product_id, layer, service, transfers_as, monthly_cost_cents, cost_note, position)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			productID, s.Layer, s.Service, s.TransfersAs, s.MonthlyCostCents, s.CostNote, i); err != nil {
+			return err
+		}
+	}
+	// A filled inventory clears the "none" choice. An empty save keeps it only
+	// when the seller explicitly said there are no third-party accounts.
+	_, err := db.Exec(ctx, `UPDATE products SET no_third_party_accounts = $2, updated_at = now() WHERE id = $1`, productID, none && len(services) == 0)
+	return err
+}
+
+// ProductSources returns connected sources in display order.
+func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.Source, error) {
+	rows, err := db.Query(ctx, `
+		SELECT kind, external_ref, connected_at, last_synced_at FROM product_sources WHERE product_id = $1
+		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'plausible', 'domain'], kind)`, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.Source{}
+	for rows.Next() {
+		var s models.Source
+		if err := rows.Scan(&s.Kind, &s.ExternalRef, &s.ConnectedAt, &s.LastSyncedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// CurrentListing returns the product's live listing (draft, published or
+// under offer), or its most recent one. ErrNotFound if it never had one.
+func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool) (models.StudioListing, error) {
+	sql := `SELECT id, status, listing_type, asking_price_cents, currency, price_confirmed_at, sale_reason, support_days,
+		    non_compete_months, handover_signed_at, handover_signed_name,
+		    reserve_price_cents, auction_days, ends_at, current_bid_cents, bid_count
+		FROM listings WHERE product_id = $1
+		ORDER BY (status IN ('draft', 'published', 'under_offer', 'ended')) DESC, created_at DESC LIMIT 1`
+	if lock {
+		sql += ` FOR UPDATE`
+	}
+	var l models.StudioListing
+	err := db.QueryRow(ctx, sql, productID).Scan(&l.ID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
+		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
+		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount)
+	if err != nil {
+		return l, translate(err)
+	}
+	l.Currency = strings.TrimSpace(l.Currency)
+	l.Inclusions, err = ListingInclusions(ctx, db, l.ID)
+	return l, err
+}
+
+// SellerListings lists every listing on the owner's products: live ones
+// (draft, published, under offer, ended) first, then newest first.
+func SellerListings(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.StudioListingRow, error) {
+	rows, err := db.Query(ctx, `
+		SELECT l.id, p.id, p.name, l.status, l.listing_type, l.asking_price_cents, l.currency, l.reserve_price_cents,
+		       l.current_bid_cents, l.bid_count, l.ends_at, l.published_at, l.created_at,
+		       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
+		       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id),
+		       (SELECT d.id FROM deals d WHERE d.listing_id = l.id ORDER BY d.created_at DESC LIMIT 1)
+		FROM listings l JOIN products p ON p.id = l.product_id
+		WHERE p.owner_id = $1
+		ORDER BY (l.status IN ('draft', 'published', 'under_offer', 'ended')) DESC, l.created_at DESC
+		LIMIT 200`, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.StudioListingRow{}
+	for rows.Next() {
+		var l models.StudioListingRow
+		if err := rows.Scan(&l.ID, &l.ProductID, &l.ProductName, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
+			&l.ReservePriceCents, &l.CurrentBidCents, &l.BidCount, &l.EndsAt, &l.PublishedAt, &l.CreatedAt,
+			&l.PendingOffers, &l.OfferCount, &l.DealID); err != nil {
+			return nil, err
+		}
+		l.Currency = strings.TrimSpace(l.Currency)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// CreateDraftListing starts a draft listing for a product.
+func CreateDraftListing(ctx context.Context, db DBTX, productID uuid.UUID, priceCents int64) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx,
+		`INSERT INTO listings (product_id, status, asking_price_cents) VALUES ($1, 'draft', $2) RETURNING id`,
+		productID, priceCents).Scan(&id)
+	return id, translate(err)
+}
+
+// ListingPatch updates draft listing fields (nil = unchanged).
+type ListingPatch struct {
+	ListingType        *string
+	ReservePriceCents  *int64
+	AuctionDays        *int
+	AskingPriceCents   *int64
+	SaleReason         *string
+	SupportDays        *int
+	NonCompeteMonths   *int
+	HandoverSignedName *string
+	// ConfirmPrice stamps price_confirmed_at; ClearPriceConfirmation resets it.
+	ConfirmPrice           bool
+	ClearPriceConfirmation bool
+	// ClearAuction removes the reserve and duration (switching to fixed price).
+	ClearAuction bool
+}
+
+// UpdateListing applies a patch to a listing.
+func UpdateListing(ctx context.Context, db DBTX, listingID uuid.UUID, p ListingPatch) error {
+	_, err := db.Exec(ctx, `
+		UPDATE listings SET
+		    asking_price_cents = COALESCE($2, asking_price_cents),
+		    sale_reason = COALESCE($3, sale_reason),
+		    support_days = COALESCE($4, support_days),
+		    non_compete_months = COALESCE($5, non_compete_months),
+		    price_confirmed_at = CASE WHEN $6 THEN now() WHEN $7 THEN NULL ELSE price_confirmed_at END,
+		    listing_type = COALESCE($8, listing_type),
+		    reserve_price_cents = CASE WHEN $11 THEN NULL ELSE COALESCE($9, reserve_price_cents) END,
+		    auction_days = CASE WHEN $11 THEN NULL ELSE COALESCE($10, auction_days) END,
+		    handover_signed_name = COALESCE($12, handover_signed_name),
+		    handover_signed_at = CASE WHEN $12::text IS NOT NULL THEN now() ELSE handover_signed_at END,
+		    updated_at = now()
+		WHERE id = $1`, listingID, p.AskingPriceCents, p.SaleReason, p.SupportDays, p.NonCompeteMonths,
+		p.ConfirmPrice, p.ClearPriceConfirmation, p.ListingType, p.ReservePriceCents, p.AuctionDays, p.ClearAuction,
+		p.HandoverSignedName)
+	return err
+}
+
+// ReplaceInclusions replaces a listing's "what's included" list.
+func ReplaceInclusions(ctx context.Context, db DBTX, listingID uuid.UUID, labels []string) error {
+	if _, err := db.Exec(ctx, `DELETE FROM listing_inclusions WHERE listing_id = $1`, listingID); err != nil {
+		return err
+	}
+	for i, label := range labels {
+		if _, err := db.Exec(ctx,
+			`INSERT INTO listing_inclusions (listing_id, label, position) VALUES ($1, $2, $3)`,
+			listingID, label, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PublishListing moves a draft listing to published. Auctions start now and
+// end after their duration.
+func PublishListing(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'published', published_at = now(), updated_at = now(),
+		    ends_at = CASE WHEN listing_type = 'auction' THEN now() + make_interval(days => auction_days) END
+		WHERE id = $1 AND status = 'draft'`, listingID)
+	return err
+}
+
+// LatestMRR returns the most recent month's MRR, or nil without metrics.
+func LatestMRR(ctx context.Context, db DBTX, productID uuid.UUID) (*int64, error) {
+	var mrr int64
+	err := db.QueryRow(ctx, `SELECT mrr_cents FROM product_metrics WHERE product_id = $1
+		ORDER BY period DESC, (source = 'self_reported') LIMIT 1`, productID).Scan(&mrr)
+	if err := translate(err); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &mrr, nil
+}
+
+// GetUserKYC returns a user's KYC status.
+func GetUserKYC(ctx context.Context, db DBTX, userID uuid.UUID) (string, error) {
+	var s string
+	err := db.QueryRow(ctx, `SELECT kyc_status FROM users WHERE id = $1`, userID).Scan(&s)
+	return s, translate(err)
+}

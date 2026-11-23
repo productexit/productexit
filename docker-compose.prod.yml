@@ -1,0 +1,15 @@
+# Prod-style overlay: compiled API binary + nginx serving the built SPA on :3000.
+services:
+  server:
+    build:
+      target: prod
+    environment:
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:3000}
+    restart: unless-stopped
+
+  web:
+    build:
+      target: prod
+    ports:
+      - "3000:3000"
+    restart: unless-stopped

@@ -1,0 +1,86 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
+import { apiFetch } from '../../lib/api'
+import { offerSchema } from '../studio/schemas'
+import { dealResponseSchema, dealsResponseSchema, type AgreementKind, type Deal } from './schemas'
+
+export const dealKeys = {
+  list: ['deals', 'list'] as const,
+  detail: (id: string) => ['deals', 'detail', id] as const,
+  myOffers: ['offers', 'mine'] as const,
+}
+
+export function useDeals() {
+  return useQuery({
+    queryKey: dealKeys.list,
+    queryFn: async ({ signal }) => (await apiFetch('/api/v1/deals', dealsResponseSchema, { signal })).deals,
+  })
+}
+
+export function useMyOffers() {
+  return useQuery({
+    queryKey: dealKeys.myOffers,
+    queryFn: async ({ signal }) =>
+      (await apiFetch('/api/v1/me/offers', z.object({ offers: z.array(offerSchema) }), { signal })).offers,
+  })
+}
+
+/** The deal room. Polls so each side sees the other's progress without reloading. */
+export function useDeal(id: string) {
+  return useQuery({
+    queryKey: dealKeys.detail(id),
+    queryFn: async ({ signal }) => (await apiFetch(`/api/v1/deals/${id}`, dealResponseSchema, { signal })).deal,
+    refetchInterval: 20_000,
+  })
+}
+
+export type DealAction =
+  | { type: 'sign'; kind: AgreementKind; signedName?: string }
+  | { type: 'send'; itemId: string; note?: string }
+  | { type: 'unsend'; itemId: string }
+  | { type: 'confirm'; itemId: string }
+  | { type: 'unconfirm'; itemId: string }
+  | { type: 'message'; body: string }
+  | { type: 'issue'; reason: string }
+
+function request(dealId: string, action: DealAction): { path: string; body?: unknown } {
+  const base = `/api/v1/deals/${dealId}`
+  switch (action.type) {
+    case 'sign':
+      return {
+        path: `${base}/agreements/${action.kind}/sign`,
+        body: action.signedName ? { signedName: action.signedName } : undefined,
+      }
+    case 'send':
+      return { path: `${base}/items/${action.itemId}/send`, body: { note: action.note ?? '' } }
+    case 'unsend':
+      return { path: `${base}/items/${action.itemId}/unsend` }
+    case 'confirm':
+      return { path: `${base}/items/${action.itemId}/confirm` }
+    case 'unconfirm':
+      return { path: `${base}/items/${action.itemId}/unconfirm` }
+    case 'message':
+      return { path: `${base}/messages`, body: { body: action.body } }
+    case 'issue':
+      return { path: `${base}/issues`, body: { reason: action.reason } }
+    default: {
+      const exhaustive: never = action
+      return exhaustive
+    }
+  }
+}
+
+/** Every deal-room action returns the refreshed deal. */
+export function useDealAction(dealId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (action: DealAction): Promise<Deal> => {
+      const { path, body } = request(dealId, action)
+      return (await apiFetch(path, dealResponseSchema, { method: 'POST', body })).deal
+    },
+    onSuccess: (deal) => {
+      qc.setQueryData(dealKeys.detail(dealId), deal)
+      void qc.invalidateQueries({ queryKey: dealKeys.list })
+    },
+  })
+}

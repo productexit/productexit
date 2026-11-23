@@ -1,0 +1,142 @@
+import { money } from '../../lib/format'
+import type { Activity, AgreementKind, DealStatus } from './schemas'
+
+export function dealStatusLabel(status: DealStatus): string {
+  switch (status) {
+    case 'awaiting_signatures':
+      return 'Awaiting signatures'
+    case 'awaiting_funding':
+      return 'Awaiting funding'
+    case 'handover_in_progress':
+      return 'Handover in progress'
+    case 'inspection':
+      return 'Inspection'
+    case 'completed':
+      return 'Completed'
+    case 'disputed':
+      return 'Issue open'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'refunded':
+      return 'Refunded'
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+export function agreementLabel(kind: AgreementKind, supportDays: number): string {
+  switch (kind) {
+    case 'asset_purchase':
+      return 'Asset purchase agreement'
+    case 'ip_assignment':
+      return 'IP assignment'
+    case 'transition_services':
+      return supportDays > 0 ? `Transition services (${supportDays} days)` : 'Transition services'
+    case 'non_compete_support':
+      return 'Non-compete and post-sale support'
+    default: {
+      const exhaustive: never = kind
+      return exhaustive
+    }
+  }
+}
+
+const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null)
+
+/** End a sentence with one full stop, even when it ends in an initial ("Marcus R."). */
+const sentence = (s: string) => (s.endsWith('.') ? s : `${s}.`)
+
+/** Text for an activity entry. Messages show their body; events are described. */
+export function activityText(a: Activity, currency: string, supportDays: number): string {
+  return a.kind === 'message' ? a.body : sentence(eventText(a, currency, supportDays))
+}
+
+function eventText(a: Activity, currency: string, supportDays: number): string {
+  const actor = a.actorName ?? 'Someone'
+  const title = str(a.data.title, 'an item')
+  const amount = num(a.data.amountCents)
+  switch (a.kind) {
+    case 'message':
+      return a.body
+    case 'deal_opened':
+      return amount !== null ? `Offer of ${money(amount, currency)} accepted by ${actor}` : `Offer accepted by ${actor}`
+    case 'auction_won':
+      return amount !== null ? `Auction won by ${actor} with a bid of ${money(amount, currency)}` : `Auction won by ${actor}`
+    case 'agreement_signed': {
+      const kind = str(a.data.agreement)
+      const label =
+        kind === 'asset_purchase' || kind === 'ip_assignment' || kind === 'transition_services' || kind === 'non_compete_support'
+          ? agreementLabel(kind, supportDays)
+          : 'an agreement'
+      return `${actor} signed the ${label}`
+    }
+    case 'agreements_complete':
+      return 'All agreements are signed by both parties. Escrow funding is next'
+    case 'funded':
+      return amount !== null ? `${money(amount, currency)} received into escrow` : 'Escrow funded'
+    case 'item_sent':
+      return `${actor} sent ${title}`
+    case 'item_unsent':
+      return `${actor} retracted ${title}`
+    case 'item_confirmed':
+      return `${title} transfer confirmed by ${actor}`
+    case 'item_unconfirmed':
+      return `${actor} reopened ${title}`
+    case 'inspection_started': {
+      const days = num(a.data.days)
+      return `Every asset is confirmed. The ${days ?? ''}${days ? '-day ' : ''}inspection window has started`
+    }
+    case 'issue_raised':
+      return `${actor} raised an issue. The deal and escrow are paused`
+    default: {
+      const exhaustive: never = a.kind
+      return exhaustive
+    }
+  }
+}
+
+/** Whether a deal still needs work from either side. */
+export function isDealActive(status: DealStatus): boolean {
+  switch (status) {
+    case 'awaiting_signatures':
+    case 'awaiting_funding':
+    case 'handover_in_progress':
+    case 'inspection':
+    case 'disputed':
+      return true
+    case 'completed':
+    case 'cancelled':
+    case 'refunded':
+      return false
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+/** Badge colours for a deal status. */
+export function dealStatusTone(status: DealStatus): string {
+  switch (status) {
+    case 'awaiting_signatures':
+    case 'awaiting_funding':
+      return 'bg-orange-50 text-orange-700'
+    case 'handover_in_progress':
+    case 'inspection':
+      return 'bg-brand-50 text-brand-700'
+    case 'disputed':
+      return 'bg-red-50 text-red-700'
+    case 'completed':
+      return 'bg-ink text-white'
+    case 'cancelled':
+    case 'refunded':
+      return 'bg-slate-100 text-slate-600'
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}

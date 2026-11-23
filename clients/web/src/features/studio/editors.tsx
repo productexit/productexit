@@ -1,0 +1,258 @@
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { dollarsToCents } from '../../lib/format'
+import { handoverContract } from '../deals/contract'
+import { SignatureName, signatureReady } from '../deals/signature-field'
+import type { ProductService } from '../listing/schemas'
+import { useReplaceServices, useUpdateListing, useUpdateProduct } from './api'
+import type { StudioProduct } from './schemas'
+
+const inputClass =
+  'w-full rounded-lg border border-slate-300 px-3 py-2 text-[15px] focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
+
+type EditorProps = { product: StudioProduct; onDone: () => void }
+
+function EditorShell({
+  onSubmit,
+  onCancel,
+  pending,
+  error,
+  submitDisabled = false,
+  extra,
+  children,
+}: {
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void
+  onCancel: () => void
+  pending: boolean
+  error: Error | null
+  submitDisabled?: boolean
+  extra?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <form onSubmit={onSubmit} className="mt-3 animate-enter space-y-3 rounded-xl bg-slate-50 p-4">
+      {children}
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={pending || submitDisabled} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+          {pending ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:text-ink">
+          Cancel
+        </button>
+        {extra}
+      </div>
+    </form>
+  )
+}
+
+function Labeled({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+  const id = useId()
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+        {label}
+      </label>
+      <div className="mt-1">{children(id)}</div>
+    </div>
+  )
+}
+
+export function RunbookEditor({ product, onDone }: EditorProps) {
+  const update = useUpdateProduct(product.id)
+  const [runbook, setRunbook] = useState(product.runbook)
+  return (
+    <EditorShell
+      pending={update.isPending}
+      error={update.error}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        update.mutate({ runbook }, { onSuccess: onDone })
+      }}
+    >
+      <Labeled label="README and runbook">
+        {(id) => (
+          <textarea id={id} rows={6} maxLength={20000} value={runbook} onChange={(e) => setRunbook(e.target.value)}
+            placeholder="How to deploy, bill and support customers" className={inputClass} />
+        )}
+      </Labeled>
+    </EditorShell>
+  )
+}
+
+type ServiceDraft = { layer: string; service: string; transfersAs: string; cost: string; costNote: string }
+
+const toDraft = (s: ProductService): ServiceDraft => ({
+  layer: s.layer,
+  service: s.service,
+  transfersAs: s.transfersAs,
+  cost: s.monthlyCostCents === null ? '' : String(Math.round(s.monthlyCostCents / 100)),
+  costNote: s.costNote,
+})
+const emptyService: ServiceDraft = { layer: '', service: '', transfersAs: '', cost: '', costNote: '' }
+
+export function ServicesEditor({ product, onDone }: EditorProps) {
+  const replace = useReplaceServices(product.id)
+  const [rows, setRows] = useState<ServiceDraft[]>(
+    product.services.length > 0 ? product.services.map(toDraft) : [{ ...emptyService }],
+  )
+  const set = (i: number, patch: Partial<ServiceDraft>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+
+  return (
+    <EditorShell
+      pending={replace.isPending}
+      error={replace.error}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        const services = rows
+          .filter((r) => r.layer.trim() || r.service.trim())
+          .map((r) => ({
+            layer: r.layer,
+            service: r.service,
+            transfersAs: r.transfersAs,
+            monthlyCostCents: r.cost.trim() === '' ? null : dollarsToCents(r.cost),
+            costNote: r.costNote,
+          }))
+        replace.mutate(
+          { services, none: services.length === 0 && product.noThirdPartyAccounts },
+          { onSuccess: onDone },
+        )
+      }}
+      extra={
+        <button
+          type="button"
+          disabled={replace.isPending}
+          aria-pressed={product.noThirdPartyAccounts}
+          onClick={() => replace.mutate({ services: [], none: true }, { onSuccess: onDone })}
+          className={`rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-60 ${
+            product.noThirdPartyAccounts
+              ? 'border-brand-300 bg-brand-50 text-brand-800'
+              : 'border-slate-300 bg-white text-ink hover:bg-slate-50'
+          }`}
+        >
+          No third-party accounts
+        </button>
+      }
+    >
+      <p className="text-sm text-slate-600">Every account a buyer needs transferred, with what it costs each month.</p>
+      <div className="space-y-2">
+        {rows.map((r, i) => (
+          <fieldset key={i} className="grid gap-2 sm:grid-cols-[7rem_1fr_1fr_6rem_auto]">
+            <legend className="sr-only">Service {i + 1}</legend>
+            <input aria-label={`Service ${i + 1} layer`} placeholder="Layer" value={r.layer} maxLength={40}
+              onChange={(e) => set(i, { layer: e.target.value })} className={inputClass} />
+            <input aria-label={`Service ${i + 1} name`} placeholder="Service" value={r.service} maxLength={80}
+              onChange={(e) => set(i, { service: e.target.value })} className={inputClass} />
+            <input aria-label={`Service ${i + 1} transfers as`} placeholder="Transfers as" value={r.transfersAs} maxLength={120}
+              onChange={(e) => set(i, { transfersAs: e.target.value })} className={inputClass} />
+            <input aria-label={`Service ${i + 1} monthly cost in dollars`} placeholder="$/mo" inputMode="numeric" value={r.cost}
+              onChange={(e) => set(i, { cost: e.target.value.replace(/[^\d]/g, '') })} className={inputClass} />
+            <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))}
+              className="px-2 text-sm text-slate-500 hover:text-red-700" aria-label={`Remove service ${i + 1}`}>
+              Remove
+            </button>
+          </fieldset>
+        ))}
+      </div>
+      <button type="button" onClick={() => setRows([...rows, { ...emptyService }])} className="text-sm font-semibold text-brand-600">
+        + Add service
+      </button>
+    </EditorShell>
+  )
+}
+
+export function ListingCopyEditor({ product, onDone }: EditorProps) {
+  const updateProduct = useUpdateProduct(product.id)
+  const updateListing = useUpdateListing(product.id)
+  const [description, setDescription] = useState(product.description)
+  const [reason, setReason] = useState(product.listing?.saleReason ?? '')
+  const [inclusions, setInclusions] = useState((product.listing?.inclusions ?? []).join('\n'))
+
+  return (
+    <EditorShell
+      pending={updateProduct.isPending || updateListing.isPending}
+      error={updateProduct.error ?? updateListing.error}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        updateProduct.mutate(
+          { description },
+          {
+            onSuccess: () =>
+              updateListing.mutate(
+                { saleReason: reason, inclusions: inclusions.split('\n').map((s) => s.trim()).filter(Boolean) },
+                { onSuccess: onDone },
+              ),
+          },
+        )
+      }}
+    >
+      <Labeled label="About the product">
+        {(id) => <textarea id={id} rows={4} maxLength={10000} value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />}
+      </Labeled>
+      <Labeled label="Why you are selling">
+        {(id) => <textarea id={id} rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass} />}
+      </Labeled>
+      <Labeled label="What's included (one per line)">
+        {(id) => <textarea id={id} rows={4} value={inclusions} onChange={(e) => setInclusions(e.target.value)} className={inputClass} />}
+      </Labeled>
+    </EditorShell>
+  )
+}
+
+export function HandoverTermsEditor({ product, onDone }: EditorProps) {
+  const update = useUpdateListing(product.id)
+  const [support, setSupport] = useState(String(product.listing?.supportDays ?? 30))
+  const [nonCompete, setNonCompete] = useState(String(product.listing?.nonCompeteMonths ?? 12))
+  const [signedName, setSignedName] = useState(product.listing?.handoverSignedName ?? '')
+  const supportDays = Number(support)
+  const nonCompeteMonths = Number(nonCompete)
+  return (
+    <EditorShell
+      pending={update.isPending}
+      error={update.error}
+      submitDisabled={!signatureReady(signedName)}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        update.mutate(
+          { supportDays, nonCompeteMonths, signedName: signedName.trim() },
+          { onSuccess: onDone },
+        )
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        These terms are a contract. Signing them here is required before the listing can publish. You and the buyer both sign this same contract again when an offer is accepted.
+      </p>
+      <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-700">
+        {handoverContract(product.name, supportDays, nonCompeteMonths)}
+      </pre>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Labeled label="Post-sale support">
+          {(id) => (
+            <select id={id} value={support} onChange={(e) => setSupport(e.target.value)} className={inputClass}>
+              {[0, 7, 14, 30, 60, 90].map((d) => (
+                <option key={d} value={d}>{d === 0 ? 'None' : `${d} days`}</option>
+              ))}
+            </select>
+          )}
+        </Labeled>
+        <Labeled label="Non-compete">
+          {(id) => (
+            <select id={id} value={nonCompete} onChange={(e) => setNonCompete(e.target.value)} className={inputClass}>
+              {[0, 6, 12, 24, 36].map((m) => (
+                <option key={m} value={m}>{m === 0 ? 'None' : `${m} months`}</option>
+              ))}
+            </select>
+          )}
+        </Labeled>
+      </div>
+      <SignatureName value={signedName} onChange={setSignedName} />
+    </EditorShell>
+  )
+}

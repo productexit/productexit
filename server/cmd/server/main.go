@@ -1,0 +1,24 @@
+// Command server runs the Sellbility HTTP API.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/sellbility/sellbility/server/api"
+	"github.com/sellbility/sellbility/server/internal/app"
+	"github.com/sellbility/sellbility/server/migrations"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := app.Run(ctx, migrations.FS, api.OpenAPISpec); err != nil {
+		slog.Error("server exited with error", "err", err)
+		os.Exit(1)
+	}
+}

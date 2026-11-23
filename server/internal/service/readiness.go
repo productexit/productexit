@@ -1,0 +1,127 @@
+package service
+
+import (
+	"fmt"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+// Readiness derives the "Ready to list?" checklist. Every item is computed
+// from stored state, so the client can never mark a step done by itself, and
+// Publish re-checks the same rules.
+func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
+	deref := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+
+	// Pre-revenue used to ask sellers to "Show traction". That step is not on
+	// the checklist. Building and post-revenue still verify revenue.
+	var revenueDone bool
+	revenueDetail := "Stripe or Paddle · read-only access"
+	switch in.Stage {
+	case models.StagePostRevenue:
+		revenueDone = in.RevenueVerified
+		if src := deref(in.RevenueSource); revenueDone && src != "" && src != "self_reported" {
+			revenueDetail = sourceName(src) + " · read-only access"
+		}
+	case models.StagePreRevenue:
+		revenueDetail = "Waitlist, analytics or GitHub stars"
+	default: // building: nothing to verify yet
+		revenueDetail = "Available once you have users"
+	}
+
+	domainDetail := "DNS TXT record"
+	if in.DomainRef != nil {
+		domainDetail = *in.DomainRef + " · DNS TXT record"
+	}
+
+	accountsDetail := "Services that transfer with the product"
+	switch {
+	case in.ServiceCount > 0:
+		accountsDetail = fmt.Sprintf("%d services that transfer with the product", in.ServiceCount)
+	case in.NoThirdPartyAccounts:
+		accountsDetail = "No third-party accounts"
+	}
+
+	handoverDetail := "Choose the support window and non-compete, then sign"
+	switch {
+	case in.HasHandoverTerms && in.HandoverSigned:
+		handoverDetail = "Signed non-compete and post-sale support"
+	case in.HasHandoverTerms:
+		handoverDetail = "Sign the non-compete and post-sale support contract"
+	}
+
+	// Source repo, code scan, and the README/runbook are not listing requirements.
+	// Pre-revenue products also skip the traction step.
+	items := make([]models.ReadinessItem, 0, 6)
+	if in.Stage != models.StagePreRevenue {
+		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail})
+	}
+	items = append(items,
+		models.ReadinessItem{Key: models.ReadyDomain, Done: in.DomainVerified, Detail: domainDetail},
+		models.ReadinessItem{Key: models.ReadyAccounts, Done: in.ServiceCount > 0 || in.NoThirdPartyAccounts, Detail: accountsDetail},
+		models.ReadinessItem{Key: models.ReadyListingCopy, Done: in.HasDescription && in.HasSaleReason, Detail: "Description and why you are selling"},
+		models.ReadinessItem{Key: models.ReadyPrice, Done: in.PriceConfirmed, Detail: "Fixed price or auction, set on the right, then confirm here"},
+		models.ReadinessItem{Key: models.ReadyHandoverTerms, Done: in.HasHandoverTerms && in.HandoverSigned, Detail: handoverDetail},
+	)
+	return items
+}
+
+func readyCount(items []models.ReadinessItem) int {
+	n := 0
+	for _, it := range items {
+		if it.Done {
+			n++
+		}
+	}
+	return n
+}
+
+func sourceName(source string) string {
+	switch source {
+	case "stripe":
+		return "Stripe"
+	case "paddle":
+		return "Paddle"
+	case "lemon_squeezy":
+		return "Lemon Squeezy"
+	default:
+		return source
+	}
+}
+
+// studioColumn places a product in the Studio pipeline.
+func studioColumn(stage string, listingStatus *string) string {
+	if listingStatus != nil {
+		switch *listingStatus {
+		case models.ListingPublished, models.ListingUnderOffer, models.ListingEnded, models.ListingSold:
+			return models.ColumnListed
+		}
+	}
+	switch stage {
+	case models.StagePreRevenue:
+		return models.ColumnPreRevenue
+	case models.StagePostRevenue:
+		return models.ColumnPostRevenue
+	default:
+		return models.ColumnBuilding
+	}
+}
+
+// suggestedPrice is 2.5x annualized MRR rounded to $500, or $5,000 without revenue.
+func suggestedPrice(mrrCents *int64) int64 {
+	const step = 50_000 // $500
+	if mrrCents == nil || *mrrCents <= 0 {
+		return 500_000
+	}
+	p := *mrrCents * 30
+	p = (p + step/2) / step * step
+	if p < step {
+		p = step
+	}
+	return p
+}

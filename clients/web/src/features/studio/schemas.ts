@@ -1,0 +1,182 @@
+import { z } from 'zod'
+import type { components } from '../../lib/generated/openapi-types'
+import { productServiceSchema } from '../listing/schemas'
+import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
+
+const cents = z.number().int()
+const time = z.iso.datetime({ offset: true })
+
+export const productStageSchema = z.enum(['building', 'pre_revenue', 'post_revenue'])
+export type ProductStage = z.infer<typeof productStageSchema>
+export const studioColumnSchema = z.enum(['building', 'pre_revenue', 'post_revenue', 'listed'])
+export type StudioColumn = z.infer<typeof studioColumnSchema>
+export const listingStatusSchema = z.enum(['draft', 'published', 'under_offer', 'ended', 'sold', 'withdrawn'])
+export type ListingStatus = z.infer<typeof listingStatusSchema>
+export const readinessKeySchema = z.enum([
+  'connect_repo',
+  'code_scan',
+  'verify_revenue',
+  'verify_domain',
+  'runbook',
+  'accounts',
+  'listing_copy',
+  'asking_price',
+  'handover_terms',
+])
+export type ReadinessKey = z.infer<typeof readinessKeySchema>
+export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'plausible', 'domain'])
+export type SourceKind = z.infer<typeof sourceKindSchema>
+
+export const offerSchema = z.object({
+  id: z.uuid(),
+  listingId: z.uuid(),
+  productName: z.string(),
+  buyerName: z.string(),
+  amountCents: cents,
+  currency: z.string(),
+  message: z.string(),
+  status: z.enum(['pending', 'accepted', 'declined', 'withdrawn']),
+  createdAt: time,
+  decidedAt: time.nullable(),
+  dealId: z.uuid().nullable(),
+})
+export type Offer = z.infer<typeof offerSchema>
+
+export const studioProductCardSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  tagline: z.string(),
+  stage: productStageSchema,
+  column: studioColumnSchema,
+  readyCount: z.number().int(),
+  readyTotal: z.number().int(),
+  commitCount: z.number().int().nullable(),
+  mrrCents: cents.nullable(),
+  payingCustomers: z.number().int().nullable(),
+  traction: z.object({ label: z.string(), value: z.number().int() }).nullable(),
+  listingStatus: listingStatusSchema.nullable(),
+  listingType: listingTypeSchema.nullable(),
+  askingPriceCents: cents.nullable(),
+  currentBidCents: cents.nullable(),
+  bidCount: z.number().int(),
+  endsAt: time.nullable(),
+  pendingOffers: z.number().int(),
+  activeDealId: z.uuid().nullable(),
+})
+export type StudioProductCard = z.infer<typeof studioProductCardSchema>
+
+export const studioListingSchema = z.object({
+  id: z.uuid(),
+  status: listingStatusSchema,
+  listingType: listingTypeSchema,
+  askingPriceCents: cents,
+  currency: z.string(),
+  priceConfirmedAt: time.nullable(),
+  reservePriceCents: cents.nullable(),
+  auctionDays: z.number().int().nullable(),
+  endsAt: time.nullable(),
+  currentBidCents: cents.nullable(),
+  bidCount: z.number().int(),
+  saleReason: z.string(),
+  inclusions: z.array(z.string()),
+  supportDays: z.number().int().nullable(),
+  nonCompeteMonths: z.number().int().nullable(),
+  handoverSignedAt: time.nullable(),
+  handoverSignedName: z.string(),
+})
+export type StudioListing = z.infer<typeof studioListingSchema>
+
+export const domainChallengeSchema = z.object({
+  domain: z.string(),
+  recordHost: z.string(),
+  recordType: z.literal('TXT'),
+  recordValue: z.string(),
+  expiresAt: time,
+})
+export type DomainChallenge = z.infer<typeof domainChallengeSchema>
+
+export const studioProductSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  tagline: z.string(),
+  description: z.string(),
+  runbook: z.string(),
+  category: categorySchema,
+  billingModel: billingModelSchema,
+  stage: productStageSchema,
+  column: studioColumnSchema,
+  techStack: z.array(z.string()),
+  websiteUrl: z.string().nullable(),
+  mrrCents: cents.nullable(),
+  revenueVerified: z.boolean(),
+  readiness: z.array(z.object({ key: readinessKeySchema, done: z.boolean(), detail: z.string() })),
+  sources: z.array(
+    z.object({ kind: sourceKindSchema, externalRef: z.string(), connectedAt: time, lastSyncedAt: time.nullable() }),
+  ),
+  domainChallenge: domainChallengeSchema.nullable(),
+  services: z.array(productServiceSchema),
+  noThirdPartyAccounts: z.boolean(),
+  listing: studioListingSchema.nullable(),
+  suggestedPriceCents: cents,
+  offers: z.array(offerSchema),
+  activeDealId: z.uuid().nullable(),
+})
+export type StudioProduct = z.infer<typeof studioProductSchema>
+
+export const receivedOfferSchema = offerSchema.extend({
+  productId: z.uuid(),
+  askingPriceCents: cents,
+  listingStatus: listingStatusSchema,
+  supportDays: z.number().int(),
+  nonCompeteMonths: z.number().int(),
+})
+export type ReceivedOffer = z.infer<typeof receivedOfferSchema>
+
+export const studioListingRowSchema = z.object({
+  id: z.uuid(),
+  productId: z.uuid(),
+  productName: z.string(),
+  status: listingStatusSchema,
+  listingType: listingTypeSchema,
+  askingPriceCents: cents,
+  currency: z.string(),
+  reservePriceCents: cents.nullable(),
+  currentBidCents: cents.nullable(),
+  bidCount: z.number().int(),
+  endsAt: time.nullable(),
+  publishedAt: time.nullable(),
+  createdAt: time,
+  pendingOffers: z.number().int(),
+  offerCount: z.number().int(),
+  dealId: z.uuid().nullable(),
+})
+export type StudioListingRow = z.infer<typeof studioListingRowSchema>
+
+export const autofillDraftSchema = z.object({
+  websiteUrl: z.string(),
+  name: z.string(),
+  tagline: z.string(),
+  description: z.string(),
+  category: categorySchema.nullable(),
+  billingModel: billingModelSchema.nullable(),
+  techStack: z.array(z.string()),
+})
+export type AutofillDraft = z.infer<typeof autofillDraftSchema>
+
+export const autofillResponseSchema = z.object({ draft: autofillDraftSchema })
+export const productsResponseSchema = z.object({ products: z.array(studioProductCardSchema) })
+export const productResponseSchema = z.object({ product: studioProductSchema })
+export const acceptOfferResponseSchema = z.object({ dealId: z.uuid() })
+export const listingsResponseSchema = z.object({ listings: z.array(studioListingRowSchema) })
+export const receivedOffersResponseSchema = z.object({ offers: z.array(receivedOfferSchema) })
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+type Api = components['schemas']
+export const contractMatches = {
+  card: true satisfies Same<StudioProductCard, Api['StudioProductCard']>,
+  product: true satisfies Same<StudioProduct, Api['StudioProduct']>,
+  offer: true satisfies Same<Offer, Api['Offer']>,
+  receivedOffer: true satisfies Same<ReceivedOffer, Api['ReceivedOffer']>,
+  listingRow: true satisfies Same<StudioListingRow, Api['StudioListingRow']>,
+  autofillDraft: true satisfies Same<AutofillDraft, Api['AutofillDraft']>,
+}

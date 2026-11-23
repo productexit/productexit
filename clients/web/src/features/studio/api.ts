@@ -1,0 +1,211 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
+import { apiFetch } from '../../lib/api'
+import type { ProductService } from '../listing/schemas'
+import type { BillingModel, Category, ListingType } from '../marketplace/schemas'
+import {
+  acceptOfferResponseSchema,
+  autofillResponseSchema,
+  listingsResponseSchema,
+  productResponseSchema,
+  productsResponseSchema,
+  receivedOffersResponseSchema,
+  type ProductStage,
+  type StudioProduct,
+} from './schemas'
+
+export const studioKeys = {
+  products: ['studio', 'products'] as const,
+  product: (id: string) => ['studio', 'product', id] as const,
+  listings: ['studio', 'listings'] as const,
+  offers: ['studio', 'offers'] as const,
+}
+
+/** Refresh the seller-wide Studio lists after something changed a product or listing. */
+function invalidateStudioLists(qc: QueryClient) {
+  for (const queryKey of [studioKeys.products, studioKeys.listings, studioKeys.offers]) {
+    void qc.invalidateQueries({ queryKey })
+  }
+}
+
+export function useStudioProducts() {
+  return useQuery({
+    queryKey: studioKeys.products,
+    queryFn: async ({ signal }) => (await apiFetch('/api/v1/studio/products', productsResponseSchema, { signal })).products,
+  })
+}
+
+/** Every listing on the seller's products, live ones first. */
+export function useStudioListings() {
+  return useQuery({
+    queryKey: studioKeys.listings,
+    queryFn: async ({ signal }) => (await apiFetch('/api/v1/studio/listings', listingsResponseSchema, { signal })).listings,
+  })
+}
+
+/** Offers on the seller's listings, open ones first. */
+export function useReceivedOffers() {
+  return useQuery({
+    queryKey: studioKeys.offers,
+    queryFn: async ({ signal }) => (await apiFetch('/api/v1/studio/offers', receivedOffersResponseSchema, { signal })).offers,
+  })
+}
+
+export function useStudioProduct(id: string | null) {
+  return useQuery({
+    queryKey: studioKeys.product(id ?? ''),
+    queryFn: async ({ signal }) =>
+      (await apiFetch(`/api/v1/studio/products/${id}`, productResponseSchema, { signal })).product,
+    enabled: id !== null,
+  })
+}
+
+/** Every Studio mutation returns the refreshed product; store it and refresh the pipeline. */
+function useProductMutation<TInput>(productId: string, request: (input: TInput) => Promise<{ product: StudioProduct }>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: TInput) => (await request(input)).product,
+    onSuccess: (product) => {
+      qc.setQueryData(studioKeys.product(productId), product)
+      invalidateStudioLists(qc)
+    },
+  })
+}
+
+export type ProductPatch = Partial<Record<'name' | 'tagline' | 'description' | 'runbook', string>> & {
+  stage?: ProductStage
+}
+
+export function useUpdateProduct(productId: string) {
+  return useProductMutation(productId, (patch: ProductPatch) =>
+    apiFetch(`/api/v1/studio/products/${productId}`, productResponseSchema, { method: 'PATCH', body: patch }),
+  )
+}
+
+export function useReplaceServices(productId: string) {
+  return useProductMutation(productId, (body: { services: ProductService[]; none?: boolean }) =>
+    apiFetch(`/api/v1/studio/products/${productId}/services`, productResponseSchema, {
+      method: 'PUT',
+      body,
+    }),
+  )
+}
+
+export type ListingPatch = {
+  listingType?: ListingType
+  reservePriceCents?: number
+  auctionDays?: number
+  askingPriceCents?: number
+  saleReason?: string
+  inclusions?: string[]
+  supportDays?: number
+  nonCompeteMonths?: number
+  signedName?: string
+}
+
+export function useUpdateListing(productId: string) {
+  return useProductMutation(productId, (patch: ListingPatch) =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing`, productResponseSchema, { method: 'PUT', body: patch }),
+  )
+}
+
+export function useConfirmPrice(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/confirm-price`, productResponseSchema, { method: 'POST' }),
+  )
+}
+
+export function usePublish(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/publish`, productResponseSchema, { method: 'POST' }),
+  )
+}
+
+/** Issue a DNS TXT value the seller publishes to prove they control domain. */
+export function useStartDomainCheck(productId: string) {
+  return useProductMutation(productId, (domain: string) =>
+    apiFetch(`/api/v1/studio/products/${productId}/domain`, productResponseSchema, { method: 'POST', body: { domain } }),
+  )
+}
+
+/** Look up the TXT record and mark the domain verified when it matches. */
+export function useCheckDomain(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/domain/check`, productResponseSchema, { method: 'POST' }),
+  )
+}
+
+export type NewProductInput = {
+  name: string
+  tagline: string
+  description: string
+  category: Category
+  billingModel: BillingModel
+  stage: ProductStage
+  techStack: string[]
+  websiteUrl: string
+}
+
+/** Read a product's website for a new listing. Saves nothing. */
+export function useAutofill() {
+  return useMutation({
+    mutationFn: async (url: string) =>
+      (await apiFetch('/api/v1/studio/products/autofill', autofillResponseSchema, { method: 'POST', body: { url } })).draft,
+  })
+}
+
+export function useCreateProduct() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: NewProductInput) =>
+      (await apiFetch('/api/v1/studio/products', productResponseSchema, { method: 'POST', body: input })).product,
+    onSuccess: (product) => {
+      qc.setQueryData(studioKeys.product(product.id), product)
+      invalidateStudioLists(qc)
+    },
+  })
+}
+
+/** Accept or decline an offer. Refreshes the offer's product (when known) and every Studio list. */
+export function useOfferDecision(productId?: string) {
+  const qc = useQueryClient()
+  const refresh = () => {
+    if (productId) void qc.invalidateQueries({ queryKey: studioKeys.product(productId) })
+    invalidateStudioLists(qc)
+    void qc.invalidateQueries({ queryKey: ['deals'] })
+  }
+  const accept = useMutation({
+    mutationFn: async (input: { offerId: string; signedName: string }) =>
+      (await apiFetch(`/api/v1/offers/${input.offerId}/accept`, acceptOfferResponseSchema, {
+        method: 'POST',
+        body: { signedName: input.signedName },
+      })).dealId,
+    onSuccess: refresh,
+  })
+  const decline = useMutation({
+    mutationFn: (offerId: string) => apiFetch(`/api/v1/offers/${offerId}/decline`, z.undefined(), { method: 'POST' }),
+    onSuccess: refresh,
+  })
+  return { accept, decline }
+}
+
+/** Ended auctions: sell to the highest bidder, or relist with the same settings. */
+export function useEndedAuctionActions(productId: string) {
+  const qc = useQueryClient()
+  const acceptHighBid = useMutation({
+    mutationFn: async (signedName: string) =>
+      (await apiFetch(`/api/v1/studio/products/${productId}/listing/accept-high-bid`, acceptOfferResponseSchema, {
+        method: 'POST',
+        body: { signedName },
+      })).dealId,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: studioKeys.product(productId) })
+      invalidateStudioLists(qc)
+      void qc.invalidateQueries({ queryKey: ['deals'] })
+    },
+  })
+  const relist = useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/relist`, productResponseSchema, { method: 'POST' }),
+  )
+  return { acceptHighBid, relist }
+}

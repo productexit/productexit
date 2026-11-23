@@ -1,0 +1,96 @@
+package httpserver
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+)
+
+func (h *handlers) listDeals(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	deals, err := h.deps.Deals.List(r.Context(), userID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deals": deals})
+	return nil
+}
+
+// dealAction wraps deal-room handlers: parse IDs, run, return the refreshed deal.
+func (h *handlers) dealAction(params []string, fn func(w http.ResponseWriter, r *http.Request, userID uuid.UUID, ids []uuid.UUID) (models.Deal, error)) http.HandlerFunc {
+	return withUser(func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+		parsed, err := ids(r, params...)
+		if err != nil {
+			return err
+		}
+		d, err := fn(w, r, userID, parsed)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deal": d})
+		return nil
+	})
+}
+
+type textBody struct {
+	Body string `json:"body"`
+}
+
+func (h *handlers) dealRoutes(r chi.Router) {
+	deal := []string{"dealId"}
+	item := []string{"dealId", "itemId"}
+
+	r.Get("/deals", withUser(h.listDeals))
+	r.Get("/deals/{dealId}", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.Get(r.Context(), u, id[0])
+	}))
+	r.Post("/deals/{dealId}/agreements/{kind}/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			SignedName string `json:"signedName"`
+		}
+		if r.ContentLength != 0 {
+			if err := decodeJSON(w, r, &in); err != nil {
+				return models.Deal{}, err
+			}
+		}
+		return h.deps.Deals.SignAgreement(r.Context(), u, id[0], chi.URLParam(r, "kind"), in.SignedName)
+	}))
+	r.Post("/deals/{dealId}/items/{itemId}/send", h.dealAction(item, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			Note string `json:"note"`
+		}
+		if r.ContentLength != 0 { // the note is optional
+			if err := decodeJSON(w, r, &in); err != nil {
+				return models.Deal{}, err
+			}
+		}
+		return h.deps.Deals.MarkSent(r.Context(), u, id[0], id[1], in.Note)
+	}))
+	r.Post("/deals/{dealId}/items/{itemId}/unsend", h.dealAction(item, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.Unsend(r.Context(), u, id[0], id[1])
+	}))
+	r.Post("/deals/{dealId}/items/{itemId}/confirm", h.dealAction(item, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.Confirm(r.Context(), u, id[0], id[1])
+	}))
+	r.Post("/deals/{dealId}/items/{itemId}/unconfirm", h.dealAction(item, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.Unconfirm(r.Context(), u, id[0], id[1])
+	}))
+	r.Post("/deals/{dealId}/messages", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in textBody
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.PostMessage(r.Context(), u, id[0], in.Body)
+	}))
+	r.Post("/deals/{dealId}/issues", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.RaiseIssue(r.Context(), u, id[0], in.Reason)
+	}))
+}

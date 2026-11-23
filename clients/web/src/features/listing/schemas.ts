@@ -1,0 +1,103 @@
+import { z } from 'zod'
+import type { components } from '../../lib/generated/openapi-types'
+import { auctionSummarySchema, billingModelSchema, categorySchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
+
+const cents = z.number().int()
+const time = z.iso.datetime({ offset: true })
+
+export const offerRefSchema = z.object({ id: z.uuid(), amountCents: cents, createdAt: time })
+
+export const productServiceSchema = z.object({
+  layer: z.string(),
+  service: z.string(),
+  transfersAs: z.string(),
+  monthlyCostCents: cents.nullable(),
+  costNote: z.string(),
+})
+export type ProductService = z.infer<typeof productServiceSchema>
+
+export const verificationSchema = z.object({
+  kind: z.enum(['revenue', 'code_scan', 'domain']),
+  status: z.enum(['pending', 'passed', 'failed']),
+  detail: z.string(),
+  verifiedAt: time.nullable(),
+})
+export type Verification = z.infer<typeof verificationSchema>
+
+export const revenueSourceSchema = z.enum(['', 'self_reported', 'stripe', 'paddle', 'lemon_squeezy'])
+export type RevenueSource = z.infer<typeof revenueSourceSchema>
+
+export const auctionDetailSchema = auctionSummarySchema.extend({
+  open: z.boolean(),
+  minNextBidCents: cents,
+  bids: z.array(z.object({ alias: z.string(), amountCents: cents, createdAt: time, isViewer: z.boolean() })),
+  viewerStatus: z.enum(['none', 'leading', 'outbid']),
+})
+export type AuctionDetail = z.infer<typeof auctionDetailSchema>
+
+export const listingDetailSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(['published', 'under_offer', 'ended']),
+  name: z.string(),
+  tagline: z.string(),
+  description: z.string(),
+  saleReason: z.string(),
+  category: categorySchema,
+  billingModel: billingModelSchema,
+  stage: stageSchema,
+  techStack: z.array(z.string()),
+  listingType: listingTypeSchema,
+  askingPriceCents: cents,
+  auction: auctionDetailSchema.nullable(),
+  currency: z.string(),
+  publishedAt: time,
+  ageMonths: z.number().int(),
+  metrics: z.object({
+    mrrCents: cents.nullable(),
+    trailingRevenueCents: cents.nullable(),
+    payingCustomers: z.number().int().nullable(),
+    churnBps: z.number().int().nullable(),
+    nrrBps: z.number().int().nullable(),
+    monthlyCostsCents: cents.nullable(),
+    revenueSource: revenueSourceSchema,
+    revenueSyncedAt: time.nullable(),
+  }),
+  mrrHistory: z.array(z.object({ period: z.iso.date(), mrrCents: cents })),
+  traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
+  verifications: z.array(verificationSchema),
+  inclusions: z.array(z.string()),
+  tech: z.object({
+    commitCount: z.number().int().nullable(),
+    testCoverageBps: z.number().int().nullable(),
+    codeScanPassed: z.boolean(),
+    languages: z.array(z.object({ name: z.string(), shareBps: z.number().int() })),
+    services: z.array(productServiceSchema),
+  }),
+  seller: z.object({
+    id: z.uuid(),
+    displayName: z.string(),
+    headline: z.string(),
+    memberSince: time,
+    productsSold: z.number().int(),
+    identityVerified: z.boolean(),
+    backgroundClear: z.boolean(),
+    avatarUrl: z.string(),
+  }),
+  supportDays: z.number().int().nullable(),
+  nonCompeteMonths: z.number().int().nullable(),
+  inspectionDays: z.number().int(),
+  viewer: z
+    .object({ isSeller: z.boolean(), pendingOffer: offerRefSchema.nullable(), dealId: z.uuid().nullable() })
+    .nullable(),
+})
+export type ListingDetail = z.infer<typeof listingDetailSchema>
+
+export const listingResponseSchema = z.object({ listing: listingDetailSchema })
+export const makeOfferResponseSchema = z.object({ offer: offerRefSchema })
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+type Api = components['schemas']
+export const contractMatches = {
+  listing: true satisfies Same<ListingDetail, Api['ListingDetail']>,
+  service: true satisfies Same<ProductService, Api['ProductService']>,
+}

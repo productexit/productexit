@@ -1,0 +1,580 @@
+-- Development seed: demo marketplace, studio and deal data. Idempotent (fixed
+-- IDs; re-running converges rows to these values). Dates are relative to now.
+-- Run with `make seed`; never run in production.
+--
+-- Users are inserted by cmd/seed before this file runs:
+--   Priya N.  (seller) 00000000-0000-4000-8000-00000000d3e0  — owns ShipLog, Formwell and the Studio demo products
+--   Marcus R. (buyer)  00000000-0000-4000-8000-00000000d3e1  — buyer on the ShipLog deal
+--   Sam K.    (seller) 00000000-0000-4000-8000-00000000d3e2  — owns the other marketplace listings
+--   Jordan T. (buyer)  00000000-0000-4000-8000-00000000d3e3  — a second offer on Formwell
+
+-- ---------------------------------------------------------------- products
+INSERT INTO products (id, owner_id, name, tagline, description, category, billing_model, stage, tech_stack, website_url, started_on, runbook) VALUES
+    ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000d3e0', 'ShipLog',
+     'Embeddable changelog and release-notes widget for SaaS teams.',
+     'ShipLog lets product teams publish release notes once and show them everywhere: an in-app widget, a hosted changelog page and an email digest. Customers install a single script tag. Most signups come from the free plan''s "Powered by ShipLog" link, with no paid acquisition to date.',
+     'developer_tools', 'subscription', 'post_revenue', '{Next.js,Postgres}', 'https://shiplog.app', current_date - interval '14 months',
+     'Deploys run from main via Vercel. Billing is Stripe Billing; support is a shared inbox.'),
+    ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-00000000d3e0', 'Formwell',
+     'HIPAA-ready intake form builder for small clinics.',
+     'Formwell gives small clinics HIPAA-ready intake forms with e-signatures, embedded on their own site.',
+     'healthcare', 'subscription', 'post_revenue', '{Rails,Postgres}', NULL, current_date - interval '22 months', 'Heroku pipeline; see docs/runbook.md.'),
+    ('10000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-00000000d3e2', 'Queuebird',
+     'A clean dashboard for Node background jobs and retries.', '',
+     'developer_tools', 'usage_based', 'pre_revenue', '{TypeScript,Redis}', NULL, current_date - interval '6 months', ''),
+    ('10000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-00000000d3e2', 'InvoiceKite',
+     'VAT-compliant invoicing for freelancers across the EU.', '',
+     'finance', 'subscription', 'post_revenue', '{Django,Stripe}', NULL, current_date - interval '9 months', ''),
+    ('10000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-00000000d3e2', 'PagePulse',
+     'Hosted uptime monitoring and public status pages.', '',
+     'developer_tools', 'usage_based', 'pre_revenue', '{Go,SQLite}', NULL, current_date - interval '4 months', ''),
+    ('10000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-00000000d3e2', 'Tallyroom',
+     'Shared expense tracking and approvals for small teams.', '',
+     'finance', 'seat_based', 'post_revenue', '{Laravel,MySQL}', NULL, current_date - interval '11 months', ''),
+    ('10000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-00000000d3e2', 'Promptdesk',
+     'Shared prompt library and eval runs for support teams.', '',
+     'productivity', 'seat_based', 'post_revenue', '{Swift,Supabase}', NULL, current_date - interval '7 months', ''),
+    -- Studio-only products for Priya (not listed).
+    ('10000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-00000000d3e0', 'Tidepool',
+     'Hosted feature flags for small teams.', '',
+     'developer_tools', 'subscription', 'building', '{Go,Postgres}', NULL, current_date - interval '2 months', ''),
+    ('10000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-00000000d3e0', 'Lintly',
+     'PR review bot for Terraform changes.', '',
+     'developer_tools', 'seat_based', 'pre_revenue', '{TypeScript}', NULL, current_date - interval '3 months',
+     'Runs as a GitHub App on Fly.io.'),
+    ('10000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-00000000d3e0', 'Snapcron',
+     'Cron monitoring with Slack alerts.', '',
+     'developer_tools', 'subscription', 'post_revenue', '{Go,Postgres}', 'https://snapcron.dev', current_date - interval '10 months',
+     'Single Go binary on Fly.io; Postgres on Neon; billing via Stripe.')
+ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, description = EXCLUDED.description,
+    runbook = EXCLUDED.runbook, stage = EXCLUDED.stage, category = EXCLUDED.category;
+
+-- ---------------------------------------------------------------- listings
+INSERT INTO listings (id, product_id, status, asking_price_cents, published_at, sale_reason, support_days, non_compete_months, price_confirmed_at) VALUES
+    ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'under_offer',  6400000, now() - interval '6 days',
+     'I built ShipLog as a side project and it''s outgrown the evenings I can give it. I''d like it to go to someone who will build the integrations customers keep asking for.',
+     30, 12, now() - interval '7 days'),
+    ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', 'published', 15000000, now() - interval '8 days',
+     'I''m going back to full-time clinical work.', 14, 12, now() - interval '9 days'),
+    ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', 'published',  1250000, now() - interval '10 days', '', NULL, NULL, NULL),
+    ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000004', 'published',  2200000, now() - interval '12 days', '', NULL, NULL, NULL),
+    ('20000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000005', 'published',   800000, now() - interval '15 days', '', NULL, NULL, NULL),
+    ('20000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000006', 'published',  3800000, now() - interval '20 days', '', NULL, NULL, NULL),
+    ('20000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000007', 'published',  1500000, now() - interval '25 days', '', NULL, NULL, NULL),
+    -- Snapcron's draft: price set but not confirmed, copy and terms not written (3/6 ready).
+    ('20000000-0000-4000-8000-000000000013', '10000000-0000-4000-8000-000000000013', 'draft',       900000, NULL, '', NULL, NULL, NULL)
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, sale_reason = EXCLUDED.sale_reason,
+    support_days = EXCLUDED.support_days, non_compete_months = EXCLUDED.non_compete_months,
+    price_confirmed_at = EXCLUDED.price_confirmed_at;
+
+INSERT INTO listing_inclusions (listing_id, label, position)
+SELECT '20000000-0000-4000-8000-000000000001', v.label, v.pos
+FROM (VALUES ('Full source code (GitHub repo + history)', 0), ('shiplog.app domain and DNS', 1),
+             ('Stripe account with 186 active subscriptions', 2), ('Vercel and Neon projects', 3),
+             ('Customer list and email audience (2,300 contacts)', 4), ('Brand assets, Figma files and docs', 5),
+             ('Runbook for deploys, billing and support', 6), ('30 days of seller support after close', 7)) AS v (label, pos)
+WHERE NOT EXISTS (SELECT 1 FROM listing_inclusions WHERE listing_id = '20000000-0000-4000-8000-000000000001');
+
+-- ---------------------------------------------------------------- metrics
+-- ShipLog: 12 months of Stripe-verified MRR (oldest first).
+INSERT INTO product_metrics (product_id, period, mrr_cents, revenue_cents, paying_customers, source)
+SELECT '10000000-0000-4000-8000-000000000001',
+       (date_trunc('month', current_date) - make_interval(months => 12 - m.n))::date,
+       m.mrr, m.mrr, m.customers, 'stripe'
+FROM (VALUES (1, 62000, 58), (2, 71000, 66), (3, 79000, 73), (4, 88000, 81),
+             (5, 100000, 90), (6, 110000, 99), (7, 130000, 115), (8, 140000, 124),
+             (9, 160000, 140), (10, 180000, 158), (11, 200000, 174), (12, 214000, 186)) AS m (n, mrr, customers)
+ON CONFLICT DO NOTHING;
+UPDATE product_metrics SET churn_bps = 310, nrr_bps = 10400
+WHERE product_id = '10000000-0000-4000-8000-000000000001' AND period = date_trunc('month', current_date)::date;
+
+INSERT INTO product_metrics (product_id, period, mrr_cents, revenue_cents, paying_customers, source)
+SELECT p.id::uuid, date_trunc('month', current_date)::date, p.mrr, p.mrr, p.customers, p.source
+FROM (VALUES ('10000000-0000-4000-8000-000000000002', 480000, 41, 'stripe'),
+             ('10000000-0000-4000-8000-000000000004',  86000, 97, 'stripe'),
+             ('10000000-0000-4000-8000-000000000006', 132000, 58, 'paddle'),
+             ('10000000-0000-4000-8000-000000000007',  54000, 64, 'self_reported'),
+             ('10000000-0000-4000-8000-000000000013',  31000, 38, 'stripe')) AS p (id, mrr, customers, source)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO traction_signals (product_id, label, value, position) VALUES
+    ('10000000-0000-4000-8000-000000000003', 'Waitlist', 1200, 0),
+    ('10000000-0000-4000-8000-000000000003', 'Stars', 840, 1),
+    ('10000000-0000-4000-8000-000000000005', 'Beta users', 340, 0),
+    ('10000000-0000-4000-8000-000000000005', 'Monitors', 2900, 1),
+    ('10000000-0000-4000-8000-000000000012', 'Waitlist', 420, 0)
+ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------------- verification
+INSERT INTO product_verifications (product_id, kind, status, detail, verified_at) VALUES
+    ('10000000-0000-4000-8000-000000000001', 'revenue',   'passed', 'Read-only Stripe connection', now() - interval '2 hours'),
+    ('10000000-0000-4000-8000-000000000001', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '5 days'),
+    ('10000000-0000-4000-8000-000000000001', 'domain',    'passed', 'DNS TXT record', now() - interval '6 days'),
+    ('10000000-0000-4000-8000-000000000002', 'revenue',   'passed', 'Read-only Stripe connection', now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000003', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '9 days'),
+    ('10000000-0000-4000-8000-000000000004', 'revenue',   'passed', 'Read-only Stripe connection', now() - interval '3 hours'),
+    ('10000000-0000-4000-8000-000000000006', 'revenue',   'passed', 'Read-only Paddle connection', now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000006', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '18 days'),
+    ('10000000-0000-4000-8000-000000000011', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '3 days'),
+    ('10000000-0000-4000-8000-000000000012', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '4 days'),
+    ('10000000-0000-4000-8000-000000000013', 'code_scan', 'passed', 'No secrets in history, licenses OK', now() - interval '2 days'),
+    ('10000000-0000-4000-8000-000000000013', 'revenue',   'passed', 'Read-only Stripe connection', now() - interval '4 hours'),
+    ('10000000-0000-4000-8000-000000000013', 'domain',    'passed', 'DNS TXT record', now() - interval '2 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_sources (product_id, kind, external_ref, commit_count, test_coverage_bps, last_synced_at) VALUES
+    ('10000000-0000-4000-8000-000000000001', 'github', 'shiplog/app', 1940, 7100, now() - interval '2 hours'),
+    ('10000000-0000-4000-8000-000000000001', 'stripe', 'Revenue, subscriptions', NULL, NULL, now() - interval '2 hours'),
+    ('10000000-0000-4000-8000-000000000001', 'domain', 'shiplog.app', NULL, NULL, now() - interval '6 days'),
+    ('10000000-0000-4000-8000-000000000002', 'github', 'formwell/web', 3120, 6400, now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000002', 'stripe', 'Revenue, subscriptions', NULL, NULL, now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000011', 'github', 'tidepool/app', 212, NULL, now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000012', 'github', 'lintly/bot', 388, 5200, now() - interval '1 day'),
+    ('10000000-0000-4000-8000-000000000013', 'github', 'snapcron/app', 418, 6800, now() - interval '3 hours'),
+    ('10000000-0000-4000-8000-000000000013', 'stripe', 'Revenue, subscriptions', NULL, NULL, now() - interval '4 hours'),
+    ('10000000-0000-4000-8000-000000000013', 'domain', 'snapcron.dev', NULL, NULL, now() - interval '2 days')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_languages (product_id, name, share_bps) VALUES
+    ('10000000-0000-4000-8000-000000000001', 'TypeScript', 8200),
+    ('10000000-0000-4000-8000-000000000001', 'CSS', 1100),
+    ('10000000-0000-4000-8000-000000000001', 'SQL', 700),
+    ('10000000-0000-4000-8000-000000000002', 'Ruby', 7400),
+    ('10000000-0000-4000-8000-000000000002', 'HTML', 1800),
+    ('10000000-0000-4000-8000-000000000002', 'JavaScript', 800)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_services (product_id, layer, service, transfers_as, monthly_cost_cents, cost_note, position)
+SELECT v.pid::uuid, v.layer, v.service, v.transfers_as, v.cost, v.note, v.pos
+FROM (VALUES
+    ('10000000-0000-4000-8000-000000000001', 'App', 'Next.js 14 on Vercel', 'Project transfer', 2000::bigint, '', 0),
+    ('10000000-0000-4000-8000-000000000001', 'Database', 'Neon Postgres', 'Org ownership change', 1900, '', 1),
+    ('10000000-0000-4000-8000-000000000001', 'Email', 'Resend', 'New API key, domain re-verify', 2000, '', 2),
+    ('10000000-0000-4000-8000-000000000001', 'Payments', 'Stripe Billing', 'Account ownership transfer', NULL, '% of volume', 3),
+    ('10000000-0000-4000-8000-000000000001', 'Errors', 'Sentry', 'Org transfer', 0, '', 4),
+    ('10000000-0000-4000-8000-000000000002', 'App', 'Rails on Heroku', 'App transfer', 5000, '', 0),
+    ('10000000-0000-4000-8000-000000000002', 'Payments', 'Stripe Billing', 'Account ownership transfer', NULL, '% of volume', 1),
+    ('10000000-0000-4000-8000-000000000013', 'App', 'Fly.io', 'Org transfer', 1500, '', 0),
+    ('10000000-0000-4000-8000-000000000013', 'Database', 'Neon Postgres', 'Org ownership change', 1900, '', 1),
+    ('10000000-0000-4000-8000-000000000013', 'Payments', 'Stripe Billing', 'Account ownership transfer', NULL, '% of volume', 2),
+    ('10000000-0000-4000-8000-000000000013', 'Alerts', 'Slack app', 'App ownership transfer', 0, '', 3),
+    ('10000000-0000-4000-8000-000000000013', 'Email', 'Postmark', 'New server token', 1500, '', 4),
+    ('10000000-0000-4000-8000-000000000013', 'Errors', 'Sentry', 'Org transfer', 0, '', 5),
+    ('10000000-0000-4000-8000-000000000013', 'DNS', 'Cloudflare', 'Zone transfer', 0, '', 6)
+) AS v (pid, layer, service, transfers_as, cost, note, pos)
+WHERE NOT EXISTS (SELECT 1 FROM product_services s WHERE s.product_id = v.pid::uuid);
+
+-- ---------------------------------------------------------------- offers
+INSERT INTO offers (id, listing_id, buyer_id, amount_cents, currency, message, status, created_at, decided_at) VALUES
+    ('40000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000d3e1',
+     6000000, 'USD', 'Love the product. Happy to move quickly.', 'accepted', now() - interval '12 days', now() - interval '11 days'),
+    ('40000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-00000000d3e1',
+     14000000, 'USD', 'Interested in Formwell for our clinic network.', 'pending', now() - interval '2 days', NULL),
+    ('40000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-00000000d3e3',
+     13500000, 'USD', '', 'pending', now() - interval '1 day', NULL)
+ON CONFLICT (id) DO NOTHING;
+
+-- ---------------------------------------------------------------- ShipLog deal (handover in progress)
+INSERT INTO deals (id, listing_id, offer_id, buyer_id, seller_id, amount_cents, asking_price_cents, currency, fee_bps,
+                   inspection_days, support_days, non_compete_months, status, agreements_signed_at, funded_at, created_at)
+VALUES ('30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001',
+        '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e0', 6000000, 6400000, 'USD', 500,
+        7, 30, 12, 'handover_in_progress', now() - interval '9 days', now() - interval '8 days', now() - interval '11 days')
+ON CONFLICT (id) DO UPDATE SET non_compete_months = EXCLUDED.non_compete_months;
+
+INSERT INTO deal_agreements (deal_id, kind, body, buyer_signed_at, seller_signed_at, buyer_signed_name, seller_signed_name)
+SELECT '30000000-0000-4000-8000-000000000001', k, '', now() - interval '9 days', now() - interval '9 days', '', ''
+FROM unnest(ARRAY['asset_purchase', 'ip_assignment', 'transition_services']) AS k
+ON CONFLICT DO NOTHING;
+
+INSERT INTO deal_agreements (deal_id, kind, body, buyer_signed_at, seller_signed_at, buyer_signed_name, seller_signed_name)
+VALUES ('30000000-0000-4000-8000-000000000001', 'non_compete_support',
+$contract$Non-compete and post-sale support
+
+This contract is part of the sale of ShipLog on Sellbility. The handover terms below were set by the seller and are frozen when the offer is accepted. It is binding once the buyer and the seller have each signed by typing their name.
+
+Non-compete
+For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog, and will not help someone else do so.
+
+Post-sale support
+For 30 days after the buyer confirms the handover, the seller will answer the buyer's reasonable questions about operating ShipLog. Support is given in the deal room. It does not include new features or an uptime commitment.
+
+The buyer accepts these terms as a condition of the purchase. Escrow is not funded until both parties have signed this contract and the other sale agreements.$contract$,
+        now() - interval '9 days', now() - interval '9 days', 'Marcus R.', 'Priya N.')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO handover_items (id, deal_id, kind, code, title, detail, position, seller_sent_at, buyer_confirmed_at) VALUES
+    ('50000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'github_repo', 'GH', 'GitHub repository',
+     'shiplog/app transferred to your org, full history', 0, now() - interval '6 days', now() - interval '5 days'),
+    ('50000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001', 'hosting', 'VC', 'Vercel project',
+     'Project and env vars moved to your team', 1, now() - interval '2 days', now() - interval '1 day'),
+    ('50000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000001', 'docs', 'FG', 'Brand assets & docs',
+     'Figma files, logo pack, runbook', 2, now() - interval '4 days', now() - interval '3 days'),
+    ('50000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000001', 'database', 'PG', 'Neon Postgres',
+     'Org ownership changed to you', 3, now() - interval '20 hours', NULL),
+    ('50000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000001', 'credentials', 'KEY', 'Credentials & secrets',
+     'Shared vault; rotate keys after confirming', 4, now() - interval '18 hours', NULL),
+    ('50000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000001', 'email_list', 'CSV', 'Customer list & email audience',
+     '2,300 contacts, export plus Resend audience', 5, now() - interval '16 hours', NULL),
+    ('50000000-0000-4000-8000-000000000007', '30000000-0000-4000-8000-000000000001', 'domain', 'DNS', 'Domain: shiplog.app',
+     'Registrar transfer, auth code pending', 6, NULL, NULL),
+    ('50000000-0000-4000-8000-000000000008', '30000000-0000-4000-8000-000000000001', 'payment_processor', 'S', 'Stripe account',
+     'Ownership transfer keeps all 186 subscriptions', 7, NULL, NULL)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO deal_events (deal_id, actor_id, kind, data, created_at)
+SELECT '30000000-0000-4000-8000-000000000001', e.actor::uuid, e.kind, e.data::jsonb, now() - e.ago::interval
+FROM (VALUES
+    ('00000000-0000-4000-8000-00000000d3e0', 'deal_opened', '{"amountCents": 6000000}', '11 days'),
+    (NULL, 'agreements_complete', '{}', '9 days'),
+    (NULL, 'funded', '{"amountCents": 6000000}', '8 days'),
+    ('00000000-0000-4000-8000-00000000d3e1', 'item_confirmed', '{"title": "GitHub repository"}', '5 days'),
+    ('00000000-0000-4000-8000-00000000d3e1', 'item_confirmed', '{"title": "Brand assets & docs"}', '3 days'),
+    ('00000000-0000-4000-8000-00000000d3e1', 'item_confirmed', '{"title": "Vercel project"}', '1 day')
+) AS e (actor, kind, data, ago)
+WHERE NOT EXISTS (SELECT 1 FROM deal_events WHERE deal_id = '30000000-0000-4000-8000-000000000001');
+
+INSERT INTO messages (deal_id, sender_id, body, created_at)
+SELECT '30000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000d3e0',
+       'Started the domain transfer. The registrar says up to 5 days; I will post the auth code here once it arrives.',
+       now() - interval '3 hours'
+WHERE NOT EXISTS (SELECT 1 FROM messages WHERE deal_id = '30000000-0000-4000-8000-000000000001');
+
+-- ================================================================ catalogue
+-- Fourteen more marketplace listings. All fictional: names, numbers and copy
+-- are invented (modelled on typical small-SaaS deals, roughly 2-3x ARR), and any
+-- resemblance to a real product is coincidental. One row per product in a
+-- temp table, fanned out into every table the marketplace and listing page read.
+CREATE TEMP TABLE seed_catalog (
+    n             INT PRIMARY KEY,   -- id suffix: products 1000..-000000000<n>, listings 2000..-000000000<n>
+    owner         UUID NOT NULL,
+    name          TEXT NOT NULL,
+    tagline       TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    sale_reason   TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    billing       TEXT NOT NULL,
+    stage         TEXT NOT NULL,
+    stack         TEXT[] NOT NULL,
+    website       TEXT,
+    age_months    INT NOT NULL,
+    price_cents   BIGINT NOT NULL,
+    days_listed   INT NOT NULL,
+    mrr_cents     BIGINT,            -- latest month; NULL for pre-revenue
+    customers     INT,
+    growth_bps    INT,               -- average month-over-month growth for the history
+    churn_bps     INT,
+    nrr_bps       INT,
+    rev_source    TEXT,              -- stripe | paddle | self_reported
+    verified      TEXT[] NOT NULL,   -- passed checks: revenue, code_scan, domain
+    repo          TEXT,
+    commits       INT,
+    coverage_bps  INT,
+    domain        TEXT,
+    support_days  INT,
+    non_compete   INT,
+    traction      JSONB NOT NULL,    -- [{"label","value"}] for pre-revenue
+    languages     JSONB NOT NULL,    -- {"Go": 7800, ...} in basis points
+    services      JSONB NOT NULL,    -- [{"layer","service","transfers_as","cost","note"}]
+    inclusions    TEXT[] NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO seed_catalog VALUES
+(101, '00000000-0000-4000-8000-00000000d3e4', 'Rostrly', 'Staff scheduling and shift swaps for independent restaurants.',
+ 'Rostrly replaces the spreadsheet-and-group-chat rota at independent restaurants. Managers build the week in minutes, staff swap shifts from their phones, and labour cost is tracked against forecast sales. Almost all customers came from a POS marketplace listing and word of mouth.',
+ 'I''ve run it alongside a day job for two and a half years. It deserves an owner who can add payroll integrations.',
+ 'hospitality', 'seat_based', 'post_revenue', '{Rails,Postgres,Hotwire}', 'https://rostrly.app', 31, 21000000, 2,
+ 685000, 212, 260, 280, 10600, 'stripe', '{revenue,code_scan,domain}', 'rostrly/app', 4210, 6800, 'rostrly.app', 30, 24,
+ '[]', '{"Ruby": 7100, "HTML": 1600, "JavaScript": 900, "CSS": 400}',
+ '[{"layer":"App","service":"Rails on Render","transfers_as":"Team transfer","cost":8500,"note":""},
+   {"layer":"Database","service":"Render Postgres","transfers_as":"Team transfer","cost":2000,"note":""},
+   {"layer":"Email","service":"Postmark","transfers_as":"New server token","cost":1500,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"},
+   {"layer":"SMS","service":"Twilio","transfers_as":"Subaccount transfer","cost":4200,"note":""}]',
+ '{"Full source code (GitHub repo + history)","rostrly.app domain and DNS","Stripe account with 212 active subscriptions","Render team and Postgres database","POS marketplace listing","30 days of seller support after close"}'),
+
+(102, '00000000-0000-4000-8000-00000000d3e4', 'Tallymatch', 'Automated bank reconciliation for bookkeepers on Xero and QuickBooks.',
+ 'Tallymatch pulls bank feeds and ledger entries, then matches them with rules plus a learned model so bookkeepers only review the exceptions. Customers are small bookkeeping firms paying per connected client file. Net revenue retention is above 110% because firms add clients over time.',
+ 'My co-founder and I are moving on to a larger accounting product and want Tallymatch in good hands.',
+ 'finance', 'subscription', 'post_revenue', '{Django,Postgres,Celery}', 'https://tallymatch.io', 38, 39500000, 4,
+ 1140000, 96, 210, 190, 11200, 'stripe', '{revenue,code_scan,domain}', 'tallymatch/core', 6840, 7400, 'tallymatch.io', 60, 24,
+ '[]', '{"Python": 7800, "TypeScript": 1400, "HTML": 800}',
+ '[{"layer":"App","service":"Django on AWS ECS","transfers_as":"AWS account transfer","cost":21000,"note":""},
+   {"layer":"Database","service":"Amazon RDS Postgres","transfers_as":"AWS account transfer","cost":9800,"note":""},
+   {"layer":"Queue","service":"Redis on ElastiCache","transfers_as":"AWS account transfer","cost":3100,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"},
+   {"layer":"Integrations","service":"Xero and QuickBooks apps","transfers_as":"Developer app ownership change","cost":0,"note":""}]',
+ '{"Full source code (GitHub repo + history)","Xero and QuickBooks marketplace apps","Stripe account with 96 firms","AWS account (ECS, RDS, ElastiCache)","Matching model weights and training data","60 days of seller support after close"}'),
+
+(103, '00000000-0000-4000-8000-00000000d3e2', 'Bioframe', 'Link-in-bio pages and lightweight portfolio sites for creators.',
+ 'Bioframe gives creators a fast link-in-bio page that grows into a small portfolio site, with a custom domain on the paid plan. It has a large free tier, and around 4% of active users convert. Traffic is mostly organic from "made with Bioframe" footers.',
+ 'It''s profitable but I''ve lost interest in the creator space. Happy to help with the transition.',
+ 'media', 'subscription', 'post_revenue', '{Next.js,Supabase}', 'https://bioframe.page', 20, 7800000, 5,
+ 312000, 1480, 330, 650, 9300, 'paddle', '{revenue}', 'bioframe/web', 1520, 4100, 'bioframe.page', 14, 12,
+ '[]', '{"TypeScript": 8600, "CSS": 1000, "SQL": 400}',
+ '[{"layer":"App","service":"Next.js on Vercel","transfers_as":"Project transfer","cost":2000,"note":""},
+   {"layer":"Database","service":"Supabase","transfers_as":"Org ownership change","cost":2500,"note":""},
+   {"layer":"Payments","service":"Paddle","transfers_as":"Vendor account transfer","cost":null,"note":"% of volume"},
+   {"layer":"Domains","service":"Cloudflare for SaaS","transfers_as":"Zone transfer","cost":1000,"note":""}]',
+ '{"Full source code (GitHub repo + history)","bioframe.page domain","Paddle account with 1,480 subscribers","Vercel and Supabase projects","Template library and brand assets"}'),
+
+(104, '00000000-0000-4000-8000-00000000d3e5', 'Briefwell', 'Case, deadline and court-date tracking for solo law firms.',
+ 'Briefwell keeps a solo attorney''s matters, statutory deadlines and court dates in one calendar, with reminders sent to clients by email and SMS. Customers are sticky: average tenure is over two years and monthly churn sits near 1%.',
+ 'I built it for my partner''s practice. We''re relocating and I want to focus on one product.',
+ 'legal', 'subscription', 'post_revenue', '{Laravel,MySQL,Vue}', 'https://briefwell.com', 44, 13200000, 7,
+ 440000, 63, 120, 120, 10100, 'stripe', '{revenue,code_scan}', 'briefwell/app', 3970, 5200, 'briefwell.com', 30, 36,
+ '[]', '{"PHP": 6400, "Vue": 2300, "Blade": 900, "CSS": 400}',
+ '[{"layer":"App","service":"Laravel Forge on DigitalOcean","transfers_as":"Server and Forge account transfer","cost":4800,"note":""},
+   {"layer":"Database","service":"DigitalOcean Managed MySQL","transfers_as":"Team transfer","cost":3000,"note":""},
+   {"layer":"SMS","service":"Twilio","transfers_as":"Subaccount transfer","cost":1800,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"}]',
+ '{"Full source code (GitHub repo + history)","briefwell.com domain and DNS","Stripe account with 63 firms","Court-rules deadline dataset","30 days of seller support after close"}'),
+
+(105, '00000000-0000-4000-8000-00000000d3e2', 'Pricepeek', 'Competitor price tracking and alerts for Shopify stores.',
+ 'Pricepeek watches competitor product pages and alerts Shopify merchants when prices or stock change, with optional automatic repricing rules. Plans are priced by the number of tracked SKUs. It is installed from the Shopify App Store.',
+ 'I''m going full-time on a different app and can''t give Pricepeek the attention it needs.',
+ 'ecommerce', 'usage_based', 'post_revenue', '{TypeScript,Postgres,Redis}', 'https://pricepeek.app', 15, 5400000, 9,
+ 226000, 174, 480, 410, 10300, 'stripe', '{revenue}', 'pricepeek/app', 1190, 3800, 'pricepeek.app', 14, 12,
+ '[]', '{"TypeScript": 9100, "SQL": 600, "CSS": 300}',
+ '[{"layer":"App","service":"Node on Fly.io","transfers_as":"Org transfer","cost":3400,"note":""},
+   {"layer":"Database","service":"Neon Postgres","transfers_as":"Org ownership change","cost":1900,"note":""},
+   {"layer":"Crawling","service":"Residential proxy pool","transfers_as":"Account transfer","cost":6500,"note":""},
+   {"layer":"Billing","service":"Shopify Billing API","transfers_as":"Partner app transfer","cost":null,"note":"20% rev share"}]',
+ '{"Full source code (GitHub repo + history)","Shopify App Store listing and reviews","174 active installs","Fly.io org and Neon database","14 days of seller support after close"}'),
+
+(106, '00000000-0000-4000-8000-00000000d3e5', 'Recapcast', 'Transcripts, show notes and clips for podcasters, generated in minutes.',
+ 'Recapcast takes a podcast episode and returns a transcript, chapter markers, show notes and suggested short clips. Customers buy monthly hour bundles and top up when they exceed them. Margins depend on model costs, which have fallen by half this year.',
+ 'An offer to join an AI lab came up and I can''t run this at the same time.',
+ 'media', 'usage_based', 'post_revenue', '{Python,FastAPI,Postgres}', 'https://recapcast.fm', 13, 24000000, 1,
+ 890000, 640, 900, 540, 11800, 'stripe', '{revenue,code_scan,domain}', 'recapcast/api', 2240, 6100, 'recapcast.fm', 30, 12,
+ '[]', '{"Python": 6900, "TypeScript": 2600, "CSS": 500}',
+ '[{"layer":"API","service":"FastAPI on Modal","transfers_as":"Workspace transfer","cost":38000,"note":""},
+   {"layer":"Web","service":"Next.js on Vercel","transfers_as":"Project transfer","cost":2000,"note":""},
+   {"layer":"Database","service":"Neon Postgres","transfers_as":"Org ownership change","cost":1900,"note":""},
+   {"layer":"Storage","service":"Cloudflare R2","transfers_as":"Bucket migration","cost":2600,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"}]',
+ '{"Full source code (GitHub repo + history)","recapcast.fm domain and DNS","Stripe account with 640 customers","Prompt library and evaluation set","Modal, Vercel and Neon accounts","30 days of seller support after close"}'),
+
+(107, '00000000-0000-4000-8000-00000000d3e2', 'Firstweek', 'Onboarding checklists and welcome flows for new hires at small companies.',
+ 'Firstweek turns a company''s onboarding doc into a checklist that assigns tasks to IT, the manager and the new hire, with reminders in Slack. Revenue is self-reported for now; the Stripe connection is being set up.',
+ 'It never became my main focus. The code is clean and it''s ready for someone who will sell it to HR teams.',
+ 'human_resources', 'seat_based', 'post_revenue', '{Go,Postgres,React}', 'https://firstweek.so', 18, 4100000, 11,
+ 158000, 47, 300, 320, 9900, 'self_reported', '{}', NULL, NULL, NULL, 'firstweek.so', 14, 12,
+ '[]', '{"Go": 5800, "TypeScript": 3600, "CSS": 600}',
+ '[{"layer":"App","service":"Go on Railway","transfers_as":"Project transfer","cost":2000,"note":""},
+   {"layer":"Database","service":"Railway Postgres","transfers_as":"Project transfer","cost":1000,"note":""},
+   {"layer":"Chat","service":"Slack app","transfers_as":"App ownership transfer","cost":0,"note":""}]',
+ '{"Full source code","firstweek.so domain","Slack app listing","47 customer accounts"}'),
+
+(108, '00000000-0000-4000-8000-00000000d3e4', 'Quotefox', 'Proposals, quotes and e-signatures for creative agencies.',
+ 'Quotefox lets agencies send branded proposals with optional line items, collect an e-signature and take a deposit in one flow. Most customers are design and video studios with two to ten people.',
+ 'I''m selling to fund a hardware project. Quotefox is stable and needs very little maintenance.',
+ 'professional_services', 'subscription', 'post_revenue', '{Elixir,Phoenix,Postgres}', 'https://quotefox.co', 27, 15000000, 13,
+ 530000, 118, 190, 240, 10500, 'stripe', '{revenue,domain}', 'quotefox/app', 3310, 7900, 'quotefox.co', 30, 24,
+ '[]', '{"Elixir": 7300, "HEEx": 1500, "JavaScript": 800, "CSS": 400}',
+ '[{"layer":"App","service":"Phoenix on Fly.io","transfers_as":"Org transfer","cost":4200,"note":""},
+   {"layer":"Database","service":"Fly Postgres","transfers_as":"Org transfer","cost":2900,"note":""},
+   {"layer":"Signatures","service":"In-house e-signature + audit trail","transfers_as":"Included in code","cost":0,"note":""},
+   {"layer":"Payments","service":"Stripe Connect","transfers_as":"Platform account transfer","cost":null,"note":"% of volume"}]',
+ '{"Full source code (GitHub repo + history)","quotefox.co domain and DNS","Stripe account with 118 agencies","Proposal template library","30 days of seller support after close"}'),
+
+(109, '00000000-0000-4000-8000-00000000d3e5', 'Migraguard', 'Catches unsafe Postgres migrations in CI before they lock production.',
+ 'Migraguard runs in CI, replays each migration against a shadow database and flags lock-heavy or table-rewriting statements with a suggested safe rewrite. The open-source CLI has an active community; the hosted team plan is in private beta.',
+ 'I''d rather keep working on the OSS core and hand the commercial product to someone who enjoys selling to dev teams.',
+ 'developer_tools', 'usage_based', 'pre_revenue', '{Go}', 'https://migraguard.dev', 5, 1800000, 3,
+ NULL, NULL, NULL, NULL, NULL, NULL, '{code_scan}', 'migraguard/migraguard', 870, 8300, 'migraguard.dev', 30, 0,
+ '[{"label": "GitHub stars", "value": 2300}, {"label": "Waitlist", "value": 610}]', '{"Go": 9400, "Shell": 600}',
+ '[{"layer":"CI","service":"GitHub Actions marketplace app","transfers_as":"Org transfer","cost":0,"note":""},
+   {"layer":"Hosted","service":"Fly.io","transfers_as":"Org transfer","cost":1200,"note":""}]',
+ '{"Commercial hosted product source code","migraguard.dev domain","GitHub Actions marketplace listing","Beta waitlist (610 teams)","Brand assets"}'),
+
+(110, '00000000-0000-4000-8000-00000000d3e2', 'Snipcap', 'Automatic captions and highlight cuts for short-form video.',
+ 'Snipcap transcribes a talking-head video, burns in styled captions and suggests the strongest 30-second cuts for Reels and Shorts. It is in open beta with a paid plan launching next month.',
+ 'Built it in a hackathon and it took off. I don''t want to run a consumer subscription business.',
+ 'media', 'subscription', 'pre_revenue', '{Next.js,Python}', 'https://snipcap.video', 4, 2200000, 6,
+ NULL, NULL, NULL, NULL, NULL, NULL, '{code_scan}', 'snipcap/app', 640, 3500, 'snipcap.video', 14, 12,
+ '[{"label": "Beta users", "value": 890}, {"label": "Waitlist", "value": 3400}]', '{"TypeScript": 6200, "Python": 3400, "CSS": 400}',
+ '[{"layer":"Web","service":"Next.js on Vercel","transfers_as":"Project transfer","cost":2000,"note":""},
+   {"layer":"Rendering","service":"GPU workers on RunPod","transfers_as":"Account transfer","cost":9000,"note":""},
+   {"layer":"Storage","service":"Cloudflare R2","transfers_as":"Bucket migration","cost":800,"note":""}]',
+ '{"Full source code (GitHub repo + history)","snipcap.video domain","890 beta user accounts and 3,400 waitlist emails","Caption style presets"}'),
+
+(111, '00000000-0000-4000-8000-00000000d3e4', 'Leasenook', 'Maintenance requests and tenant messaging for small landlords.',
+ 'Leasenook gives landlords with one to fifty units a simple inbox for maintenance requests with photos, contractor assignment and tenant updates by text. It is free during the pilot with three property managers.',
+ 'I''m a landlord, not a software company. I''d like it to go to a builder who can take it to market.',
+ 'real_estate', 'subscription', 'pre_revenue', '{Rails,Postgres}', 'https://leasenook.com', 7, 950000, 14,
+ NULL, NULL, NULL, NULL, NULL, NULL, '{}', 'leasenook/app', 410, NULL, NULL, 14, 0,
+ '[{"label": "Beta users", "value": 64}, {"label": "Units managed", "value": 410}]', '{"Ruby": 7600, "HTML": 1700, "CSS": 700}',
+ '[{"layer":"App","service":"Rails on Heroku","transfers_as":"App transfer","cost":2500,"note":""},
+   {"layer":"SMS","service":"Twilio","transfers_as":"Subaccount transfer","cost":600,"note":""}]',
+ '{"Full source code (GitHub repo + history)","leasenook.com domain","Pilot customer agreements","Brand assets"}'),
+
+(112, '00000000-0000-4000-8000-00000000d3e5', 'Envwarden', 'Secrets and environment variables synced across dev, CI and production.',
+ 'Envwarden keeps environment variables in one encrypted vault and syncs them to local machines, CI providers and hosting platforms, with audit logs and per-environment access. Teams pay per seat.',
+ 'I want to work on infrastructure full-time at a larger company. Envwarden is profitable and low-touch.',
+ 'security', 'seat_based', 'post_revenue', '{Rust,Postgres,SvelteKit}', 'https://envwarden.dev', 22, 8400000, 16,
+ 294000, 88, 240, 230, 10800, 'stripe', '{revenue,code_scan,domain}', 'envwarden/envwarden', 2580, 8100, 'envwarden.dev', 30, 24,
+ '[]', '{"Rust": 6600, "TypeScript": 2400, "Svelte": 1000}',
+ '[{"layer":"API","service":"Rust on Fly.io","transfers_as":"Org transfer","cost":3600,"note":""},
+   {"layer":"Database","service":"Neon Postgres","transfers_as":"Org ownership change","cost":1900,"note":""},
+   {"layer":"Keys","service":"AWS KMS","transfers_as":"Key re-wrap to buyer account","cost":400,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"}]',
+ '{"Full source code (GitHub repo + history)","envwarden.dev domain and DNS","CLI package names on crates.io and npm","Stripe account with 88 teams","Security audit report (2026)","30 days of seller support after close"}'),
+
+(113, '00000000-0000-4000-8000-00000000d3e4', 'Estitax', 'Quarterly tax estimates and set-aside reminders for US freelancers.',
+ 'Estitax connects to a freelancer''s bank account, categorises income, estimates quarterly federal and state tax and reminds them to set money aside before each deadline. It is in beta ahead of the January estimated-tax deadline.',
+ 'My day job now conflicts with fintech side projects, so I need to sell before launch.',
+ 'finance', 'subscription', 'pre_revenue', '{SvelteKit,Supabase}', 'https://estitax.com', 3, 1200000, 18,
+ NULL, NULL, NULL, NULL, NULL, NULL, '{code_scan}', 'estitax/web', 350, 5600, 'estitax.com', 30, 12,
+ '[{"label": "Waitlist", "value": 1150}, {"label": "Beta users", "value": 210}]', '{"TypeScript": 6800, "Svelte": 2600, "SQL": 600}',
+ '[{"layer":"App","service":"SvelteKit on Vercel","transfers_as":"Project transfer","cost":2000,"note":""},
+   {"layer":"Database","service":"Supabase","transfers_as":"Org ownership change","cost":2500,"note":""},
+   {"layer":"Banking","service":"Plaid","transfers_as":"New production keys after review","cost":0,"note":"per connection"}]',
+ '{"Full source code (GitHub repo + history)","estitax.com domain","Tax-rate tables for all 50 states","Beta users and waitlist emails"}'),
+
+(114, '00000000-0000-4000-8000-00000000d3e5', 'Dunwell', 'Failed-payment recovery emails and in-app prompts for Stripe SaaS.',
+ 'Dunwell plugs into a SaaS company''s Stripe account and runs smart retries, dunning emails and in-app card-update prompts. It typically recovers 30-40% of failed payments, so the product is easy to justify. Customers pay a flat monthly fee by revenue tier.',
+ 'I have two products and I''m keeping the other one. Dunwell runs itself; support is a few emails a week.',
+ 'finance', 'subscription', 'post_revenue', '{Next.js,Postgres}', 'https://dunwell.io', 29, 23000000, 21,
+ 760000, 154, 230, 210, 10900, 'stripe', '{revenue,code_scan,domain}', 'dunwell/app', 3880, 7000, 'dunwell.io', 30, 24,
+ '[]', '{"TypeScript": 8800, "SQL": 800, "CSS": 400}',
+ '[{"layer":"App","service":"Next.js on Vercel","transfers_as":"Project transfer","cost":4000,"note":""},
+   {"layer":"Workers","service":"Inngest","transfers_as":"Workspace transfer","cost":5000,"note":""},
+   {"layer":"Database","service":"Neon Postgres","transfers_as":"Org ownership change","cost":1900,"note":""},
+   {"layer":"Email","service":"Resend","transfers_as":"New API key, domain re-verify","cost":2000,"note":""},
+   {"layer":"Payments","service":"Stripe Billing","transfers_as":"Account ownership transfer","cost":null,"note":"% of volume"}]',
+ '{"Full source code (GitHub repo + history)","dunwell.io domain and DNS","Stripe Apps listing","Stripe account with 154 customers","Email template library","30 days of seller support after close"}');
+
+-- Products and listings.
+INSERT INTO products (id, owner_id, name, tagline, description, category, billing_model, stage, tech_stack, website_url, started_on, runbook)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, c.owner, c.name, c.tagline, c.description,
+       c.category, c.billing, c.stage, c.stack, c.website, current_date - make_interval(months => c.age_months),
+       'Deploys, billing and support steps are documented in docs/runbook.md.'
+FROM seed_catalog c
+ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, description = EXCLUDED.description,
+    category = EXCLUDED.category;
+
+INSERT INTO listings (id, product_id, status, asking_price_cents, published_at, sale_reason, support_days, non_compete_months, price_confirmed_at)
+SELECT ('20000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid,
+       ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid,
+       'published', c.price_cents, now() - make_interval(days => c.days_listed), c.sale_reason,
+       c.support_days, c.non_compete, now() - make_interval(days => c.days_listed + 1)
+FROM seed_catalog c
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO listing_inclusions (listing_id, label, position)
+SELECT ('20000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, i.label, i.pos - 1
+FROM seed_catalog c, unnest(c.inclusions) WITH ORDINALITY AS i (label, pos)
+WHERE NOT EXISTS (SELECT 1 FROM listing_inclusions li
+                  WHERE li.listing_id = ('20000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid);
+
+-- Demo listings that already chose handover terms are signed by their seller.
+UPDATE listings l
+SET handover_signed_at = COALESCE(l.handover_signed_at, COALESCE(l.price_confirmed_at, now())),
+    handover_signed_name = CASE WHEN l.handover_signed_name = '' THEN u.display_name ELSE l.handover_signed_name END
+FROM products p
+JOIN users u ON u.id = p.owner_id
+WHERE l.product_id = p.id
+  AND l.support_days IS NOT NULL
+  AND l.non_compete_months IS NOT NULL
+  AND (l.handover_signed_at IS NULL OR l.handover_signed_name = '');
+
+-- 12 months of history for post-revenue products, growing at growth_bps a month
+-- into the latest month's figures. Churn and NRR are on the latest month only.
+INSERT INTO product_metrics (product_id, period, mrr_cents, revenue_cents, paying_customers, churn_bps, nrr_bps, source)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid,
+       (date_trunc('month', current_date) - make_interval(months => k))::date,
+       round(c.mrr_cents / power(1 + c.growth_bps / 10000.0, k))::bigint,
+       round(c.mrr_cents / power(1 + c.growth_bps / 10000.0, k))::bigint,
+       round(c.customers / power(1 + c.growth_bps / 10000.0, k))::int,
+       CASE WHEN k = 0 THEN c.churn_bps END,
+       CASE WHEN k = 0 THEN c.nrr_bps END,
+       c.rev_source
+FROM seed_catalog c, generate_series(0, 11) AS k
+WHERE c.mrr_cents IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+INSERT INTO traction_signals (product_id, label, value, position)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, t.value ->> 'label', (t.value ->> 'value')::bigint, t.pos - 1
+FROM seed_catalog c, jsonb_array_elements(c.traction) WITH ORDINALITY AS t (value, pos)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_verifications (product_id, kind, status, detail, verified_at)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, v.kind, 'passed',
+       CASE v.kind
+           WHEN 'revenue' THEN 'Read-only ' || CASE c.rev_source WHEN 'paddle' THEN 'Paddle' ELSE 'Stripe' END || ' connection'
+           WHEN 'code_scan' THEN 'No secrets in history, licenses OK'
+           ELSE 'DNS TXT record'
+       END,
+       now() - make_interval(hours => 3 + c.n % 20)
+FROM seed_catalog c, unnest(c.verified) AS v (kind)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_sources (product_id, kind, external_ref, commit_count, test_coverage_bps, last_synced_at)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, s.kind, s.ref, s.commits, s.coverage, now() - interval '3 hours'
+FROM seed_catalog c,
+     LATERAL (VALUES ('github', c.repo, c.commits, c.coverage_bps),
+                     (CASE WHEN c.rev_source IN ('stripe', 'paddle') THEN c.rev_source END, 'Revenue, subscriptions', NULL::int, NULL::int),
+                     ('domain', c.domain, NULL::int, NULL::int)) AS s (kind, ref, commits, coverage)
+WHERE s.kind IS NOT NULL AND s.ref IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_languages (product_id, name, share_bps)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid, l.key, l.value::int
+FROM seed_catalog c, jsonb_each_text(c.languages) AS l
+ON CONFLICT DO NOTHING;
+
+INSERT INTO product_services (product_id, layer, service, transfers_as, monthly_cost_cents, cost_note, position)
+SELECT ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid,
+       s.value ->> 'layer', s.value ->> 'service', s.value ->> 'transfers_as',
+       (s.value ->> 'cost')::bigint, s.value ->> 'note', s.pos - 1
+FROM seed_catalog c, jsonb_array_elements(c.services) WITH ORDINALITY AS s (value, pos)
+WHERE NOT EXISTS (SELECT 1 FROM product_services ps
+                  WHERE ps.product_id = ('10000000-0000-4000-8000-' || lpad(c.n::text, 12, '0'))::uuid);
+
+-- ================================================================ auctions
+-- Turn four catalogue listings into live auctions (asking_price_cents is the
+-- starting bid). Guarded so a re-run never reopens or rewinds an auction.
+UPDATE listings l SET listing_type = 'auction', asking_price_cents = a.start_cents, reserve_price_cents = a.reserve_cents,
+       auction_days = a.days, ends_at = now() + a.ends_in::interval, price_confirmed_at = now() - interval '5 days'
+FROM (VALUES
+    ('20000000-0000-4000-8000-000000000103', 5000000, 7500000, 7, '2 days'),    -- Bioframe: reserve not met
+    ('20000000-0000-4000-8000-000000000105', 3000000, 4500000, 5, '5 hours'),   -- Pricepeek: reserve met, ending soon
+    ('20000000-0000-4000-8000-000000000109', 1000000, 1600000, 7, '3 days'),    -- Migraguard: pre-revenue, bidding
+    ('20000000-0000-4000-8000-000000000110', 800000, 1500000, 10, '6 days')     -- Snipcap: no bids yet
+) AS a (id, start_cents, reserve_cents, days, ends_in)
+WHERE l.id = a.id::uuid AND l.listing_type = 'fixed_price' AND l.status = 'published' AND l.bid_count = 0;
+
+INSERT INTO bids (listing_id, bidder_id, amount_cents, created_at)
+SELECT b.listing::uuid, b.bidder::uuid, b.amount, now() - b.ago::interval
+FROM (VALUES
+    ('20000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-00000000d3e3', 5000000, '4 days'),
+    ('20000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-00000000d3e1', 5200000, '3 days'),
+    ('20000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-00000000d3e3', 5600000, '1 day'),
+    ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-00000000d3e5', 3000000, '4 days'),
+    ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-00000000d3e1', 3500000, '3 days'),
+    ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-00000000d3e4', 4100000, '2 days'),
+    ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-00000000d3e5', 4300000, '20 hours'),
+    ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-00000000d3e4', 4700000, '6 hours'),
+    ('20000000-0000-4000-8000-000000000109', '00000000-0000-4000-8000-00000000d3e1', 1000000, '2 days'),
+    ('20000000-0000-4000-8000-000000000109', '00000000-0000-4000-8000-00000000d3e4', 1150000, '1 day')
+) AS b (listing, bidder, amount, ago)
+WHERE NOT EXISTS (SELECT 1 FROM bids x WHERE x.listing_id = b.listing::uuid);
+
+-- Denormalized bidding state from the bids above.
+UPDATE listings l SET current_bid_cents = top.amount_cents, high_bidder_id = top.bidder_id, bid_count = top.n
+FROM (
+    SELECT DISTINCT ON (listing_id) listing_id, amount_cents, bidder_id, count(*) OVER (PARTITION BY listing_id) AS n
+    FROM bids ORDER BY listing_id, amount_cents DESC
+) AS top
+WHERE l.id = top.listing_id AND l.listing_type = 'auction' AND l.status = 'published'
+  AND l.id::text LIKE '20000000-0000-4000-8000-0000000001%';
+
+-- Priya's public profile carries a clear Checkr result so her listings show the green check.
+UPDATE users SET
+    first_name = 'Priya',
+    last_name = 'N.',
+    about = 'I build and sell small SaaS products. ShipLog and Formwell are the ones currently listed.',
+    expertise = ARRAY['Full-stack engineering', 'SaaS billing', 'Product design'],
+    background_check_status = 'clear'
+WHERE id = '00000000-0000-4000-8000-00000000d3e0';

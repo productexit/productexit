@@ -1,0 +1,157 @@
+package httpserver
+
+import (
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/service"
+)
+
+func (h *handlers) profileService() (*service.ProfileService, error) {
+	if h.deps.Profiles == nil {
+		return nil, apierr.Unavailable("Profiles are not configured.")
+	}
+	return h.deps.Profiles, nil
+}
+
+func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	profiles, err := h.profileService()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		FirstName string   `json:"firstName"`
+		LastName  string   `json:"lastName"`
+		Email     string   `json:"email"`
+		About     string   `json:"about"`
+		Expertise []string `json:"expertise"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	user, err := profiles.Update(r.Context(), userID, req.FirstName, req.LastName, req.Email, req.About, req.Expertise)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]models.User{"user": user})
+	return nil
+}
+
+func (h *handlers) uploadAvatar(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	profiles, err := h.profileService()
+	if err != nil {
+		return err
+	}
+	const maxAvatar = 2 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxAvatar+512)
+	if err := r.ParseMultipartForm(maxAvatar); err != nil {
+		return apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+	}
+	file, _, err := r.FormFile("photo")
+	if err != nil {
+		return apierr.Validation("Choose a photo to upload.")
+	}
+	defer file.Close()
+	data, err := service.ReadAvatar(file)
+	if err != nil {
+		return err
+	}
+	user, err := profiles.SaveAvatar(r.Context(), userID, data)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]models.User{"user": user})
+	return nil
+}
+
+func (h *handlers) startBackgroundCheck(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	profiles, err := h.profileService()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		WorkState string `json:"workState"`
+		WorkCity  string `json:"workCity"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	user, invitationURL, err := profiles.StartBackgroundCheck(r.Context(), userID, req.WorkState, req.WorkCity)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User          models.User `json:"user"`
+		InvitationURL string      `json:"invitationUrl"`
+	}{User: user, InvitationURL: invitationURL})
+	return nil
+}
+
+func (h *handlers) publicProfile(w http.ResponseWriter, r *http.Request) {
+	profiles, err := h.profileService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	id, err := uuidParam(r, "userId")
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	profile, err := profiles.Public(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]models.PublicProfile{"profile": profile})
+}
+
+func (h *handlers) avatar(w http.ResponseWriter, r *http.Request) {
+	profiles, err := h.profileService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	id, err := uuidParam(r, "userId")
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	file, contentType, err := profiles.OpenAvatar(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	defer file.Close()
+	mod := time.Time{}
+	if info, err := file.Stat(); err == nil {
+		mod = info.ModTime()
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", mod, file)
+}
+
+func (h *handlers) checkrWebhook(w http.ResponseWriter, r *http.Request) {
+	profiles, err := h.profileService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		apierr.Write(w, r, apierr.BadRequest("Invalid Checkr event."))
+		return
+	}
+	if err := profiles.HandleCheckrWebhook(r.Context(), body, r.Header.Get("X-Checkr-Signature")); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}

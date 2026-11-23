@@ -1,0 +1,167 @@
+package models
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Offer statuses.
+const (
+	OfferPending   = "pending"
+	OfferAccepted  = "accepted"
+	OfferDeclined  = "declined"
+	OfferWithdrawn = "withdrawn"
+)
+
+// Deal statuses. See docs/TECH_STACK.md for the state machine.
+const (
+	DealAwaitingSignatures = "awaiting_signatures"
+	DealAwaitingFunding    = "awaiting_funding"
+	DealHandover           = "handover_in_progress"
+	DealInspection         = "inspection"
+	DealCompleted          = "completed"
+	DealDisputed           = "disputed"
+	DealCancelled          = "cancelled"
+	DealRefunded           = "refunded"
+)
+
+// Agreement kinds signed for every deal. The handover contract is last.
+const AgreementNonCompeteSupport = "non_compete_support"
+
+var AgreementKinds = []string{"asset_purchase", "ip_assignment", "transition_services", AgreementNonCompeteSupport}
+
+// Deal event kinds (deal_events.kind).
+const (
+	EventDealOpened         = "deal_opened"
+	EventAgreementSigned    = "agreement_signed"
+	EventAgreementsComplete = "agreements_complete"
+	EventFunded             = "funded"
+	EventItemSent           = "item_sent"
+	EventItemUnsent         = "item_unsent"
+	EventItemConfirmed      = "item_confirmed"
+	EventItemUnconfirmed    = "item_unconfirmed"
+	EventInspectionStarted  = "inspection_started"
+	EventIssueRaised        = "issue_raised"
+	EventAuctionWon         = "auction_won"
+)
+
+// Deal sources.
+const (
+	DealFromOffer   = "offer"
+	DealFromAuction = "auction"
+)
+
+// Offer is a buyer's offer on a listing.
+type Offer struct {
+	ID          uuid.UUID  `json:"id"`
+	ListingID   uuid.UUID  `json:"listingId"`
+	ProductName string     `json:"productName"`
+	BuyerName   string     `json:"buyerName"`
+	AmountCents int64      `json:"amountCents"`
+	Currency    string     `json:"currency"`
+	Message     string     `json:"message"`
+	Status      string     `json:"status"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	DecidedAt   *time.Time `json:"decidedAt"`
+	DealID      *uuid.UUID `json:"dealId"`
+}
+
+// Party is a deal participant as the other side sees them.
+type Party struct {
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"displayName"`
+}
+
+// DealSummary is a row in "My deals".
+type DealSummary struct {
+	ID          uuid.UUID `json:"id"`
+	Reference   string    `json:"reference"`
+	ProductName string    `json:"productName"`
+	Role        string    `json:"role"` // buyer | seller
+	Status      string    `json:"status"`
+	AmountCents int64     `json:"amountCents"`
+	Currency    string    `json:"currency"`
+	Counterpart Party     `json:"counterpart"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// HandoverItem is one asset on the transfer checklist.
+type HandoverItem struct {
+	ID          uuid.UUID  `json:"id"`
+	Kind        string     `json:"kind"`
+	Code        string     `json:"code"`
+	Title       string     `json:"title"`
+	Detail      string     `json:"detail"`
+	SentAt      *time.Time `json:"sentAt"`
+	SellerNote  string     `json:"sellerNote"`
+	ConfirmedAt *time.Time `json:"confirmedAt"`
+}
+
+// Agreement is a contract both parties sign. Body is the frozen text of the
+// non-compete and post-sale support contract; the other agreements have none.
+// A signature is the name the party typed.
+type Agreement struct {
+	Kind             string     `json:"kind"`
+	Body             string     `json:"body"`
+	BuyerSignedAt    *time.Time `json:"buyerSignedAt"`
+	SellerSignedAt   *time.Time `json:"sellerSignedAt"`
+	BuyerSignedName  string     `json:"buyerSignedName"`
+	SellerSignedName string     `json:"sellerSignedName"`
+}
+
+// Activity is a message or a system event in the deal room feed.
+type Activity struct {
+	ID        string          `json:"id"`   // "m-<id>" or "e-<id>"
+	Type      string          `json:"type"` // message | event
+	Kind      string          `json:"kind"` // event kind; "message" for messages
+	ActorName *string         `json:"actorName"`
+	Body      string          `json:"body"`
+	Data      json.RawMessage `json:"data"`
+	CreatedAt time.Time       `json:"createdAt"`
+}
+
+// Issue is an open dispute.
+type Issue struct {
+	Reason       string    `json:"reason"`
+	OpenedByName string    `json:"openedByName"`
+	OpenedAt     time.Time `json:"openedAt"`
+}
+
+// Deal is the deal room.
+type Deal struct {
+	ID                  uuid.UUID      `json:"id"`
+	Reference           string         `json:"reference"`
+	Status              string         `json:"status"`
+	Source              string         `json:"source"` // offer | auction
+	ViewerRole          string         `json:"viewerRole"`
+	ListingID           uuid.UUID      `json:"listingId"`
+	ProductName         string         `json:"productName"`
+	Buyer               Party          `json:"buyer"`
+	Seller              Party          `json:"seller"`
+	AmountCents         int64          `json:"amountCents"`
+	AskingPriceCents    int64          `json:"askingPriceCents"`
+	Currency            string         `json:"currency"`
+	FeeBps              int            `json:"feeBps"`
+	FeeCents            int64          `json:"feeCents"`
+	EscrowHeldCents     int64          `json:"escrowHeldCents"`
+	InspectionDays      int            `json:"inspectionDays"`
+	SupportDays         int            `json:"supportDays"`
+	NonCompeteMonths    int            `json:"nonCompeteMonths"`
+	CreatedAt           time.Time      `json:"createdAt"`
+	AgreementsSignedAt  *time.Time     `json:"agreementsSignedAt"`
+	FundedAt            *time.Time     `json:"fundedAt"`
+	InspectionStartedAt *time.Time     `json:"inspectionStartedAt"`
+	InspectionEndsAt    *time.Time     `json:"inspectionEndsAt"`
+	CompletedAt         *time.Time     `json:"completedAt"`
+	Items               []HandoverItem `json:"items"`
+	Agreements          []Agreement    `json:"agreements"`
+	Activity            []Activity     `json:"activity"`
+	OpenIssue           *Issue         `json:"openIssue"`
+
+	// Internal: used by the service, not serialized.
+	BuyerID             uuid.UUID `json:"-"`
+	SellerID            uuid.UUID `json:"-"`
+	StatusBeforeDispute *string   `json:"-"`
+}

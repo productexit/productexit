@@ -1,0 +1,31 @@
+# Dev overlay: Go live reload (air) + Vite HMR on :5173.
+services:
+  server:
+    build:
+      target: dev
+    environment:
+      # Load demo marketplace/studio/deal data at startup (re-applied only when
+      # server/seeds/dev.sql changes). Dev only: refused when APP_ENV=production.
+      SEED_DEMO_DATA: "true"
+      # Demo logins (priya@ / marcus@sellbility.invalid). Local dev only.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-sellbility-demo}
+      # Promote this account when the database has no admin yet. Priya is a demo login.
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-priya@sellbility.invalid}
+      AVATAR_DIR: /src/data/avatars
+    volumes:
+      - ./server:/src
+      - go-mod-cache:/go/pkg/mod
+
+  web:
+    build:
+      target: dev
+    environment:
+      VITE_PROXY_TARGET: http://server:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./clients/web:/app
+      - /app/node_modules
+
+volumes:
+  go-mod-cache:

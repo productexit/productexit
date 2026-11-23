@@ -1,0 +1,59 @@
+# Base stack: postgres + API + web. Use with an overlay:
+#   dev:  docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#   prod: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
+name: sellbility
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sellbility
+      POSTGRES_PASSWORD: sellbility
+      POSTGRES_DB: sellbility
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sellbility -d sellbility"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  server:
+    build:
+      context: ./server
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PORT: "8080"
+      DATABASE_URL: postgres://sellbility:sellbility@postgres:5432/sellbility?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:5173}
+      RUN_MIGRATIONS: "true"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CHECKR_API_KEY: ${CHECKR_API_KEY:-}
+      CHECKR_API_BASE: ${CHECKR_API_BASE:-}
+      CHECKR_PACKAGE: ${CHECKR_PACKAGE:-}
+      CHECKR_NODE: ${CHECKR_NODE:-}
+      CHECKR_WEBHOOK_SECRET: ${CHECKR_WEBHOOK_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_API_BASE: ${STRIPE_API_BASE:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # Grant this existing account the admin role when the API starts.
+      # The person must already have signed up. Empty skips it.
+      #   ADMIN_EMAIL=you@example.com docker compose up
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./clients/web
+    depends_on:
+      - server
+
+volumes:
+  pgdata:

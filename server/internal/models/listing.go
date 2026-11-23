@@ -1,0 +1,140 @@
+package models
+
+import (
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Industry categories buyers filter by. "Other" is last on purpose.
+const (
+	CategoryAgriculture          = "agriculture"
+	CategoryConstruction         = "construction"
+	CategoryDeveloperTools       = "developer_tools"
+	CategoryEcommerce            = "ecommerce"
+	CategoryEducation            = "education"
+	CategoryEnergy               = "energy"
+	CategoryFinance              = "finance"
+	CategoryFoodAndBeverage      = "food_and_beverage"
+	CategoryGovernment           = "government"
+	CategoryHealthcare           = "healthcare"
+	CategoryHospitality          = "hospitality"
+	CategoryHumanResources       = "human_resources"
+	CategoryInsurance            = "insurance"
+	CategoryLegal                = "legal"
+	CategoryLogistics            = "logistics"
+	CategoryManufacturing        = "manufacturing"
+	CategoryMarketing            = "marketing"
+	CategoryMedia                = "media"
+	CategoryNonprofit            = "nonprofit"
+	CategoryProductivity         = "productivity"
+	CategoryProfessionalServices = "professional_services"
+	CategoryRealEstate           = "real_estate"
+	CategoryRetail               = "retail"
+	CategorySecurity             = "security"
+	CategoryOther                = "other"
+)
+
+// Categories lists every valid product category, in the order shown to buyers.
+var Categories = []string{
+	CategoryAgriculture, CategoryConstruction, CategoryDeveloperTools, CategoryEcommerce,
+	CategoryEducation, CategoryEnergy, CategoryFinance, CategoryFoodAndBeverage,
+	CategoryGovernment, CategoryHealthcare, CategoryHospitality, CategoryHumanResources,
+	CategoryInsurance, CategoryLegal, CategoryLogistics, CategoryManufacturing,
+	CategoryMarketing, CategoryMedia, CategoryNonprofit, CategoryProductivity,
+	CategoryProfessionalServices, CategoryRealEstate, CategoryRetail, CategorySecurity,
+	CategoryOther,
+}
+
+// Billing models.
+const (
+	BillingSubscription = "subscription"
+	BillingUsageBased   = "usage_based"
+	BillingSeatBased    = "seat_based"
+)
+
+// BillingModels lists every valid billing model.
+var BillingModels = []string{BillingSubscription, BillingUsageBased, BillingSeatBased}
+
+// Product stages.
+const (
+	StagePreRevenue  = "pre_revenue"
+	StagePostRevenue = "post_revenue"
+)
+
+// Stages lists every valid product stage.
+var Stages = []string{StagePreRevenue, StagePostRevenue}
+
+// Listing statuses.
+const (
+	ListingDraft      = "draft"
+	ListingPublished  = "published"
+	ListingUnderOffer = "under_offer"
+	ListingEnded      = "ended" // auction closed without a sale
+	ListingSold       = "sold"
+	ListingWithdrawn  = "withdrawn"
+)
+
+// Listing formats.
+const (
+	ListingTypeFixed   = "fixed_price"
+	ListingTypeAuction = "auction"
+)
+
+// ListingTypes lists every listing format.
+var ListingTypes = []string{ListingTypeFixed, ListingTypeAuction}
+
+// AuctionSummary is the public bidding state of an auction listing. The
+// reserve amount is never exposed to buyers, only whether it has been met.
+type AuctionSummary struct {
+	StartingBidCents int64      `json:"startingBidCents"`
+	CurrentBidCents  *int64     `json:"currentBidCents"`
+	BidCount         int        `json:"bidCount"`
+	EndsAt           *time.Time `json:"endsAt"`
+	ReserveMet       bool       `json:"reserveMet"`
+}
+
+// Verification kinds.
+const (
+	VerificationRevenue  = "revenue"
+	VerificationCodeScan = "code_scan"
+	VerificationDomain   = "domain"
+)
+
+// Valid reports whether v is one of allowed.
+func Valid(v string, allowed []string) bool { return slices.Contains(allowed, v) }
+
+// TractionSignal is a pre-revenue traction number such as waitlist size.
+type TractionSignal struct {
+	Label string `json:"label"`
+	Value int64  `json:"value"`
+}
+
+// ListingSummary is the public marketplace card for a published listing.
+type ListingSummary struct {
+	ID               uuid.UUID        `json:"id"`
+	Name             string           `json:"name"`
+	Tagline          string           `json:"tagline"`
+	Category         string           `json:"category"`
+	BillingModel     string           `json:"billingModel"`
+	Stage            string           `json:"stage"`
+	TechStack        []string         `json:"techStack"`
+	ListingType      string           `json:"listingType"`
+	AskingPriceCents int64            `json:"askingPriceCents"`
+	Auction          *AuctionSummary  `json:"auction"`
+	Currency         string           `json:"currency"`
+	PublishedAt      time.Time        `json:"publishedAt"`
+	AgeMonths        int              `json:"ageMonths"`
+	MRRCents         *int64           `json:"mrrCents"`
+	PayingCustomers  *int             `json:"payingCustomers"`
+	Traction         []TractionSignal `json:"traction"`
+	RevenueVerified  bool             `json:"revenueVerified"`
+	CodeScanPassed   bool             `json:"codeScanPassed"`
+}
+
+// TechStackCount is a marketplace facet: how many published listings use a technology.
+type TechStackCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}

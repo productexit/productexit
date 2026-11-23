@@ -59,7 +59,7 @@ type ProfileService struct {
 func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOptions) *ProfileService {
 	dir := opts.AvatarDir
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "sellbility-avatars")
+		dir = defaultImageDir()
 	}
 	pkg := opts.Package
 	if pkg == "" {
@@ -103,21 +103,33 @@ func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, la
 
 // SaveAvatar stores a JPEG, PNG, or WebP and points the profile at it.
 func (s *ProfileService) SaveAvatar(ctx context.Context, userID uuid.UUID, data []byte) (models.User, error) {
+	name, err := storeImage(s.avatarDir, userID.String(), data)
+	if err != nil {
+		return models.User{}, err
+	}
+	return repos.SetAvatarFile(ctx, s.pool, userID, name)
+}
+
+// defaultImageDir is where uploads go when no directory is configured.
+func defaultImageDir() string { return filepath.Join(os.TempDir(), "sellbility-avatars") }
+
+// storeImage validates a JPEG, PNG, or WebP upload and writes it to
+// dir/<base>.<ext>, replacing any earlier file for base. It returns the file name.
+func storeImage(dir, base string, data []byte) (string, error) {
 	if len(data) == 0 || len(data) > maxAvatarBytes {
-		return models.User{}, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}
 	ext, ok := sniffImage(data)
 	if !ok {
-		return models.User{}, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}
-	if err := os.MkdirAll(s.avatarDir, 0o755); err != nil {
-		return models.User{}, err
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
 	}
-	name := userID.String() + ext
-	path := filepath.Join(s.avatarDir, name)
-	tmp, err := os.CreateTemp(s.avatarDir, "avatar-*")
+	name := base + ext
+	tmp, err := os.CreateTemp(dir, "upload-*")
 	if err != nil {
-		return models.User{}, err
+		return "", err
 	}
 	tmpName := tmp.Name()
 	_, writeErr := tmp.Write(data)
@@ -125,46 +137,52 @@ func (s *ProfileService) SaveAvatar(ctx context.Context, userID uuid.UUID, data 
 	if writeErr != nil || closeErr != nil {
 		_ = os.Remove(tmpName)
 		if writeErr != nil {
-			return models.User{}, writeErr
+			return "", writeErr
 		}
-		return models.User{}, closeErr
+		return "", closeErr
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := os.Rename(tmpName, filepath.Join(dir, name)); err != nil {
 		_ = os.Remove(tmpName)
-		return models.User{}, err
+		return "", err
 	}
+	removeImages(dir, base, ext)
+	return name, nil
+}
+
+// removeImages deletes dir/<base>.<ext> for every supported extension except keep.
+func removeImages(dir, base, keep string) {
 	for _, other := range []string{".jpg", ".png", ".webp"} {
-		if other != ext {
-			_ = os.Remove(filepath.Join(s.avatarDir, userID.String()+other))
+		if other != keep {
+			_ = os.Remove(filepath.Join(dir, base+other))
 		}
 	}
-	user, err := repos.SetAvatarFile(ctx, s.pool, userID, name)
-	if err != nil {
-		return models.User{}, err
+}
+
+// openImage opens a stored upload by its recorded file name.
+func openImage(dir, file, notFound string) (*os.File, string, error) {
+	if file == "" || strings.Contains(file, "/") || strings.Contains(file, "..") {
+		return nil, "", apierr.NotFound(notFound)
 	}
-	return user, nil
+	f, err := os.Open(filepath.Join(dir, file))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", apierr.NotFound(notFound)
+		}
+		return nil, "", err
+	}
+	return f, contentType(file), nil
 }
 
 // OpenAvatar opens the user's photo. The caller closes the file.
 func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) (*os.File, string, error) {
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
-	if errors.Is(err, repos.ErrNotFound) || user.AvatarFile == "" {
+	if errors.Is(err, repos.ErrNotFound) {
 		return nil, "", apierr.NotFound("Profile photo not found.")
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	if strings.Contains(user.AvatarFile, "/") || strings.Contains(user.AvatarFile, "..") {
-		return nil, "", apierr.NotFound("Profile photo not found.")
-	}
-	f, err := os.Open(filepath.Join(s.avatarDir, user.AvatarFile))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", apierr.NotFound("Profile photo not found.")
-		}
-		return nil, "", err
-	}
-	return f, contentType(user.AvatarFile), nil
+	return openImage(s.avatarDir, user.AvatarFile, "Profile photo not found.")
 }
 
 // StartBackgroundCheck opens a Checkr invitation. A clear result, delivered
@@ -416,7 +434,7 @@ func ReadAvatar(r io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxAvatarBytes {
-		return nil, apierr.Validation("Use a JPEG, PNG, or WebP photo under 2 MB.")
+		return nil, apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}
 	return data, nil
 }

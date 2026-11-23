@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/sellbility/sellbility/server/internal/models"
 )
@@ -126,7 +129,7 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 	limit := fmt.Sprintf("$%d", len(args)+1)
 	offset := fmt.Sprintf("$%d", len(args)+2)
 	rows, err := db.Query(ctx, `
-		SELECT l.id, p.name, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
+		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
 		       l.listing_type, l.asking_price_cents, l.current_bid_cents, l.bid_count, l.ends_at,
 		       COALESCE(l.current_bid_cents >= l.reserve_price_cents, false),
 		       l.currency, l.published_at,
@@ -158,15 +161,18 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 	listings := []models.ListingSummary{}
 	for rows.Next() {
 		var s models.ListingSummary
-		var currency string
+		var currency, logoFile string
+		var productUpdated time.Time
+		var productID uuid.UUID
 		var a models.AuctionSummary
-		if err := rows.Scan(&s.ID, &s.Name, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
+		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed); err != nil {
 			return nil, 0, err
 		}
 		s.Currency = strings.TrimSpace(currency)
+		s.LogoURL = models.LogoURL(productID, logoFile, productUpdated)
 		if s.ListingType == models.ListingTypeAuction {
 			a.StartingBidCents = s.AskingPriceCents
 			s.Auction = &a

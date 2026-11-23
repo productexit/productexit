@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -126,15 +127,18 @@ type StudioProductFields struct {
 	BillingModel string
 	TechStack    []string
 	WebsiteURL   *string
+	LogoFile     string
+	UpdatedAt    time.Time
 }
 
 // GetStudioProductFields loads the product fields for the Studio detail panel.
 func GetStudioProductFields(ctx context.Context, db DBTX, productID uuid.UUID) (StudioProductFields, error) {
 	var f StudioProductFields
 	err := db.QueryRow(ctx, `
-		SELECT owner_id, description, runbook, category, billing_model, tech_stack, website_url
+		SELECT owner_id, description, runbook, category, billing_model, tech_stack, website_url, logo_file, updated_at
 		FROM products WHERE id = $1`, productID).
-		Scan(&f.OwnerID, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL)
+		Scan(&f.OwnerID, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL,
+			&f.LogoFile, &f.UpdatedAt)
 	if f.TechStack == nil {
 		f.TechStack = []string{}
 	}
@@ -173,6 +177,9 @@ func CreateProduct(ctx context.Context, db DBTX, p NewProduct) (uuid.UUID, error
 // ProductPatch updates the given product fields (nil = unchanged).
 type ProductPatch struct {
 	Name, Tagline, Description, Runbook, Stage *string
+	Category, BillingModel                     *string
+	TechStack                                  []string // nil = unchanged
+	WebsiteURL                                 *string  // empty clears it
 }
 
 // UpdateProduct applies a patch.
@@ -180,8 +187,13 @@ func UpdateProduct(ctx context.Context, db DBTX, productID uuid.UUID, p ProductP
 	_, err := db.Exec(ctx, `
 		UPDATE products SET
 		    name = COALESCE($2, name), tagline = COALESCE($3, tagline), description = COALESCE($4, description),
-		    runbook = COALESCE($5, runbook), stage = COALESCE($6, stage), updated_at = now()
-		WHERE id = $1`, productID, p.Name, p.Tagline, p.Description, p.Runbook, p.Stage)
+		    runbook = COALESCE($5, runbook), stage = COALESCE($6, stage),
+		    category = COALESCE($7, category), billing_model = COALESCE($8, billing_model),
+		    tech_stack = COALESCE($9, tech_stack),
+		    website_url = CASE WHEN $10::text IS NULL THEN website_url ELSE NULLIF($10, '') END,
+		    updated_at = now()
+		WHERE id = $1`, productID, p.Name, p.Tagline, p.Description, p.Runbook, p.Stage,
+		p.Category, p.BillingModel, p.TechStack, p.WebsiteURL)
 	return err
 }
 

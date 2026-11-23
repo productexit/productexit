@@ -39,6 +39,7 @@ export const listingDetailSchema = z.object({
   id: z.uuid(),
   status: z.enum(['published', 'under_offer', 'ended']),
   name: z.string(),
+  logoUrl: z.string(),
   tagline: z.string(),
   description: z.string(),
   saleReason: z.string(),

@@ -335,7 +335,11 @@ paths:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
     patch:
-      summary: Edit product fields (not while listed)
+      summary: Edit product fields
+      description: >
+        Works on a live listing too, except for the stage, and a live listing's
+        description can't be blanked. Refused with 409 while a deal is in progress
+        or after an auction has ended.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -345,6 +349,53 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/stats:
+    put:
+      summary: Replace the numbers in the listing's stats boxes
+      description: >
+        Works on a draft or a live listing. Every field is optional and null clears
+        it, which hides that box. Revenue figures are stored as self-reported for the
+        current month; a connected revenue source still takes precedence. Refused with
+        409 while a deal is in progress or after an auction has ended.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateStatsRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/logo:
+    parameters: [{ $ref: "#/components/parameters/ProductId" }]
+    post:
+      summary: Upload the product's logo
+      description: JPEG, PNG or WebP under 2 MB, as multipart field `logo`. Allowed on a live listing.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [logo]
+              properties:
+                logo: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove the product's logo
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/services:
@@ -756,6 +807,163 @@ paths:
             image/png: { schema: { type: string, format: binary } }
             image/webp: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/listings/{listingId}/conversations:
+    post:
+      summary: Message a listing's seller
+      description: >
+        Starts a thread with the seller, or continues the caller's existing one
+        for this listing. `body` is markdown (up to 4,000 characters); `files`
+        may repeat (up to 5, 10 MB each). A message needs text or a file.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/MessageForm" }
+      responses:
+        "201":
+          description: Message sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SentMessage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/me/conversations:
+    get:
+      summary: The caller's inbox, newest activity first
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Conversations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversations]
+                properties:
+                  conversations:
+                    type: array
+                    items: { $ref: "#/components/schemas/ConversationSummary" }
+  /api/v1/me/conversations/unread:
+    get:
+      summary: How many conversations have unread messages (the notification badge)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties: { count: { type: integer } }
+  /api/v1/conversations/{conversationId}:
+    get:
+      summary: A conversation with its latest messages (oldest first)
+      description: 404 for anyone who is not the buyer or the seller.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      responses:
+        "200":
+          description: The conversation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversation]
+                properties: { conversation: { $ref: "#/components/schemas/Conversation" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{conversationId}/messages:
+    post:
+      summary: Reply in a conversation
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/MessageForm" }
+      responses:
+        "201":
+          description: Message sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SentMessage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/conversations/{conversationId}/read:
+    post:
+      summary: Mark a conversation read for the caller
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ConversationId" }]
+      responses:
+        "204": { description: Marked read }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/messages/{messageId}/like:
+    put:
+      summary: Like another participant's message
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/MessageId" }]
+      responses:
+        "204": { description: Liked (idempotent) }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove the caller's like
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/MessageId" }]
+      responses:
+        "204": { description: Unliked (idempotent) }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/messages/{messageId}/report:
+    post:
+      summary: Report another participant's message for review
+      description: Reporting twice is a no-op.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/MessageId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportMessageRequest" }
+      responses:
+        "204": { description: Report filed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/attachments/{attachmentId}:
+    get:
+      summary: Download or preview a message attachment
+      description: >
+        Only the two participants can fetch it. Images and PDFs are served
+        inline; every other type is a download. The type is detected from the
+        bytes, not the client's claim.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/AttachmentId" }]
+      responses:
+        "200":
+          description: The file
+          content:
+            "*/*": { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/logos/{productId}:
+    get:
+      summary: Product logo
+      description: Public, like profile photos; the product id is not guessable.
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200":
+          description: JPEG, PNG, or WebP
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/checkr:
     post:
       summary: Checkr webhook
@@ -851,6 +1059,9 @@ components:
     DealId: { name: dealId, in: path, required: true, schema: { type: string, format: uuid } }
     ItemId: { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
     UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    ConversationId: { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
+    MessageId: { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+    AttachmentId: { name: attachmentId, in: path, required: true, schema: { type: string, format: uuid } }
   securitySchemes:
     bearerAuth:
       type: http
@@ -879,6 +1090,77 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
   schemas:
+    MessageForm:
+      type: object
+      properties:
+        body: { type: string, maxLength: 4000, description: Markdown }
+        files:
+          type: array
+          maxItems: 5
+          items: { type: string, format: binary }
+    SentMessage:
+      type: object
+      required: [conversationId, messageId]
+      properties:
+        conversationId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid }
+    ReportMessageRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, enum: [spam, harassment, scam, inappropriate, other] }
+        details: { type: string, maxLength: 500 }
+    Attachment:
+      type: object
+      required: [id, filename, contentType, sizeBytes, previewable]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer }
+        previewable: { type: boolean, description: Safe to show inline (image or PDF) }
+    ChatMessage:
+      type: object
+      required: [id, senderId, body, createdAt, likeCount, likedByMe, reportedByMe, attachments]
+      properties:
+        id: { type: string, format: uuid }
+        senderId: { type: string, format: uuid }
+        body: { type: string, description: Markdown }
+        createdAt: { type: string, format: date-time }
+        likeCount: { type: integer }
+        likedByMe: { type: boolean }
+        reportedByMe: { type: boolean }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/Attachment" }
+    ConversationParty:
+      type: object
+      required: [id, displayName, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        avatarUrl: { type: string }
+    ConversationSummary:
+      type: object
+      required: [id, listingId, listingName, role, other, lastMessage, lastMessageAt, unreadCount]
+      properties:
+        id: { type: string, format: uuid }
+        listingId: { type: string, format: uuid }
+        listingName: { type: string }
+        role: { type: string, enum: [buyer, seller], description: The caller's side }
+        other: { $ref: "#/components/schemas/ConversationParty" }
+        lastMessage: { type: string, description: Markdown }
+        lastMessageAt: { type: string, format: date-time }
+        unreadCount: { type: integer }
+    Conversation:
+      allOf:
+        - $ref: "#/components/schemas/ConversationSummary"
+        - type: object
+          required: [messages]
+          properties:
+            messages:
+              type: array
+              items: { $ref: "#/components/schemas/ChatMessage" }
     Status:
       type: object
       required: [status]
@@ -1106,11 +1388,12 @@ components:
         value: { type: integer, format: int64 }
     ListingSummary:
       type: object
-      required: [id, name, tagline, category, billingModel, stage, techStack, listingType, askingPriceCents, auction, currency,
+      required: [id, name, logoUrl, tagline, category, billingModel, stage, techStack, listingType, askingPriceCents, auction, currency,
                  publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
         tagline: { type: string }
         category: { $ref: "#/components/schemas/Category" }
         billingModel: { $ref: "#/components/schemas/BillingModel" }
@@ -1230,13 +1513,14 @@ components:
         dealId: { type: [string, "null"], format: uuid, description: Your active deal on this listing }
     ListingDetail:
       type: object
-      required: [id, status, name, tagline, description, saleReason, category, billingModel, stage, techStack,
+      required: [id, status, name, logoUrl, tagline, description, saleReason, category, billingModel, stage, techStack,
                  listingType, askingPriceCents, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, traction, verifications,
                  inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer]
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [published, under_offer, ended] }
         name: { type: string }
+        logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
         tagline: { type: string }
         description: { type: string }
         saleReason: { type: string }
@@ -1404,11 +1688,14 @@ components:
         handoverSignedName: { type: string, description: Name the seller typed to sign the handover contract. Empty until they sign. }
     StudioProduct:
       type: object
-      required: [id, name, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
+      required: [id, name, logoUrl, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
                  mrrCents, revenueVerified, readiness, sources, domainChallenge, services, noThirdPartyAccounts, listing, suggestedPriceCents, offers, activeDealId]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
+        stats: { $ref: "#/components/schemas/ProductStats" }
+        contentEditable: { type: boolean, description: False while a deal is in progress or after an auction has ended; text, stats and logo are frozen then }
         tagline: { type: string }
         description: { type: string }
         runbook: { type: string }
@@ -1460,7 +1747,37 @@ components:
         tagline: { type: string, maxLength: 160 }
         description: { type: string, maxLength: 10000 }
         runbook: { type: string, maxLength: 20000 }
-        stage: { $ref: "#/components/schemas/ProductStage" }
+        stage: { $ref: "#/components/schemas/ProductStage", description: Not changeable while listed }
+        category: { $ref: "#/components/schemas/Category" }
+        billingModel: { $ref: "#/components/schemas/BillingModel" }
+        techStack: { type: array, items: { type: string } }
+        websiteUrl: { type: string, description: An http(s) URL; empty clears it }
+    ProductStats:
+      type: object
+      description: The numbers behind a listing's stats boxes. Null hides the box.
+      required: [mrrCents, trailingRevenueCents, payingCustomers, churnBps, nrrBps, monthlyCostsCents, startedOn, traction, revenueFromConnector]
+      properties:
+        mrrCents: { type: [integer, "null"], format: int64 }
+        trailingRevenueCents: { type: [integer, "null"], format: int64 }
+        payingCustomers: { type: [integer, "null"] }
+        churnBps: { type: [integer, "null"], description: Monthly churn in basis points }
+        nrrBps: { type: [integer, "null"], description: Net revenue retention in basis points }
+        monthlyCostsCents: { type: [integer, "null"], format: int64, description: The seller's figure, else the account inventory's total }
+        startedOn: { type: string, format: date, description: Drives the listing's age }
+        traction: { type: array, items: { $ref: "#/components/schemas/TractionSignal" }, description: Pre-revenue numbers shown instead of revenue }
+        revenueFromConnector: { type: boolean, description: A connected revenue source supplies the revenue numbers, so the seller's own entries are not shown }
+    UpdateStatsRequest:
+      type: object
+      description: Replaces every stat. Omitted or null fields are cleared.
+      properties:
+        mrrCents: { type: [integer, "null"], format: int64, minimum: 0, maximum: 10000000000 }
+        trailingRevenueCents: { type: [integer, "null"], format: int64, minimum: 0, maximum: 10000000000 }
+        payingCustomers: { type: [integer, "null"], minimum: 0, maximum: 100000000 }
+        churnBps: { type: [integer, "null"], minimum: 0, maximum: 10000 }
+        nrrBps: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        monthlyCostsCents: { type: [integer, "null"], format: int64, minimum: 0, maximum: 10000000000 }
+        startedOn: { type: string, format: date, description: Empty keeps the current start date }
+        traction: { type: array, maxItems: 6, items: { $ref: "#/components/schemas/TractionSignal" } }
     UpdateListingRequest:
       type: object
       description: Changing the format, price, minimum price or duration clears the price confirmation. Switching to fixed price clears the auction settings.

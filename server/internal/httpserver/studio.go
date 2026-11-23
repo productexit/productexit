@@ -2,10 +2,12 @@ package httpserver
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/service"
 )
@@ -98,6 +100,17 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.UpdateProduct(r.Context(), u, p, in)
 	}))
+	r.Put("/studio/products/{productId}/stats", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in service.UpdateStatsInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.UpdateStats(r.Context(), u, p, in)
+	}))
+	r.Post("/studio/products/{productId}/logo", h.productAction(h.uploadLogo))
+	r.Delete("/studio/products/{productId}/logo", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.RemoveLogo(r.Context(), u, p)
+	}))
 	r.Post("/studio/products/{productId}/domain", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		var in struct {
 			Domain string `json:"domain"`
@@ -154,4 +167,45 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		writeJSON(w, http.StatusCreated, map[string]any{"dealId": dealID})
 		return nil
 	}))
+}
+
+func (h *handlers) uploadLogo(r *http.Request, w http.ResponseWriter, userID, productID uuid.UUID) (models.StudioProduct, error) {
+	const maxLogo = 2 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxLogo+512)
+	if err := r.ParseMultipartForm(maxLogo); err != nil {
+		return models.StudioProduct{}, apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
+	}
+	file, _, err := r.FormFile("logo")
+	if err != nil {
+		return models.StudioProduct{}, apierr.Validation("Choose an image to upload.")
+	}
+	defer func() { _ = file.Close() }()
+	data, err := service.ReadAvatar(file)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return h.deps.Studio.SaveLogo(r.Context(), userID, productID, data)
+}
+
+// logo serves a product's logo. Logos are public, like profile photos.
+func (h *handlers) logo(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "productId")
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	file, contentType, err := h.deps.Studio.OpenLogo(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	defer file.Close()
+	mod := time.Time{}
+	if info, err := file.Stat(); err == nil {
+		mod = info.ModTime()
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", mod, file)
 }

@@ -30,6 +30,7 @@ export const testListings = [
   {
     id: '20000000-0000-4000-8000-000000000001',
     name: 'ShipLog',
+    logoUrl: '',
     tagline: 'Embeddable changelog and release-notes widget for SaaS teams.',
     category: 'developer_tools',
     billingModel: 'subscription',
@@ -50,6 +51,7 @@ export const testListings = [
   {
     id: '20000000-0000-4000-8000-000000000003',
     name: 'Queuebird',
+    logoUrl: '',
     tagline: 'A clean dashboard for Node background jobs and retries.',
     category: 'developer_tools',
     billingModel: 'usage_based',
@@ -115,6 +117,9 @@ export const handlers = [
   http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal() })),
   http.get('*/api/v1/deals', () => HttpResponse.json({ deals: [] })),
   http.get('*/api/v1/me/offers', () => HttpResponse.json({ offers: [] })),
+  http.get('*/api/v1/me/conversations/unread', () => HttpResponse.json({ count: 0 })),
+  http.post('*/api/v1/conversations/:id/read', () => new HttpResponse(null, { status: 204 })),
+  http.get('*/api/v1/me/conversations', () => HttpResponse.json({ conversations: [] })),
 ]
 
 /** Start tests signed in (the refresh cookie "exists"). */

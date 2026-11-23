@@ -877,7 +877,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Edit product fields (not while listed) */
+        /**
+         * Edit product fields
+         * @description Works on a live listing too, except for the stage, and a live listing's description can't be blanked. Refused with 409 while a deal is in progress or after an auction has ended.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -899,6 +902,107 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the numbers in the listing's stats boxes
+         * @description Works on a draft or a live listing. Every field is optional and null clears it, which hides that box. Revenue figures are stored as self-reported for the current month; a connected revenue source still takes precedence. Refused with 409 while a deal is in progress or after an auction has ended.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateStatsRequest"];
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["parameters"]["ProductId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload the product's logo
+         * @description JPEG, PNG or WebP under 2 MB, as multipart field `logo`. Allowed on a live listing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        logo: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        /** Remove the product's logo */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/studio/products/{productId}/services": {
@@ -1945,6 +2049,449 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings/{listingId}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Message a listing's seller
+         * @description Starts a thread with the seller, or continues the caller's existing one for this listing. `body` is markdown (up to 4,000 characters); `files` may repeat (up to 5, 10 MB each). A message needs text or a file.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": components["schemas"]["MessageForm"];
+                };
+            };
+            responses: {
+                /** @description Message sent */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SentMessage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's inbox, newest activity first */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Conversations */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            conversations: components["schemas"]["ConversationSummary"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/conversations/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many conversations have unread messages (the notification badge) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unread count */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            count: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A conversation with its latest messages (oldest first)
+         * @description 404 for anyone who is not the buyer or the seller.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conversationId: components["parameters"]["ConversationId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The conversation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            conversation: components["schemas"]["Conversation"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversationId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reply in a conversation */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conversationId: components["parameters"]["ConversationId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": components["schemas"]["MessageForm"];
+                };
+            };
+            responses: {
+                /** @description Message sent */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SentMessage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a conversation read for the caller */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conversationId: components["parameters"]["ConversationId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Marked read */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/messages/{messageId}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Like another participant's message */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    messageId: components["parameters"]["MessageId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Liked (idempotent) */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Remove the caller's like */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    messageId: components["parameters"]["MessageId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unliked (idempotent) */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/messages/{messageId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report another participant's message for review
+         * @description Reporting twice is a no-op.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    messageId: components["parameters"]["MessageId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description Report filed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download or preview a message attachment
+         * @description Only the two participants can fetch it. Images and PDFs are served inline; every other type is a download. The type is detected from the bytes, not the client's claim.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attachmentId: components["parameters"]["AttachmentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logos/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Product logo
+         * @description Public, like profile photos; the product id is not guessable.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description JPEG, PNG, or WebP */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/checkr": {
         parameters: {
             query?: never;
@@ -2137,6 +2684,72 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        MessageForm: {
+            /** @description Markdown */
+            body?: string;
+            files?: string[];
+        };
+        SentMessage: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+        };
+        ReportMessageRequest: {
+            /** @enum {string} */
+            reason: "spam" | "harassment" | "scam" | "inappropriate" | "other";
+            details?: string;
+        };
+        Attachment: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            contentType: string;
+            sizeBytes: number;
+            /** @description Safe to show inline (image or PDF) */
+            previewable: boolean;
+        };
+        ChatMessage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            senderId: string;
+            /** @description Markdown */
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            likeCount: number;
+            likedByMe: boolean;
+            reportedByMe: boolean;
+            attachments: components["schemas"]["Attachment"][];
+        };
+        ConversationParty: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            avatarUrl: string;
+        };
+        ConversationSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listingId: string;
+            listingName: string;
+            /**
+             * @description The caller's side
+             * @enum {string}
+             */
+            role: "buyer" | "seller";
+            other: components["schemas"]["ConversationParty"];
+            /** @description Markdown */
+            lastMessage: string;
+            /** Format: date-time */
+            lastMessageAt: string;
+            unreadCount: number;
+        };
+        Conversation: components["schemas"]["ConversationSummary"] & {
+            messages: components["schemas"]["ChatMessage"][];
+        };
         Status: {
             status: string;
         };
@@ -2316,6 +2929,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Path to the product's logo; empty when it has none */
+            logoUrl: string;
             tagline: string;
             category: components["schemas"]["Category"];
             billingModel: components["schemas"]["BillingModel"];
@@ -2448,6 +3063,8 @@ export interface components {
             /** @enum {string} */
             status: "published" | "under_offer" | "ended";
             name: string;
+            /** @description Path to the product's logo; empty when it has none */
+            logoUrl: string;
             tagline: string;
             description: string;
             saleReason: string;
@@ -2641,6 +3258,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Path to the product's logo; empty when it has none */
+            logoUrl: string;
+            stats: components["schemas"]["ProductStats"];
+            /** @description False while a deal is in progress or after an auction has ended; text */
+            contentEditable: boolean;
             tagline: string;
             description: string;
             runbook: string;
@@ -2695,7 +3317,57 @@ export interface components {
             tagline?: string;
             description?: string;
             runbook?: string;
+            /** @description Not changeable while listed */
             stage?: components["schemas"]["ProductStage"];
+            category?: components["schemas"]["Category"];
+            billingModel?: components["schemas"]["BillingModel"];
+            techStack?: string[];
+            /** @description An http(s) URL; empty clears it */
+            websiteUrl?: string;
+        };
+        /** @description The numbers behind a listing's stats boxes. Null hides the box. */
+        ProductStats: {
+            /** Format: int64 */
+            mrrCents: number | null;
+            /** Format: int64 */
+            trailingRevenueCents: number | null;
+            payingCustomers: number | null;
+            /** @description Monthly churn in basis points */
+            churnBps: number | null;
+            /** @description Net revenue retention in basis points */
+            nrrBps: number | null;
+            /**
+             * Format: int64
+             * @description The seller's figure
+             */
+            monthlyCostsCents: number | null;
+            /**
+             * Format: date
+             * @description Drives the listing's age
+             */
+            startedOn: string;
+            /** @description Pre-revenue numbers shown instead of revenue */
+            traction: components["schemas"]["TractionSignal"][];
+            /** @description A connected revenue source supplies the revenue numbers */
+            revenueFromConnector: boolean;
+        };
+        /** @description Replaces every stat. Omitted or null fields are cleared. */
+        UpdateStatsRequest: {
+            /** Format: int64 */
+            mrrCents?: number | null;
+            /** Format: int64 */
+            trailingRevenueCents?: number | null;
+            payingCustomers?: number | null;
+            churnBps?: number | null;
+            nrrBps?: number | null;
+            /** Format: int64 */
+            monthlyCostsCents?: number | null;
+            /**
+             * Format: date
+             * @description Empty keeps the current start date
+             */
+            startedOn?: string;
+            traction?: components["schemas"]["TractionSignal"][];
         };
         /** @description Changing the format, price, minimum price or duration clears the price confirmation. Switching to fixed price clears the auction settings. */
         UpdateListingRequest: {
@@ -2889,6 +3561,9 @@ export interface components {
         DealId: string;
         ItemId: string;
         UserId: string;
+        ConversationId: string;
+        MessageId: string;
+        AttachmentId: string;
     };
     requestBodies: never;
     headers: never;

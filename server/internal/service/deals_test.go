@@ -118,8 +118,13 @@ func TestStudioToDealFlow(t *testing.T) {
 	if p, err = studio.Publish(ctx, seller, p.ID); err != nil || p.Listing.Status != models.ListingPublished || p.Column != models.ColumnListed {
 		t.Fatalf("publish: %v %+v", err, p.Listing)
 	}
-	if _, err := studio.UpdateProduct(ctx, seller, p.ID, UpdateProductInput{Description: &desc}); err == nil {
-		t.Fatal("listed products are read-only")
+	// A live listing's copy can be fixed, but its stage and price are locked.
+	if _, err := studio.UpdateProduct(ctx, seller, p.ID, UpdateProductInput{Description: &desc}); err != nil {
+		t.Fatalf("copy edits are allowed while listed: %v", err)
+	}
+	liveStage := models.StagePreRevenue
+	if _, err := studio.UpdateProduct(ctx, seller, p.ID, UpdateProductInput{Stage: &liveStage}); err == nil {
+		t.Fatal("stage changed while listed")
 	}
 	listingID := p.Listing.ID
 

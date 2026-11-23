@@ -224,6 +224,55 @@ describe('studio', () => {
     await waitFor(() => expect(terms[0]).toEqual({ supportDays: 60, nonCompeteMonths: 12, signedName: 'Priya N.' }))
   })
 
+  it('edits stats on a live listing', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listedProduct() })),
+    )
+    const saved = captureBody('put', '*/api/v1/studio/products/:id/stats', () => HttpResponse.json({ product: listedProduct() }))
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: 'Edit your listing' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit stats' }))
+    const mrr = screen.getByLabelText('Monthly recurring revenue')
+    await user.clear(mrr)
+    await user.type(mrr, '8,900')
+    await user.type(screen.getByLabelText('Trailing 12-month revenue'), '$69,466.19')
+    await user.type(screen.getByLabelText('Monthly churn'), '5.4')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0]).toMatchObject({
+      mrrCents: 890_000, trailingRevenueCents: 6_946_619, churnBps: 540, payingCustomers: 38, nrrBps: null, startedOn: '2025-01-15', traction: [],
+    })
+  })
+
+  it('freezes editing while a deal is in progress', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: { ...listedProduct(), contentEditable: false } })),
+    )
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    expect(await screen.findByRole('button', { name: 'Edit stats' })).toBeDisabled()
+  })
+
+  it('uploads a logo', async () => {
+    let contentType: string | null = null
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listedProduct() })),
+      http.post('*/api/v1/studio/products/:id/logo', ({ request }) => {
+        contentType = request.headers.get('content-type')
+        return HttpResponse.json({ product: { ...listedProduct(), logoUrl: '/api/v1/logos/x?v=1' } })
+      }),
+    )
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit logo' }))
+    await user.upload(screen.getByLabelText('Logo image'), new File(['x'], 'logo.png', { type: 'image/png' }))
+    await waitFor(() => expect(contentType).toMatch(/^multipart\/form-data; boundary=/))
+    expect(await screen.findByRole('button', { name: 'Replace logo' })).toBeInTheDocument()
+  })
+
   it('accepts an offer and opens the deal room', async () => {
     server.use(
       signedIn,

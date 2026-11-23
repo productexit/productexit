@@ -11,6 +11,7 @@ import {
   productsResponseSchema,
   receivedOffersResponseSchema,
   type ProductStage,
+  type ProductStats,
   type StudioProduct,
 } from './schemas'
 
@@ -72,13 +73,39 @@ function useProductMutation<TInput>(productId: string, request: (input: TInput) 
   })
 }
 
-export type ProductPatch = Partial<Record<'name' | 'tagline' | 'description' | 'runbook', string>> & {
+export type ProductPatch = Partial<Record<'name' | 'tagline' | 'description' | 'runbook' | 'websiteUrl', string>> & {
   stage?: ProductStage
+  category?: Category
+  billingModel?: BillingModel
+  techStack?: string[]
 }
 
 export function useUpdateProduct(productId: string) {
   return useProductMutation(productId, (patch: ProductPatch) =>
     apiFetch(`/api/v1/studio/products/${productId}`, productResponseSchema, { method: 'PATCH', body: patch }),
+  )
+}
+
+/** What the seller can type into the stats boxes. Null clears a box. */
+export type StatsInput = Omit<ProductStats, 'revenueFromConnector' | 'startedOn'> & { startedOn: string }
+
+export function useUpdateStats(productId: string) {
+  return useProductMutation(productId, (stats: StatsInput) =>
+    apiFetch(`/api/v1/studio/products/${productId}/stats`, productResponseSchema, { method: 'PUT', body: stats }),
+  )
+}
+
+export function useUploadLogo(productId: string) {
+  return useProductMutation(productId, (file: File) => {
+    const form = new FormData()
+    form.append('logo', file)
+    return apiFetch(`/api/v1/studio/products/${productId}/logo`, productResponseSchema, { method: 'POST', form })
+  })
+}
+
+export function useRemoveLogo(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/logo`, productResponseSchema, { method: 'DELETE' }),
   )
 }
 

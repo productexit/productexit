@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { activityTime, dollarsToCents, initials, moneyCompact, percentFromBps, timeAgo, timeLeft } from './format'
+import {
+  activityTime,
+  bpsToText,
+  centsToText,
+  dollarsToCents,
+  initials,
+  moneyTextToCents,
+  moneyCompact,
+  percentFromBps,
+  percentTextToBps,
+  timeAgo,
+  timeLeft,
+} from './format'
 
 describe('format', () => {
   it('formats compact money and percentages', () => {
@@ -30,5 +42,22 @@ describe('format', () => {
     expect(initials('marcus')).toBe('M')
     expect(dollarsToCents('$60,000')).toBe(6_000_000)
     expect(dollarsToCents('')).toBeNull()
+  })
+
+  it('parses and prints stat inputs with cents and percents', () => {
+    expect(moneyTextToCents('$69,466.19')).toBe(6_946_619)
+    expect(moneyTextToCents('8900')).toBe(890_000)
+    expect(moneyTextToCents('12.5')).toBe(1_250)
+    expect(moneyTextToCents('')).toBeNull()
+    expect(moneyTextToCents('1.234')).toBeNull()
+    expect(moneyTextToCents('abc')).toBeNull()
+    expect(percentTextToBps('5.4%')).toBe(540)
+    expect(percentTextToBps('118')).toBe(11_800)
+    expect(percentTextToBps('-1')).toBeNull()
+    expect(centsToText(6_946_619)).toBe('69466.19')
+    expect(centsToText(890_000)).toBe('8900')
+    expect(centsToText(null)).toBe('')
+    expect(bpsToText(540)).toBe('5.4')
+    expect(bpsToText(11_800)).toBe('118')
   })
 })

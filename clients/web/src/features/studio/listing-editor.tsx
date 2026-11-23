@@ -1,0 +1,338 @@
+import { useId, useRef, useState, type ReactNode } from 'react'
+import { ProductLogo } from '../../components/product-logo'
+import { bpsToText, centsToText, moneyTextToCents, percentTextToBps } from '../../lib/format'
+import { billingModelLabel, billingModels } from '../marketplace/labels'
+import type { BillingModel, Category } from '../marketplace/schemas'
+import { CategoryField } from './category-field'
+import { useRemoveLogo, useUpdateProduct, useUpdateStats, useUploadLogo } from './api'
+import { EditorShell, inputClass, Labeled, ListingCopyEditor } from './editors'
+import type { StudioProduct } from './schemas'
+
+type Props = { product: StudioProduct; onDone: () => void }
+
+const MAX_LOGO_BYTES = 2 << 20
+const MAX_TRACTION = 6
+
+function LogoEditor({ product, onDone }: Props) {
+  const upload = useUploadLogo(product.id)
+  const remove = useRemoveLogo(product.id)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState('')
+  const id = useId()
+
+  function onPick(file: File | undefined) {
+    setFileError('')
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > MAX_LOGO_BYTES) {
+      setFileError('Use a JPEG, PNG, or WebP image under 2 MB.')
+      return
+    }
+    upload.mutate(file)
+  }
+
+  const error = fileError || upload.error?.message || remove.error?.message
+  return (
+    <div className="mt-3 animate-enter space-y-3 rounded-xl bg-slate-50 p-4">
+      <div className="flex flex-wrap items-center gap-4">
+        <ProductLogo name={product.name} logoUrl={product.logoUrl} />
+        <div className="space-y-2">
+          <label htmlFor={id} className="sr-only">Logo image</label>
+          <input
+            id={id}
+            ref={fileInput}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            onChange={(e) => {
+              onPick(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={upload.isPending} onClick={() => fileInput.current?.click()}
+              className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+              {upload.isPending ? 'Uploading…' : product.logoUrl ? 'Replace logo' : 'Upload logo'}
+            </button>
+            {product.logoUrl && (
+              <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(undefined)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60">
+                Remove
+              </button>
+            )}
+            <button type="button" onClick={onDone} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:text-ink">
+              Done
+            </button>
+          </div>
+          <p className="text-sm text-slate-500">Square works best. JPEG, PNG or WebP, up to 2 MB.</p>
+        </div>
+      </div>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </div>
+  )
+}
+
+function DetailsEditor({ product, onDone }: Props) {
+  const update = useUpdateProduct(product.id)
+  const [name, setName] = useState(product.name)
+  const [tagline, setTagline] = useState(product.tagline)
+  const [website, setWebsite] = useState(product.websiteUrl ?? '')
+  const [category, setCategory] = useState<Category>(product.category)
+  const [billing, setBilling] = useState<BillingModel>(product.billingModel)
+  const [stack, setStack] = useState(product.techStack.join(', '))
+  const categoryId = useId()
+
+  return (
+    <EditorShell
+      pending={update.isPending}
+      error={update.error}
+      submitDisabled={name.trim() === ''}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        update.mutate(
+          {
+            name,
+            tagline,
+            websiteUrl: website.trim(),
+            category,
+            billingModel: billing,
+            techStack: stack.split(',').map((t) => t.trim()).filter(Boolean),
+          },
+          { onSuccess: onDone },
+        )
+      }}
+    >
+      <Labeled label="Name">
+        {(id) => <input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />}
+      </Labeled>
+      <Labeled label="Tagline">
+        {(id) => <input id={id} maxLength={160} value={tagline} onChange={(e) => setTagline(e.target.value)} className={inputClass} />}
+      </Labeled>
+      <Labeled label="Website">
+        {(id) => (
+          <input id={id} type="url" maxLength={200} placeholder="https://yourproduct.com" value={website}
+            onChange={(e) => setWebsite(e.target.value)} className={inputClass} />
+        )}
+      </Labeled>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={categoryId} className="text-sm font-medium text-slate-700">Category</label>
+          <CategoryField id={categoryId} value={category} onChange={setCategory} />
+        </div>
+        <Labeled label="Billing model">
+          {(id) => (
+            <select id={id} value={billing} onChange={(e) => setBilling(e.target.value as BillingModel)} className={inputClass}>
+              {billingModels.map((b) => <option key={b} value={b}>{billingModelLabel(b)}</option>)}
+            </select>
+          )}
+        </Labeled>
+      </div>
+      <Labeled label="Tech stack (comma separated)">
+        {(id) => <input id={id} placeholder="Next.js, Postgres, Stripe" value={stack} onChange={(e) => setStack(e.target.value)} className={inputClass} />}
+      </Labeled>
+    </EditorShell>
+  )
+}
+
+type TractionDraft = { label: string; value: string }
+
+function StatsEditor({ product, onDone }: Props) {
+  const update = useUpdateStats(product.id)
+  const s = product.stats
+  const revenue = product.stage === 'post_revenue'
+  const [mrr, setMrr] = useState(centsToText(s.mrrCents))
+  const [trailing, setTrailing] = useState(centsToText(s.trailingRevenueCents))
+  const [customers, setCustomers] = useState(s.payingCustomers === null ? '' : String(s.payingCustomers))
+  const [churn, setChurn] = useState(bpsToText(s.churnBps))
+  const [nrr, setNrr] = useState(bpsToText(s.nrrBps))
+  const [costs, setCosts] = useState(centsToText(s.monthlyCostsCents))
+  const [startedOn, setStartedOn] = useState(s.startedOn)
+  const [traction, setTraction] = useState<TractionDraft[]>(
+    s.traction.length > 0 ? s.traction.map((t) => ({ label: t.label, value: String(t.value) })) : [{ label: '', value: '' }],
+  )
+  const [formError, setFormError] = useState('')
+  const setRow = (i: number, patch: Partial<TractionDraft>) =>
+    setTraction(traction.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+
+  /** Blank means "no value"; text that doesn't parse is an error. */
+  function optional<T>(label: string, text: string, parse: (t: string) => T | null): { ok: true; value: T | null } | { ok: false } {
+    if (text.trim() === '') return { ok: true, value: null }
+    const value = parse(text)
+    if (value === null) {
+      setFormError(`${label} isn't a valid number.`)
+      return { ok: false }
+    }
+    return { ok: true, value }
+  }
+
+  function submit() {
+    setFormError('')
+    const int = (t: string) => (/^\d{1,9}$/.test(t.trim()) ? Number(t) : null)
+    const fields = {
+      mrr: optional('Monthly recurring revenue', mrr, moneyTextToCents),
+      trailing: optional('Trailing 12-month revenue', trailing, moneyTextToCents),
+      customers: optional('Paying customers', customers, int),
+      churn: optional('Monthly churn', churn, percentTextToBps),
+      nrr: optional('Net revenue retention', nrr, percentTextToBps),
+      costs: optional('Monthly costs', costs, moneyTextToCents),
+    }
+    if (Object.values(fields).some((f) => !f.ok)) return
+    const value = <T,>(f: { ok: boolean; value?: T | null }): T | null => (f.ok ? (f.value ?? null) : null)
+
+    const rows: { label: string; value: number }[] = []
+    for (const r of traction) {
+      if (r.label.trim() === '' && r.value.trim() === '') continue
+      const n = int(r.value)
+      if (r.label.trim() === '' || n === null) {
+        setFormError('Each traction number needs a label and a whole number.')
+        return
+      }
+      rows.push({ label: r.label.trim(), value: n })
+    }
+    update.mutate(
+      {
+        mrrCents: value(fields.mrr),
+        trailingRevenueCents: value(fields.trailing),
+        payingCustomers: value(fields.customers),
+        churnBps: value(fields.churn),
+        nrrBps: value(fields.nrr),
+        monthlyCostsCents: value(fields.costs),
+        startedOn,
+        traction: rows,
+      },
+      { onSuccess: onDone },
+    )
+  }
+
+  const money = (id: string, v: string, set: (v: string) => void) => (
+    <div className="relative">
+      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+      <input id={id} inputMode="decimal" autoComplete="off" value={v} onChange={(e) => set(e.target.value)} className={`${inputClass} pl-7 font-mono`} />
+    </div>
+  )
+  const plain = (id: string, v: string, set: (v: string) => void, suffix?: string) => (
+    <div className="relative">
+      <input id={id} inputMode="decimal" autoComplete="off" value={v} onChange={(e) => set(e.target.value)} className={`${inputClass} font-mono ${suffix ? 'pr-7' : ''}`} />
+      {suffix && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">{suffix}</span>}
+    </div>
+  )
+
+  return (
+    <EditorShell
+      pending={update.isPending}
+      error={update.error ?? (formError ? new Error(formError) : null)}
+      onCancel={onDone}
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        These fill the stat boxes buyers see at the top of your listing. Leave a field empty to hide its box. Numbers you enter are shown as self-reported.
+      </p>
+      {s.revenueFromConnector && (
+        <p className="rounded-lg bg-brand-50 p-3 text-sm text-brand-800">
+          Revenue figures come from your connected source, so what you enter for them here is not shown to buyers.
+        </p>
+      )}
+      {revenue ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Labeled label="Monthly recurring revenue">{(id) => money(id, mrr, setMrr)}</Labeled>
+          <Labeled label="Trailing 12-month revenue">{(id) => money(id, trailing, setTrailing)}</Labeled>
+          <Labeled label="Paying customers">{(id) => plain(id, customers, setCustomers)}</Labeled>
+          <Labeled label="Monthly churn">{(id) => plain(id, churn, setChurn, '%')}</Labeled>
+          <Labeled label="Net revenue retention">{(id) => plain(id, nrr, setNrr, '%')}</Labeled>
+        </div>
+      ) : (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-slate-700">Traction (waitlist, beta users, GitHub stars…)</legend>
+          {traction.map((r, i) => (
+            <div key={i} className="grid grid-cols-[1fr_8rem_auto] gap-2">
+              <input aria-label={`Traction ${i + 1} label`} placeholder="Label" maxLength={40} value={r.label}
+                onChange={(e) => setRow(i, { label: e.target.value })} className={inputClass} />
+              <input aria-label={`Traction ${i + 1} value`} placeholder="Number" inputMode="numeric" value={r.value}
+                onChange={(e) => setRow(i, { value: e.target.value.replace(/[^\d]/g, '') })} className={`${inputClass} font-mono`} />
+              <button type="button" onClick={() => setTraction(traction.filter((_, j) => j !== i))}
+                className="px-2 text-sm text-slate-500 hover:text-red-700" aria-label={`Remove traction ${i + 1}`}>
+                Remove
+              </button>
+            </div>
+          ))}
+          {traction.length < MAX_TRACTION && (
+            <button type="button" onClick={() => setTraction([...traction, { label: '', value: '' }])} className="text-sm font-semibold text-brand-600">
+              + Add number
+            </button>
+          )}
+        </fieldset>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Labeled label="Monthly costs">{(id) => money(id, costs, setCosts)}</Labeled>
+        <Labeled label="Started on">
+          {(id) => (
+            <input id={id} type="date" required value={startedOn} max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setStartedOn(e.target.value)} className={inputClass} />
+          )}
+        </Labeled>
+      </div>
+      <p className="text-sm text-slate-500">
+        Costs default to the total of your third-party accounts. The start date sets the listing's age.
+      </p>
+    </EditorShell>
+  )
+}
+
+type SectionKey = 'logo' | 'details' | 'stats' | 'copy'
+
+/**
+ * Edit everything buyers see about a product: logo, name and details, the stat
+ * boxes, and the description. Available on drafts and on live listings.
+ */
+export function ListingContentPanel({ product }: { product: StudioProduct }) {
+  const [open, setOpen] = useState<SectionKey | null>(null)
+  const close = () => setOpen(null)
+  const live = product.listing?.status === 'published'
+
+  const rows: { key: SectionKey; title: string; detail: string; editor: ReactNode }[] = [
+    { key: 'logo', title: 'Logo', detail: product.logoUrl ? 'Shown on the marketplace and your listing.' : 'No logo yet. Buyers see your product’s initial.', editor: <LogoEditor product={product} onDone={close} /> },
+    { key: 'details', title: 'Name and details', detail: 'Name, tagline, website, category, billing model and tech stack.', editor: <DetailsEditor product={product} onDone={close} /> },
+    { key: 'stats', title: 'Stats', detail: 'The numbers at the top of your listing, and its age.', editor: <StatsEditor product={product} onDone={close} /> },
+    { key: 'copy', title: 'About and what’s included', detail: 'The description, why you’re selling, and what comes with the sale.', editor: <ListingCopyEditor product={product} onDone={close} /> },
+  ]
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-7">
+      <h2 className="text-2xl font-bold tracking-tight">{live ? 'Edit your listing' : 'Listing details'}</h2>
+      <p className="mt-1 text-[15px] text-slate-600">
+        {!product.contentEditable
+          ? 'A deal is in progress or the auction has ended, so the listing is frozen for now.'
+          : live
+            ? 'Changes go live as soon as you save. Price, format and handover terms are locked while you’re listed.'
+            : 'Everything buyers will see. You can keep editing after you list.'}
+      </p>
+      <ul className="mt-5 divide-y divide-slate-200 border-t border-slate-200">
+        {rows.map((row) => (
+          <li key={row.key} className="py-4">
+            <div className="flex items-center gap-4">
+              {row.key === 'logo' && <ProductLogo name={product.name} logoUrl={product.logoUrl} size="sm" />}
+              <div className="min-w-0 flex-1">
+                <p className="text-[17px] font-medium">{row.title}</p>
+                <p className="text-sm text-slate-500">{row.detail}</p>
+              </div>
+              <button
+                type="button"
+                disabled={!product.contentEditable}
+                aria-label={`Edit ${row.title.toLowerCase()}`}
+                aria-expanded={open === row.key}
+                onClick={() => setOpen(open === row.key ? null : row.key)}
+                className="press inline-flex h-9 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-brand-700 hover:border-brand-300 hover:bg-brand-50 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+              >
+                Edit
+              </button>
+            </div>
+            {open === row.key && row.editor}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

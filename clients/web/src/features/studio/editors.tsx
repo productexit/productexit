@@ -6,12 +6,12 @@ import type { ProductService } from '../listing/schemas'
 import { useReplaceServices, useUpdateListing, useUpdateProduct } from './api'
 import type { StudioProduct } from './schemas'
 
-const inputClass =
+export const inputClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-[15px] focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
 
 type EditorProps = { product: StudioProduct; onDone: () => void }
 
-function EditorShell({
+export function EditorShell({
   onSubmit,
   onCancel,
   pending,
@@ -49,7 +49,7 @@ function EditorShell({
   )
 }
 
-function Labeled({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+export function Labeled({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId()
   return (
     <div>

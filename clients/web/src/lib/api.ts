@@ -74,15 +74,8 @@ type ApiFetchOptions = Omit<RequestInit, 'body'> & {
   form?: FormData
 }
 
-/**
- * Fetch JSON from the API and validate it with `schema`. Adds the access token,
- * retries once after refreshing on 401, and throws ApiError on failure.
- */
-export async function apiFetch<T extends z.ZodType>(
-  path: string,
-  schema: T,
-  options: ApiFetchOptions = {},
-): Promise<z.infer<T>> {
+/** Send an authenticated request, refreshing the session once on 401. Throws ApiError on failure. */
+async function authedFetch(path: string, options: ApiFetchOptions): Promise<Response> {
   const { body, form, headers: headerInit, ...rest } = options
   const send = () => {
     const headers = new Headers(headerInit)
@@ -110,6 +103,24 @@ export async function apiFetch<T extends z.ZodType>(
   }
 
   if (!res.ok) throw await toApiError(res)
+  return res
+}
+
+/**
+ * Fetch JSON from the API and validate it with `schema`. Adds the access token,
+ * retries once after refreshing on 401, and throws ApiError on failure.
+ */
+export async function apiFetch<T extends z.ZodType>(
+  path: string,
+  schema: T,
+  options: ApiFetchOptions = {},
+): Promise<z.infer<T>> {
+  const res = await authedFetch(path, options)
   if (res.status === 204) return schema.parse(undefined)
   return schema.parse(await res.json())
+}
+
+/** Fetch a file. For endpoints that need the access token, so a plain <img src> can't load them. */
+export async function apiFetchBlob(path: string, options: ApiFetchOptions = {}): Promise<Blob> {
+  return (await authedFetch(path, options)).blob()
 }

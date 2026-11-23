@@ -1,10 +1,12 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { CheckIcon, ShieldCheckIcon } from '../components/icons'
+import { ProductLogo } from '../components/product-logo'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { ApiError } from '../lib/api'
 import { dollarsToCents, formatCount, initials, money, percentFromBps, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
+import { AskSeller } from '../features/messages/ask-seller'
 import { useListing, useMakeOffer, useWithdrawOffer } from '../features/listing/api'
 import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
 import { MrrChart } from '../features/listing/mrr-chart'
@@ -261,9 +263,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
       </nav>
 
       <header className="mt-8 flex gap-6">
-        <div className="hidden size-20 shrink-0 items-center justify-center rounded-2xl bg-ink sm:flex" aria-hidden="true">
-          <span className="font-display text-3xl text-brand-300">{listing.name[0]}</span>
-        </div>
+        <ProductLogo name={listing.name} logoUrl={listing.logoUrl} className="hidden sm:flex" />
         <div>
           <div className="flex flex-wrap items-center gap-4">
             <h1 className="font-display text-5xl">{listing.name}</h1>
@@ -381,6 +381,9 @@ function ListingView({ listing }: { listing: ListingDetail }) {
                 )}
                 <OfferPanel listing={listing} />
               </>
+            )}
+            {!listing.viewer?.isSeller && (
+              <AskSeller listingId={listing.id} listingName={listing.name} sellerName={listing.seller.displayName} />
             )}
             <p className="mt-5 rounded-xl bg-slate-50 p-4 text-[15px] leading-relaxed text-slate-700">
               Your payment is held in escrow. It's released to the seller only after every handover item is confirmed

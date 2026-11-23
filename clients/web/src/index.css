@@ -149,3 +149,27 @@ html {
 .font-display {
   @apply font-sans font-extrabold tracking-[-0.035em];
 }
+
+/* Rendered markdown (messages). Tailwind's reset strips element styles, so restore the ones messages use. */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md pre { margin: 0.5em 0; }
+.md ul { list-style: disc; padding-left: 1.4em; }
+.md ol { list-style: decimal; padding-left: 1.4em; }
+.md a { color: var(--color-brand-700); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.md blockquote { border-left: 3px solid var(--color-slate-300); padding-left: 0.9em; color: var(--color-slate-600); }
+.md code { border-radius: 4px; background: rgb(15 23 42 / 0.07); padding: 0.1em 0.35em; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9em; }
+.md pre { overflow-x: auto; border-radius: 8px; background: var(--color-slate-900); padding: 0.75em 1em; color: var(--color-slate-100); }
+.md pre code { background: none; padding: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 0.6em 0 0.3em; font-weight: 700; }
+.md table { border-collapse: collapse; }
+.md th, .md td { border: 1px solid var(--color-slate-300); padding: 0.25em 0.6em; }
+.md { overflow-wrap: anywhere; }
+
+/* Editor placeholder: shown while the editable area has no content. */
+[contenteditable][data-placeholder]:empty::before { content: attr(data-placeholder); color: var(--color-slate-400); pointer-events: none; }
+.rich-editor ul { list-style: disc; padding-left: 1.4em; }
+.rich-editor ol { list-style: decimal; padding-left: 1.4em; }
+.rich-editor blockquote { border-left: 3px solid var(--color-slate-300); padding-left: 0.9em; color: var(--color-slate-600); }
+.rich-editor a { color: var(--color-brand-700); text-decoration: underline; }
+.rich-editor code { border-radius: 4px; background: rgb(15 23 42 / 0.07); padding: 0.1em 0.35em; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9em; }

@@ -29,6 +29,7 @@ type Deps struct {
 	Listings        *service.ListingService
 	Settings        *service.SettingsService
 	Offers          *service.OfferService
+	Messages        *service.MessageService
 	Studio          *service.StudioService
 	Autofill        *service.AutofillService
 	Deals           *service.DealService
@@ -85,6 +86,7 @@ func NewHandler(d Deps) http.Handler {
 		r.With(OptionalAuth(d.Signer)).Get("/listings/{listingId}", h.getListing)
 		r.Get("/profiles/{userId}", h.publicProfile)
 		r.Get("/avatars/{userId}", h.avatar)
+		r.Get("/logos/{productId}", h.logo)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
 		r.Post("/webhooks/stripe", h.stripeWebhook)
 
@@ -108,6 +110,7 @@ func NewHandler(d Deps) http.Handler {
 			r.Post("/offers/{offerId}/accept", withUser(h.acceptOffer))
 			r.Post("/offers/{offerId}/decline", withUser(h.declineOffer))
 
+			h.messageRoutes(r)
 			h.studioRoutes(r)
 			h.dealRoutes(r)
 

@@ -1,7 +1,8 @@
 import type { ComponentType, SVGProps } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { useUnreadCount } from '../features/messages/api'
 import { useStudioProducts } from '../features/studio/api'
-import { BoxIcon, CardIcon, ChatIcon, GearIcon, TransferIcon } from './icons'
+import { BoxIcon, CardIcon, ChatIcon, GearIcon, MessageIcon, TransferIcon } from './icons'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
 import { UserMenu } from './user-menu'
@@ -37,11 +38,13 @@ function ListingsLink({ pathname, icon: Icon, label, badge }: { pathname: string
 export function StudioLayout() {
   const { pathname } = useLocation()
   const products = useStudioProducts()
+  const unreadMessages = useUnreadCount().data ?? 0
   const pendingOffers = products.data?.reduce((n, p) => n + p.pendingOffers, 0) ?? 0
 
   const nav: NavItem[] = [
     { label: 'Listings', icon: BoxIcon, to: '/studio' },
     { label: 'Offers', icon: ChatIcon, to: '/studio/offers', badge: pendingOffers },
+    { label: 'Messages', icon: MessageIcon, to: '/studio/messages', badge: unreadMessages },
     { label: 'Deals & handovers', icon: TransferIcon, to: '/studio/deals' },
     { label: 'Payouts', icon: CardIcon },
     { label: 'Settings', icon: GearIcon, to: '/studio/settings' },
@@ -77,7 +80,7 @@ export function StudioLayout() {
                   ) : (
                     <NavLink
                       to={to}
-                      end
+                      end={to !== '/studio/messages'}
                       className={({ isActive }) => navItemClass(isActive)}
                     >
                       <Icon className="size-5" /> {label}

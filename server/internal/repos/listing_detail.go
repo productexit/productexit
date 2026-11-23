@@ -17,10 +17,12 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	var d models.ListingDetail
 	var productID uuid.UUID
 	var currency, kyc, background, avatarFile string
-	var sellerUpdated time.Time
+	var sellerUpdated, productUpdated time.Time
+	var logoFile string
+	var costsOverride *int64
 	var auction models.AuctionDetail
 	err := db.QueryRow(ctx, `
-		SELECT l.id, l.status, p.id, p.name, p.tagline, p.description, l.sale_reason, p.category, p.billing_model,
+		SELECT l.id, l.status, p.id, p.name, p.logo_file, p.updated_at, p.monthly_costs_cents, p.tagline, p.description, l.sale_reason, p.category, p.billing_model,
 		       p.stage, p.tech_stack, l.listing_type, l.asking_price_cents,
 		       l.reserve_price_cents, l.current_bid_cents, l.bid_count, l.ends_at, l.high_bidder_id,
 		       l.currency, l.published_at,
@@ -35,7 +37,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1 AND l.status IN ('published', 'under_offer', 'ended')`, id).Scan(
-		&d.ID, &d.Status, &productID, &d.Name, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel,
+		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel,
 		&d.Stage, &d.TechStack, &d.ListingType, &d.AskingPriceCents,
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
 		&currency, &d.PublishedAt, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
@@ -81,7 +83,11 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 			d.Tech.CodeScanPassed = true
 		}
 	}
-	d.Metrics.MonthlyCostsCents = sumCosts(d.Tech.Services)
+	d.Metrics.MonthlyCostsCents = costsOverride
+	if costsOverride == nil {
+		d.Metrics.MonthlyCostsCents = SumServiceCosts(d.Tech.Services)
+	}
+	d.LogoURL = models.LogoURL(productID, logoFile, productUpdated)
 	return d, d.Seller.ID, nil
 }
 
@@ -118,12 +124,13 @@ func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID) (models.L
 	var source *string
 	err := db.QueryRow(ctx, `
 		WITH monthly AS (
-		    SELECT DISTINCT ON (period) period, mrr_cents, revenue_cents, paying_customers, churn_bps, nrr_bps, source
+		    SELECT DISTINCT ON (period) period, mrr_cents, revenue_cents, trailing_revenue_cents, paying_customers, churn_bps, nrr_bps, source
 		    FROM product_metrics WHERE product_id = $1
 		    ORDER BY period DESC, (source = 'self_reported'), id DESC
 		), latest AS (SELECT * FROM monthly ORDER BY period DESC LIMIT 1)
 		SELECT (SELECT mrr_cents FROM latest),
-		       (SELECT sum(revenue_cents)::bigint FROM (SELECT revenue_cents FROM monthly ORDER BY period DESC LIMIT 12) t),
+		       COALESCE((SELECT trailing_revenue_cents FROM latest),
+		                (SELECT sum(revenue_cents)::bigint FROM (SELECT revenue_cents FROM monthly ORDER BY period DESC LIMIT 12) t)),
 		       (SELECT paying_customers FROM latest),
 		       (SELECT churn_bps FROM latest),
 		       (SELECT nrr_bps FROM latest),
@@ -242,7 +249,8 @@ func ProductServices(ctx context.Context, db DBTX, productID uuid.UUID) ([]model
 	return out, rows.Err()
 }
 
-func sumCosts(services []models.ProductService) *int64 {
+// SumServiceCosts totals the known monthly costs, or nil when none is known.
+func SumServiceCosts(services []models.ProductService) *int64 {
 	var total int64
 	known := false
 	for _, s := range services {

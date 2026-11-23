@@ -13,6 +13,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     id: listingId,
     status: 'published',
     name: 'ShipLog',
+    logoUrl: '',
     tagline: 'Embeddable changelog and release-notes SaaS for product teams.',
     description: 'ShipLog lets product teams publish release notes once.',
     saleReason: "It's outgrown the evenings I can give it.",
@@ -118,7 +119,12 @@ export const studioCards = [
 
 export function studioProduct(overrides: Record<string, unknown> = {}) {
   return {
-    id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', description: '', runbook: 'Fly.io',
+    id: productId, name: 'Snapcron', logoUrl: '', contentEditable: true,
+    stats: {
+      mrrCents: 31_000, trailingRevenueCents: null, payingCustomers: 38, churnBps: null, nrrBps: null, monthlyCostsCents: null,
+      startedOn: '2025-01-15', traction: [], revenueFromConnector: false,
+    },
+    tagline: 'Cron monitoring with Slack alerts.', description: '', runbook: 'Fly.io',
     category: 'developer_tools', billingModel: 'subscription', stage: 'post_revenue', column: 'post_revenue',
     techStack: ['Go'], websiteUrl: null, mrrCents: 31_000, revenueVerified: true,
     readiness: readiness(['connect_repo', 'code_scan', 'verify_revenue', 'verify_domain', 'runbook', 'accounts']),

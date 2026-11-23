@@ -95,9 +95,25 @@ export const domainChallengeSchema = z.object({
 })
 export type DomainChallenge = z.infer<typeof domainChallengeSchema>
 
+export const productStatsSchema = z.object({
+  mrrCents: cents.nullable(),
+  trailingRevenueCents: cents.nullable(),
+  payingCustomers: z.number().int().nullable(),
+  churnBps: z.number().int().nullable(),
+  nrrBps: z.number().int().nullable(),
+  monthlyCostsCents: cents.nullable(),
+  startedOn: z.iso.date(),
+  traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
+  revenueFromConnector: z.boolean(),
+})
+export type ProductStats = z.infer<typeof productStatsSchema>
+
 export const studioProductSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  logoUrl: z.string(),
+  stats: productStatsSchema,
+  contentEditable: z.boolean(),
   tagline: z.string(),
   description: z.string(),
   runbook: z.string(),
@@ -175,6 +191,7 @@ type Api = components['schemas']
 export const contractMatches = {
   card: true satisfies Same<StudioProductCard, Api['StudioProductCard']>,
   product: true satisfies Same<StudioProduct, Api['StudioProduct']>,
+  stats: true satisfies Same<ProductStats, Api['ProductStats']>,
   offer: true satisfies Same<Offer, Api['Offer']>,
   receivedOffer: true satisfies Same<ReceivedOffer, Api['ReceivedOffer']>,
   listingRow: true satisfies Same<StudioListingRow, Api['StudioListingRow']>,

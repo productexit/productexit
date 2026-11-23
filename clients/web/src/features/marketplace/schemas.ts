@@ -56,6 +56,7 @@ export type AuctionSummary = z.infer<typeof auctionSummarySchema>
 export const listingSummarySchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  logoUrl: z.string(),
   tagline: z.string(),
   category: categorySchema,
   billingModel: billingModelSchema,

@@ -61,6 +61,9 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
           <Link role="menuitem" to="/studio" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100">
             Studio
           </Link>
+          <Link role="menuitem" to="/messages" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100">
+            Messages
+          </Link>
           <Link role="menuitem" to="/deals" onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100">
             My deals
           </Link>

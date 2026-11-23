@@ -92,3 +92,39 @@ export function dollarsToCents(text: string): number | null {
   const cents = dollars * 100
   return Number.isSafeInteger(cents) ? cents : null
 }
+
+/**
+ * Parse a dollar amount that may carry cents ("$69,466.19") to cents.
+ * Returns null for empty or invalid input, unlike dollarsToCents, which drops the cents.
+ */
+export function moneyTextToCents(text: string): number | null {
+  const t = text.replace(/[$,\s]/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
+  const cents = Math.round(Number(t) * 100)
+  return Number.isSafeInteger(cents) ? cents : null
+}
+
+/** Parse a percentage ("5.4", "118%") to basis points. Returns null for empty or invalid input. */
+export function percentTextToBps(text: string): number | null {
+  const t = text.replace(/[%\s]/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
+  return Math.round(Number(t) * 100)
+}
+
+/** Cents as an editable dollar string with no symbol: 6946619 → "69466.19", 890000 → "8900". */
+export function centsToText(cents: number | null): string {
+  if (cents === null) return ''
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2)
+}
+
+/** Basis points as an editable percent string: 540 → "5.4", 11800 → "118". */
+export function bpsToText(bps: number | null): string {
+  return bps === null ? '' : String(bps / 100)
+}
+
+/** 1536 → "2 KB". */
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}

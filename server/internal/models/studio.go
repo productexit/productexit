@@ -130,10 +130,31 @@ type ReceivedOffer struct {
 	NonCompeteMonths int       `json:"nonCompeteMonths"`
 }
 
+// ProductStats are the numbers in the stats boxes on a listing, as the seller
+// entered them (or as a connector reported them). Nil means "not shown".
+type ProductStats struct {
+	MRRCents             *int64           `json:"mrrCents"`
+	TrailingRevenueCents *int64           `json:"trailingRevenueCents"`
+	PayingCustomers      *int             `json:"payingCustomers"`
+	ChurnBps             *int             `json:"churnBps"`
+	NRRBps               *int             `json:"nrrBps"`
+	MonthlyCostsCents    *int64           `json:"monthlyCostsCents"`
+	StartedOn            string           `json:"startedOn"` // YYYY-MM-DD; drives the listing's age
+	Traction             []TractionSignal `json:"traction"`
+	// RevenueFromConnector is true when a connected revenue source supplies
+	// the revenue numbers, so the seller's own entries are not what buyers see.
+	RevenueFromConnector bool `json:"revenueFromConnector"`
+}
+
 // StudioProduct is the Studio detail panel for one product.
 type StudioProduct struct {
-	ID                   uuid.UUID        `json:"id"`
-	Name                 string           `json:"name"`
+	ID      uuid.UUID    `json:"id"`
+	Name    string       `json:"name"`
+	LogoURL string       `json:"logoUrl"`
+	Stats   ProductStats `json:"stats"`
+	// ContentEditable is false while a deal is in progress or an auction has
+	// ended, when the listing text and stats are frozen.
+	ContentEditable      bool             `json:"contentEditable"`
 	Tagline              string           `json:"tagline"`
 	Description          string           `json:"description"`
 	Runbook              string           `json:"runbook"`

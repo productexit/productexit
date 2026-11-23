@@ -118,6 +118,7 @@ type ListingDetail struct {
 	ID               uuid.UUID        `json:"id"`
 	Status           string           `json:"status"`
 	Name             string           `json:"name"`
+	LogoURL          string           `json:"logoUrl"`
 	Tagline          string           `json:"tagline"`
 	Description      string           `json:"description"`
 	SaleReason       string           `json:"saleReason"`

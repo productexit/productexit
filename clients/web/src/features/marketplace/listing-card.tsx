@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { ArrowRightIcon } from '../../components/icons'
+import { ProductLogo } from '../../components/product-logo'
 import { timeLeft } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import { useNow } from '../../lib/use-now'
@@ -94,12 +95,15 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
         </span>
       </div>
 
-      <h3 className="mt-4 text-2xl font-bold tracking-tight">
-        {/* Stretched link: the whole card is clickable, with a single tab stop. */}
-        <Link to={`/listings/${listing.id}`} className="outline-none after:absolute after:inset-0 after:rounded-2xl">
-          {listing.name}
-        </Link>
-      </h3>
+      <div className="mt-4 flex items-center gap-3">
+        <ProductLogo name={listing.name} logoUrl={listing.logoUrl} size="sm" />
+        <h3 className="min-w-0 text-2xl font-bold tracking-tight">
+          {/* Stretched link: the whole card is clickable, with a single tab stop. */}
+          <Link to={`/listings/${listing.id}`} className="outline-none after:absolute after:inset-0 after:rounded-2xl">
+            {listing.name}
+          </Link>
+        </h3>
+      </div>
       <p className="mt-1.5 text-slate-600">{listing.tagline}</p>
 
       <dl className="mt-5 grid grid-cols-3 gap-3 rounded-xl bg-slate-50 px-4 py-3.5">

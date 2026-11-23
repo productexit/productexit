@@ -102,6 +102,15 @@ const (
 	VerificationDomain   = "domain"
 )
 
+// LogoURL is the public path for a product logo, or empty when there is none.
+// The version changes when the product does, so a new logo is not served stale.
+func LogoURL(productID uuid.UUID, file string, updated time.Time) string {
+	if file == "" {
+		return ""
+	}
+	return "/api/v1/logos/" + productID.String() + "?v=" + updated.UTC().Format("20060102150405")
+}
+
 // Valid reports whether v is one of allowed.
 func Valid(v string, allowed []string) bool { return slices.Contains(allowed, v) }
 
@@ -115,6 +124,7 @@ type TractionSignal struct {
 type ListingSummary struct {
 	ID               uuid.UUID        `json:"id"`
 	Name             string           `json:"name"`
+	LogoURL          string           `json:"logoUrl"`
 	Tagline          string           `json:"tagline"`
 	Category         string           `json:"category"`
 	BillingModel     string           `json:"billingModel"`

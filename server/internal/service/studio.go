@@ -31,10 +31,21 @@ var errProductNotFound = apierr.NotFound("Product not found.")
 type StudioService struct {
 	pool      *pgxpool.Pool
 	lookupTXT TXTLookup // nil uses the system resolver
+	logoDir   string    // product logos; shares the profile photo directory
 }
 
 // NewStudioService creates a StudioService.
-func NewStudioService(pool *pgxpool.Pool) *StudioService { return &StudioService{pool: pool} }
+func NewStudioService(pool *pgxpool.Pool) *StudioService {
+	return &StudioService{pool: pool, logoDir: defaultImageDir()}
+}
+
+// WithLogoDir sets where product logos are stored. An empty dir keeps the default.
+func (s *StudioService) WithLogoDir(dir string) *StudioService {
+	if dir != "" {
+		s.logoDir = dir
+	}
+	return s
+}
 
 func cardFrom(r repos.StudioRow) models.StudioProductCard {
 	c := r.Card
@@ -83,7 +94,7 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 		return models.StudioProduct{}, err
 	}
 	p := models.StudioProduct{
-		ID: card.ID, Name: card.Name, Tagline: card.Tagline, Description: f.Description, Runbook: f.Runbook,
+		ID: card.ID, LogoURL: models.LogoURL(productID, f.LogoFile, f.UpdatedAt), Name: card.Name, Tagline: card.Tagline, Description: f.Description, Runbook: f.Runbook,
 		Category: f.Category, BillingModel: f.BillingModel, Stage: card.Stage, Column: card.Column,
 		TechStack: f.TechStack, WebsiteURL: f.WebsiteURL, MRRCents: card.MRRCents,
 		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
@@ -93,6 +104,11 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
 		return p, err
 	}
+	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID); err != nil {
+		return p, err
+	}
+	p.ContentEditable = card.ListingStatus == nil ||
+		(*card.ListingStatus != models.ListingUnderOffer && *card.ListingStatus != models.ListingEnded)
 	if err := s.attachDomainChallenge(ctx, productID, &p); err != nil {
 		return p, err
 	}
@@ -149,13 +165,9 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
-	var website *string
-	if w := strings.TrimSpace(in.WebsiteURL); w != "" {
-		u, err := url.Parse(w)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(w) > 200 {
-			return models.StudioProduct{}, apierr.Validation("Website must be an http(s) URL.")
-		}
-		website = &w
+	website, err := cleanWebsite(in.WebsiteURL)
+	if err != nil {
+		return models.StudioProduct{}, err
 	}
 
 	id, err := repos.CreateProduct(ctx, s.pool, repos.NewProduct{
@@ -169,18 +181,25 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 }
 
 // UpdateProductInput patches product fields; nil fields are unchanged.
+// On a live listing everything but Stage may change.
 type UpdateProductInput struct {
-	Name        *string `json:"name"`
-	Tagline     *string `json:"tagline"`
-	Description *string `json:"description"`
-	Runbook     *string `json:"runbook"`
-	Stage       *string `json:"stage"`
+	Name         *string   `json:"name"`
+	Tagline      *string   `json:"tagline"`
+	Description  *string   `json:"description"`
+	Runbook      *string   `json:"runbook"`
+	Stage        *string   `json:"stage"`
+	Category     *string   `json:"category"`
+	BillingModel *string   `json:"billingModel"`
+	TechStack    *[]string `json:"techStack"`
+	WebsiteURL   *string   `json:"websiteUrl"` // empty clears it
 }
 
-// UpdateProduct edits a product the owner has not yet listed for sale.
+// UpdateProduct edits a product. A live listing's text can change, but not
+// its stage, and its required copy can't be blanked.
 func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uuid.UUID, in UpdateProductInput) (models.StudioProduct, error) {
 	patch := repos.ProductPatch{Name: trimPtr(in.Name), Tagline: trimPtr(in.Tagline),
-		Description: trimPtr(in.Description), Runbook: trimPtr(in.Runbook), Stage: in.Stage}
+		Description: trimPtr(in.Description), Runbook: trimPtr(in.Runbook), Stage: in.Stage,
+		Category: in.Category, BillingModel: in.BillingModel}
 	for _, c := range []struct {
 		label    string
 		v        *string
@@ -196,10 +215,43 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 	if in.Stage != nil && !models.Valid(*in.Stage, models.ProductStages) {
 		return models.StudioProduct{}, apierr.Validation("Choose a stage.")
 	}
+	if in.Category != nil && !models.Valid(*in.Category, models.Categories) {
+		return models.StudioProduct{}, apierr.Validation("Choose a category.")
+	}
+	if in.BillingModel != nil && !models.Valid(*in.BillingModel, models.BillingModels) {
+		return models.StudioProduct{}, apierr.Validation("Choose a billing model.")
+	}
+	if in.TechStack != nil {
+		stack, err := cleanTechStack(*in.TechStack)
+		if err != nil {
+			return models.StudioProduct{}, err
+		}
+		patch.TechStack = stack
+	}
+	if in.WebsiteURL != nil {
+		site, err := cleanWebsite(*in.WebsiteURL)
+		if err != nil {
+			return models.StudioProduct{}, err
+		}
+		w := ""
+		if site != nil {
+			w = *site
+		}
+		patch.WebsiteURL = &w
+	}
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+		live, err := lockOwnedContent(ctx, tx, ownerID, productID)
+		if err != nil {
 			return err
+		}
+		if live {
+			if in.Stage != nil {
+				return apierr.Conflict("The stage can't change while the product is listed.")
+			}
+			if patch.Description != nil && *patch.Description == "" {
+				return apierr.Validation("A listed product needs a description.")
+			}
 		}
 		return repos.UpdateProduct(ctx, tx, productID, patch)
 	})
@@ -240,7 +292,7 @@ func (s *StudioService) ReplaceServices(ctx context.Context, ownerID, productID 
 		clean = append(clean, svc)
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
 		return repos.ReplaceServices(ctx, tx, productID, clean, none)
@@ -326,8 +378,30 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 	}
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+		live, err := lockOwnedContent(ctx, tx, ownerID, productID)
+		if err != nil {
 			return err
+		}
+		if live {
+			// Buyers may have seen or bid on the price and terms, so only the copy changes.
+			if in.ListingType != nil || in.ReservePriceCents != nil || in.AuctionDays != nil ||
+				in.AskingPriceCents != nil || in.SupportDays != nil || in.NonCompeteMonths != nil {
+				return apierr.Conflict("Price, format and handover terms can't change while the listing is live.")
+			}
+			if reason != nil && *reason == "" {
+				return apierr.Validation("A listed product needs a reason for selling.")
+			}
+			current, err := repos.CurrentListing(ctx, tx, productID, true)
+			if err != nil {
+				return err
+			}
+			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason}); err != nil {
+				return err
+			}
+			if in.Inclusions != nil {
+				return repos.ReplaceInclusions(ctx, tx, current.ID, inclusions)
+			}
+			return nil
 		}
 		listing, err := draftListing(ctx, tx, productID)
 		if err != nil {
@@ -570,6 +644,37 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 	return nil
 }
 
+// lockOwnedContent locks the product for an edit to its text, stats or logo.
+// Unlike lockOwnedEditable it allows a published listing (live = true), since
+// sellers can fix their copy after posting. It still refuses once a deal is in
+// progress or an auction has ended, when buyers are relying on what they saw.
+func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) (live bool, err error) {
+	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
+		return false, errProductNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if errors.Is(err, repos.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	switch listing.Status {
+	case models.ListingPublished:
+		return true, nil
+	case models.ListingUnderOffer:
+		return false, apierr.Conflict("A deal is in progress, so this listing can't be edited right now.")
+	case models.ListingEnded:
+		return false, apierr.Conflict("This auction has ended. Relist it before editing.")
+	default:
+		return false, nil
+	}
+}
+
 // draftListing returns the product's draft, creating one at the suggested price.
 func draftListing(ctx context.Context, tx pgx.Tx, productID uuid.UUID) (models.StudioListing, error) {
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
@@ -613,6 +718,19 @@ func trimPtr(s *string) *string {
 	}
 	t := strings.TrimSpace(*s)
 	return &t
+}
+
+// cleanWebsite validates an optional http(s) URL. Empty means none.
+func cleanWebsite(raw string) (*string, error) {
+	w := strings.TrimSpace(raw)
+	if w == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(w)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(w) > 200 {
+		return nil, apierr.Validation("Website must be an http(s) URL.")
+	}
+	return &w, nil
 }
 
 func cleanTechStack(stack []string) ([]string, error) {

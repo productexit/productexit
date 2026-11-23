@@ -9,6 +9,7 @@ import { handoverContract } from '../features/deals/contract'
 import { SignatureName, signatureReady } from '../features/deals/signature-field'
 import { HandoverTermsEditor, ListingCopyEditor, RunbookEditor, ServicesEditor } from '../features/studio/editors'
 import { columnLabel } from '../features/studio/labels'
+import { ListingContentPanel } from '../features/studio/listing-editor'
 import { OfferDecision } from '../features/studio/offer-decision'
 import { PriceCard } from '../features/studio/price-card'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
@@ -395,7 +396,11 @@ function ListedPanel({ product }: { product: StudioProduct }) {
           )}
         </>
       ) : (
-        <p className="mt-3 text-[15px] text-slate-600">Listed products are read-only while they're on the marketplace or in a deal.</p>
+        <p className="mt-3 text-[15px] text-slate-600">
+          {status === 'published'
+            ? 'Your listing is live. You can edit its details, stats and logo below; the price and handover terms are locked while it is listed.'
+            : 'The listing is frozen while a deal is in progress.'}
+        </p>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
 
@@ -424,7 +429,10 @@ function ProductDetail({ id }: { id: string }) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_26rem]">
-      <div className="min-w-0">{listed ? <ListedPanel product={p} /> : <ReadinessChecklist product={p} />}</div>
+      <div className="min-w-0 space-y-6">
+        {listed ? <ListedPanel product={p} /> : <ReadinessChecklist product={p} />}
+        <ListingContentPanel product={p} />
+      </div>
       <div className="space-y-6">
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
         <PriceCard

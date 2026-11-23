@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
+import { UnreadBadge } from '../features/messages/unread-badge'
 import { UserMenu } from './user-menu'
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -43,9 +44,15 @@ export function Layout() {
               Sell your SaaS
             </NavLink>
             {signedIn ? (
-              <NavLink to="/deals" className={navClass}>
-                My deals
-              </NavLink>
+              <>
+                <NavLink to="/deals" className={navClass}>
+                  My deals
+                </NavLink>
+                <NavLink to="/messages" className={(s) => `${navClass(s)} flex items-center gap-2`}>
+                  Messages
+                  <UnreadBadge className="text-xs" />
+                </NavLink>
+              </>
             ) : (
               <>
                 <Link to={{ pathname: '/', hash: 'how-it-works' }} className={navClass({ isActive: false })}>

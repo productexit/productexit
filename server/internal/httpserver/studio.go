@@ -73,7 +73,7 @@ func (h *handlers) productAction(fn func(r *http.Request, w http.ResponseWriter,
 func (h *handlers) studioRoutes(r chi.Router) {
 	r.Get("/studio/products", withUser(h.studioProducts))
 	r.Post("/studio/products", withUser(h.createProduct))
-	r.Post("/studio/products/autofill", withUser(h.autofillProduct))
+	r.With(h.limitUser("autofill_user")).Post("/studio/products/autofill", withUser(h.autofillProduct))
 	r.Get("/studio/listings", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
 		listings, err := h.deps.Studio.Listings(r.Context(), u)
 		if err != nil {
@@ -118,11 +118,11 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.UpdateStats(r.Context(), u, p, in)
 	}))
-	r.Post("/studio/products/{productId}/logo", h.productAction(h.uploadLogo))
+	r.With(h.limitUser("upload_user")).Post("/studio/products/{productId}/logo", h.productAction(h.uploadLogo))
 	r.Delete("/studio/products/{productId}/logo", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.RemoveLogo(r.Context(), u, p)
 	}))
-	r.Post("/studio/products/{productId}/images", h.productAction(h.uploadImage))
+	r.With(h.limitUser("upload_user")).Post("/studio/products/{productId}/images", h.productAction(h.uploadImage))
 	r.Put("/studio/products/{productId}/images/order", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		var in struct {
 			IDs []uuid.UUID `json:"ids"`
@@ -167,7 +167,7 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.StartDomainCheck(r.Context(), u, p, in.Domain)
 	}))
-	r.Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+	r.With(h.limitUser("domain_check_user")).Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.CheckDomain(r.Context(), u, p)
 	}))
 	r.Put("/studio/products/{productId}/services", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {

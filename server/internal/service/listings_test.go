@@ -88,7 +88,7 @@ func insertListings(t *testing.T, pool *pgxpool.Pool, token string, ls []testLis
 	ctx := context.Background()
 	var owner uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'Seller') RETURNING id`,
+		`INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Seller', now()) RETURNING id`,
 		"seller-"+uuid.NewString()+"@example.com").Scan(&owner); err != nil {
 		t.Fatal(err)
 	}

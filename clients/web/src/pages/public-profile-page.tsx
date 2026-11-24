@@ -1,9 +1,11 @@
 import { Link, useParams } from 'react-router'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { useAuth } from '../features/auth/auth-context'
+import { buyerTypeLabel, tierLabel } from '../features/buyers/labels'
+import { billingModelLabel, categoryLabel } from '../features/marketplace/labels'
 import { profileName, usePublicProfile } from '../features/profile/api'
 import { ApiError } from '../lib/api'
-import { initials } from '../lib/format'
+import { initials, money } from '../lib/format'
 
 export function PublicProfilePage() {
   const { userId = '' } = useParams()
@@ -58,6 +60,45 @@ export function PublicProfilePage() {
         <h2 className="text-lg font-bold">About me</h2>
         <p className="mt-2 whitespace-pre-wrap text-slate-700">{person.about || 'No bio yet.'}</p>
       </section>
+
+      {person.buyer && (
+        <section className="mt-8">
+          <h2 className="text-lg font-bold">Buyer</h2>
+          <p className="mt-2 text-slate-700">
+            {[buyerTypeLabel(person.buyer.buyerType), person.buyer.companyName].filter(Boolean).join(' · ')}
+          </p>
+          {person.buyer.about && <p className="mt-2 whitespace-pre-wrap text-slate-700">{person.buyer.about}</p>}
+          {(person.buyer.budgetMinCents !== null || person.buyer.budgetMaxCents !== null) && (
+            <p className="mt-2 text-slate-700">
+              Budget{' '}
+              {person.buyer.budgetMinCents !== null && person.buyer.budgetMaxCents !== null
+                ? `${money(person.buyer.budgetMinCents, person.buyer.currency)}–${money(person.buyer.budgetMaxCents, person.buyer.currency)}`
+                : person.buyer.budgetMinCents !== null
+                  ? `from ${money(person.buyer.budgetMinCents, person.buyer.currency)}`
+                  : `up to ${money(person.buyer.budgetMaxCents ?? 0, person.buyer.currency)}`}
+            </p>
+          )}
+          {person.buyer.categories.length > 0 && (
+            <ul className="mt-3 flex flex-wrap gap-2" aria-label="Categories they buy">
+              {person.buyer.categories.map((category) => (
+                <li key={category} className="rounded-full bg-slate-100 px-3 py-1 text-sm">{categoryLabel(category)}</li>
+              ))}
+            </ul>
+          )}
+          {person.buyer.businessModels.length > 0 && (
+            <p className="mt-2 text-sm text-slate-600">{person.buyer.businessModels.map(billingModelLabel).join(', ')}</p>
+          )}
+          {person.buyer.proofOfFunds && (
+            <p className="mt-3 text-sm font-semibold text-emerald-800">Proof of funds {tierLabel(person.buyer.proofTier)}</p>
+          )}
+          {(person.buyer.linkedinUrl || person.buyer.websiteUrl) && (
+            <p className="mt-3 flex flex-wrap gap-4 text-sm">
+              {person.buyer.linkedinUrl && <a href={person.buyer.linkedinUrl} className="font-semibold text-brand-700" rel="noopener nofollow">LinkedIn</a>}
+              {person.buyer.websiteUrl && <a href={person.buyer.websiteUrl} className="font-semibold text-brand-700" rel="noopener nofollow">Website</a>}
+            </p>
+          )}
+        </section>
+      )}
 
       {person.expertise.length > 0 && (
         <section className="mt-8">

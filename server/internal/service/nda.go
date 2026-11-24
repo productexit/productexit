@@ -16,7 +16,6 @@ import (
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/mailer"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -34,7 +33,6 @@ var (
 type NDAService struct {
 	pool      *pgxpool.Pool
 	logger    *slog.Logger
-	mailer    *mailer.Mailer
 	webOrigin string
 }
 
@@ -46,10 +44,8 @@ func NewNDAService(pool *pgxpool.Pool, logger *slog.Logger) *NDAService {
 	return &NDAService{pool: pool, logger: logger}
 }
 
-// WithMailer lets the service email signed copies and decisions. webOrigin is
-// the public site address used for links.
-func (s *NDAService) WithMailer(m *mailer.Mailer, webOrigin string) *NDAService {
-	s.mailer = m
+// WithOrigin sets the public site address used in links inside the NDA text.
+func (s *NDAService) WithOrigin(webOrigin string) *NDAService {
 	s.webOrigin = strings.TrimRight(webOrigin, "/")
 	return s
 }
@@ -109,8 +105,12 @@ func (s *NDAService) Document(ctx context.Context, listingID uuid.UUID) (repos.N
 }
 
 // Sign records a buyer's signature. It stays pending until the seller
-// approves it; the buyer is emailed their copy either way.
+// approves it; the buyer is emailed their copy and the seller is told, both
+// through the outbox.
 func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, signedName string) error {
+	if err := requireVerifiedEmail(ctx, s.pool, signerID); err != nil {
+		return err
+	}
 	signedName = strings.Join(strings.Fields(signedName), " ")
 	if n := utf8.RuneCountInString(signedName); n < 2 || n > maxSignedNameRunes {
 		return apierr.Validation("Type your full legal name to sign.")
@@ -121,6 +121,9 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 	}
 	if g.SellerID == signerID {
 		return apierr.Validation("This is your own listing.")
+	}
+	if err := enforceBuyerRequirements(ctx, s.pool, signerID, g.AskingPriceCents, g.RequireVerifiedIdentity, g.RequireProofOfFunds); err != nil {
+		return err
 	}
 	if g.ListingStatus == models.ListingEnded {
 		return apierr.Conflict("This auction has ended.")
@@ -154,38 +157,49 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 		sig.AgreementText = BuiltinNDAText(parties)
 	}
 
-	if _, _, err := repos.CreateNDASignature(ctx, s.pool, sig); err != nil {
-		if errors.Is(err, repos.ErrConflict) {
-			return apierr.Conflict("You've already signed the NDA for this listing.")
-		}
-		return err
-	}
-
-	// The signature is saved; email failures are logged, not returned.
-	ctx = context.WithoutCancel(ctx)
 	publicName := g.ProductName
 	if g.Settings.Hides(models.NDASectionIdentity) {
 		publicName = models.ConfidentialName
 	}
-	var files []mailer.Attachment
-	if doc != nil {
-		files = append(files, mailer.Attachment{Filename: doc.Filename, ContentType: doc.ContentType, Data: doc.Data})
-	}
-	s.send(ctx, signer.Email, emailtpl.NDASignedCopy, map[string]string{
-		"Name": signer.DisplayName, "Listing": publicName, "Seller": g.SellerName, "SignedName": signedName,
+	copyData := map[string]string{
+		"Listing": publicName, "Seller": g.SellerName, "SignedName": signedName,
 		"SignedAt": now.Format("Jan 2, 2006 at 15:04 UTC"), "Agreement": sig.AgreementText,
-		"URL": s.listingURL(listingID),
-	}, files)
-	s.send(ctx, g.SellerEmail, emailtpl.NDANewSignature, map[string]string{
-		"Name": g.SellerName, "Listing": g.ProductName, "Signer": signer.DisplayName,
-		"URL": s.webOrigin + "/studio/ndas",
-	}, nil)
-	return nil
+	}
+	if doc != nil {
+		copyData[attachNDAKey] = doc.ID.String() // the sender attaches the PDF
+	}
+	// The signature and both emails commit together.
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		sigID, _, err := repos.CreateNDASignature(ctx, tx, sig)
+		if err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, notice{
+			userID: signerID, key: emailtpl.NDASignedCopy, dedupe: sigID.String(), path: listingPath(listingID),
+			title: "You signed the NDA for " + publicName, body: "A copy was emailed to you. The seller will review it.",
+			data: copyData,
+		}); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, notice{
+			userID: g.SellerID, key: emailtpl.NDANewSignature, dedupe: sigID.String(), path: "/studio/ndas",
+			title: signer.DisplayName + " signed the NDA for " + g.ProductName, body: "Review their profile and decide.",
+			data: map[string]string{"Listing": g.ProductName, "Signer": signer.DisplayName},
+		})
+	})
+	if errors.Is(err, repos.ErrConflict) {
+		return apierr.Conflict("You've already signed the NDA for this listing.")
+	}
+	return err
 }
 
 // ForSeller lists the NDAs signed on the seller's listings, pending first.
 func (s *NDAService) ForSeller(ctx context.Context, ownerID uuid.UUID) ([]models.NDASignature, error) {
-	return repos.NDASignaturesForSeller(ctx, s.pool, ownerID)
+	sigs, err := repos.NDASignaturesForSeller(ctx, s.pool, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	return s.withBuyers(ctx, sigs)
 }
 
 // Decide approves (unveils the confidential details) or declines a signed NDA.
@@ -205,36 +219,65 @@ func (s *NDAService) Decide(ctx context.Context, ownerID, signatureID uuid.UUID,
 		if err != nil || before.Status == status {
 			return err
 		}
-		return repos.SetNDASignatureStatus(ctx, tx, signatureID, status)
+		if err := repos.SetNDASignatureStatus(ctx, tx, signatureID, status); err != nil {
+			return err
+		}
+		return notifyNDADecision(ctx, tx, ownerID, before, approve)
 	})
 	if err != nil {
 		return models.NDASignature{}, err
 	}
-	after, err := repos.GetNDASignatureForSeller(ctx, s.pool, signatureID, ownerID, false)
+	sig, err := repos.GetNDASignatureForSeller(ctx, s.pool, signatureID, ownerID, false)
 	if err != nil {
-		return after, err
+		return models.NDASignature{}, err
 	}
-	if approve && before.Status != models.NDAStatusApproved {
-		s.notifyApproved(context.WithoutCancel(ctx), ownerID, after)
+	filled, err := s.withBuyers(ctx, []models.NDASignature{sig})
+	if err != nil {
+		return models.NDASignature{}, err
 	}
-	return after, nil
+	return filled[0], nil
 }
 
-func (s *NDAService) notifyApproved(ctx context.Context, ownerID uuid.UUID, sig models.NDASignature) {
-	signer, err := repos.GetUserByID(ctx, s.pool, sig.Signer.ID)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "nda approved email: load signer", "err", err)
-		return
+func (s *NDAService) withBuyers(ctx context.Context, sigs []models.NDASignature) ([]models.NDASignature, error) {
+	if len(sigs) == 0 {
+		return sigs, nil
 	}
-	seller, err := repos.GetUserByID(ctx, s.pool, ownerID)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "nda approved email: load seller", "err", err)
-		return
+	ids := make([]uuid.UUID, len(sigs))
+	for i := range sigs {
+		ids[i] = sigs[i].Signer.ID
 	}
-	s.send(ctx, signer.Email, emailtpl.NDAApproved, map[string]string{
-		"Name": signer.DisplayName, "Listing": sig.ProductName, "Seller": seller.DisplayName,
-		"URL": s.listingURL(sig.ListingID),
-	}, nil)
+	cards, err := repos.BuyerSummaries(ctx, s.pool, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range sigs {
+		sigs[i].Buyer = cards[sigs[i].Signer.ID]
+	}
+	return sigs, nil
+}
+
+// notifyNDADecision tells the buyer what the seller decided. The decision can
+// change back and forth, so each one is its own event. The name is read after
+// the status changed, so an approved buyer sees the real one.
+func notifyNDADecision(ctx context.Context, tx repos.DBTX, sellerID uuid.UUID, sig models.NDASignature, approve bool) error {
+	seller, err := repos.GetUserByID(ctx, tx, sellerID)
+	if err != nil {
+		return err
+	}
+	name, err := shownName(ctx, tx, sig.ListingID, sig.Signer.ID)
+	if err != nil {
+		return err
+	}
+	n := notice{
+		userID: sig.Signer.ID, key: emailtpl.NDADeclined, dedupe: sig.ID.String() + eventSuffix(), path: listingPath(sig.ListingID),
+		title: seller.DisplayName + " didn't share the details of " + name, body: "Your NDA was declined.",
+		data: map[string]string{"Listing": name, "Seller": seller.DisplayName},
+	}
+	if approve {
+		n.key = emailtpl.NDAApproved
+		n.title, n.body = seller.DisplayName+" shared the details of "+name, "The confidential details are now visible to you."
+	}
+	return enqueue(ctx, tx, n)
 }
 
 // SignedFile is a signed NDA as a downloadable file.
@@ -266,20 +309,6 @@ func (s *NDAService) SignedDocument(ctx context.Context, ownerID, signatureID uu
 		ContentType: "text/plain; charset=utf-8",
 		Data:        []byte(sig.AgreementText),
 	}, nil
-}
-
-func (s *NDAService) send(ctx context.Context, to, key string, data map[string]string, files []mailer.Attachment) {
-	if s.mailer == nil || !s.mailer.Configured() {
-		return
-	}
-	subject, body, err := renderEmail(ctx, s.pool, key, data)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "nda email: render", "template", key, "err", err)
-		return
-	}
-	if err := s.mailer.SendWithAttachments(ctx, to, subject, body, files); err != nil {
-		s.logger.ErrorContext(ctx, "nda email: send", "template", key, "err", err)
-	}
 }
 
 // cleanNDASettings validates a seller's NDA choices and puts the sections in

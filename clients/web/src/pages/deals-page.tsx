@@ -2,31 +2,14 @@ import { Link } from 'react-router'
 import { money, shortDate } from '../lib/format'
 import { useDeals, useMyOffers } from '../features/deals/api'
 import { dealStatusLabel } from '../features/deals/labels'
-import { useWithdrawOffer } from '../features/listing/api'
-import type { Offer } from '../features/studio/schemas'
-
-function offerStatusLabel(status: Offer['status']): string {
-  switch (status) {
-    case 'pending':
-      return 'With the seller'
-    case 'accepted':
-      return 'Accepted'
-    case 'declined':
-      return 'Declined'
-    case 'withdrawn':
-      return 'Withdrawn'
-    default: {
-      const exhaustive: never = status
-      return exhaustive
-    }
-  }
-}
+import { BuyerOfferActions } from '../features/offers/buyer-actions'
+import { OfferHistory } from '../features/offers/history'
+import { buyerOfferLabel } from '../features/offers/labels'
 
 /** "My deals": deals you're buying or selling, plus offers you've made. */
 export function DealsPage() {
   const deals = useDeals()
   const offers = useMyOffers()
-  const withdraw = useWithdrawOffer()
 
   return (
     <div className="bg-slate-50">
@@ -78,21 +61,20 @@ export function DealsPage() {
                 <li key={o.id} className="flex flex-wrap items-center gap-4 py-4">
                   <div className="min-w-0 flex-1">
                     <Link to={`/listings/${o.listingId}`} className="text-lg font-semibold hover:text-brand-700">{o.productName}</Link>
-                    <p className="text-sm text-slate-500">{offerStatusLabel(o.status)} · {shortDate(o.createdAt)}</p>
+                    <p className="text-sm text-slate-500">{buyerOfferLabel(o)} · {shortDate(o.createdAt)}</p>
+                    <OfferHistory offer={o} me="buyer" currency={o.currency} />
                   </div>
                   <span className="font-mono">{money(o.amountCents, o.currency)}</span>
-                  {o.status === 'pending' && (
-                    <button type="button" disabled={withdraw.isPending} onClick={() => withdraw.mutate(o.id)}
-                      className="text-sm font-semibold text-slate-600 underline hover:text-ink disabled:opacity-60">
-                      Withdraw
-                    </button>
-                  )}
                   {o.dealId && <Link to={`/deals/${o.dealId}`} className="text-sm font-semibold text-brand-600">Open deal room</Link>}
+                  {o.status === 'pending' && (
+                    <div className="basis-full">
+                      <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          {withdraw.error && <p role="alert" className="mt-2 text-sm text-red-700">{withdraw.error.message}</p>}
         </section>
       </div>
     </div>

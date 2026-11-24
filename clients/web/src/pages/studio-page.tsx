@@ -36,6 +36,8 @@ function inProgress(p: StudioProductCard): boolean {
     case 'published':
     case 'under_offer':
     case 'ended':
+    case 'pending_review':
+    case 'removed':
       return true
     default: {
       const exhaustive: never = p.listingStatus

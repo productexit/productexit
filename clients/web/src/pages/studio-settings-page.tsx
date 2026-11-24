@@ -73,7 +73,8 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
     <section aria-labelledby="notifications-heading" className={cardClass}>
       <h2 id="notifications-heading" className="text-2xl font-bold tracking-tight">Email notifications</h2>
       <p className="mt-2 text-slate-600">
-        Your choices are saved. Email delivery starts when notifications are turned on.
+        Choose which emails you get. Every email also has an unsubscribe link, and everything shows in the
+        bell at the top of the page either way.
       </p>
       <form onSubmit={onSubmit} className="mt-4">
         <ul className="divide-y divide-slate-200">
@@ -92,10 +93,48 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
           <Preference
             checked={draft.notifyDeals}
             onChange={() => toggle('notifyDeals')}
-            label="Deal room"
-            detail="Messages, signatures, and handover updates on your deals."
+            label="Deal progress"
+            detail="Agreements to sign, funding, handover steps, inspection and completion."
+          />
+          <Preference
+            checked={draft.notifyMessages}
+            onChange={() => toggle('notifyMessages')}
+            label="Messages"
+            detail="One email when you have unread messages, about 10 minutes after the first. Skipped if you read them first."
+          />
+          <Preference
+            checked={draft.notifyWatchlist}
+            onChange={() => toggle('notifyWatchlist')}
+            label="Watchlist and saved searches"
+            detail="Changes to listings you watch (at most one email an hour) and new listings that match your saved searches."
+          />
+          <Preference
+            checked={draft.notifyMarketing}
+            onChange={() => toggle('notifyMarketing')}
+            label="Product updates"
+            detail="News about new Sellbility features. Off unless you turn it on."
           />
         </ul>
+        <label className="mt-4 block text-sm font-medium text-slate-700">
+          Time zone for saved-search digests (sent at 09:00)
+          <select
+            value={draft.timezone}
+            onChange={(e) => {
+              setSaved(false)
+              setDraft({ ...draft, timezone: e.target.value })
+            }}
+            className="mt-1 block w-full max-w-sm rounded-md border border-slate-300 px-3 py-2 text-slate-900"
+          >
+            {timezoneOptions(draft.timezone).map((tz) => (
+              <option key={tz} value={tz}>{tz}</option>
+            ))}
+          </select>
+        </label>
+        <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          <span className="font-semibold">Always sent:</span> your offer being accepted, an auction you won or
+          sold, deal cancellations, refunds and disputes, and NDA decisions. These need you to act or tell you
+          something you must know, so they ignore the choices above.
+        </p>
         <FormError error={update.error} />
         <div className="mt-4 flex items-center gap-3">
           <button
@@ -110,6 +149,11 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
       </form>
     </section>
   )
+}
+
+function timezoneOptions(current: string): string[] {
+  const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
+  return zones.includes(current) ? zones : [current, ...zones]
 }
 
 function Preference({

@@ -99,6 +99,15 @@ type StudioListing struct {
 	NonCompeteMonths   *int       `json:"nonCompeteMonths"`
 	HandoverSignedAt   *time.Time `json:"handoverSignedAt"`
 	HandoverSignedName string     `json:"handoverSignedName"`
+	// Moderation: why staff removed it, what a reviewer asked to change, and
+	// when it entered the review queue.
+	RemovedAt     *time.Time `json:"removedAt"`
+	RemovalReason string     `json:"removalReason"`
+	ReviewNote    string     `json:"reviewNote"`
+	SubmittedAt   *time.Time `json:"submittedAt"`
+	// Buyer requirements. Locked with the price: not editable once the listing is live.
+	RequireVerifiedIdentity bool `json:"requireVerifiedIdentity"`
+	RequireProofOfFunds     bool `json:"requireProofOfFunds"`
 }
 
 // StudioListingRow is one of the seller's listings, live or past, on the
@@ -125,11 +134,13 @@ type StudioListingRow struct {
 // ReceivedOffer is an offer on one of the seller's listings.
 type ReceivedOffer struct {
 	Offer
-	ProductID        uuid.UUID `json:"productId"`
-	AskingPriceCents int64     `json:"askingPriceCents"`
-	ListingStatus    string    `json:"listingStatus"`
-	SupportDays      int       `json:"supportDays"`
-	NonCompeteMonths int       `json:"nonCompeteMonths"`
+	ProductID        uuid.UUID    `json:"productId"`
+	AskingPriceCents int64        `json:"askingPriceCents"`
+	ListingStatus    string       `json:"listingStatus"`
+	SupportDays      int          `json:"supportDays"`
+	NonCompeteMonths int          `json:"nonCompeteMonths"`
+	BuyerID          uuid.UUID    `json:"-"`
+	Buyer            BuyerSummary `json:"buyer"`
 }
 
 // ProductStats are the numbers in the stats boxes on a listing, as the seller

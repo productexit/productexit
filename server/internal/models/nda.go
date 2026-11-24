@@ -106,18 +106,19 @@ type NDASigner struct {
 
 // NDASignature is a signed NDA as the seller sees it.
 type NDASignature struct {
-	ID            uuid.UUID  `json:"id"`
-	ProductID     uuid.UUID  `json:"productId"`
-	ProductName   string     `json:"productName"`
-	ListingID     uuid.UUID  `json:"listingId"`
-	Kind          string     `json:"kind"`
-	DocumentName  string     `json:"documentName"`
-	AgreementText string     `json:"agreementText"`
-	SignedName    string     `json:"signedName"`
-	Status        string     `json:"status"`
-	SignedAt      time.Time  `json:"signedAt"`
-	DecidedAt     *time.Time `json:"decidedAt"`
-	Signer        NDASigner  `json:"signer"`
+	ID            uuid.UUID    `json:"id"`
+	ProductID     uuid.UUID    `json:"productId"`
+	ProductName   string       `json:"productName"`
+	ListingID     uuid.UUID    `json:"listingId"`
+	Kind          string       `json:"kind"`
+	DocumentName  string       `json:"documentName"`
+	AgreementText string       `json:"agreementText"`
+	SignedName    string       `json:"signedName"`
+	Status        string       `json:"status"`
+	SignedAt      time.Time    `json:"signedAt"`
+	DecidedAt     *time.Time   `json:"decidedAt"`
+	Signer        NDASigner    `json:"signer"`
+	Buyer         BuyerSummary `json:"buyer"`
 }
 
 // MaskDetail strips every section s hides from a listing page.

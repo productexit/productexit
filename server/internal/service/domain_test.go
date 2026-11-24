@@ -31,11 +31,11 @@ func TestDomainTXTCheck(t *testing.T) {
 	}
 
 	var seller, other uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'Seller') RETURNING id`,
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Seller', now()) RETURNING id`,
 		"domain-"+uuid.NewString()+"@example.com").Scan(&seller); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'Other') RETURNING id`,
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Other', now()) RETURNING id`,
 		"domain-other-"+uuid.NewString()+"@example.com").Scan(&other); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestDomainCheckExpires(t *testing.T) {
 		return nil, nil
 	}
 	var seller uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'Seller') RETURNING id`,
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Seller', now()) RETURNING id`,
 		"expire-"+uuid.NewString()+"@example.com").Scan(&seller); err != nil {
 		t.Fatal(err)
 	}

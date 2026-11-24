@@ -241,3 +241,32 @@ export function useSendTestEmail() {
       }),
   })
 }
+
+// Email deliveries
+
+const emailDeliverySchema = z.object({
+  id: z.uuid(),
+  templateKey: z.string(),
+  recipient: z.string(),
+  status: z.enum(['pending', 'sent', 'failed', 'skipped']),
+  attempts: z.number().int(),
+  lastError: z.string(),
+  sendAfter: dateTime,
+  sentAt: dateTime.nullable(),
+  createdAt: dateTime,
+})
+export type EmailDelivery = z.infer<typeof emailDeliverySchema>
+
+const emailDeliveryListSchema = z.object({ deliveries: z.array(emailDeliverySchema) })
+
+/** The newest outbox rows, optionally for one template. */
+export function useEmailDeliveries(template: string) {
+  const params = new URLSearchParams()
+  if (template) params.set('template', template)
+  return useQuery({
+    queryKey: ['admin', 'email-deliveries', template],
+    queryFn: ({ signal }) =>
+      apiFetch(`/api/v1/admin/email-deliveries?${params}`, emailDeliveryListSchema, { signal }).then((b) => b.deliveries),
+    refetchInterval: 15_000,
+  })
+}

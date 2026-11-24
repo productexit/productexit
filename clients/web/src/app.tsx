@@ -2,19 +2,36 @@ import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-rou
 import { Layout } from './components/layout'
 import { StudioLayout } from './components/studio-layout'
 import { RequireAdmin } from './features/auth/require-admin'
+import { RequireStaff } from './features/auth/require-staff'
+import { useAuth } from './features/auth/auth-context'
 import { RequireAuth } from './features/auth/require-auth'
 import { AdminLayout } from './components/admin-layout'
 import { AdminEmailsPage } from './pages/admin/emails-page'
+import { AdminProofOfFundsPage } from './pages/admin/proof-of-funds-page'
 import { AdminIntegrationsPage } from './pages/admin/integrations-page'
+import { AdminDisputePage } from './pages/admin/dispute-page'
+import { AdminDisputesPage } from './pages/admin/disputes-page'
+import { AdminLegalPage } from './pages/admin/legal-page'
+import { AdminListingPage } from './pages/admin/listing-page'
+import { AdminReportsPage } from './pages/admin/reports-page'
+import { AdminListingsPage } from './pages/admin/listings-page'
 import { AdminUserPage } from './pages/admin/user-page'
 import { AdminUsersPage } from './pages/admin/users-page'
+import { CategoryPage } from './pages/category-page'
 import { DealPage } from './pages/deal-page'
 import { DealsPage } from './pages/deals-page'
 import { ListingPage } from './pages/listing-page'
+import { ForgotPasswordPage } from './pages/forgot-password-page'
+import { LegalPage } from './pages/legal-page'
 import { LoginPage } from './pages/login-page'
+import { ResetPasswordPage } from './pages/reset-password-page'
+import { SavedSearchesPage } from './pages/saved-searches-page'
+import { VerifyEmailPage } from './pages/verify-email-page'
+import { WatchlistPage } from './pages/watchlist-page'
 import { MarketplacePage } from './pages/marketplace-page'
 import { MessagesPage } from './pages/messages-page'
 import { NotFoundPage } from './pages/not-found-page'
+import { BuyerProfilePage } from './pages/buyer-profile-page'
 import { ProfilePage } from './pages/profile-page'
 import { PublicProfilePage } from './pages/public-profile-page'
 import { SignupPage } from './pages/signup-page'
@@ -40,6 +57,13 @@ function StudioIndex() {
   return <StudioPage />
 }
 
+/** Admins land on People; support staff, who can't open it, on the listings queue. */
+function AdminIndex() {
+  const auth = useAuth()
+  const admin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
+  return <Navigate to={admin ? 'users' : 'listings'} replace />
+}
+
 export function App() {
   return (
     <Routes>
@@ -49,16 +73,34 @@ export function App() {
         <Route path="listings/:listingId" element={<ListingPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
         <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-        <Route path="admin" element={<RequireAuth><RequireAdmin><AdminLayout /></RequireAdmin></RequireAuth>}>
-          <Route index element={<Navigate to="users" replace />} />
-          <Route path="users" element={<AdminUsersPage />} />
-          <Route path="users/:userId" element={<AdminUserPage />} />
-          <Route path="integrations" element={<AdminIntegrationsPage />} />
-          <Route path="emails" element={<AdminEmailsPage />} />
+        <Route path="admin" element={<RequireAuth><RequireStaff><AdminLayout /></RequireStaff></RequireAuth>}>
+          <Route index element={<AdminIndex />} />
+          <Route path="listings" element={<AdminListingsPage />} />
+          <Route path="listings/:listingId" element={<AdminListingPage />} />
+          <Route path="disputes" element={<AdminDisputesPage />} />
+          <Route path="disputes/:disputeId" element={<AdminDisputePage />} />
+          <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="legal" element={<RequireAdmin><AdminLegalPage /></RequireAdmin>} />
+          <Route path="users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
+          <Route path="users/:userId" element={<RequireAdmin><AdminUserPage /></RequireAdmin>} />
+          <Route path="integrations" element={<RequireAdmin><AdminIntegrationsPage /></RequireAdmin>} />
+          <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+          <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
         </Route>
+        <Route path="c/:category" element={<CategoryPage />} />
+        <Route path="legal/:kind" element={<LegalPage />} />
+        <Route path="legal/:kind/v/:version" element={<LegalPage />} />
+        <Route path="terms" element={<Redirect to="/legal/terms" />} />
+        <Route path="privacy" element={<Redirect to="/legal/privacy" />} />
         <Route path="u/:userId" element={<PublicProfilePage />} />
         <Route path="dashboard" element={<Navigate to="/studio" replace />} />
+        <Route path="watchlist" element={<RequireAuth><WatchlistPage /></RequireAuth>} />
+        <Route path="account/saved-searches" element={<RequireAuth><SavedSearchesPage /></RequireAuth>} />
+        <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
         <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
         <Route path="messages/:conversationId" element={<RequireAuth><MessagesPage /></RequireAuth>} />
         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />

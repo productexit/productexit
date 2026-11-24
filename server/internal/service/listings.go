@@ -73,6 +73,23 @@ func (s *ListingService) Facets(ctx context.Context) (ListingFacets, error) {
 	return ListingFacets{TechStacks: stacks}, nil
 }
 
+// Resolve turns what follows /listings/ in a URL into a listing id: the full id
+// (the old form) or a slug ending in the short id.
+func (s *ListingService) Resolve(ctx context.Context, ref string) (uuid.UUID, error) {
+	exact, short, ok := models.ParseListingRef(ref)
+	if !ok {
+		return uuid.Nil, errListingNotFound
+	}
+	if exact != uuid.Nil {
+		return exact, nil
+	}
+	id, err := repos.ListingIDByShortID(ctx, s.pool, short)
+	if errors.Is(err, repos.ErrNotFound) {
+		return uuid.Nil, errListingNotFound
+	}
+	return id, err
+}
+
 // Detail returns a public listing page. viewerID is set when the visitor is
 // signed in, to show their own offer or deal on the listing.
 func (s *ListingService) Detail(ctx context.Context, listingID uuid.UUID, viewerID *uuid.UUID) (models.ListingDetail, error) {
@@ -100,7 +117,11 @@ func (s *ListingService) Detail(ctx context.Context, listingID uuid.UUID, viewer
 		if err != nil {
 			return d, err
 		}
-		d.Viewer = &models.ListingViewer{IsSeller: *viewerID == sellerID, PendingOffer: offer, DealID: dealID}
+		watching, err := repos.IsWatching(ctx, s.pool, *viewerID, listingID)
+		if err != nil {
+			return d, err
+		}
+		d.Viewer = &models.ListingViewer{IsSeller: *viewerID == sellerID, PendingOffer: offer, DealID: dealID, Watching: watching}
 		if d.Viewer.IsSeller {
 			productID := d.ProductID
 			d.Viewer.ProductID = &productID

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { CheckIcon, ShieldCheckIcon } from '../components/icons'
 import { ProductLogo } from '../components/product-logo'
@@ -7,7 +7,11 @@ import { ApiError } from '../lib/api'
 import { dollarsToCents, formatCount, initials, money, percentFromBps, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
-import { useListing, useMakeOffer, useWithdrawOffer } from '../features/listing/api'
+import { useListing, useMakeOffer } from '../features/listing/api'
+import { BuyerAcknowledgement, ListingDisclaimer } from '../features/legal/acknowledge'
+import { BuyerOfferActions } from '../features/offers/buyer-actions'
+import { ReportListing } from '../features/listing/report-listing'
+import { WatchButton } from '../features/watch/watch-button'
 import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
 import { ListingLinks } from '../features/links/listing-links'
 import { ListingGallery } from '../features/media/gallery'
@@ -15,6 +19,7 @@ import { MrrChart } from '../features/listing/mrr-chart'
 import { NdaPanel } from '../features/nda/nda-panel'
 import type { ListingDetail, RevenueSource, Verification } from '../features/listing/schemas'
 import { billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
+import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
 
 // Categorical order for the language bar, validated with the dataviz script.
 // More than three languages fold into "Other" (the fourth slot).
@@ -111,18 +116,20 @@ function verificationTitle(kind: Verification['kind']): string {
 function MetricsGrid({ listing }: { listing: ListingDetail }) {
   const m = listing.metrics
   const c = listing.currency
-  const metrics: { label: string; value: string }[] = []
+  // Figures the seller typed in, rather than ones Sellbility has verified, say so.
+  const unverified = !listing.verifications.some((v) => v.kind === 'revenue' && v.status === 'passed')
+  const metrics: { label: string; value: string; selfReported?: boolean }[] = []
   if (listing.stage === 'post_revenue') {
-    if (m.mrrCents !== null) metrics.push({ label: 'Monthly recurring revenue', value: money(m.mrrCents, c) })
+    if (m.mrrCents !== null) metrics.push({ label: 'Monthly recurring revenue', value: money(m.mrrCents, c), selfReported: unverified })
     if (m.trailingRevenueCents !== null)
-      metrics.push({ label: 'Trailing 12-mo revenue', value: money(m.trailingRevenueCents, c) })
-    if (m.payingCustomers !== null) metrics.push({ label: 'Paying customers', value: formatCount(m.payingCustomers) })
-    if (m.churnBps !== null) metrics.push({ label: 'Monthly churn', value: percentFromBps(m.churnBps) })
+      metrics.push({ label: 'Trailing 12-mo revenue', value: money(m.trailingRevenueCents, c), selfReported: unverified })
+    if (m.payingCustomers !== null) metrics.push({ label: 'Paying customers', value: formatCount(m.payingCustomers), selfReported: unverified })
+    if (m.churnBps !== null) metrics.push({ label: 'Monthly churn', value: percentFromBps(m.churnBps), selfReported: unverified })
   } else {
-    for (const t of listing.traction) metrics.push({ label: t.label, value: formatCount(t.value) })
+    for (const t of listing.traction) metrics.push({ label: t.label, value: formatCount(t.value), selfReported: true })
   }
-  if (m.monthlyCostsCents !== null) metrics.push({ label: 'Monthly costs', value: money(m.monthlyCostsCents, c) })
-  if (m.nrrBps !== null) metrics.push({ label: 'Net revenue retention', value: percentFromBps(m.nrrBps) })
+  if (m.monthlyCostsCents !== null) metrics.push({ label: 'Monthly costs', value: money(m.monthlyCostsCents, c), selfReported: true })
+  if (m.nrrBps !== null) metrics.push({ label: 'Net revenue retention', value: percentFromBps(m.nrrBps), selfReported: unverified })
   metrics.push({ label: 'Age', value: `${listing.ageMonths} mo` })
 
   return (
@@ -131,6 +138,7 @@ function MetricsGrid({ listing }: { listing: ListingDetail }) {
         <div key={metric.label} className="bg-white px-6 py-5">
           <dt className="text-sm text-slate-500">{metric.label}</dt>
           <dd className="mt-1.5 font-mono text-[28px] leading-tight font-medium">{metric.value}</dd>
+          {metric.selfReported && <p className="mt-1 text-xs font-medium text-amber-700">Self-reported</p>}
         </div>
       ))}
       {/* Fill the last row so the grid reads as one block. */}
@@ -170,7 +178,6 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   const location = useLocation()
   const [mode, setMode] = useState<'offer' | 'buy' | null>(null)
   const makeOffer = useMakeOffer(listing.id)
-  const withdraw = useWithdrawOffer()
   const amountId = useId()
   const messageId = useId()
   const viewer = listing.viewer
@@ -216,20 +223,14 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   if (viewer?.pendingOffer) {
     const offer = viewer.pendingOffer
     return (
-      <div className="mt-6 animate-enter rounded-xl bg-brand-50 p-4">
-        <p className="text-[15px] text-brand-800">
-          Your offer of <span className="font-semibold">{money(offer.amountCents, listing.currency)}</span> is with the
-          seller.
-        </p>
-        <button
-          type="button"
-          disabled={withdraw.isPending}
-          onClick={() => withdraw.mutate(offer.id)}
-          className="mt-2 text-sm font-semibold text-brand-700 underline hover:text-brand-800 disabled:opacity-60"
-        >
-          Withdraw offer
-        </button>
-        {withdraw.error && <p role="alert" className="mt-2 text-sm text-red-700">{withdraw.error.message}</p>}
+      <div className="mt-6 animate-enter rounded-xl bg-slate-50 p-4">
+        {offer.awaiting === 'seller' && (
+          <p className="text-[15px] text-slate-800">
+            Your offer of <span className="font-semibold">{money(offer.amountCents, listing.currency)}</span> is with the
+            seller.
+          </p>
+        )}
+        <BuyerOfferActions offer={offer} currency={listing.currency} listingName={listing.name} />
       </div>
     )
   }
@@ -269,7 +270,9 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
             className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-[15px] focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
           />
         </div>
-        {makeOffer.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{makeOffer.error.message}</p>}
+        <BuyerAcknowledgement id={`${messageId}-ack`} />
+        {auth.status === 'authenticated' && <FirstOfferNudge />}
+        <RequirementFailure error={makeOffer.error} />
         <div className="flex gap-2">
           <button type="submit" disabled={makeOffer.isPending} className="flex-1 rounded-xl bg-brand-600 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
             {makeOffer.isPending ? 'Sending…' : mode === 'buy' ? `Offer ${asking}` : 'Send offer'}
@@ -323,6 +326,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             <h1 className="font-display text-5xl">{listing.name}</h1>
             <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{stageLabel(listing.stage)}</span>
             {listing.auction && <span className="rounded-full bg-ink px-3 py-1 text-sm font-semibold text-white">Auction</span>}
+            {!listing.viewer?.isSeller && <WatchButton listingId={listing.id} name={listing.name} />}
           </div>
           <p className="mt-3 text-lg text-slate-600">
             {listing.tagline} {billingModelLabel(listing.billingModel)} billing · listed {timeAgo(listing.publishedAt)}.
@@ -343,6 +347,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
           <NdaPanel listing={listing} />
           <ListingGallery name={listing.name} video={listing.video} images={listing.images} />
           <MetricsGrid listing={listing} />
+          <ListingDisclaimer />
 
           {listing.auction && (
             <Card>
@@ -434,6 +439,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 
         <aside className="space-y-6" aria-label="Buy this product">
           <Card>
+            {!listing.viewer?.isSeller && <BuyerRequirementsNotice requirements={listing.buyerRequirements} />}
             {listing.auction ? (
               <AuctionPanel listing={listing} auction={listing.auction} />
             ) : (
@@ -464,6 +470,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               </p>
             )}
           </Card>
+          {!listing.viewer?.isSeller && <ReportListing listingId={listing.id} />}
 
           <Card>
             <h2 className="text-xl font-bold tracking-tight">Verification</h2>
@@ -559,6 +566,13 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 export function ListingPage() {
   const { listingId = '' } = useParams()
   const listing = useListing(listingId)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const canonical = listing.data?.path
+  // The old /listings/<id> form, and a stale slug, move to the canonical address.
+  useEffect(() => {
+    if (canonical && location.pathname !== canonical) void navigate({ pathname: canonical, search: location.search, hash: location.hash }, { replace: true })
+  }, [canonical, location.pathname, location.search, location.hash, navigate])
 
   if (listing.isPending) {
     return <p className="mx-auto max-w-7xl px-6 py-16 text-slate-500 lg:px-10 animate-loading">Loading listing…</p>

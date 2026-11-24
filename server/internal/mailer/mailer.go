@@ -15,6 +15,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"sort"
 	"strings"
 	"time"
 )
@@ -56,6 +57,19 @@ func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 
 // SendWithAttachments delivers one message with files attached.
 func (m *Mailer) SendWithAttachments(ctx context.Context, to, subject, body string, files []Attachment) error {
+	return m.SendMessage(ctx, Message{To: to, Subject: subject, Body: body, Files: files})
+}
+
+// Message is one email. Headers are extra header lines such as List-Unsubscribe.
+type Message struct {
+	To, Subject, Body string
+	Files             []Attachment
+	Headers           map[string]string
+}
+
+// SendMessage delivers one message.
+func (m *Mailer) SendMessage(ctx context.Context, in Message) error {
+	to, subject, body, files := in.To, in.Subject, in.Body, in.Files
 	if !m.Configured() {
 		return ErrNotConfigured
 	}
@@ -73,7 +87,7 @@ func (m *Mailer) SendWithAttachments(ctx context.Context, to, subject, body stri
 		port = "587"
 	}
 
-	msg := buildMessage(from, rcpt, subject, body, files)
+	msg := buildMessage(from, rcpt, subject, body, files, in.Headers)
 
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	addr := net.JoinHostPort(host, port)
@@ -128,7 +142,7 @@ func (m *Mailer) SendWithAttachments(ctx context.Context, to, subject, body stri
 	return c.Quit()
 }
 
-func buildMessage(from, to *mail.Address, subject, body string, files []Attachment) []byte {
+func buildMessage(from, to *mail.Address, subject, body string, files []Attachment, headers map[string]string) []byte {
 	// Subject and addresses come from admin input: strip anything that could
 	// start a new header.
 	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
@@ -139,6 +153,15 @@ func buildMessage(from, to *mail.Address, subject, body string, files []Attachme
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
 	b.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
+	names := make([]string, 0, len(headers))
+	for name := range headers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		// Names are fixed by the caller; values must not start another header.
+		b.WriteString(name + ": " + strings.NewReplacer("\r", "", "\n", "").Replace(headers[name]) + "\r\n")
+	}
 	if len(files) == 0 {
 		b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 		b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")

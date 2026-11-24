@@ -32,13 +32,14 @@ function message(n: number, senderId: string, body: string, extra: Record<string
     likeCount: 0,
     likedByMe: false,
     reportedByMe: false,
+    removed: false,
     attachments: [],
     ...extra,
   }
 }
 
 function thread(messages: ReturnType<typeof message>[]) {
-  return http.get('*/api/v1/conversations/:id', () => HttpResponse.json({ conversation: { ...summary, messages } }))
+  return http.get('*/api/v1/conversations/:id', () => HttpResponse.json({ conversation: { ...summary, buyer: null, messages } }))
 }
 
 describe('asking a seller', () => {

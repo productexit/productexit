@@ -50,7 +50,8 @@ func TestNDAFlow(t *testing.T) {
 	m := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
 	studio := NewStudioService(pool)
 	listings := NewListingService(pool)
-	ndas := NewNDAService(pool, nil).WithMailer(m, "https://sellbility.test")
+	ndas := NewNDAService(pool, nil).WithOrigin("https://sellbility.test")
+	notes := NewNotificationService(pool, nil, m, "https://sellbility.test", "test-secret")
 
 	seller, buyer, stranger := newUser(t, pool, "Priya Seller"), newUser(t, pool, "Alex Buyer"), newUser(t, pool, "Sam Stranger")
 	cleanupUsers(t, pool, seller, buyer, stranger)
@@ -152,6 +153,13 @@ func TestNDAFlow(t *testing.T) {
 	}
 
 	// Emails: the buyer's copy (without the hidden name) and the seller's notice.
+	flush := func(users ...uuid.UUID) {
+		t.Helper()
+		if _, err := notes.sendDueTo(ctx, users); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flush(buyer, seller, stranger)
 	msgs := smtp.Messages()
 	if len(msgs) != 2 {
 		t.Fatalf("sent %d emails, want 2", len(msgs))
@@ -190,6 +198,7 @@ func TestNDAFlow(t *testing.T) {
 	if name, _ := repos.ListingNameFor(ctx, pool, listingID, buyer); name != token {
 		t.Fatalf("approved buyer's lists show %q", name)
 	}
+	flush(buyer)
 	if msgs = smtp.Messages(); len(msgs) != 3 || !strings.Contains(msgs[2], token) {
 		t.Fatalf("approval email missing: %d", len(msgs))
 	}
@@ -197,6 +206,10 @@ func TestNDAFlow(t *testing.T) {
 	// Declining again hides it again.
 	if _, err := ndas.Decide(ctx, seller, sig.ID, false); err != nil {
 		t.Fatal(err)
+	}
+	flush(buyer)
+	if msgs = smtp.Messages(); len(msgs) != 4 || !strings.Contains(msgs[3], "didn't share") || strings.Contains(msgs[3], token) {
+		t.Fatalf("decline email missing or leaks the hidden name: %d", len(msgs))
 	}
 	if d, _ = listings.Detail(ctx, listingID, &buyer); d.NDA.Unlocked || d.NDA.Status != models.NDAStatusDeclined {
 		t.Fatalf("declined view = %+v", d.NDA)
@@ -224,8 +237,9 @@ func TestNDAFlow(t *testing.T) {
 	if err := ndas.Sign(ctx, listingID, stranger, "Sam Stranger"); err != nil {
 		t.Fatal(err)
 	}
+	flush(stranger, seller)
 	msgs = smtp.Messages()
-	if copyMsg := msgs[3]; !strings.Contains(copyMsg, "multipart/mixed") || !strings.Contains(copyMsg, "SHA-256") {
+	if copyMsg := msgs[4]; !strings.Contains(copyMsg, "multipart/mixed") || !strings.Contains(copyMsg, "SHA-256") {
 		t.Fatalf("custom copy lacks the attachment or hash:\n%s", copyMsg)
 	}
 	list, _ = ndas.ForSeller(ctx, seller)

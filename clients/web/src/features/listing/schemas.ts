@@ -2,13 +2,27 @@ import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
 import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
 import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
+import { listingBuyerRequirementsSchema } from '../buyers/schemas'
 import { listingNdaSchema } from '../nda/schemas'
 import { auctionSummarySchema, billingModelSchema, categorySchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
 
 const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
 
-export const offerRefSchema = z.object({ id: z.uuid(), amountCents: cents, createdAt: time })
+export const offerSideSchema = z.enum(['buyer', 'seller'])
+export const offerRefSchema = z.object({
+  id: z.uuid(),
+  amountCents: cents,
+  createdAt: time,
+  proposedBy: offerSideSchema,
+  awaiting: offerSideSchema,
+  message: z.string(),
+  expiresAt: time.nullable(),
+  inspectionDays: z.number().int().nullable(),
+  supportDays: z.number().int().nullable(),
+  termsNote: z.string(),
+  round: z.number().int(),
+})
 
 export const productServiceSchema = z.object({
   layer: z.string(),
@@ -40,6 +54,7 @@ export type AuctionDetail = z.infer<typeof auctionDetailSchema>
 
 export const listingDetailSchema = z.object({
   id: z.uuid(),
+  path: z.string(),
   status: z.enum(['published', 'under_offer', 'ended']),
   name: z.string(),
   logoUrl: z.string(),
@@ -95,9 +110,10 @@ export const listingDetailSchema = z.object({
   nonCompeteMonths: z.number().int().nullable(),
   inspectionDays: z.number().int(),
   viewer: z
-    .object({ isSeller: z.boolean(), productId: z.uuid().nullable(), pendingOffer: offerRefSchema.nullable(), dealId: z.uuid().nullable() })
+    .object({ isSeller: z.boolean(), productId: z.uuid().nullable(), pendingOffer: offerRefSchema.nullable(), dealId: z.uuid().nullable(), watching: z.boolean() })
     .nullable(),
   nda: listingNdaSchema.nullable(),
+  buyerRequirements: listingBuyerRequirementsSchema,
 })
 export type ListingDetail = z.infer<typeof listingDetailSchema>
 

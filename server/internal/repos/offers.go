@@ -28,6 +28,9 @@ type ListingForOffer struct {
 	CurrentBidCents   *int64
 	BidCount          int
 	HighBidderID      *uuid.UUID
+	// Buyer requirements, enforced before an offer or a bid.
+	RequireVerifiedIdentity bool
+	RequireProofOfFunds     bool
 }
 
 // LockListing loads a listing with a row lock (use inside a tx).
@@ -36,43 +39,114 @@ func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, e
 	err := db.QueryRow(ctx, `
 		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents, l.currency,
 		       l.support_days, l.non_compete_months,
-		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id
+		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id,
+		       l.require_verified_identity, l.require_proof_of_funds
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 			&l.SupportDays, &l.NonCompeteMonths,
-			&l.ReservePriceCents, &l.EndsAt, &l.CurrentBidCents, &l.BidCount, &l.HighBidderID)
+			&l.ReservePriceCents, &l.EndsAt, &l.CurrentBidCents, &l.BidCount, &l.HighBidderID,
+			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds)
 	l.Currency = strings.TrimSpace(l.Currency)
 	return l, translate(err)
 }
 
+// NewOffer is a proposal to insert. A zero ParentID starts a thread.
+type NewOffer struct {
+	ListingID, BuyerID uuid.UUID
+	ParentID           uuid.UUID
+	ThreadID           uuid.UUID // the parent's thread; ignored for the first offer
+	ProposedBy         string    // buyer | seller
+	AmountCents        int64
+	Currency           string
+	Message, TermsNote string
+	ExpiresAt          time.Time
+	InspectionDays     *int
+	SupportDays        *int
+}
+
 // CreateOffer inserts a pending offer. ErrConflict if the buyer already has one.
-func CreateOffer(ctx context.Context, db DBTX, listingID, buyerID uuid.UUID, amountCents int64, currency, message string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := db.QueryRow(ctx, `
-		INSERT INTO offers (listing_id, buyer_id, amount_cents, currency, message)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, listingID, buyerID, amountCents, currency, message).Scan(&id)
+func CreateOffer(ctx context.Context, db DBTX, o NewOffer) (uuid.UUID, error) {
+	id := uuid.New()
+	thread := id
+	var parent *uuid.UUID
+	if o.ParentID != uuid.Nil {
+		thread = o.ThreadID
+		parent = &o.ParentID
+	}
+	if o.ProposedBy == "" {
+		o.ProposedBy = "buyer"
+	}
+	_, err := db.Exec(ctx, `
+		INSERT INTO offers (id, thread_id, parent_offer_id, listing_id, buyer_id, proposed_by, amount_cents, currency, message,
+		                    terms_note, expires_at, inspection_days, support_days)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		id, thread, parent, o.ListingID, o.BuyerID, o.ProposedBy, o.AmountCents, o.Currency, o.Message, o.TermsNote,
+		o.ExpiresAt, o.InspectionDays, o.SupportDays)
 	return id, translate(err)
 }
 
 // OfferRow is an offer with the parties needed to authorize changes.
 type OfferRow struct {
-	ID          uuid.UUID
-	ListingID   uuid.UUID
-	BuyerID     uuid.UUID
-	AmountCents int64
-	Currency    string
-	Status      string
+	ID             uuid.UUID
+	ThreadID       uuid.UUID
+	ListingID      uuid.UUID
+	BuyerID        uuid.UUID
+	AmountCents    int64
+	Currency       string
+	Status         string
+	ProposedBy     string
+	ExpiresAt      *time.Time
+	InspectionDays *int
+	SupportDays    *int
+	Message        string
+	TermsNote      string
+}
+
+const offerRowCols = `id, thread_id, listing_id, buyer_id, amount_cents, currency, status, proposed_by, expires_at,
+		inspection_days, support_days, message, terms_note`
+
+func scanOfferRow(row interface{ Scan(...any) error }) (OfferRow, error) {
+	var o OfferRow
+	err := row.Scan(&o.ID, &o.ThreadID, &o.ListingID, &o.BuyerID, &o.AmountCents, &o.Currency, &o.Status, &o.ProposedBy, &o.ExpiresAt,
+		&o.InspectionDays, &o.SupportDays, &o.Message, &o.TermsNote)
+	o.Currency = strings.TrimSpace(o.Currency)
+	return o, err
 }
 
 // LockOffer loads an offer with a row lock (use inside a tx).
 func LockOffer(ctx context.Context, db DBTX, id uuid.UUID) (OfferRow, error) {
-	var o OfferRow
-	err := db.QueryRow(ctx,
-		`SELECT id, listing_id, buyer_id, amount_cents, currency, status FROM offers WHERE id = $1 FOR UPDATE`, id).
-		Scan(&o.ID, &o.ListingID, &o.BuyerID, &o.AmountCents, &o.Currency, &o.Status)
-	o.Currency = strings.TrimSpace(o.Currency)
+	o, err := scanOfferRow(db.QueryRow(ctx, `SELECT `+offerRowCols+` FROM offers WHERE id = $1 FOR UPDATE`, id))
 	return o, translate(err)
+}
+
+// ThreadRounds counts the proposals made so far in an offer thread.
+func ThreadRounds(ctx context.Context, db DBTX, threadID uuid.UUID) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `SELECT count(*)::int FROM offers WHERE thread_id = $1`, threadID).Scan(&n)
+	return n, err
+}
+
+// ExpireDueOffers marks pending offers past their expiry as expired and returns them.
+func ExpireDueOffers(ctx context.Context, db DBTX, limit int) ([]OfferRow, error) {
+	rows, err := db.Query(ctx, `
+		UPDATE offers SET status = 'expired', decided_at = now()
+		WHERE id IN (SELECT id FROM offers WHERE status = 'pending' AND expires_at < now()
+		             ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+		RETURNING `+offerRowCols, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OfferRow
+	for rows.Next() {
+		o, err := scanOfferRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // SetOfferStatus records a decision on a pending offer.
@@ -90,9 +164,12 @@ func DeclineOtherOffers(ctx context.Context, db DBTX, listingID, keep uuid.UUID)
 	return err
 }
 
+// latestInThread keeps one row per negotiation: the newest proposal.
+const latestInThread = `NOT EXISTS (SELECT 1 FROM offers c WHERE c.parent_offer_id = o.id)`
+
 const offerSelect = `
 	SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
-	       o.created_at, o.decided_at, d.id
+	       o.created_at, o.decided_at, d.id, o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note
 	FROM offers o
 	JOIN listings l ON l.id = o.listing_id
 	JOIN products p ON p.id = l.product_id
@@ -109,11 +186,70 @@ func scanOffers(ctx context.Context, db DBTX, sql string, args ...any) ([]models
 	for rows.Next() {
 		var o models.Offer
 		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
-			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID); err != nil {
+			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID,
+			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.SupportDays, &o.TermsNote); err != nil {
 			return nil, err
 		}
 		o.Currency = strings.TrimSpace(o.Currency)
 		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, attachHistory(ctx, db, out)
+}
+
+// awaiting says who must answer an offer: the other side from whoever proposed it.
+func awaiting(status, proposedBy string) string {
+	if status != models.OfferPending {
+		return ""
+	}
+	if proposedBy == "seller" {
+		return "buyer"
+	}
+	return "seller"
+}
+
+// attachHistory fills Round, History and Awaiting on a set of offers.
+func attachHistory(ctx context.Context, db DBTX, offers []models.Offer) error {
+	if len(offers) == 0 {
+		return nil
+	}
+	threads := make([]uuid.UUID, len(offers))
+	for i, o := range offers {
+		threads[i] = o.ThreadID
+	}
+	steps, err := threadSteps(ctx, db, threads)
+	if err != nil {
+		return err
+	}
+	for i := range offers {
+		offers[i].History = steps[offers[i].ThreadID]
+		if offers[i].History == nil {
+			offers[i].History = []models.OfferStep{}
+		}
+		offers[i].Round = len(offers[i].History)
+		offers[i].Awaiting = awaiting(offers[i].Status, offers[i].ProposedBy)
+	}
+	return nil
+}
+
+func threadSteps(ctx context.Context, db DBTX, threads []uuid.UUID) (map[uuid.UUID][]models.OfferStep, error) {
+	rows, err := db.Query(ctx, `SELECT thread_id, id, proposed_by, amount_cents, message, inspection_days, support_days, terms_note, status, created_at
+		FROM offers WHERE thread_id = ANY($1) ORDER BY created_at, id`, threads)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID][]models.OfferStep{}
+	for rows.Next() {
+		var thread uuid.UUID
+		var s models.OfferStep
+		if err := rows.Scan(&thread, &s.ID, &s.ProposedBy, &s.AmountCents, &s.Message, &s.InspectionDays, &s.SupportDays, &s.TermsNote, &s.Status, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		out[thread] = append(out[thread], s)
 	}
 	return out, rows.Err()
 }
@@ -122,7 +258,7 @@ func scanOffers(ctx context.Context, db DBTX, sql string, args ...any) ([]models
 func OffersByBuyer(ctx context.Context, db DBTX, buyerID uuid.UUID) ([]models.Offer, error) {
 	// The buyer sees the listing's name only once its NDA lets them.
 	sql := strings.Replace(offerSelect, "p.name", listingNameSQL("$1"), 1)
-	return scanOffers(ctx, db, sql+` WHERE o.buyer_id = $1 ORDER BY o.created_at DESC LIMIT 100`, buyerID)
+	return scanOffers(ctx, db, sql+` WHERE o.buyer_id = $1 AND `+latestInThread+` ORDER BY o.created_at DESC LIMIT 100`, buyerID)
 }
 
 // OffersForSeller lists offers on the seller's listings: open ones first,
@@ -131,13 +267,14 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 	rows, err := db.Query(ctx, `
 		SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
 		       o.created_at, o.decided_at, d.id, p.id, l.asking_price_cents, l.status,
-		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0)
+		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0), o.buyer_id,
+		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note
 		FROM offers o
 		JOIN listings l ON l.id = o.listing_id
 		JOIN products p ON p.id = l.product_id
 		JOIN users b ON b.id = o.buyer_id
 		LEFT JOIN deals d ON d.offer_id = o.id
-		WHERE p.owner_id = $1
+		WHERE p.owner_id = $1 AND `+latestInThread+`
 		ORDER BY (o.status = 'pending') DESC, o.created_at DESC
 		LIMIT 200`, sellerID)
 	if err != nil {
@@ -149,13 +286,28 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		var o models.ReceivedOffer
 		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID, &o.ProductID, &o.AskingPriceCents,
-			&o.ListingStatus, &o.SupportDays, &o.NonCompeteMonths); err != nil {
+			&o.ListingStatus, &o.SupportDays, &o.NonCompeteMonths, &o.BuyerID,
+			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.Offer.InspectionDays, &o.Offer.SupportDays, &o.TermsNote); err != nil {
 			return nil, err
 		}
 		o.Currency = strings.TrimSpace(o.Currency)
 		out = append(out, o)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	flat := make([]models.Offer, len(out))
+	for i := range out {
+		flat[i] = out[i].Offer
+	}
+	if err := attachHistory(ctx, db, flat); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Offer = flat[i]
+	}
+	return out, nil
 }
 
 // PendingOffersForListing lists open offers on a listing, highest first.

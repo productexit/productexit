@@ -132,6 +132,16 @@ func TestAuctionReserveNotMet(t *testing.T) {
 		t.Fatal("auctions don't take offers")
 	}
 
+	if got := len(outboxRows(t, pool, seller, "bid_received")); got != 2 {
+		t.Fatalf("seller got %d bid emails, want 2", got)
+	}
+	if got := len(outboxRows(t, pool, alice, "outbid")); got != 1 {
+		t.Fatalf("alice got %d outbid emails, want 1", got)
+	}
+	if got := len(outboxRows(t, pool, bob, "outbid")); got != 0 {
+		t.Fatalf("the leader was told they were outbid (%d)", got)
+	}
+
 	d, err := NewListingService(pool).Detail(ctx, listingID, &alice)
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +158,9 @@ func TestAuctionReserveNotMet(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAPICode(t, auctions.PlaceBid(ctx, alice, listingID, 500_000), "CONFLICT")
+	if got := len(outboxRows(t, pool, seller, "auction_reserve_not_met")); got != 1 {
+		t.Fatalf("seller got %d reserve-not-met emails, want 1", got)
+	}
 	studio := NewStudioService(pool)
 	if p, err = studio.Product(ctx, seller, p.ID); err != nil || p.Listing.Status != models.ListingEnded {
 		t.Fatalf("after close: %v %+v", err, p.Listing)
@@ -191,6 +204,9 @@ func TestAuctionReserveMetOpensDeal(t *testing.T) {
 	n, err := auctions.CloseDue(ctx)
 	if err != nil || n < 1 {
 		t.Fatalf("close: %d %v", n, err)
+	}
+	if len(outboxRows(t, pool, alice, "auction_won")) != 1 || len(outboxRows(t, pool, seller, "auction_ended_seller")) != 1 {
+		t.Fatal("the winner and the seller should each get one email when the auction closes")
 	}
 	deals, err := NewDealService(pool).List(ctx, alice)
 	if err != nil || len(deals) != 1 || deals[0].AmountCents != 200_000 || deals[0].Role != "buyer" {

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Dialog } from '../components/dialog'
-import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
-import { activityTime, initials } from '../lib/format'
+import { activityTime } from '../lib/format'
+import { BuyerCard } from '../features/buyers/buyer-card'
 import { downloadFile, useDecideNda, useSellerNdas } from '../features/nda/api'
 import { ndaStatusLabel, ndaStatusTone } from '../features/nda/labels'
 import type { NDASignature } from '../features/nda/schemas'
@@ -75,36 +75,10 @@ function NdaRow({ nda }: { nda: NDASignature }) {
 
   return (
     <li className="py-6">
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        {s.avatarUrl ? (
-          <img src={s.avatarUrl} alt="" className="size-12 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-orange-50 font-semibold text-orange-700" aria-hidden="true">
-            {initials(s.displayName)}
-          </span>
-        )}
+      <BuyerCard buyer={nda.buyer} />
+      <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-72">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to={`/u/${s.id}`} className="inline-flex items-center gap-1.5 text-lg font-semibold hover:text-brand-700">
-              {s.displayName}
-              {s.identityVerified && <IdentityBadge className="size-4" />}
-              {s.backgroundClear && <VerifiedBadge className="size-4" />}
-            </Link>
-            <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${ndaStatusTone(nda.status)}`}>{ndaStatusLabel(nda.status)}</span>
-          </div>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {[s.headline, `member since ${new Date(s.memberSince).getFullYear()}`, `${s.productsBought} ${s.productsBought === 1 ? 'purchase' : 'purchases'} on Sellbility`]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <li className={s.identityVerified ? 'text-emerald-700' : 'text-slate-500'}>
-              {s.identityVerified ? '✓ Identity verified' : 'Identity not verified'}
-            </li>
-            <li className={s.backgroundClear ? 'text-emerald-700' : 'text-slate-500'}>
-              {s.backgroundClear ? '✓ Background check clear' : 'No background check'}
-            </li>
-          </ul>
+          <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${ndaStatusTone(nda.status)}`}>{ndaStatusLabel(nda.status)}</span>
           {s.about && <p className="mt-2 line-clamp-3 max-w-prose text-[15px] text-slate-600">{s.about}</p>}
           {s.expertise.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Expertise">

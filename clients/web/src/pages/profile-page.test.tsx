@@ -23,7 +23,8 @@ describe('profile', () => {
     await user.type(await screen.findByLabelText('Display name'), 'Ada Lovelace')
     await user.type(screen.getByLabelText('Email'), 'ada@example.com')
     await user.type(screen.getByLabelText('Password'), 'correct-horse-battery')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('checkbox', { name: /I agree to the/ }))
+    await user.click(await screen.findByRole('button', { name: 'Create account' }))
 
     expect(await screen.findByRole('heading', { name: 'Set up your profile' })).toBeInTheDocument()
     expect(screen.getByLabelText('First name')).toBeInTheDocument()
@@ -211,6 +212,7 @@ describe('profile', () => {
             backgroundClear: true,
             identityVerified: true,
             memberSince: '2026-01-01T00:00:00Z',
+            buyer: null,
           },
         }),
       ),

@@ -1,11 +1,11 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { sessionSchema, userResponseSchema } from '../../lib/schemas'
 import { useAuth } from './auth-context'
 
 export type LoginInput = { email: string; password: string }
-export type SignupInput = LoginInput & { displayName: string }
+export type SignupInput = LoginInput & { displayName: string; acceptedTermsVersion: number; acceptedPrivacyVersion: number }
 
 export const authKeys = {
   me: ['auth', 'me'] as const,
@@ -31,6 +31,45 @@ export function useSignup() {
       apiFetch('/api/v1/auth/signup', sessionSchema, { method: 'POST', body: input }),
     onSuccess: setSession,
   })
+}
+
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: (input: { email: string }) =>
+      apiFetch('/api/v1/auth/password-reset', z.object({ status: z.string() }), { method: 'POST', body: input }),
+  })
+}
+
+export function useConfirmPasswordReset() {
+  return useMutation({
+    mutationFn: (input: { token: string; password: string }) =>
+      apiFetch('/api/v1/auth/password-reset/confirm', z.undefined(), { method: 'POST', body: input }),
+  })
+}
+
+export function useVerifyEmail() {
+  return useMutation({
+    mutationFn: (input: { token: string }) =>
+      apiFetch('/api/v1/auth/verify-email', z.object({ status: z.string() }), { method: 'POST', body: input }),
+  })
+}
+
+export function useResendVerification() {
+  return useMutation({
+    mutationFn: () =>
+      apiFetch('/api/v1/me/verify-email/resend', z.object({ status: z.string() }), { method: 'POST' }),
+  })
+}
+
+/** Re-read the signed-in user, e.g. after they confirm their email in this tab. */
+export function useRefreshUser() {
+  const { setUser } = useAuth()
+  const queryClient = useQueryClient()
+  return async () => {
+    const { user } = await apiFetch('/api/v1/me', userResponseSchema)
+    setUser(user)
+    queryClient.setQueryData(authKeys.me, user)
+  }
 }
 
 export function useMe() {

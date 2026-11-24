@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
+import { buyerSummarySchema } from '../buyers/schemas'
 
 const time = z.iso.datetime({ offset: true })
 
@@ -20,6 +21,7 @@ export const chatMessageSchema = z.object({
   likeCount: z.number().int(),
   likedByMe: z.boolean(),
   reportedByMe: z.boolean(),
+  removed: z.boolean(),
   attachments: z.array(attachmentSchema),
 })
 export type ChatMessage = z.infer<typeof chatMessageSchema>
@@ -37,7 +39,11 @@ const summaryShape = {
 export const conversationSummarySchema = z.object(summaryShape)
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>
 
-export const conversationSchema = z.object({ ...summaryShape, messages: z.array(chatMessageSchema) })
+export const conversationSchema = z.object({
+  ...summaryShape,
+  messages: z.array(chatMessageSchema),
+  buyer: buyerSummarySchema.nullable(),
+})
 export type Conversation = z.infer<typeof conversationSchema>
 
 export const reportReasonSchema = z.enum(['spam', 'harassment', 'scam', 'inappropriate', 'other'])

@@ -32,6 +32,7 @@ export const userSchema = z.object({
   checkrInvitationExpiresAt: z.iso.datetime({ offset: true }).nullable(),
   identityError: z.string(),
   identityVerifiedAt: z.iso.datetime({ offset: true }).nullable(),
+  emailVerified: z.boolean(),
 })
 export type User = z.infer<typeof userSchema>
 
@@ -45,5 +46,5 @@ export type Session = z.infer<typeof sessionSchema>
 export const userResponseSchema = z.object({ user: userSchema })
 
 export const apiErrorSchema = z.object({
-  error: z.object({ code: z.string(), message: z.string() }),
+  error: z.object({ code: z.string(), message: z.string(), missing: z.array(z.string()).optional() }),
 })

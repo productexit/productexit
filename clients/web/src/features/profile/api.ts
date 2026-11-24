@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { userResponseSchema, userSchema, type User } from '../../lib/schemas'
+import { publicBuyerSchema } from '../buyers/schemas'
 import { authKeys } from '../auth/api'
 import { useAuth } from '../auth/auth-context'
 
@@ -17,6 +18,7 @@ export const publicProfileSchema = z.object({
   backgroundClear: z.boolean(),
   identityVerified: z.boolean(),
   memberSince: z.iso.datetime({ offset: true }),
+  buyer: publicBuyerSchema.nullable(),
 })
 export type PublicProfile = z.infer<typeof publicProfileSchema>
 
@@ -35,6 +37,8 @@ export type ProfileInput = {
   firstName: string
   lastName: string
   email: string
+  /** Required only when the email changes. */
+  currentPassword?: string
   about: string
   expertise: string[]
 }

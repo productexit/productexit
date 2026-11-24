@@ -12,7 +12,7 @@ import (
 const userColumns = `id, email, password_hash, display_name, platform_role, kyc_status, created_at, updated_at,
 	first_name, last_name, about, expertise, avatar_file, background_check_status,
 	checkr_candidate_id, checkr_invitation_id, checkr_invitation_url, checkr_invitation_expires_at, checkr_report_id,
-	stripe_identity_session_id, identity_error_code, identity_verified_at, suspended_at, suspension_reason`
+	stripe_identity_session_id, identity_error_code, identity_verified_at, suspended_at, suspension_reason, email_verified_at`
 
 func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 	var u models.User
@@ -21,7 +21,7 @@ func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 		&u.ID, &u.Email, &u.PasswordHash, &u.DisplayName, &u.PlatformRole, &u.KYCStatus, &u.CreatedAt, &u.UpdatedAt,
 		&u.FirstName, &u.LastName, &u.About, &u.Expertise, &u.AvatarFile, &u.BackgroundCheckStatus,
 		&candidateID, &invitationID, &u.CheckrInvitationURL, &u.CheckrInvitationExpiresAt, &reportID,
-		&identitySessionID, &u.IdentityErrorCode, &u.IdentityVerifiedAt, &u.SuspendedAt, &u.SuspensionReason,
+		&identitySessionID, &u.IdentityErrorCode, &u.IdentityVerifiedAt, &u.SuspendedAt, &u.SuspensionReason, &u.EmailVerifiedAt,
 	)
 	if err != nil {
 		return models.User{}, translate(err)
@@ -90,8 +90,9 @@ func UpdatePasswordHash(ctx context.Context, db DBTX, id uuid.UUID, hash string)
 func GetAccountSettings(ctx context.Context, db DBTX, id uuid.UUID) (models.AccountSettings, error) {
 	var s models.AccountSettings
 	err := db.QueryRow(ctx, `
-		SELECT notify_offers, notify_bids, notify_deals FROM users WHERE id = $1`, id).
-		Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals)
+		SELECT notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, timezone
+		FROM users WHERE id = $1`, id).
+		Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals, &s.NotifyMessages, &s.NotifyMarketing, &s.NotifyWatchlist, &s.Timezone)
 	return s, translate(err)
 }
 
@@ -100,10 +101,12 @@ func UpdateAccountSettings(ctx context.Context, db DBTX, id uuid.UUID, s models.
 	var out models.AccountSettings
 	err := db.QueryRow(ctx, `
 		UPDATE users
-		SET notify_offers = $2, notify_bids = $3, notify_deals = $4, updated_at = now()
+		SET notify_offers = $2, notify_bids = $3, notify_deals = $4, notify_messages = $5, notify_marketing = $6,
+		    notify_watchlist = $7, timezone = COALESCE(NULLIF($8, ''), timezone), updated_at = now()
 		WHERE id = $1
-		RETURNING notify_offers, notify_bids, notify_deals`, id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals).
-		Scan(&out.NotifyOffers, &out.NotifyBids, &out.NotifyDeals)
+		RETURNING notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, timezone`,
+		id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals, s.NotifyMessages, s.NotifyMarketing, s.NotifyWatchlist, s.Timezone).
+		Scan(&out.NotifyOffers, &out.NotifyBids, &out.NotifyDeals, &out.NotifyMessages, &out.NotifyMarketing, &out.NotifyWatchlist, &out.Timezone)
 	return out, translate(err)
 }
 

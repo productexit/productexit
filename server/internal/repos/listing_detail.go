@@ -30,6 +30,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		       (EXTRACT(YEAR FROM age(current_date, p.started_on)) * 12
 		        + EXTRACT(MONTH FROM age(current_date, p.started_on)))::int,
 		       l.support_days, l.non_compete_months, p.nda_mode, p.nda_hidden,
+		       l.require_verified_identity, l.require_proof_of_funds,
 		       u.id, u.display_name, u.headline, u.created_at, u.kyc_status, u.background_check_status,
 		       u.avatar_file, u.updated_at,
 		       (SELECT count(*)::int FROM listings sl JOIN products sp ON sp.id = sl.product_id
@@ -43,12 +44,17 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
 		&currency, &d.PublishedAt, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
 		&d.NDASettings.Mode, &d.NDASettings.Hidden,
+		&d.BuyerRequirements.RequireIdentity, &d.BuyerRequirements.RequireProofOfFunds,
 		&d.Seller.ID, &d.Seller.DisplayName, &d.Seller.Headline, &d.Seller.MemberSince, &kyc, &background,
 		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold)
 	if err != nil {
 		return d, d.Seller.ID, translate(err)
 	}
 	d.Currency = strings.TrimSpace(currency)
+	if d.BuyerRequirements.RequireProofOfFunds {
+		d.BuyerRequirements.ProofTier = models.TierForPrice(d.AskingPriceCents)
+	}
+	d.Path = models.ListingPath(d.ID, d.Name, d.NDASettings.Hides(models.NDASectionIdentity))
 	if d.ListingType == models.ListingTypeAuction {
 		auction.StartingBidCents = d.AskingPriceCents
 		auction.ReserveMet = auction.CurrentBidCents != nil && d.ReservePriceCents != nil &&
@@ -281,10 +287,14 @@ func ViewerRelation(ctx context.Context, db DBTX, listingID, userID uuid.UUID) (
 	var ref models.OfferRef
 	var offer *models.OfferRef
 	err := db.QueryRow(ctx, `
-		SELECT id, amount_cents, created_at FROM offers
+		SELECT id, amount_cents, created_at, proposed_by, message, expires_at, inspection_days, support_days, terms_note,
+		       (SELECT count(*)::int FROM offers t WHERE t.thread_id = offers.thread_id)
+		FROM offers
 		WHERE listing_id = $1 AND buyer_id = $2 AND status = 'pending'`, listingID, userID).
-		Scan(&ref.ID, &ref.AmountCents, &ref.CreatedAt)
+		Scan(&ref.ID, &ref.AmountCents, &ref.CreatedAt, &ref.ProposedBy, &ref.Message, &ref.ExpiresAt, &ref.InspectionDays,
+			&ref.SupportDays, &ref.TermsNote, &ref.Round)
 	if err := translate(err); err == nil {
+		ref.Awaiting = awaiting(models.OfferPending, ref.ProposedBy)
 		offer = &ref
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, nil, err
@@ -311,4 +321,47 @@ func videoFromLink(link string) *models.MediaVideo {
 		return nil
 	}
 	return v
+}
+
+// ListingIDByShortID finds the listing whose id starts with the eight hex
+// characters in a URL. ErrNotFound if none does.
+func ListingIDByShortID(ctx context.Context, db DBTX, short string) (uuid.UUID, error) {
+	lo, err1 := uuid.Parse(short + "-0000-0000-0000-000000000000")
+	hi, err2 := uuid.Parse(short + "-ffff-ffff-ffff-ffffffffffff")
+	if err1 != nil || err2 != nil {
+		return uuid.Nil, ErrNotFound
+	}
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `SELECT id FROM listings WHERE id >= $1 AND id <= $2 ORDER BY created_at LIMIT 1`, lo, hi).Scan(&id)
+	return id, translate(err)
+}
+
+// SitemapListing is a listing the sitemap announces.
+type SitemapListing struct {
+	ID        uuid.UUID
+	Name      string
+	NDA       models.NDASettings
+	UpdatedAt time.Time
+}
+
+// SitemapListings returns published and under-offer listings, newest first.
+func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing, error) {
+	rows, err := db.Query(ctx, `
+		SELECT l.id, p.name, p.nda_mode, p.nda_hidden, GREATEST(l.updated_at, p.updated_at)
+		FROM listings l JOIN products p ON p.id = l.product_id
+		WHERE l.status IN ('published', 'under_offer')
+		ORDER BY l.published_at DESC, l.id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SitemapListing
+	for rows.Next() {
+		var s SitemapListing
+		if err := rows.Scan(&s.ID, &s.Name, &s.NDA.Mode, &s.NDA.Hidden, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }

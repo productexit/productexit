@@ -1,0 +1,56 @@
+import { Link } from 'react-router'
+import { ListingCard } from '../features/marketplace/listing-card'
+import { useWatchlist } from '../features/watch/api'
+
+/** Listings the signed-in user watches. Sold and withdrawn ones stay, greyed out. */
+export function WatchlistPage() {
+  const list = useWatchlist()
+  return (
+    <div className="mx-auto max-w-7xl px-6 py-12 lg:px-10">
+      <h1 className="font-display text-4xl">Watchlist</h1>
+      <p className="mt-2 text-slate-600">We tell you when the price drops, an auction is ending, or a listing is under offer or sold.</p>
+      <div className="mt-8" aria-live="polite">
+        {list.isPending ? (
+          <p className="text-slate-500 animate-loading">Loading…</p>
+        ) : list.isError ? (
+          <p role="alert" className="text-red-700">{list.error.message}</p>
+        ) : list.data.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-600">
+            Nothing here yet. Tap the heart on a listing to keep an eye on it. <Link to="/" className="font-semibold text-brand-700">Browse the marketplace</Link>.
+          </p>
+        ) : (
+          <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {list.data.map((l) => {
+              const gone = l.status === 'sold' || l.status === 'withdrawn'
+              return (
+                <li key={l.id} className={`relative flex ${gone ? 'opacity-60 grayscale' : ''}`}>
+                  <ListingCard listing={l} />
+                  {l.status !== 'published' && (
+                    <span className="absolute top-3 right-14 rounded-full bg-ink px-2.5 py-0.5 text-xs font-semibold text-white">
+                      {statusText(l.status)}
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function statusText(status: string): string {
+  switch (status) {
+    case 'sold':
+      return 'Sold'
+    case 'withdrawn':
+      return 'Withdrawn'
+    case 'under_offer':
+      return 'Under offer'
+    case 'ended':
+      return 'Auction ended'
+    default:
+      return status
+  }
+}

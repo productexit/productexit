@@ -5,10 +5,12 @@ import {
   useResetEmailTemplate,
   useSaveEmailTemplate,
   useSendTestEmail,
+  useEmailDeliveries,
   useEmailTemplates,
+  type EmailDelivery,
   type EmailTemplate,
 } from '../../features/admin/api'
-import { longDate } from '../../lib/format'
+import { longDate, timeAgo } from '../../lib/format'
 
 /** Edit the emails people receive. Placeholders like {{.Name}} are filled in when sent. */
 export function AdminEmailsPage() {
@@ -54,9 +56,114 @@ export function AdminEmailsPage() {
               )
             })}
           </ul>
+          <Deliveries templates={query.data.templates} />
         </div>
       )}
     </div>
+  )
+}
+
+function statusLabel(status: EmailDelivery['status']): string {
+  switch (status) {
+    case 'pending':
+      return 'Queued'
+    case 'sent':
+      return 'Sent'
+    case 'failed':
+      return 'Failed'
+    case 'skipped':
+      return 'Skipped'
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+function statusClass(status: EmailDelivery['status']): string {
+  switch (status) {
+    case 'sent':
+      return 'bg-green-50 text-green-800'
+    case 'failed':
+      return 'bg-red-50 text-red-800'
+    case 'pending':
+      return 'bg-amber-50 text-amber-900'
+    case 'skipped':
+      return 'bg-slate-100 text-slate-700'
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+/** The outbox: what was queued, sent, skipped or failed, newest first. */
+function Deliveries({ templates }: { templates: EmailTemplate[] }) {
+  const [template, setTemplate] = useState('')
+  const query = useEmailDeliveries(template)
+  const names = new Map(templates.map((t) => [t.key, t.name]))
+
+  return (
+    <section aria-labelledby="deliveries-heading" className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 id="deliveries-heading" className="text-2xl font-bold tracking-tight">Recent deliveries</h3>
+          <p className="text-slate-600">The latest 100 emails. Failed ones were retried 6 times.</p>
+        </div>
+        <label className="text-sm font-medium text-slate-700">
+          Template
+          <select
+            value={template}
+            onChange={(e) => setTemplate(e.target.value)}
+            className="mt-1 block rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900"
+          >
+            <option value="">All templates</option>
+            {templates.map((t) => (
+              <option key={t.key} value={t.key}>{t.name}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {query.isPending ? (
+        <p className="mt-4 text-slate-500 animate-loading">Loading deliveries…</p>
+      ) : query.isError ? (
+        <p role="alert" className="mt-4 text-red-700">{query.error.message}</p>
+      ) : query.data.length === 0 ? (
+        <p className="mt-4 text-slate-600">No emails yet.</p>
+      ) : (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-slate-500">
+              <tr>
+                <th scope="col" className="py-2 pr-4 font-medium">Email</th>
+                <th scope="col" className="py-2 pr-4 font-medium">To</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Status</th>
+                <th scope="col" className="py-2 pr-4 font-medium">When</th>
+                <th scope="col" className="py-2 font-medium">Detail</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {query.data.map((d) => (
+                <tr key={d.id}>
+                  <td className="py-2 pr-4">{names.get(d.templateKey) ?? d.templateKey}</td>
+                  <td className="py-2 pr-4">{d.recipient}</td>
+                  <td className="py-2 pr-4">
+                    <span className={`rounded-full px-2.5 py-0.5 font-semibold ${statusClass(d.status)}`}>
+                      {statusLabel(d.status)}
+                    </span>
+                    {d.attempts > 0 && d.status !== 'sent' && (
+                      <span className="ml-2 text-slate-500">{d.attempts} {d.attempts === 1 ? 'try' : 'tries'}</span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-4 whitespace-nowrap">{timeAgo(d.sentAt ?? d.createdAt)}</td>
+                  <td className="py-2 text-slate-600">{d.lastError}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   )
 }
 

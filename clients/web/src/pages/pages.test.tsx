@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { auctionListing, deal, dealId, endedAuctionProduct, listedProduct, listingDetail, listingId, pendingEscrow, productId, readiness, studioProduct } from '../test/mocks/fixtures'
+import { auctionListing, deal, dealId, endedAuctionProduct, listedProduct, listingDetail, listingId, pendingEscrow, productId, readiness, studioProduct, thread } from '../test/mocks/fixtures'
 import { signedIn } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
@@ -56,6 +56,10 @@ describe('listing page', () => {
     await user.clear(amount)
     await user.type(amount, '55,000')
     await user.type(screen.getByLabelText('Note to the seller (optional)'), 'Can close this month.')
+    // The form can't be sent until the buyer acknowledges the seller-provided figures.
+    await user.click(screen.getByRole('button', { name: 'Send offer' }))
+    expect(bodies).toHaveLength(0)
+    await user.click(screen.getByRole('checkbox', { name: /figures are provided by the seller/ }))
     await user.click(screen.getByRole('button', { name: 'Send offer' }))
     await waitFor(() => expect(bodies[0]).toEqual({ amountCents: 5_500_000, message: 'Can close this month.' }))
   })
@@ -65,7 +69,7 @@ describe('listing page', () => {
       signedIn,
       http.get('*/api/v1/listings/:id', () =>
         HttpResponse.json({
-          listing: listingDetail({ isSeller: false, productId: null, dealId: null, pendingOffer: { id: '40000000-0000-4000-8000-000000000009', amountCents: 5_500_000, createdAt: '2026-11-23T00:00:00Z' } }),
+          listing: listingDetail({ isSeller: false, productId: null, dealId: null, pendingOffer: { id: '40000000-0000-4000-8000-000000000009', amountCents: 5_500_000, createdAt: '2026-11-23T00:00:00Z', proposedBy: 'buyer', awaiting: 'seller', message: '', expiresAt: '2099-01-01T00:00:00Z', inspectionDays: null, supportDays: null, termsNote: '', round: 1 } }),
         }),
       ),
     )
@@ -429,6 +433,7 @@ describe('studio offers', () => {
               createdAt: '2026-11-23T22:18:51Z',
               decidedAt: null,
               dealId: null,
+              ...thread('40000000-0000-4000-8000-000000000099', 24_000_000),
             },
           ],
         }),
@@ -439,7 +444,7 @@ describe('studio offers', () => {
     expect(within(sent).getByRole('link', { name: 'Recapcast' })).toHaveAttribute('href', '/listings/20000000-0000-4000-8000-000000000002')
     expect(within(sent).getByText('$240,000')).toBeInTheDocument()
     expect(within(sent).getByText('With the seller')).toBeInTheDocument()
-    expect(within(sent).getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
+    expect(within(sent).getByRole('button', { name: 'Withdraw offer' })).toBeInTheDocument()
     expect(screen.getByText('No offers on your listings yet. Buyers can make offers once a fixed-price listing is published.')).toBeInTheDocument()
   })
 
@@ -469,13 +474,98 @@ describe('studio offers', () => {
     await waitFor(() => expect(accepted[0]).toEqual({ signedName: 'Priya N.' }))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()
   })
+
+  it('counters an offer with a price, terms and expiry', async () => {
+    const countered = captureBody('post', '*/api/v1/offers/:id/counter', () =>
+      HttpResponse.json({
+        offer: {
+          id: '40000000-0000-4000-8000-0000000000aa',
+          amountCents: 14_000_000,
+          createdAt: '2026-11-24T00:00:00Z',
+          proposedBy: 'seller',
+          awaiting: 'buyer',
+          message: 'Closer to asking.',
+          expiresAt: '2026-12-01T00:00:00Z',
+          inspectionDays: 14,
+          supportDays: 30,
+          termsNote: 'Includes the domain.',
+          round: 2,
+        },
+      }),
+    )
+    server.use(signedIn)
+    renderApp('/studio/offers')
+    const user = userEvent.setup()
+    const row = (await screen.findByText('Marcus R.')).closest('li')
+    if (!row) throw new Error('offer row not found')
+    await user.click(within(row).getByRole('button', { name: 'Counter' }))
+    const dialog = await screen.findByRole('dialog', { name: /Counter the offer/ })
+    const price = within(dialog).getByLabelText(/Your price/)
+    await user.clear(price)
+    await user.type(price, '140000')
+    await user.type(within(dialog).getByLabelText(/Inspection period/), '14')
+    await user.type(within(dialog).getByLabelText(/Post-sale support/), '30')
+    await user.type(within(dialog).getByLabelText('Message (optional)'), 'Closer to asking.')
+    await user.type(within(dialog).getByLabelText('Terms (optional)'), 'Includes the domain.')
+    await user.click(within(dialog).getByRole('button', { name: 'Send counter-offer' }))
+    await waitFor(() => expect(countered[0]).toEqual({
+      amountCents: 14_000_000,
+      inspectionDays: 14,
+      supportDays: 30,
+      message: 'Closer to asking.',
+      termsNote: 'Includes the domain.',
+      expiresInDays: 7,
+    }))
+  })
+
+  it('waits on the buyer after the seller has countered', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/offers', () => HttpResponse.json({
+        offers: [{
+          id: '40000000-0000-4000-8000-00000000001a',
+          listingId: '20000000-0000-4000-8000-000000000002',
+          productId: '10000000-0000-4000-8000-000000000002',
+          productName: 'Formwell', buyerName: 'Marcus R.', amountCents: 14_500_000, currency: 'USD',
+          message: 'Meet me here', status: 'pending', createdAt: '2026-11-22T00:00:00Z', decidedAt: null, dealId: null,
+          askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12,
+          buyer: {
+            id: '00000000-0000-4000-8000-0000000000b1', displayName: 'Marcus R.', avatarUrl: '', buyerType: 'individual',
+            budgetMinCents: null, budgetMaxCents: null, currency: 'USD', identityVerified: false, backgroundClear: false,
+            proofOfFunds: false, proofTier: '', memberSince: '2025-01-01T00:00:00Z', acquisitions: 0, responseRateBps: null,
+          },
+          ...thread('40000000-0000-4000-8000-000000000010', 14_000_000, {
+            proposedBy: 'seller', awaiting: 'buyer', round: 2, termsNote: 'Domain included.',
+            history: [
+              { id: '40000000-0000-4000-8000-000000000010', proposedBy: 'buyer', amountCents: 14_000_000, message: '', inspectionDays: null, supportDays: null, termsNote: '', status: 'countered', createdAt: '2026-11-21T00:00:00Z' },
+              { id: '40000000-0000-4000-8000-00000000001a', proposedBy: 'seller', amountCents: 14_500_000, message: 'Meet me here', inspectionDays: 14, supportDays: 30, termsNote: 'Domain included.', status: 'pending', createdAt: '2026-11-22T00:00:00Z' },
+            ],
+          }),
+        }],
+      })),
+    )
+    renderApp('/studio/offers')
+    const row = (await screen.findByText('Marcus R.')).closest('li')
+    if (!row) throw new Error('offer row not found')
+    expect(within(row).getByText("You countered. It's the buyer's move.")).toBeInTheDocument()
+    expect(within(row).getByText('Domain included.')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
+  })
 })
 
 describe('studio settings', () => {
   it('saves notification choices and points password changes at the profile', async () => {
     server.use(signedIn)
     const saved = captureBody('put', '*/api/v1/me/settings', () =>
-      HttpResponse.json({ notifyOffers: false, notifyBids: true, notifyDeals: true }),
+      HttpResponse.json({
+        notifyOffers: false,
+        notifyBids: true,
+        notifyDeals: true,
+        notifyMessages: true,
+        notifyMarketing: false,
+        notifyWatchlist: true,
+        timezone: 'UTC',
+      }),
     )
     renderApp('/studio/settings')
     const user = userEvent.setup()
@@ -488,10 +578,22 @@ describe('studio settings', () => {
     expect(screen.getByRole('link', { name: 'Change your password' })).toHaveAttribute('href', '/profile?tab=password')
     expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
 
+    expect(screen.getByRole('checkbox', { name: 'Product updates' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Messages' })).toBeChecked()
+    expect(screen.getByText(/Always sent:/)).toBeInTheDocument()
+
     await user.click(screen.getByRole('checkbox', { name: 'Offers' }))
     await user.click(screen.getByRole('button', { name: 'Save notifications' }))
     await waitFor(() =>
-      expect(saved[0]).toEqual({ notifyOffers: false, notifyBids: true, notifyDeals: true }),
+      expect(saved[0]).toEqual({
+        notifyOffers: false,
+        notifyBids: true,
+        notifyDeals: true,
+        notifyMessages: true,
+        notifyMarketing: false,
+        notifyWatchlist: true,
+        timezone: 'UTC',
+      }),
     )
     expect(screen.getByRole('status')).toHaveTextContent('Saved.')
   })
@@ -676,7 +778,8 @@ describe('auctions', () => {
     )
     renderApp(`/listings/${listingId}`)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Place bid' }))
+    await user.click(await screen.findByRole('checkbox', { name: /figures are provided by the seller/ }))
+    await user.click(screen.getByRole('button', { name: 'Place bid' }))
     await waitFor(() => expect(bids[0]).toEqual({ amountCents: 6_222_000 }))
     expect(await screen.findByText("You're the highest bidder.")).toBeInTheDocument()
   })
@@ -690,6 +793,7 @@ describe('auctions', () => {
     renderApp(`/listings/${listingId}`)
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText('Your bid'), '62,000')
+    await user.click(screen.getByRole('checkbox', { name: /figures are provided by the seller/ }))
     await user.click(screen.getByRole('button', { name: 'Place bid' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Bids must be at least $62,220.')
   })
@@ -720,8 +824,9 @@ describe('auctions', () => {
           listing: {
             id: '20000000-0000-4000-8000-000000000013', status: 'draft', listingType: 'fixed_price', askingPriceCents: 100_000, currency: 'USD',
             priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
-            handoverSignedAt: null, handoverSignedName: '',
+            handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
             reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
+            requireVerifiedIdentity: false, requireProofOfFunds: false,
           },
         }),
       })),

@@ -122,7 +122,9 @@ type TractionSignal struct {
 
 // ListingSummary is the public marketplace card for a published listing.
 type ListingSummary struct {
-	ID               uuid.UUID        `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// Path is the canonical address, /listings/<slug>-<shortId>.
+	Path             string           `json:"path"`
 	Name             string           `json:"name"`
 	LogoURL          string           `json:"logoUrl"`
 	Tagline          string           `json:"tagline"`
@@ -143,6 +145,9 @@ type ListingSummary struct {
 	CodeScanPassed   bool             `json:"codeScanPassed"`
 	// NDARequired is true when some details show only after a signed NDA.
 	NDARequired bool `json:"ndaRequired"`
+	// Status is the listing's state. Marketplace results are always published;
+	// a watchlist also holds sold and withdrawn ones.
+	Status string `json:"status"`
 }
 
 // TechStackCount is a marketplace facet: how many published listings use a technology.

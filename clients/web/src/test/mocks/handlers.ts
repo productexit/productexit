@@ -18,6 +18,7 @@ export const testUser = {
   checkrInvitationExpiresAt: null,
   identityError: '',
   identityVerifiedAt: null,
+  emailVerified: true,
 }
 
 export const testSession = {
@@ -29,6 +30,8 @@ export const testSession = {
 export const testListings = [
   {
     id: '20000000-0000-4000-8000-000000000001',
+
+    path: '/listings/listing-20000000',
     name: 'ShipLog',
     logoUrl: '',
     tagline: 'Embeddable changelog and release-notes widget for SaaS teams.',
@@ -48,9 +51,12 @@ export const testListings = [
     revenueVerified: true,
     codeScanPassed: true,
     ndaRequired: false,
+    status: 'published',
   },
   {
     id: '20000000-0000-4000-8000-000000000003',
+
+    path: '/listings/listing-20000000',
     name: 'Queuebird',
     logoUrl: '',
     tagline: 'A clean dashboard for Node background jobs and retries.',
@@ -73,10 +79,21 @@ export const testListings = [
     revenueVerified: false,
     codeScanPassed: true,
     ndaRequired: false,
+    status: 'published',
   },
 ]
 
+export const legalDocuments = [
+  { kind: 'terms', title: 'Terms of Service', version: 3, effectiveAt: '2026-10-01T00:00:00Z' },
+  { kind: 'privacy', title: 'Privacy Policy', version: 2, effectiveAt: '2026-10-01T00:00:00Z' },
+  { kind: 'fees', title: 'Fees', version: 1, effectiveAt: '2026-01-01T00:00:00Z' },
+  { kind: 'acceptable_use', title: 'Acceptable Use Policy', version: 1, effectiveAt: '2026-01-01T00:00:00Z' },
+  { kind: 'cookies', title: 'Cookie Policy', version: 1, effectiveAt: '2026-01-01T00:00:00Z' },
+]
+
 export const handlers = [
+  http.get('*/api/v1/legal', () => HttpResponse.json({ documents: legalDocuments })),
+  http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),
   http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30] })),
   http.get('*/api/v1/listings/facets', () =>
     HttpResponse.json({ techStacks: [{ name: 'Next.js', count: 1 }, { name: 'Go', count: 1 }] }),
@@ -97,6 +114,7 @@ export const handlers = [
   http.post('*/api/v1/auth/refresh', () =>
     HttpResponse.json({ error: { code: 'UNAUTHORIZED', message: 'No session.' } }, { status: 401 }),
   ),
+  http.post('*/api/v1/auth/password-reset', () => HttpResponse.json({ status: 'accepted' }, { status: 202 })),
   http.post('*/api/v1/auth/login', async ({ request }) => {
     const body = (await request.json()) as { password: string }
     if (body.password !== 'correct-password') {
@@ -109,7 +127,15 @@ export const handlers = [
   }),
   http.get('*/api/v1/me', () => HttpResponse.json({ user: testUser })),
   http.get('*/api/v1/me/settings', () =>
-    HttpResponse.json({ notifyOffers: true, notifyBids: true, notifyDeals: true }),
+    HttpResponse.json({
+      notifyOffers: true,
+      notifyBids: true,
+      notifyDeals: true,
+      notifyMessages: true,
+      notifyMarketing: false,
+      notifyWatchlist: true,
+      timezone: 'UTC',
+    }),
   ),
   http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: listingDetail() })),
   http.get('*/api/v1/studio/products', () => HttpResponse.json({ products: studioCards })),
@@ -120,9 +146,19 @@ export const handlers = [
   http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal() })),
   http.get('*/api/v1/deals', () => HttpResponse.json({ deals: [] })),
   http.get('*/api/v1/me/offers', () => HttpResponse.json({ offers: [] })),
+  http.get('*/api/v1/me/notifications/unread-count', () => HttpResponse.json({ count: 0 })),
+  http.get('*/api/v1/me/notifications', () => HttpResponse.json({ notifications: [], nextCursor: '' })),
   http.get('*/api/v1/me/conversations/unread', () => HttpResponse.json({ count: 0 })),
   http.post('*/api/v1/conversations/:id/read', () => new HttpResponse(null, { status: 204 })),
   http.get('*/api/v1/me/conversations', () => HttpResponse.json({ conversations: [] })),
+  http.get('*/api/v1/me/buyer-profile', () => HttpResponse.json({
+    profile: {
+      saved: false, buyerType: '', companyName: '', about: '', budgetMinCents: null, budgetMaxCents: null, currency: 'USD',
+      categories: [], businessModels: [], minMrrCents: null, maxMrrCents: null, acquisitionsCount: null,
+      linkedinUrl: '', websiteUrl: '', updatedAt: null, completeness: 100, offerCount: 1,
+      proof: { status: 'none', tier: '', rejectionReason: '', expiresAt: null, pending: false },
+    },
+  })),
 ]
 
 /** Start tests signed in (the refresh cookie "exists"). */

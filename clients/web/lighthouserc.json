@@ -1,0 +1,16 @@
+{
+  "ci": {
+    "collect": {
+      "startServerCommand": "npm run preview -- --port 4173",
+      "startServerReadyPattern": "Local",
+      "url": ["http://localhost:4173/", "http://localhost:4173/c/developer_tools", "http://localhost:4173/listings/example-00000000"],
+      "numberOfRuns": 1,
+      "settings": { "onlyCategories": ["seo"], "chromeFlags": "--no-sandbox" }
+    },
+    "assert": {
+      "assertions": {
+        "categories:seo": ["error", { "minScore": 0.95 }]
+      }
+    }
+  }
+}

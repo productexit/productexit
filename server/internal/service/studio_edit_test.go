@@ -21,7 +21,7 @@ func TestEditLiveListing(t *testing.T) {
 
 	var seller, other uuid.UUID
 	for i, dst := range []*uuid.UUID{&seller, &other} {
-		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'Seller') RETURNING id`,
+		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Seller', now()) RETURNING id`,
 			"edit-"+uuid.NewString()+"@example.com").Scan(dst); err != nil {
 			t.Fatal(i, err)
 		}

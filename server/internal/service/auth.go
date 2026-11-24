@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/mail"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -18,6 +19,8 @@ import (
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/auth"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
+	"github.com/sellbility/sellbility/server/internal/mailer"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -76,6 +79,18 @@ type AuthService struct {
 	signer     *auth.Signer
 	refreshTTL time.Duration
 	dummyHash  string
+
+	mailer    *mailer.Mailer
+	webOrigin string
+	mailWG    sync.WaitGroup // in-flight background emails (tests wait on it)
+}
+
+// WithMailer lets the service send password emails. webOrigin is the public
+// site address used to build the reset link.
+func (s *AuthService) WithMailer(m *mailer.Mailer, webOrigin string) *AuthService {
+	s.mailer = m
+	s.webOrigin = strings.TrimRight(webOrigin, "/")
+	return s
 }
 
 // NewAuthService creates an AuthService.
@@ -88,13 +103,32 @@ func NewAuthService(pool *pgxpool.Pool, signer *auth.Signer, refreshTTL time.Dur
 	return &AuthService{pool: pool, signer: signer, refreshTTL: refreshTTL, dummyHash: dummy}, nil
 }
 
-// Signup creates an account and starts a session.
-func (s *AuthService) Signup(ctx context.Context, email, password, displayName string) (Session, error) {
-	email = normalizeEmail(email)
-	displayName = strings.TrimSpace(displayName)
+// SignupInput is a new account and what it agreed to.
+type SignupInput struct {
+	Email, Password, DisplayName string
+	// AcceptedTerms and AcceptedPrivacy are the versions the person agreed to.
+	// They must be the current ones.
+	AcceptedTerms, AcceptedPrivacy int
+	// AcceptCurrent accepts whatever versions are current, for tests and seeds
+	// that create accounts without a signup form.
+	AcceptCurrent bool
+	IP, UserAgent string
+}
 
-	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
-		return Session{}, apierr.Validation("Enter a valid email address.")
+// Signup creates an account that accepts the current Terms and Privacy Policy.
+// The HTTP API goes through SignupWith, which needs the versions from the person.
+func (s *AuthService) Signup(ctx context.Context, email, password, displayName string) (Session, error) {
+	return s.SignupWith(ctx, SignupInput{Email: email, Password: password, DisplayName: displayName, AcceptCurrent: true})
+}
+
+// SignupWith creates an account and starts a session. It records the person's
+// acceptance of the current Terms and Privacy Policy, and refuses without it.
+func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, error) {
+	email, password := normalizeEmail(in.Email), in.Password
+	displayName := strings.TrimSpace(in.DisplayName)
+
+	if err := validEmail(email); err != nil {
+		return Session{}, err
 	}
 	if n := utf8.RuneCountInString(password); n < minPasswordLen || n > maxPasswordLen {
 		return Session{}, apierr.Validation(fmt.Sprintf("Password must be between %d and %d characters.", minPasswordLen, maxPasswordLen))
@@ -109,6 +143,7 @@ func (s *AuthService) Signup(ctx context.Context, email, password, displayName s
 	}
 
 	var sess Session
+	var verifyToken string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		user, err := repos.CreateUser(ctx, tx, email, hash, displayName)
 		if errors.Is(err, repos.ErrConflict) {
@@ -117,21 +152,56 @@ func (s *AuthService) Signup(ctx context.Context, email, password, displayName s
 		if err != nil {
 			return err
 		}
+		if err := acceptSignup(ctx, tx, user.ID, in); err != nil {
+			return err
+		}
+		if verifyToken, err = s.issueVerification(ctx, tx, user.ID, user.Email); err != nil {
+			return err
+		}
 		sess, err = s.issue(ctx, tx, user)
 		return err
 	})
-	return sess, err
+	if err != nil {
+		return Session{}, err
+	}
+	s.sendVerification(ctx, sess.User, verifyToken)
+	return sess, nil
+}
+
+func validEmail(email string) error {
+	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
+		return apierr.Validation("Enter a valid email address.")
+	}
+	return nil
 }
 
 // Login verifies credentials and starts a session.
 func (s *AuthService) Login(ctx context.Context, email, password string) (Session, error) {
-	user, err := repos.GetUserByEmail(ctx, s.pool, normalizeEmail(email))
+	return s.LoginFrom(ctx, email, password, LoginMeta{})
+}
+
+// LoginFrom is Login with the caller's address and browser, which a failed
+// attempt records in the audit log.
+func (s *AuthService) LoginFrom(ctx context.Context, email, password string, meta LoginMeta) (Session, error) {
+	email = normalizeEmail(email)
+	user, err := repos.GetUserByEmail(ctx, s.pool, email)
 	if errors.Is(err, repos.ErrNotFound) {
 		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		s.recordFailedLogin(ctx, nil, email, meta)
 		return Session{}, errInvalidCredentials
 	}
 	if err != nil {
 		return Session{}, err
+	}
+
+	// A locked account is refused even with the right password, with the same
+	// answer as a wrong one so nobody can tell the account exists. The password
+	// is still hashed, so the timing doesn't give it away either.
+	if locked, err := s.loginLocked(ctx, email); err != nil {
+		return Session{}, err
+	} else if locked {
+		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		return Session{}, errInvalidCredentials
 	}
 
 	ok, err := auth.VerifyPassword(password, user.PasswordHash)
@@ -139,6 +209,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (Sessio
 		return Session{}, err
 	}
 	if !ok {
+		s.recordFailedLogin(ctx, &user, email, meta)
 		return Session{}, errInvalidCredentials
 	}
 	// Only after the password checks out, so this doesn't reveal which emails exist.
@@ -233,6 +304,11 @@ func (s *AuthService) AccountSettings(ctx context.Context, userID uuid.UUID) (mo
 
 // UpdateAccountSettings saves the owner's notification preferences.
 func (s *AuthService) UpdateAccountSettings(ctx context.Context, userID uuid.UUID, settings models.AccountSettings) (models.AccountSettings, error) {
+	if settings.Timezone != "" {
+		if _, err := time.LoadLocation(settings.Timezone); err != nil || len(settings.Timezone) > 64 {
+			return models.AccountSettings{}, apierr.Validation("Choose a valid time zone, like America/Denver.")
+		}
+	}
 	updated, err := repos.UpdateAccountSettings(ctx, s.pool, userID, settings)
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.AccountSettings{}, apierr.Unauthorized("Account not found.")
@@ -273,7 +349,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if keepRefresh != "" {
 		keepHash = auth.HashRefreshToken(keepRefresh)
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := repos.UpdatePasswordHash(ctx, tx, userID, hash); err != nil {
 			if errors.Is(err, repos.ErrNotFound) {
 				return apierr.Unauthorized("Account not found.")
@@ -282,6 +358,11 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 		}
 		return repos.RevokeOtherRefreshTokens(ctx, tx, userID, keepHash)
 	})
+	if err != nil {
+		return err
+	}
+	s.sendAsync(ctx, user, emailtpl.PasswordChanged, nil)
+	return nil
 }
 
 func (s *AuthService) issue(ctx context.Context, db repos.DBTX, user models.User) (Session, error) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -45,10 +47,13 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		return models.OfferRef{}, err
 	}
 
+	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
+		return models.OfferRef{}, err
+	}
 	var ref models.OfferRef
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		listing, err := repos.LockListing(ctx, tx, listingID)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status == models.ListingDraft) {
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && models.ListingHidden(listing.Status)) {
 			return errListingNotFound
 		}
 		if err != nil {
@@ -63,16 +68,32 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if listing.Status != models.ListingPublished {
 			return apierr.Conflict("This listing isn't accepting offers right now.")
 		}
-		id, err := repos.CreateOffer(ctx, tx, listingID, buyerID, in.AmountCents, listing.Currency, message)
+		if err := enforceBuyerRequirements(ctx, tx, buyerID, listing.AskingPriceCents, listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
+			return err
+		}
+		expires, err := offerExpiry(ctx, tx, nil)
+		if err != nil {
+			return err
+		}
+		id, err := repos.CreateOffer(ctx, tx, repos.NewOffer{
+			ListingID: listingID, BuyerID: buyerID, ProposedBy: "buyer", AmountCents: in.AmountCents,
+			Currency: listing.Currency, Message: message, ExpiresAt: expires,
+		})
 		if errors.Is(err, repos.ErrConflict) {
 			return apierr.Conflict("You already have an open offer on this listing. Withdraw it to make a new one.")
 		}
 		if err != nil {
 			return err
 		}
-		ref = models.OfferRef{ID: id, AmountCents: in.AmountCents}
-		return repos.AddAudit(ctx, tx, buyerID, "offer.created", "offer", id,
-			map[string]any{"listingId": listingID, "amountCents": in.AmountCents})
+		ref = models.OfferRef{ID: id, AmountCents: in.AmountCents, CreatedAt: time.Now(), ProposedBy: "buyer", Awaiting: "seller", Message: message, ExpiresAt: &expires, Round: 1}
+		if err := repos.AddAudit(ctx, tx, buyerID, "offer.created", "offer", id,
+			map[string]any{"listingId": listingID, "amountCents": in.AmountCents}); err != nil {
+			return err
+		}
+		return notifyOffer(ctx, tx, offerEvent{
+			key: emailtpl.OfferReceived, offerID: id, listingID: listingID, buyerID: buyerID, sellerID: listing.SellerID,
+			amountCents: in.AmountCents, message: message,
+		})
 	})
 	return ref, err
 }
@@ -84,7 +105,22 @@ func (s *OfferService) MyOffers(ctx context.Context, buyerID uuid.UUID) ([]model
 
 // ReceivedOffers lists offers on the seller's listings, open ones first.
 func (s *OfferService) ReceivedOffers(ctx context.Context, sellerID uuid.UUID) ([]models.ReceivedOffer, error) {
-	return repos.OffersForSeller(ctx, s.pool, sellerID)
+	offers, err := repos.OffersForSeller(ctx, s.pool, sellerID)
+	if err != nil || len(offers) == 0 {
+		return offers, err
+	}
+	ids := make([]uuid.UUID, len(offers))
+	for i := range offers {
+		ids[i] = offers[i].BuyerID
+	}
+	cards, err := repos.BuyerSummaries(ctx, s.pool, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range offers {
+		offers[i].Buyer = cards[offers[i].BuyerID]
+	}
+	return offers, nil
 }
 
 // Withdraw cancels the buyer's own pending offer.
@@ -103,58 +139,61 @@ func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID)
 		if err := repos.SetOfferStatus(ctx, tx, offerID, models.OfferWithdrawn); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, buyerID, "offer.withdrawn", "offer", offerID, nil)
+		if err := repos.AddAudit(ctx, tx, buyerID, "offer.withdrawn", "offer", offerID, nil); err != nil {
+			return err
+		}
+		listing, err := repos.LockListing(ctx, tx, offer.ListingID)
+		if err != nil {
+			return err
+		}
+		return notifyOffer(ctx, tx, offerEvent{
+			key: emailtpl.OfferWithdrawn, offerID: offerID, listingID: offer.ListingID, buyerID: buyerID,
+			sellerID: listing.SellerID, amountCents: offer.AmountCents,
+		})
 	})
 }
 
-// lockForSeller locks the listing, then the offer, and checks the caller is the seller.
-func lockForSeller(ctx context.Context, tx pgx.Tx, sellerID, offerID uuid.UUID) (repos.ListingForOffer, repos.OfferRow, error) {
-	// Lock order is always offer, then listing (accept and decline share
-	// this helper), so concurrent decisions cannot deadlock.
-	peek, err := repos.LockOffer(ctx, tx, offerID)
-	if errors.Is(err, repos.ErrNotFound) {
-		return repos.ListingForOffer{}, repos.OfferRow{}, errOfferNotFound
-	}
-	if err != nil {
-		return repos.ListingForOffer{}, repos.OfferRow{}, err
-	}
-	listing, err := repos.LockListing(ctx, tx, peek.ListingID)
-	if err != nil {
-		return listing, peek, err
-	}
-	if listing.SellerID != sellerID {
-		return listing, peek, errOfferNotFound
-	}
-	if peek.Status != models.OfferPending {
-		return listing, peek, apierr.Conflict("This offer has already been decided.")
-	}
-	return listing, peek, nil
-}
-
-// Decline rejects a pending offer on the seller's listing.
-func (s *OfferService) Decline(ctx context.Context, sellerID, offerID uuid.UUID) error {
+// Decline rejects the pending offer in a thread, which ends the negotiation.
+// The seller declines a buyer's offer; the buyer declines a seller's counter.
+func (s *OfferService) Decline(ctx context.Context, actorID, offerID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, _, err := lockForSeller(ctx, tx, sellerID, offerID); err != nil {
+		listing, offer, role, err := lockParty(ctx, tx, actorID, offerID)
+		if err != nil {
 			return err
 		}
 		if err := repos.SetOfferStatus(ctx, tx, offerID, models.OfferDeclined); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, sellerID, "offer.declined", "offer", offerID, nil)
+		if err := repos.AddAudit(ctx, tx, actorID, "offer.declined", "offer", offerID, map[string]any{"by": role}); err != nil {
+			return err
+		}
+		if role == "buyer" {
+			return notifyCounter(ctx, tx, counterEvent{
+				key: emailtpl.CounterDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
+				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents,
+			})
+		}
+		return notifyOffer(ctx, tx, offerEvent{
+			key: emailtpl.OfferDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
+			sellerID: actorID, amountCents: offer.AmountCents,
+		})
 	})
 }
 
-// AcceptOfferInput is the seller's signature on the handover contract.
+// AcceptOfferInput is the seller's signature on the handover contract. A
+// buyer accepting a seller's counter-offer sends none: the seller signs in the
+// deal room, as they do for an auction.
 type AcceptOfferInput struct {
 	SignedName string `json:"signedName"`
 }
 
-// Accept accepts an offer: the seller signs the non-compete and post-sale
-// support contract, the listing goes under offer, every other open offer is
-// declined, and a deal opens. The buyer signs the same contract in the deal room.
-func (s *OfferService) Accept(ctx context.Context, sellerID, offerID uuid.UUID, in AcceptOfferInput) (uuid.UUID, error) {
-	signedName, err := signatureName(in.SignedName)
-	if err != nil {
+// Accept accepts the pending offer in a thread and opens a deal on its terms.
+// The seller accepting a buyer's offer signs the non-compete and post-sale
+// support contract; a buyer accepting a counter-offer doesn't, and the seller
+// signs in the deal room. The listing goes under offer and every other open
+// offer is declined.
+func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, in AcceptOfferInput) (uuid.UUID, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, actorID); err != nil {
 		return uuid.Nil, err
 	}
 	terms, err := loadDealTerms(ctx, s.pool)
@@ -163,16 +202,24 @@ func (s *OfferService) Accept(ctx context.Context, sellerID, offerID uuid.UUID, 
 	}
 	var dealID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		listing, offer, err := lockForSeller(ctx, tx, sellerID, offerID)
+		listing, offer, role, err := lockParty(ctx, tx, actorID, offerID)
 		if err != nil {
 			return err
 		}
-		if listing.Status != models.ListingPublished {
+		signedName := ""
+		if role == "seller" {
+			if signedName, err = signatureName(in.SignedName); err != nil {
+				return err
+			}
+			if listing.Status != models.ListingPublished {
+				return apierr.Conflict("This listing already has a deal in progress.")
+			}
+		} else if !negotiable(listing) {
 			return apierr.Conflict("This listing already has a deal in progress.")
 		}
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
-			buyerID: offer.BuyerID, amountCents: offer.AmountCents, offerID: &offer.ID, actorID: &sellerID,
-			sellerSignedName: signedName,
+			buyerID: offer.BuyerID, amountCents: offer.AmountCents, offerID: &offer.ID, actorID: &actorID,
+			sellerSignedName: signedName, inspectionDays: offer.InspectionDays, supportDays: offer.SupportDays,
 		})
 		if err != nil {
 			return err
@@ -180,8 +227,20 @@ func (s *OfferService) Accept(ctx context.Context, sellerID, offerID uuid.UUID, 
 		if err := repos.SetOfferStatus(ctx, tx, offer.ID, models.OfferAccepted); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, sellerID, "offer.accepted", "deal", dealID,
-			map[string]any{"offerId": offer.ID, "amountCents": offer.AmountCents, "feeBps": terms.feeBps})
+		if err := repos.AddAudit(ctx, tx, actorID, "offer.accepted", "deal", dealID,
+			map[string]any{"offerId": offer.ID, "amountCents": offer.AmountCents, "feeBps": terms.feeBps, "by": role}); err != nil {
+			return err
+		}
+		if role == "buyer" {
+			return notifyCounter(ctx, tx, counterEvent{
+				key: emailtpl.CounterAccepted, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
+				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents, dealID: dealID,
+			})
+		}
+		return notifyOffer(ctx, tx, offerEvent{
+			key: emailtpl.OfferAccepted, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
+			sellerID: actorID, amountCents: offer.AmountCents, dealID: dealID,
+		})
 	})
 	return dealID, err
 }
@@ -208,6 +267,8 @@ type dealOrigin struct {
 	bidID            *uuid.UUID
 	actorID          *uuid.UUID // who triggered it; nil for the auction closer
 	sellerSignedName string     // set when the seller signs at acceptance; empty for the auction closer
+	// Terms a counter-offer negotiated; nil keeps the platform's and the listing's.
+	inspectionDays, supportDays *int
 }
 
 // openDeal creates a deal on a locked listing: agreements and a handover
@@ -221,6 +282,12 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	support := 0
 	if listing.SupportDays != nil {
 		support = *listing.SupportDays
+	}
+	if o.supportDays != nil {
+		support = *o.supportDays
+	}
+	if o.inspectionDays != nil {
+		terms.inspectionDays = *o.inspectionDays
 	}
 	nonCompete := 0
 	if listing.NonCompeteMonths != nil {
@@ -246,6 +313,9 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		return uuid.Nil, err
 	}
 	if err := repos.SetListingStatus(ctx, tx, listing.ID, models.ListingUnderOffer); err != nil {
+		return uuid.Nil, err
+	}
+	if err := notifyWatchers(ctx, tx, listing.ID, WatchUnderOffer, "", "under_offer:"+dealID.String()); err != nil {
 		return uuid.Nil, err
 	}
 	if o.sellerSignedName != "" {
@@ -363,4 +433,66 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// offerEvent is something that happened to an offer.
+type offerEvent struct {
+	key                string
+	offerID, listingID uuid.UUID
+	buyerID, sellerID  uuid.UUID
+	amountCents        int64
+	message            string
+	dealID             uuid.UUID // set when the offer became a deal
+}
+
+// notifyOffer tells the other side of an offer what happened: the seller about
+// a new or withdrawn offer, the buyer about a decision.
+func notifyOffer(ctx context.Context, tx repos.DBTX, e offerEvent) error {
+	buyer, err := repos.GetUserByID(ctx, tx, e.buyerID)
+	if err != nil {
+		return err
+	}
+	seller, err := repos.GetUserByID(ctx, tx, e.sellerID)
+	if err != nil {
+		return err
+	}
+	amount := formatUSD(e.amountCents)
+	n := notice{key: e.key, dedupe: e.offerID.String()}
+	data := map[string]string{"Amount": amount}
+	switch e.key {
+	case emailtpl.OfferReceived, emailtpl.OfferWithdrawn:
+		n.userID, n.path = e.sellerID, "/studio/offers"
+		data["Buyer"] = buyer.DisplayName
+		if e.key == emailtpl.OfferReceived {
+			n.title = buyer.DisplayName + " offered " + amount
+			n.body = plainPreview(e.message, 140)
+			data["Message"] = e.message
+			if e.message == "" {
+				data["Message"] = "No message."
+			}
+		} else {
+			n.title = buyer.DisplayName + " withdrew an offer of " + amount
+		}
+	case emailtpl.OfferAccepted:
+		n.userID, n.path = e.buyerID, dealPath(e.dealID)
+		n.title = seller.DisplayName + " accepted your offer of " + amount
+		n.body = "Review and sign the agreements to continue."
+		data["Seller"] = seller.DisplayName
+	case emailtpl.OfferDeclined:
+		n.userID, n.path = e.buyerID, listingPath(e.listingID)
+		n.title = "Your offer of " + amount + " was declined"
+	default:
+		return fmt.Errorf("notifyOffer: unexpected template %q", e.key)
+	}
+	// The listing's name as its recipient may see it: a seller always sees their own.
+	name, err := shownName(ctx, tx, e.listingID, n.userID)
+	if err != nil {
+		return err
+	}
+	data["Listing"] = name
+	n.data = data
+	if n.body == "" {
+		n.body = name
+	}
+	return enqueue(ctx, tx, n)
 }

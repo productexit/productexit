@@ -110,7 +110,8 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 		return p, err
 	}
 	p.ContentEditable = card.ListingStatus == nil ||
-		(*card.ListingStatus != models.ListingUnderOffer && *card.ListingStatus != models.ListingEnded)
+		(*card.ListingStatus != models.ListingUnderOffer && *card.ListingStatus != models.ListingEnded &&
+			*card.ListingStatus != models.ListingRemoved)
 	if err := s.attachDomainChallenge(ctx, productID, &p); err != nil {
 		return p, err
 	}
@@ -324,6 +325,9 @@ type UpdateListingInput struct {
 	SupportDays       *int      `json:"supportDays"`
 	NonCompeteMonths  *int      `json:"nonCompeteMonths"`
 	SignedName        string    `json:"signedName"`
+	// Buyer requirements follow lockOwnedEditable: they cannot change on a live listing.
+	RequireVerifiedIdentity *bool `json:"requireVerifiedIdentity"`
+	RequireProofOfFunds     *bool `json:"requireProofOfFunds"`
 }
 
 // UpdateListing edits (creating if needed) the product's draft listing.
@@ -396,6 +400,9 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 				in.AskingPriceCents != nil || in.SupportDays != nil || in.NonCompeteMonths != nil {
 				return apierr.Conflict("Price, format and handover terms can't change while the listing is live.")
 			}
+			if in.RequireVerifiedIdentity != nil || in.RequireProofOfFunds != nil {
+				return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
+			}
 			if reason != nil && *reason == "" {
 				return apierr.Validation("A listed product needs a reason for selling.")
 			}
@@ -417,7 +424,8 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		}
 		patch := repos.ListingPatch{
 			SaleReason: reason, SupportDays: in.SupportDays, NonCompeteMonths: in.NonCompeteMonths,
-			HandoverSignedName: signedName,
+			HandoverSignedName:      signedName,
+			RequireVerifiedIdentity: in.RequireVerifiedIdentity, RequireProofOfFunds: in.RequireProofOfFunds,
 		}
 		changed := func(next *int64, cur int64) bool { return next != nil && *next != cur }
 		if changed(in.AskingPriceCents, listing.AskingPriceCents) {
@@ -492,6 +500,9 @@ func (s *StudioService) ConfirmPrice(ctx context.Context, ownerID, productID uui
 // AcceptHighBid sells an auction that ended below its minimum price to the
 // highest bidder, at their bid.
 func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uuid.UUID, signedName string) (uuid.UUID, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
+		return uuid.Nil, err
+	}
 	name, err := signatureName(signedName)
 	if err != nil {
 		return uuid.Nil, err
@@ -548,6 +559,7 @@ func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID
 		if err := repos.UpdateListing(ctx, tx, id, repos.ListingPatch{
 			ListingType: &prev.ListingType, ReservePriceCents: prev.ReservePriceCents, AuctionDays: prev.AuctionDays,
 			SaleReason: &prev.SaleReason, SupportDays: prev.SupportDays, NonCompeteMonths: prev.NonCompeteMonths,
+			RequireVerifiedIdentity: &prev.RequireVerifiedIdentity, RequireProofOfFunds: &prev.RequireProofOfFunds,
 		}); err != nil {
 			return err
 		}
@@ -580,6 +592,9 @@ func lockEndedAuction(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 
 // Publish lists the product for sale once every readiness item is done.
 func (s *StudioService) Publish(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
+		return models.StudioProduct{}, err
+	}
 	var requireKYC bool
 	if err := repos.GetSetting(ctx, s.pool, "publish_requires_kyc", &requireKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return models.StudioProduct{}, err
@@ -619,10 +634,28 @@ func (s *StudioService) Publish(ctx context.Context, ownerID, productID uuid.UUI
 				return apierr.Forbidden("Verify your identity before listing.")
 			}
 		}
-		if err := repos.PublishListing(ctx, tx, listing.ID); err != nil {
+		inReview, err := reviewRequired(ctx, tx, ownerID, listing.ID)
+		if err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, ownerID, "listing.published", "listing", listing.ID,
+		action := "listing.published"
+		if inReview {
+			err, action = repos.SubmitListingForReview(ctx, tx, listing.ID), "listing.submitted_for_review"
+		} else {
+			err = repos.PublishListing(ctx, tx, listing.ID)
+		}
+		if err != nil {
+			return err
+		}
+		if err := flagRiskyListing(ctx, tx, listing.ID); err != nil {
+			return err
+		}
+		if !inReview {
+			if err := listingWentLive(ctx, tx, listing.ID); err != nil {
+				return err
+			}
+		}
+		return repos.AddAudit(ctx, tx, ownerID, action, "listing", listing.ID,
 			map[string]any{"askingPriceCents": listing.AskingPriceCents})
 	})
 	if err != nil {
@@ -642,8 +675,11 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 		return err
 	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
-	if err == nil && listing.Status != models.ListingDraft && listing.Status != models.ListingWithdrawn &&
-		listing.Status != models.ListingSold {
+	if err == nil && listing.Status == models.ListingRemoved {
+		return apierr.Conflict("Sellbility removed this listing, so it can't be edited. See the reason on the listing page.")
+	}
+	if err == nil && listing.Status != models.ListingDraft && listing.Status != models.ListingPendingReview &&
+		listing.Status != models.ListingWithdrawn && listing.Status != models.ListingSold {
 		return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
 	}
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
@@ -678,6 +714,8 @@ func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 		return false, apierr.Conflict("A deal is in progress, so this listing can't be edited right now.")
 	case models.ListingEnded:
 		return false, apierr.Conflict("This auction has ended. Relist it before editing.")
+	case models.ListingRemoved:
+		return false, apierr.Conflict("Sellbility removed this listing, so it can't be edited. See the reason on the listing page.")
 	default:
 		return false, nil
 	}

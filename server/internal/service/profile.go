@@ -106,7 +106,13 @@ func (s *ProfileService) Public(ctx context.Context, id uuid.UUID) (models.Publi
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.PublicProfile{}, apierr.NotFound("Profile not found.")
 	}
-	return p, err
+	if err != nil {
+		return models.PublicProfile{}, err
+	}
+	if err := AttachPublicBuyer(ctx, s.pool, &p); err != nil {
+		return models.PublicProfile{}, err
+	}
+	return p, nil
 }
 
 // Update saves the owner's profile. The display name becomes "First Last".

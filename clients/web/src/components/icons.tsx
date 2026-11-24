@@ -163,3 +163,17 @@ export const PlayIcon = (p: IconProps) => (
     <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
   </Icon>
 )
+
+export const UserIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="8" r="3.25" />
+    <path d="M5.25 19.25c.7-3.1 3.05-4.75 6.75-4.75s6.05 1.65 6.75 4.75" />
+  </Icon>
+)
+
+export const LogOutIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M10 6.5V5a1 1 0 0 1 1-1h8v16h-8a1 1 0 0 1-1-1v-1.5" />
+    <path d="M13.5 12H3.5m0 0 3-3m-3 3 3 3" />
+  </Icon>
+)

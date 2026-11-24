@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/api'
 import { toApiQuery, type MarketplaceFilters } from './filters'
-import { listingFacetsSchema, listingPageSchema } from './schemas'
+import { categoryResponseSchema, listingFacetsSchema, listingPageSchema, type Category } from './schemas'
 
 export const LISTINGS_PAGE_SIZE = 24
 export const LISTING_SUGGEST_LIMIT = 5
@@ -47,6 +47,16 @@ export function useListingFacets() {
   return useQuery({
     queryKey: marketplaceKeys.facets,
     queryFn: ({ signal }) => apiFetch('/api/v1/listings/facets', listingFacetsSchema, { signal }),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** A category landing page: its label and the intro paragraph marketing edits. */
+export function useCategoryPage(category: Category) {
+  return useQuery({
+    queryKey: ['categories', category] as const,
+    queryFn: ({ signal }) =>
+      apiFetch(`/api/v1/categories/${category}`, categoryResponseSchema, { signal }).then((b) => b.category),
     staleTime: 5 * 60_000,
   })
 }

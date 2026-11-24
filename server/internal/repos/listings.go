@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/sellbility/sellbility/server/internal/models"
 )
@@ -36,6 +37,7 @@ type ListingFilter struct {
 	RevenueVerified bool
 	CodeScanPassed  bool
 	TechStack       []string // matches listings using any of these
+	IDs             []uuid.UUID
 	Sort            string
 	Limit           int
 	Offset          int
@@ -57,6 +59,9 @@ func (f ListingFilter) where() (string, []any) {
 			`((p.name ILIKE %[1]s AND NOT %[2]s) OR p.tagline ILIKE %[1]s OR replace(p.category, '_', ' ') ILIKE %[1]s
 			  OR (array_to_string(p.tech_stack, ' ') ILIKE %[1]s AND NOT %[3]s))`,
 			p, ndaHidesSQL(models.NDASectionIdentity), ndaHidesSQL(models.NDASectionTech)))
+	}
+	if len(f.IDs) > 0 {
+		conds = append(conds, "l.id = ANY("+arg(f.IDs)+")")
 	}
 	if len(f.Categories) > 0 {
 		conds = append(conds, "p.category = ANY("+arg(f.Categories)+")")
@@ -130,7 +135,22 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 
 	limit := fmt.Sprintf("$%d", len(args)+1)
 	offset := fmt.Sprintf("$%d", len(args)+2)
-	rows, err := db.Query(ctx, `
+	rows, err := db.Query(ctx, summarySelectSQL()+`
+		WHERE `+where+`
+		ORDER BY `+orderBy(f.Sort)+`
+		LIMIT `+limit+` OFFSET `+offset,
+		append(args, f.Limit, f.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	listings, err := scanListingSummaries(rows)
+	return listings, total, err
+}
+
+// summarySelectSQL selects marketplace cards: join it to a WHERE or a further
+// JOIN. Names, MRR and the like are masked by scanListingSummaries.
+func summarySelectSQL() string {
+	return `
 		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
 		       l.listing_type, l.asking_price_cents, l.current_bid_cents, l.bid_count, l.ends_at,
 		       COALESCE(l.current_bid_cents >= l.reserve_price_cents, false),
@@ -140,27 +160,24 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 		       m.mrr_cents, m.paying_customers,
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object('label', t.label, 'value', t.value) ORDER BY t.position, t.id)
 		                 FROM traction_signals t WHERE t.product_id = p.id), '[]'::jsonb),
-		       `+verifiedSQL(models.VerificationRevenue)+`,
-		       `+verifiedSQL(models.VerificationCodeScan)+`,
-		       p.nda_mode, p.nda_hidden
+		       ` + verifiedSQL(models.VerificationRevenue) + `,
+		       ` + verifiedSQL(models.VerificationCodeScan) + `,
+		       p.nda_mode, p.nda_hidden, l.status
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		LEFT JOIN LATERAL (
 		    SELECT pm.mrr_cents, pm.paying_customers
 		    FROM product_metrics pm
-		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue' AND NOT `+ndaHidesSQL(models.NDASectionFinancials)+`
+		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue' AND NOT ` + ndaHidesSQL(models.NDASectionFinancials) + `
 		    ORDER BY pm.period DESC, (pm.source = 'self_reported'), pm.id DESC
 		    LIMIT 1
-		) m ON true
-		WHERE `+where+`
-		ORDER BY `+orderBy(f.Sort)+`
-		LIMIT `+limit+` OFFSET `+offset,
-		append(args, f.Limit, f.Offset)...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
+		) m ON true`
+}
 
+// scanListingSummaries reads rows from summarySelectSQL and applies the NDA
+// mask, so a hidden name or figure never leaves the repository.
+func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
+	defer rows.Close()
 	listings := []models.ListingSummary{}
 	for rows.Next() {
 		var s models.ListingSummary
@@ -173,8 +190,8 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,
-			&nda.Mode, &nda.Hidden); err != nil {
-			return nil, 0, err
+			&nda.Mode, &nda.Hidden, &s.Status); err != nil {
+			return nil, err
 		}
 		s.Currency = strings.TrimSpace(currency)
 		s.LogoURL = models.LogoURL(productID, logoFile, productUpdated)
@@ -185,10 +202,36 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 		if s.TechStack == nil {
 			s.TechStack = []string{}
 		}
+		s.Path = models.ListingPath(s.ID, s.Name, nda.Hides(models.NDASectionIdentity))
 		nda.MaskSummary(&s)
 		listings = append(listings, s)
 	}
-	return listings, total, rows.Err()
+	return listings, rows.Err()
+}
+
+// ListingMatches reports whether one published listing satisfies a marketplace
+// filter. It runs the same WHERE clause as the marketplace query, so saved-search
+// alerts and search results can't disagree.
+func ListingMatches(ctx context.Context, db DBTX, listingID uuid.UUID, f ListingFilter) (bool, error) {
+	where, args := f.where()
+	args = append(args, listingID)
+	var ok bool
+	err := db.QueryRow(ctx, fmt.Sprintf(
+		`SELECT EXISTS (SELECT 1 FROM listings l JOIN products p ON p.id = l.product_id WHERE %s AND l.id = $%d)`,
+		where, len(args)), args...).Scan(&ok)
+	return ok, err
+}
+
+// ListingSummariesByID returns the marketplace cards of the given published listings.
+func ListingSummariesByID(ctx context.Context, db DBTX, ids []uuid.UUID) ([]models.ListingSummary, error) {
+	if len(ids) == 0 {
+		return []models.ListingSummary{}, nil
+	}
+	rows, err := db.Query(ctx, summarySelectSQL()+` WHERE l.id = ANY($1) ORDER BY l.published_at DESC, l.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return scanListingSummaries(rows)
 }
 
 // TopTechStacks returns the technologies used by the most published listings.

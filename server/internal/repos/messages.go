@@ -107,7 +107,7 @@ var summarySelect = `
 	SELECT c.id, c.listing_id, ` + listingNameSQL("$1") + `,
 	       CASE WHEN c.buyer_id = $1 THEN 'buyer' ELSE 'seller' END,
 	       o.id, o.display_name, o.avatar_file, o.updated_at,
-	       COALESCE((SELECT m.body FROM conversation_messages m WHERE m.conversation_id = c.id
+	       COALESCE((SELECT ` + chatBodySQL("m") + ` FROM conversation_messages m WHERE m.conversation_id = c.id
 	                 ORDER BY m.created_at DESC LIMIT 1), ''),
 	       c.last_message_at,
 	       (SELECT count(*) FROM conversation_messages m
@@ -174,10 +174,11 @@ func UnreadConversationCount(ctx context.Context, db DBTX, userID uuid.UUID) (in
 func ChatMessages(ctx context.Context, db DBTX, conversationID, viewerID uuid.UUID, limit int) ([]models.ChatMessage, error) {
 	rows, err := db.Query(ctx, `
 		SELECT * FROM (
-		  SELECT m.id, m.sender_id, m.body, m.created_at,
+		  SELECT m.id, m.sender_id, `+chatBodySQL("m")+`, m.created_at,
 		         (SELECT count(*) FROM message_likes l WHERE l.message_id = m.id),
 		         EXISTS (SELECT 1 FROM message_likes l WHERE l.message_id = m.id AND l.user_id = $2),
-		         EXISTS (SELECT 1 FROM message_reports r WHERE r.message_id = m.id AND r.reporter_id = $2)
+		         EXISTS (SELECT 1 FROM message_reports r WHERE r.message_id = m.id AND r.reporter_id = $2),
+		         m.removed_at IS NOT NULL
 		  FROM conversation_messages m WHERE m.conversation_id = $1
 		  ORDER BY m.created_at DESC LIMIT $3) t
 		ORDER BY created_at`, conversationID, viewerID, limit)
@@ -189,7 +190,7 @@ func ChatMessages(ctx context.Context, db DBTX, conversationID, viewerID uuid.UU
 	index := map[uuid.UUID]int{}
 	for rows.Next() {
 		var m models.ChatMessage
-		if err := rows.Scan(&m.ID, &m.SenderID, &m.Body, &m.CreatedAt, &m.LikeCount, &m.LikedByMe, &m.ReportedByMe); err != nil {
+		if err := rows.Scan(&m.ID, &m.SenderID, &m.Body, &m.CreatedAt, &m.LikeCount, &m.LikedByMe, &m.ReportedByMe, &m.Removed); err != nil {
 			return nil, err
 		}
 		m.Attachments = []models.Attachment{}
@@ -208,7 +209,9 @@ func ChatMessages(ctx context.Context, db DBTX, conversationID, viewerID uuid.UU
 	}
 	arows, err := db.Query(ctx, `
 		SELECT id, message_id, filename, content_type, size_bytes
-		FROM message_attachments WHERE message_id = ANY($1) ORDER BY created_at, filename`, ids)
+		FROM message_attachments a WHERE message_id = ANY($1)
+		  AND NOT EXISTS (SELECT 1 FROM conversation_messages rm WHERE rm.id = a.message_id AND rm.removed_at IS NOT NULL)
+		ORDER BY created_at, filename`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -274,4 +277,13 @@ func GetAttachment(ctx context.Context, db DBTX, id, userID uuid.UUID) (Attachme
 		WHERE a.id = $1 AND (c.buyer_id = $2 OR c.seller_id = $2)`, id, userID).
 		Scan(&f.Filename, &f.ContentType, &f.Data)
 	return f, translate(err)
+}
+
+// removedBody replaces a message's text once staff have removed it.
+const removedBody = "Removed by Sellbility"
+
+// chatBodySQL is a message's body as its parties may read it: the original,
+// or a notice once staff removed it. alias is the conversation_messages alias.
+func chatBodySQL(alias string) string {
+	return "CASE WHEN " + alias + ".removed_at IS NOT NULL THEN '" + removedBody + "' ELSE " + alias + ".body END"
 }

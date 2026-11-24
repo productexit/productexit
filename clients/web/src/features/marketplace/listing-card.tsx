@@ -1,3 +1,4 @@
+import { WatchButton } from '../watch/watch-button'
 import { Link } from 'react-router'
 import { ArrowRightIcon, LockIcon } from '../../components/icons'
 import { ProductLogo } from '../../components/product-logo'
@@ -95,8 +96,11 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
             </span>
           )}
         </p>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stageBadgeClass(listing.stage)}`}>
-          {stageLabel(listing.stage)}
+        <span className="flex items-center gap-1">
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stageBadgeClass(listing.stage)}`}>
+            {stageLabel(listing.stage)}
+          </span>
+          <WatchButton listingId={listing.id} name={listing.name} className="-mr-1.5" />
         </span>
       </div>
 
@@ -104,7 +108,7 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
         <ProductLogo name={listing.name} logoUrl={listing.logoUrl} size="sm" />
         <h3 className="min-w-0 text-2xl font-bold tracking-tight">
           {/* Stretched link: the whole card is clickable, with a single tab stop. */}
-          <Link to={`/listings/${listing.id}`} className="outline-none after:absolute after:inset-0 after:rounded-2xl">
+          <Link to={listing.path} className="outline-none after:absolute after:inset-0 after:rounded-2xl">
             {listing.name}
           </Link>
         </h3>

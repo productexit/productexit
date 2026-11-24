@@ -1,0 +1,229 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"image/png"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+)
+
+const testShell = `<!doctype html><html><head><title>Sellbility</title><meta name="description" content="x" /></head><body><div id="root"></div></body></html>`
+
+func newSEO(t *testing.T, pool *pgxpool.Pool) *SEOService {
+	t.Helper()
+	svc := NewSEOService(pool, NewListingService(pool), NewProfileService(pool, nil, ProfileOptions{AvatarDir: t.TempDir()}),
+		NewCategoryService(pool), SEOOptions{Origin: "https://sellbility.test", MediaDir: t.TempDir()})
+	svc.fetchHook = func(context.Context) (string, error) { return testShell, nil }
+	return svc
+}
+
+// seoListing inserts a published listing and returns its id.
+func seoListing(t *testing.T, pool *pgxpool.Pool, name, status string) (uuid.UUID, string) {
+	t.Helper()
+	token := "zz" + strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
+	insertListings(t, pool, token, []testListing{{
+		name: name, category: "finance", billing: "subscription", stage: "post_revenue", status: status,
+		stack: []string{"Go"}, priceCents: 6_400_000, mrrCents: 214_000, daysAgo: 1, revenueVerified: true,
+	}})
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id WHERE p.name = $1`,
+		name+" "+token).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id, name + " " + token
+}
+
+func TestSEOListingMeta(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, fullName := seoListing(t, pool, "Secretco", "published")
+	slug := models.Slugify(fullName)
+	canonical := "/listings/" + slug + "-" + models.ListingShortID(id)
+
+	page, err := seo.Render(ctx, canonical)
+	if err != nil || page.Status != 200 {
+		t.Fatalf("render: %v %+v", err, page.Status)
+	}
+	for _, want := range []string{
+		"<title>" + fullName + ": Finance SaaS for sale · $64,000 · Sellbility</title>",
+		`<link rel="canonical" href="https://sellbility.test` + canonical + `" />`,
+		`property="og:image" content="https://sellbility.test/api/v1/og/listings/` + id.String() + `.png"`,
+		`name="twitter:card" content="summary_large_image"`,
+		`"@type":"Product"`, `"@type":"BreadcrumbList"`, `"priceCurrency":"USD"`, "MRR $2,140.", "<noscript>",
+	} {
+		if !strings.Contains(page.HTML, want) {
+			t.Errorf("missing %q in\n%s", want, page.HTML)
+		}
+	}
+	if strings.Contains(page.HTML, "noindex") {
+		t.Error("a published listing must be indexable")
+	}
+
+	// The old uuid form and a stale slug both 301 to the canonical address.
+	for _, p := range []string{"/listings/" + id.String(), "/listings/old-name-" + models.ListingShortID(id), "/listings/" + models.ListingShortID(id)} {
+		page, err := seo.Render(ctx, p)
+		if err != nil || page.Status != 301 || page.Location != "https://sellbility.test"+canonical {
+			t.Errorf("%s: %v status=%d location=%q", p, err, page.Status, page.Location)
+		}
+	}
+
+	// A draft, or an unknown id, is a noindex 404 shell.
+	draftID, _ := seoListing(t, pool, "Hidden Draft", "draft")
+	for _, p := range []string{"/listings/x-" + models.ListingShortID(draftID), "/listings/nothing-00000000", "/listings/garbage"} {
+		page, err := seo.Render(ctx, p)
+		if err != nil || page.Status != 404 || !strings.Contains(page.HTML, `content="noindex"`) {
+			t.Errorf("%s: %v status=%d", p, err, page.Status)
+		}
+	}
+}
+
+func TestSEORespectsNDAMask(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, fullName := seoListing(t, pool, "Mysteryco", "published")
+	exec(t, pool, `UPDATE products SET tagline = 'Quiet billing tool', description = 'Detailed secret sauce' WHERE id = (SELECT product_id FROM listings WHERE id = $1)`, id)
+
+	cases := [][]string{
+		nil, {models.NDASectionIdentity}, {models.NDASectionFinancials}, {models.NDASectionDescription},
+		{models.NDASectionTraction}, {models.NDASectionMedia}, {models.NDASectionTech}, models.NDASections,
+	}
+	for _, hidden := range cases {
+		mode := "builtin"
+		if hidden == nil {
+			mode = "none"
+			hidden = []string{}
+		}
+		exec(t, pool, `UPDATE products SET nda_mode = $2, nda_hidden = $3 WHERE id = (SELECT product_id FROM listings WHERE id = $1)`, id, mode, hidden)
+
+		// Whatever the URL, the page the crawler gets is built from the masked view.
+		identityHidden := mode != "none" && hasSection(hidden, models.NDASectionIdentity)
+		path := models.ListingPath(id, fullName, identityHidden)
+		page, err := seo.Render(ctx, path)
+		if err != nil || page.Status != 200 {
+			t.Fatalf("hidden=%v: render %s: %v status=%d", hidden, path, err, page.Status)
+		}
+		if identityHidden {
+			if strings.Contains(page.HTML, "Mysteryco") || strings.Contains(page.HTML, strings.ToLower(models.Slugify(fullName))) {
+				t.Errorf("hidden=%v: the real name leaked:\n%s", hidden, page.HTML)
+			}
+			if !strings.Contains(page.HTML, models.ConfidentialName) || !strings.Contains(path, "/saas-business-") {
+				t.Errorf("hidden=%v: expected the confidential name and generic slug", hidden)
+			}
+		} else if !strings.Contains(page.HTML, "Mysteryco") {
+			t.Errorf("hidden=%v: the name should show", hidden)
+		}
+		if hasSection(hidden, models.NDASectionFinancials) && mode != "none" && strings.Contains(page.HTML, "MRR") {
+			t.Errorf("hidden=%v: MRR leaked", hidden)
+		}
+		if strings.Contains(page.HTML, "Detailed secret sauce") {
+			t.Errorf("hidden=%v: the description is never part of the meta", hidden)
+		}
+		// The sitemap announces the same canonical address.
+		sm, err := seo.Sitemap(ctx, "listings")
+		if err != nil || !strings.Contains(sm, "https://sellbility.test"+path) {
+			t.Errorf("hidden=%v: sitemap lacks %s", hidden, path)
+		}
+		// And the old slug no longer matches: it redirects to the masked one.
+		if identityHidden {
+			old := "/listings/" + models.Slugify(fullName) + "-" + models.ListingShortID(id)
+			page, _ := seo.Render(ctx, old)
+			if page.Status != 301 || strings.Contains(page.Location, "mysteryco") {
+				t.Errorf("hidden=%v: stale named URL should redirect to the generic one, got %d %s", hidden, page.Status, page.Location)
+			}
+		}
+	}
+}
+
+func hasSection(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSEOEscapesAndPages(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, fullName := seoListing(t, pool, `Evil </script><script>alert(1)</script> "x"`, "published")
+	page, err := seo.Render(ctx, models.ListingPath(id, fullName, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page.HTML, "<script>alert(1)") || strings.Contains(page.HTML, `"x"`) {
+		t.Fatalf("unescaped input in the shell:\n%s", page.HTML)
+	}
+
+	// Category pages, robots and static sitemaps.
+	cat, err := seo.Render(ctx, "/c/finance")
+	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance SaaS businesses for sale · Sellbility</title>") {
+		t.Fatalf("category: %v %d", err, cat.Status)
+	}
+	if bad, _ := seo.Render(ctx, "/c/nonsense"); bad.Status != 404 {
+		t.Fatalf("unknown category = %d", bad.Status)
+	}
+	if home, _ := seo.Render(ctx, "/"); !strings.Contains(home.HTML, "Buy and sell") {
+		t.Fatal("home meta missing")
+	}
+	robots := seo.Robots()
+	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Sitemap: https://sellbility.test/sitemap.xml"} {
+		if !strings.Contains(robots, want) {
+			t.Errorf("robots.txt lacks %q", want)
+		}
+	}
+	idx := seo.SitemapIndex()
+	for _, n := range []string{"listings", "categories", "static"} {
+		if !strings.Contains(idx, "https://sellbility.test/sitemaps/"+n+".xml") {
+			t.Errorf("sitemap index lacks %s", n)
+		}
+	}
+	draftID, draftName := seoListing(t, pool, "Notyet", "draft")
+	sm, _ := seo.Sitemap(ctx, "listings")
+	if strings.Contains(sm, models.ListingShortID(draftID)) || strings.Contains(sm, strings.ToLower(models.Slugify(draftName))) {
+		t.Error("drafts must not be in the sitemap")
+	}
+	if _, err := seo.Sitemap(ctx, "nope"); err == nil {
+		t.Error("unknown sitemap should fail")
+	}
+}
+
+func TestSEOOGImage(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, _ := seoListing(t, pool, "Pictureco", "published")
+
+	b, err := seo.OGImage(ctx, id.String()+".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil || cfg.Width != 1200 || cfg.Height != 630 {
+		t.Fatalf("image: %v %+v", err, cfg)
+	}
+	again, err := seo.OGImage(ctx, id.String()+".png")
+	if err != nil || !bytes.Equal(b, again) {
+		t.Fatalf("second call should come from the cache: %v", err)
+	}
+	// An edit changes the key, so the image is redrawn, and only one file is kept.
+	exec(t, pool, `UPDATE listings SET asking_price_cents = 9_900_000 WHERE id = $1`, id)
+	changed, _ := seo.OGImage(ctx, id.String()+".png")
+	if bytes.Equal(b, changed) {
+		t.Fatal("the image should change with the price")
+	}
+	for _, bad := range []string{"nonsense.png", id.String(), "00000000-0000-0000-0000-000000000000.png"} {
+		if _, err := seo.OGImage(ctx, bad); err == nil {
+			t.Errorf("%q should not render", bad)
+		}
+	}
+}

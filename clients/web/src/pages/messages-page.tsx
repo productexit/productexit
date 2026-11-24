@@ -6,6 +6,7 @@ import { Composer } from '../features/messages/composer'
 import { MessageItem } from '../features/messages/message-item'
 import { plainPreview } from '../features/messages/preview'
 import type { ConversationSummary } from '../features/messages/schemas'
+import { BuyerCard } from '../features/buyers/buyer-card'
 import { activityTime, initials } from '../lib/format'
 
 function Avatar({ name, url }: { name: string; url: string }) {
@@ -92,6 +93,11 @@ function Thread({ id, base }: { id: string; base: string }) {
           </p>
         </div>
       </header>
+      {c.role === 'seller' && c.buyer && (
+        <div className="border-b border-slate-200 px-5 py-3">
+          <BuyerCard buyer={c.buyer} />
+        </div>
+      )}
       <ul aria-label="Messages" className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
         {c.messages.map((m) => (
           <MessageItem key={m.id} message={m} mine={m.senderId === me} senderName={c.other.displayName} conversationId={c.id} />

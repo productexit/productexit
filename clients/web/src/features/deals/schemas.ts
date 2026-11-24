@@ -15,7 +15,7 @@ export const dealStatusSchema = z.enum([
   'refunded',
 ])
 export type DealStatus = z.infer<typeof dealStatusSchema>
-export const dealRoleSchema = z.enum(['buyer', 'seller'])
+export const dealRoleSchema = z.enum(['buyer', 'seller', 'staff'])
 export const agreementKindSchema = z.enum(['asset_purchase', 'ip_assignment', 'transition_services', 'non_compete_support'])
 export type AgreementKind = z.infer<typeof agreementKindSchema>
 export const activityKindSchema = z.enum([
@@ -35,6 +35,8 @@ export const activityKindSchema = z.enum([
   'escrow_cancelled',
   'escrow_released',
   'escrow_refunded',
+  'support',
+  'dispute_resolved',
 ])
 export type ActivityKind = z.infer<typeof activityKindSchema>
 

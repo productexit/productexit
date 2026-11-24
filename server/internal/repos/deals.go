@@ -322,6 +322,9 @@ func DealActivity(ctx context.Context, db DBTX, dealID uuid.UUID, limit int) ([]
 		    UNION ALL
 		    SELECT 'e-' || e.id, 'event', e.kind, u.display_name, '', e.data, e.created_at
 		    FROM deal_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.deal_id = $1
+		    UNION ALL
+		    SELECT 'n-' || n.id, 'message', 'support', 'Sellbility support', n.body, '{}'::jsonb, n.created_at
+		    FROM dispute_notes n WHERE n.deal_id = $1 AND n.visibility = 'parties'
 		) a ORDER BY 7 DESC, 1 DESC LIMIT $2`, dealID, limit)
 	if err != nil {
 		return nil, err

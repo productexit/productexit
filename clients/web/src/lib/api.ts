@@ -9,12 +9,18 @@ export function apiBaseUrl(): string {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  /** Seconds to wait before retrying, from the Retry-After header of a 429. */
+  readonly retryAfter?: number
+  /** Requirement codes on BUYER_REQUIREMENTS_NOT_MET: identity, proof_of_funds. */
+  readonly missing?: string[]
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, retryAfter?: number, missing?: string[]) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.retryAfter = retryAfter
+    this.missing = missing
   }
 }
 
@@ -33,6 +39,30 @@ export function onSessionChange(listener: (session: Session | null) => void): ()
   return () => sessionListeners.delete(listener)
 }
 
+const emailNotVerifiedListeners = new Set<() => void>()
+
+/** Called when the API refuses an action because the account's email isn't confirmed. */
+export function onEmailNotVerified(listener: () => void): () => void {
+  emailNotVerifiedListeners.add(listener)
+  return () => emailNotVerifiedListeners.delete(listener)
+}
+
+const termsReacceptanceListeners = new Set<() => void>()
+
+/** Called when the API refuses an action until updated legal documents are accepted. */
+export function onTermsReacceptance(listener: () => void): () => void {
+  termsReacceptanceListeners.add(listener)
+  return () => termsReacceptanceListeners.delete(listener)
+}
+
+const rateLimitedListeners = new Set<(error: ApiError) => void>()
+
+/** Called when the API answers 429, so the app can tell the person how long to wait. */
+export function onRateLimited(listener: (error: ApiError) => void): () => void {
+  rateLimitedListeners.add(listener)
+  return () => rateLimitedListeners.delete(listener)
+}
+
 function emitSession(session: Session | null): void {
   for (const listener of sessionListeners) listener(session)
 }
@@ -41,7 +71,14 @@ async function toApiError(res: Response): Promise<ApiError> {
   const body: unknown = await res.json().catch(() => null)
   const parsed = apiErrorSchema.safeParse(body)
   if (parsed.success) {
-    return new ApiError(res.status, parsed.data.error.code, parsed.data.error.message)
+    const wait = Number(res.headers.get('Retry-After'))
+    return new ApiError(
+      res.status,
+      parsed.data.error.code,
+      parsed.data.error.message,
+      Number.isFinite(wait) && wait > 0 ? wait : undefined,
+      parsed.data.error.missing,
+    )
   }
   return new ApiError(res.status, 'UNKNOWN', `Request failed with status ${res.status}.`)
 }
@@ -108,6 +145,16 @@ async function authedFetch(path: string, options: ApiFetchOptions): Promise<Resp
     if (error.code === 'ACCOUNT_SUSPENDED' && accessToken) {
       setAccessToken(null)
       emitSession(null)
+    }
+    // The gated button explains itself instead of failing silently.
+    if (error.code === 'EMAIL_NOT_VERIFIED') {
+      for (const listener of emailNotVerifiedListeners) listener()
+    }
+    if (error.code === 'TERMS_REACCEPTANCE_REQUIRED') {
+      for (const listener of termsReacceptanceListeners) listener()
+    }
+    if (error.code === 'RATE_LIMITED') {
+      for (const listener of rateLimitedListeners) listener(error)
     }
     throw error
   }

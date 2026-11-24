@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
 	"github.com/sellbility/sellbility/server/internal/escrowcom"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
@@ -59,6 +62,27 @@ func (s *DealService) Get(ctx context.Context, userID, dealID uuid.UUID) (models
 		return d, errDealNotFound // non-parties can't learn the deal exists
 	}
 	d.ViewerRole = role
+	return s.assemble(ctx, d, dealActivityLimit)
+}
+
+// StaffDeal returns the deal room for support staff, read-only. The caller
+// has already checked the role and must record the view in the audit log.
+func (s *DealService) StaffDeal(ctx context.Context, dealID uuid.UUID) (models.Deal, error) {
+	d, err := repos.GetDeal(ctx, s.pool, dealID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return d, errDealNotFound
+	}
+	if err != nil {
+		return d, err
+	}
+	d.ViewerRole = "staff"
+	return s.assemble(ctx, d, 200)
+}
+
+// assemble fills in everything a deal room shows beyond the deal's own row.
+func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit int) (models.Deal, error) {
+	var err error
+	dealID := d.ID
 	d.FeeCents = feeCents(d.AmountCents, d.FeeBps)
 	if d.FundedAt != nil && d.Status != models.DealCompleted && d.Status != models.DealRefunded {
 		d.EscrowHeldCents = d.AmountCents
@@ -73,7 +97,7 @@ func (s *DealService) Get(ctx context.Context, userID, dealID uuid.UUID) (models
 	if d.Agreements, err = repos.Agreements(ctx, s.pool, dealID); err != nil {
 		return d, err
 	}
-	if d.Activity, err = repos.DealActivity(ctx, s.pool, dealID, dealActivityLimit); err != nil {
+	if d.Activity, err = repos.DealActivity(ctx, s.pool, dealID, activityLimit); err != nil {
 		return d, err
 	}
 	if d.OpenIssue, err = repos.OpenIssue(ctx, s.pool, dealID); err != nil {
@@ -134,15 +158,40 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 			return err
 		}
 		done, err := repos.AllAgreementsSigned(ctx, tx, dealID)
-		if err != nil || !done {
+		if err != nil {
 			return err
+		}
+		if !done {
+			// Tell the other side, once, that they have agreements waiting.
+			other := "buyer"
+			if role == "buyer" {
+				other = "seller"
+			}
+			return notifyDeal(ctx, tx, dealID, dealNote{
+				key: emailtpl.DealAgreementsReady, to: []string{other},
+				title: "Agreements are waiting for {Listing}", body: "The other side has signed. Review and sign yours.",
+				byRole: map[string]map[string]string{
+					"buyer":  {"Next": "Review and sign your agreements so funding can start."},
+					"seller": {"Next": "Review and sign your agreements so funding can start."},
+				},
+			})
 		}
 		now := time.Now()
 		if err := repos.UpdateDeal(ctx, tx, dealID, repos.DealUpdate{
 			Status: models.DealAwaitingFunding, AgreementsSignedAt: &now}); err != nil {
 			return err
 		}
-		return repos.AddDealEvent(ctx, tx, dealID, nil, models.EventAgreementsComplete, nil)
+		if err := repos.AddDealEvent(ctx, tx, dealID, nil, models.EventAgreementsComplete, nil); err != nil {
+			return err
+		}
+		return notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealAwaitingFunding, to: []string{"buyer", "seller"},
+			title: "Agreements signed for {Listing}", body: "Funding escrow is the next step.",
+			byRole: map[string]map[string]string{
+				"buyer":  {"Next": "Fund the deal through Escrow.com to start the handover."},
+				"seller": {"Next": "The buyer will fund the deal through Escrow.com next. You'll hear when it is secured."},
+			},
+		})
 	})
 }
 
@@ -161,7 +210,14 @@ func (s *DealService) MarkSent(ctx context.Context, userID, dealID, itemID uuid.
 		if err := repos.SetItemSent(ctx, tx, itemID, true, note); err != nil {
 			return err
 		}
-		return repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventItemSent, map[string]any{"title": it.Title})
+		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventItemSent, map[string]any{"title": it.Title}); err != nil {
+			return err
+		}
+		return notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealHandoverItemSent, to: []string{"buyer"}, suffix: ":" + itemID.String() + eventSuffix(),
+			title: it.Title + " was sent for {Listing}", body: "Check it and confirm receipt.",
+			extra: map[string]string{"Item": it.Title},
+		})
 	})
 }
 
@@ -197,6 +253,13 @@ func (s *DealService) Confirm(ctx context.Context, userID, dealID, itemID uuid.U
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventItemConfirmed, map[string]any{"title": it.Title}); err != nil {
 			return err
 		}
+		if err := notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealHandoverItemConfirmed, to: []string{"seller"}, suffix: ":" + itemID.String() + eventSuffix(),
+			title: it.Title + " was confirmed for {Listing}", body: "The buyer confirmed they received it.",
+			extra: map[string]string{"Item": it.Title},
+		}); err != nil {
+			return err
+		}
 		left, err := repos.UnconfirmedItemCount(ctx, tx, dealID)
 		if err != nil || left > 0 {
 			return err
@@ -206,8 +269,19 @@ func (s *DealService) Confirm(ctx context.Context, userID, dealID, itemID uuid.U
 			return err
 		}
 		ends := now.Add(time.Duration(d.InspectionDays) * 24 * time.Hour)
-		return repos.AddDealEvent(ctx, tx, dealID, nil, models.EventInspectionStarted,
-			map[string]any{"endsAt": ends, "days": d.InspectionDays})
+		if err := repos.AddDealEvent(ctx, tx, dealID, nil, models.EventInspectionStarted,
+			map[string]any{"endsAt": ends, "days": d.InspectionDays}); err != nil {
+			return err
+		}
+		return notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealInspectionStarted, to: []string{"buyer", "seller"}, suffix: eventSuffix(),
+			title: "Inspection started for {Listing}", body: fmt.Sprintf("The inspection period is %d days.", d.InspectionDays),
+			extra: map[string]string{"Days": strconv.Itoa(d.InspectionDays)},
+			byRole: map[string]map[string]string{
+				"buyer":  {"Next": "Check everything you received. Raise an issue before it ends if something is wrong."},
+				"seller": {"Next": "The buyer is checking the handover. Payment is released when they accept or the period ends."},
+			},
+		})
 	})
 }
 
@@ -270,7 +344,18 @@ func (s *DealService) RaiseIssue(ctx context.Context, userID, dealID uuid.UUID, 
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventIssueRaised, map[string]any{"role": role}); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, userID, "deal.disputed", "deal", dealID, map[string]any{"from": prev})
+		if err := repos.AddAudit(ctx, tx, userID, "deal.disputed", "deal", dealID, map[string]any{"from": prev}); err != nil {
+			return err
+		}
+		other, opener := "seller", "The buyer"
+		if role == "seller" {
+			other, opener = "buyer", "The seller"
+		}
+		return notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealDisputeOpened, to: []string{other}, suffix: eventSuffix(),
+			title: "An issue was opened on {Listing}", body: opener + " opened an issue. The deal is paused.",
+			extra: map[string]string{"Opener": opener},
+		})
 	})
 }
 
@@ -333,4 +418,104 @@ func partyRole(d models.Deal, userID uuid.UUID) (string, bool) {
 // MaxPriceCents, so the product cannot overflow int64.
 func feeCents(amountCents int64, bps int) int64 {
 	return (amountCents*int64(bps) + 5_000) / 10_000
+}
+
+// ResolveDispute records staff's decision on an open dispute and moves the
+// deal. resume returns it to where it was; cancel ends a deal that was never
+// funded and relists the listing; refer_to_escrow leaves a funded deal
+// disputed until Escrow.com releases or refunds the money, which the escrow
+// syncer mirrors. Staff never move escrow money from here.
+func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uuid.UUID, outcome, note string) error {
+	note = strings.TrimSpace(note)
+	if err := checkLen("Note", note, 1, 4000); err != nil {
+		return err
+	}
+	switch outcome {
+	case models.OutcomeResume, models.OutcomeCancel, models.OutcomeReferToEscrow:
+	default:
+		return apierr.Validation("Outcome must be resume, cancel, or refer_to_escrow.")
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		di, err := repos.LockDispute(ctx, tx, disputeID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.NotFound("Dispute not found.")
+		}
+		if err != nil {
+			return err
+		}
+		if di.Status != "open" {
+			return apierr.Conflict("This dispute is already resolved.")
+		}
+		d, err := repos.LockDeal(ctx, tx, di.DealID)
+		if err != nil {
+			return err
+		}
+		if d.Status != models.DealDisputed || d.StatusBeforeDispute == nil {
+			return apierr.Conflict("This deal is no longer disputed.")
+		}
+		funded := d.FundedAt != nil
+		if _, err := repos.LiveEscrow(ctx, tx, d.ID); err == nil {
+			funded = true // money is, or may be, with Escrow.com
+		} else if !errors.Is(err, repos.ErrNotFound) {
+			return err
+		}
+		switch outcome {
+		case models.OutcomeResume:
+			if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: *d.StatusBeforeDispute}); err != nil {
+				return err
+			}
+		case models.OutcomeCancel:
+			if funded {
+				return apierr.Conflict("This deal is funded, so it can't be cancelled here. Refer it to Escrow.com instead.")
+			}
+			if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCancelled}); err != nil {
+				return err
+			}
+			// An auction that already ran can't go back on the block: it ends again for the seller to relist.
+			next := models.ListingPublished
+			if l, err := repos.LockListing(ctx, tx, d.ListingID); err != nil {
+				return err
+			} else if l.ListingType == models.ListingTypeAuction {
+				next = models.ListingEnded
+			}
+			if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
+				return err
+			}
+			if next == models.ListingPublished {
+				if err := notifyWatchers(ctx, tx, d.ListingID, WatchPublished, "", "published:"+d.ID.String()); err != nil {
+					return err
+				}
+			}
+		case models.OutcomeReferToEscrow:
+			if !funded {
+				return apierr.Conflict("Nothing is held in escrow for this deal. Resume or cancel it instead.")
+			}
+		}
+		if err := repos.ResolveDispute(ctx, tx, disputeID, staffID, outcome, note); err != nil {
+			return err
+		}
+		if err := repos.AddDealEvent(ctx, tx, d.ID, &staffID, "dispute_resolved", map[string]any{"outcome": outcome, "note": note}); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, staffID, "deal.dispute_resolved", "deal", d.ID,
+			map[string]any{"disputeId": disputeID, "outcome": outcome}); err != nil {
+			return err
+		}
+		return notifyDeal(ctx, tx, d.ID, dealNote{
+			key: emailtpl.DealDisputeResolved, to: []string{"buyer", "seller"}, suffix: ":" + disputeID.String(),
+			title: "The issue on {Listing} was resolved", body: disputeOutcomeText(outcome),
+			extra: map[string]string{"Outcome": disputeOutcomeText(outcome), "Note": note},
+		})
+	})
+}
+
+func disputeOutcomeText(outcome string) string {
+	switch outcome {
+	case models.OutcomeResume:
+		return "The deal is back on track."
+	case models.OutcomeCancel:
+		return "The deal was cancelled and the listing is available again."
+	default:
+		return "The payment is with Escrow.com, so its dispute process decides the money. The deal stays paused until Escrow.com releases or refunds it."
+	}
 }

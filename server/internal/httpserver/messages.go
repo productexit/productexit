@@ -20,15 +20,15 @@ import (
 const maxMessageRequestBytes = service.MaxAttachments*service.MaxAttachmentBytes + 1<<20
 
 func (h *handlers) messageRoutes(r chi.Router) {
-	r.Post("/listings/{listingId}/conversations", withUser(h.inquire))
+	r.With(h.limitUser("messages_user_hour"), h.limitUser("messages_user_day")).Post("/listings/{listingId}/conversations", withUser(h.inquire))
 	r.Get("/me/conversations", withUser(h.listConversations))
 	r.Get("/me/conversations/unread", withUser(h.unreadConversations))
 	r.Get("/conversations/{conversationId}", withUser(h.getConversation))
-	r.Post("/conversations/{conversationId}/messages", withUser(h.replyToConversation))
+	r.With(h.limitUser("messages_user_hour"), h.limitUser("messages_user_day")).Post("/conversations/{conversationId}/messages", withUser(h.replyToConversation))
 	r.Post("/conversations/{conversationId}/read", withUser(h.markConversationRead))
 	r.Put("/messages/{messageId}/like", withUser(h.likeMessage))
 	r.Delete("/messages/{messageId}/like", withUser(h.unlikeMessage))
-	r.Post("/messages/{messageId}/report", withUser(h.reportMessage))
+	r.With(h.limitUser("report_user")).Post("/messages/{messageId}/report", withUser(h.reportMessage))
 	r.Get("/attachments/{attachmentId}", withUser(h.downloadAttachment))
 }
 

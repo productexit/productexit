@@ -45,6 +45,12 @@ type Config struct {
 	// Empty falls back to JWT_SECRET, which then can't be rotated without
 	// re-entering those credentials.
 	SettingsEncryptionKey string
+	// TrustedProxies lists the proxies (IPs or CIDRs, comma separated) whose
+	// X-Forwarded-For header is believed. Empty trusts none.
+	TrustedProxies string
+	// WebShellURL is where the API fetches the SPA's index.html to inject page
+	// meta into. Empty uses PublicWebOrigin + /index.html.
+	WebShellURL string
 	// AvatarDir stores profile photos. Empty uses a directory under the temp dir.
 	AvatarDir string
 }
@@ -69,6 +75,8 @@ func Load() (Config, error) {
 		StripeAPIBase:       os.Getenv("STRIPE_API_BASE"),
 		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
 		AvatarDir:           os.Getenv("AVATAR_DIR"),
+		WebShellURL:         os.Getenv("WEB_SHELL_URL"),
+		TrustedProxies:      os.Getenv("TRUSTED_PROXIES"),
 
 		SettingsEncryptionKey: os.Getenv("SETTINGS_ENCRYPTION_KEY"),
 	}

@@ -15,7 +15,7 @@ func newUser(t *testing.T, pool *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	if err := pool.QueryRow(context.Background(),
-		`INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', $2) RETURNING id`,
+		`INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', $2, now()) RETURNING id`,
 		"u-"+uuid.NewString()+"@example.com", name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +245,19 @@ func TestStudioToDealFlow(t *testing.T) {
 	if d.Status != models.DealAwaitingFunding {
 		t.Fatalf("after signing: %s", d.Status)
 	}
+	// Each side heard that the other had signed, once, and both that funding is next.
+	for _, want := range []struct {
+		user uuid.UUID
+		key  string
+		n    int
+	}{
+		{seller, "deal_agreements_ready", 1}, {buyer, "deal_agreements_ready", 1},
+		{seller, "deal_awaiting_funding", 1}, {buyer, "deal_awaiting_funding", 1},
+	} {
+		if got := len(outboxRows(t, pool, want.user, want.key)); got != want.n {
+			t.Errorf("%s emails for %s = %d, want %d", want.key, want.user, got, want.n)
+		}
+	}
 	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementKinds[0], ""); err == nil {
 		t.Fatal("double signing should fail")
 	}
@@ -275,6 +288,15 @@ func TestStudioToDealFlow(t *testing.T) {
 	if d.Status != models.DealInspection || d.InspectionEndsAt == nil || d.EscrowHeldCents != 4_500_000 {
 		t.Fatalf("after confirming all: %s %v", d.Status, d.InspectionEndsAt)
 	}
+	if got := len(outboxRows(t, pool, buyer, "deal_handover_item_sent")); got != len(d.Items) {
+		t.Errorf("buyer got %d item-sent emails, want %d", got, len(d.Items))
+	}
+	if got := len(outboxRows(t, pool, seller, "deal_handover_item_confirmed")); got != len(d.Items) {
+		t.Errorf("seller got %d item-confirmed emails, want %d", got, len(d.Items))
+	}
+	if len(outboxRows(t, pool, buyer, "deal_inspection_started")) != 1 || len(outboxRows(t, pool, seller, "deal_inspection_started")) != 1 {
+		t.Error("both sides should hear the inspection started")
+	}
 	if d, err = deals.Unconfirm(ctx, buyer, dealID, item); err != nil || d.Status != models.DealHandover || d.InspectionStartedAt != nil {
 		t.Fatalf("undo should reopen handover: %v %s", err, d.Status)
 	}
@@ -290,6 +312,12 @@ func TestStudioToDealFlow(t *testing.T) {
 	}
 	if _, err := deals.Confirm(ctx, buyer, dealID, item); err == nil {
 		t.Fatal("deal should be paused during a dispute")
+	}
+	if rows := outboxRows(t, pool, seller, "deal_dispute_opened"); len(rows) != 1 || rows[0].Status != "pending" {
+		t.Fatalf("the seller should be told about the dispute: %+v", rows)
+	}
+	if len(outboxRows(t, pool, buyer, "deal_dispute_opened")) != 0 {
+		t.Fatal("the person who opened the issue shouldn't be emailed about it")
 	}
 
 	list, err := deals.List(ctx, seller)

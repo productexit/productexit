@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +156,49 @@ func TestAccountSettingsAndPassword(t *testing.T) {
 	}
 	if _, err := svc.Login(ctx, email, "another-long-pw"); err != nil {
 		t.Fatalf("new password: %v", err)
+	}
+}
+
+func TestLoginLockout(t *testing.T) {
+	svc := newTestAuthService(t)
+	ctx := context.Background()
+	email := "lock-" + uuid.NewString() + "@example.com"
+	t.Cleanup(func() {
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM audit_log WHERE entity = 'login' AND entity_id = $1`, email)
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, email)
+	})
+	if _, err := svc.Signup(ctx, email, "a-long-password", "Seller"); err != nil {
+		t.Fatal(err)
+	}
+	meta := LoginMeta{IP: "203.0.113.7", UserAgent: "test-agent"}
+	for i := 0; i < maxFailedLogins; i++ {
+		_, err := svc.LoginFrom(ctx, email, "wrong-password!", meta)
+		wantCode(t, err, "UNAUTHORIZED")
+	}
+	// Locked: even the right password gets the generic error.
+	_, err := svc.LoginFrom(ctx, email, "a-long-password", meta)
+	wantCode(t, err, "UNAUTHORIZED")
+	if err.Error() != errInvalidCredentials.Error() {
+		t.Fatalf("lockout answer differs from a wrong password: %v", err)
+	}
+
+	var failed, locked int
+	_ = svc.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'login_failed'), count(*) FILTER (WHERE action = 'login_locked')
+		FROM audit_log WHERE entity = 'login' AND entity_id = $1`, email).Scan(&failed, &locked)
+	if failed != maxFailedLogins || locked != 1 {
+		t.Fatalf("audit rows: failed=%d locked=%d", failed, locked)
+	}
+	var data string
+	_ = svc.pool.QueryRow(ctx, `SELECT data::text FROM audit_log WHERE action = 'login_failed' AND entity_id = $1 LIMIT 1`, email).Scan(&data)
+	if !strings.Contains(data, "203.0.113.7") || strings.Contains(data, "wrong-password") {
+		t.Fatalf("audit data = %s", data)
+	}
+
+	// Once the window passes, the right password works again.
+	if _, err := svc.pool.Exec(ctx, `UPDATE audit_log SET created_at = now() - interval '20 minutes' WHERE entity = 'login' AND entity_id = $1`, email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.LoginFrom(ctx, email, "a-long-password", meta); err != nil {
+		t.Fatalf("after the lock expires: %v", err)
 	}
 }

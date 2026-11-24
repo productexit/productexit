@@ -4,9 +4,20 @@ import { apiFetch } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { listingResponseSchema, makeOfferResponseSchema } from './schemas'
 
+/**
+ * The eight hex characters that identify a listing in both address forms: the
+ * full id (/listings/<uuid>) and a slug (/listings/invoicely-a1b2c3d4). Cache
+ * keys use it, so a page opened by slug shares its data with the id-based
+ * mutations.
+ */
+export function listingShortId(ref: string): string {
+  const compact = ref.replaceAll('-', '')
+  return /^[0-9a-f]{32}$/i.test(compact) ? compact.slice(0, 8).toLowerCase() : (ref.match(/([0-9a-f]{8})$/i)?.[1] ?? ref).toLowerCase()
+}
+
 export const listingKeys = {
   // Includes auth status: signed-in responses carry the viewer's own offer.
-  detail: (id: string, signedIn: boolean) => ['listings', 'detail', id, signedIn] as const,
+  detail: (id: string, signedIn: boolean) => ['listings', 'detail', listingShortId(id), signedIn] as const,
   myOffers: ['offers', 'mine'] as const,
 }
 
@@ -43,7 +54,7 @@ export function useMakeOffer(listingId: string) {
     mutationFn: (input: { amountCents: number; message: string }) =>
       apiFetch(`/api/v1/listings/${listingId}/offers`, makeOfferResponseSchema, { method: 'POST', body: input }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['listings', 'detail', listingId] })
+      void qc.invalidateQueries({ queryKey: ['listings', 'detail', listingShortId(listingId)] })
       void qc.invalidateQueries({ queryKey: listingKeys.myOffers })
     },
   })

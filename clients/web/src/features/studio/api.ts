@@ -180,6 +180,8 @@ export type ListingPatch = {
   supportDays?: number
   nonCompeteMonths?: number
   signedName?: string
+  requireVerifiedIdentity?: boolean
+  requireProofOfFunds?: boolean
 }
 
 export function useUpdateListing(productId: string) {

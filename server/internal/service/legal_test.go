@@ -1,0 +1,231 @@
+package service
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/models"
+)
+
+// dropLegalVersions removes versions a test published. They are immutable, so
+// the trigger is switched off for the cleanup only.
+func dropLegalVersions(t *testing.T, pool *pgxpool.Pool, kind string, above int) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for _, q := range []string{
+			`ALTER TABLE legal_documents DISABLE TRIGGER legal_documents_immutable`,
+			`DELETE FROM legal_acceptances WHERE document_id IN (SELECT id FROM legal_documents WHERE kind = '` + kind + `' AND version > ` + strconv.Itoa(above) + `)`,
+			`DELETE FROM legal_documents WHERE kind = '` + kind + `' AND version > ` + strconv.Itoa(above),
+			`ALTER TABLE legal_documents ENABLE TRIGGER legal_documents_immutable`,
+		} {
+			if _, err := pool.Exec(ctx, q); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		}
+	})
+}
+
+func TestLegalDocumentsAndFees(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	svc := NewLegalService(pool)
+
+	current, err := svc.Current(ctx)
+	if err != nil || len(current) != 5 {
+		t.Fatalf("current: %v %+v", err, current)
+	}
+	doc, err := svc.Get(ctx, "acceptable-use", 0)
+	if err != nil || doc.Kind != models.LegalAcceptableUse || doc.Version != 1 || !doc.Current || len(doc.Versions) != 1 {
+		t.Fatalf("acceptable use: %v %+v", err, doc.LegalVersionRef)
+	}
+	if _, err := svc.Get(ctx, "nonsense", 0); err == nil {
+		t.Fatal("unknown kind")
+	}
+	if _, err := svc.Get(ctx, "terms", 99); err == nil {
+		t.Fatal("unknown version")
+	}
+
+	// The fee page is generated from platform_settings, so it can't drift.
+	setSetting(t, pool, "success_fee_bps", "750")
+	setSetting(t, pool, "escrow_fee_payer", `"split"`)
+	fees, err := svc.Get(ctx, "fees", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fees.Body, "7.5% of the sale price") || !strings.Contains(fees.Body, "split equally") || strings.Contains(fees.Body, "{{") {
+		t.Fatalf("fees page:\n%s", fees.Body)
+	}
+}
+
+func TestSignupNeedsCurrentTerms(t *testing.T) {
+	authSvc := newTestAuthService(t)
+	ctx := context.Background()
+	terms := currentVersion(t, authSvc, models.LegalTerms)
+	privacy := currentVersion(t, authSvc, models.LegalPrivacy)
+	email := "legal-" + uuid.NewString() + "@example.com"
+	t.Cleanup(func() { _, _ = authSvc.pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, email) })
+
+	for name, in := range map[string]SignupInput{
+		"none":           {},
+		"old terms":      {AcceptedTerms: terms - 1, AcceptedPrivacy: privacy},
+		"only terms":     {AcceptedTerms: terms},
+		"future privacy": {AcceptedTerms: terms, AcceptedPrivacy: privacy + 1},
+	} {
+		in.Email, in.Password, in.DisplayName = email, "a-long-password", "Legal"
+		_, err := authSvc.SignupWith(ctx, in)
+		if err == nil {
+			t.Fatalf("%s: signup without current acceptance should fail", name)
+		}
+		wantCode(t, err, "TERMS_NOT_ACCEPTED")
+	}
+	var n int
+	_ = authSvc.pool.QueryRow(ctx, `SELECT count(*)::int FROM users WHERE email = $1`, email).Scan(&n)
+	if n != 0 {
+		t.Fatal("a refused signup must not create the account")
+	}
+
+	sess, err := authSvc.SignupWith(ctx, SignupInput{Email: email, Password: "a-long-password", DisplayName: "Legal",
+		AcceptedTerms: terms, AcceptedPrivacy: privacy, IP: "203.0.113.9", UserAgent: "test-agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	_ = authSvc.pool.QueryRow(ctx, `SELECT count(*)::int FROM legal_acceptances WHERE user_id = $1 AND ip = '203.0.113.9' AND user_agent = 'test-agent'`, sess.User.ID).Scan(&rows)
+	if rows != 2 {
+		t.Fatalf("acceptances recorded = %d", rows)
+	}
+}
+
+func currentVersion(t *testing.T, svc *AuthService, kind string) int {
+	t.Helper()
+	var v int
+	if err := svc.pool.QueryRow(context.Background(), `SELECT version FROM legal_documents WHERE kind = $1 AND published_at IS NOT NULL AND effective_at <= now() ORDER BY version DESC LIMIT 1`, kind).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestPublishLegalNoticeAndImmutability(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	svc := NewLegalService(pool)
+	adminID := newStaff(t, pool, models.RoleAdmin)
+	user := newUser(t, pool, "Notified")
+	cleanupUsers(t, pool, user)
+	dropLegalVersions(t, pool, "cookies", 1)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM email_outbox WHERE template_key = 'terms_updated' AND user_id = $1`, user)
+		_, _ = pool.Exec(ctx, `DELETE FROM notifications WHERE kind = 'terms_updated' AND user_id = $1`, user)
+	})
+
+	wantCode2 := func(err error, code string) { t.Helper(); wantCode(t, err, code) }
+	_, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "bogus", Body: "x", EffectiveAt: time.Now()})
+	wantCode2(err, "VALIDATION_FAILED")
+	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: " ", EffectiveAt: time.Now()})
+	wantCode2(err, "VALIDATION_FAILED")
+
+	// A second save replaces the draft instead of adding a version.
+	d1, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "First draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
+	if err != nil || !d1.Draft || d1.Version != 2 {
+		t.Fatalf("draft: %v %+v", err, d1)
+	}
+	d2, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
+	if err != nil || d2.ID != d1.ID || d2.Body != "Second draft" {
+		t.Fatalf("draft replace: %v %+v", err, d2)
+	}
+	// Re-acceptance needs 14 days of notice.
+	_, err = svc.Publish(ctx, adminID, d2.ID)
+	wantCode2(err, "VALIDATION_FAILED")
+
+	d3, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Final text", EffectiveAt: time.Now().Add(15 * 24 * time.Hour), RequiresReacceptance: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := svc.Publish(ctx, adminID, d3.ID)
+	if err != nil || pub.Draft || pub.PublishedAt == nil {
+		t.Fatalf("publish: %v %+v", err, pub)
+	}
+	// Notice: the outbox has a terms_updated email for the active user, once.
+	if rows := outboxRows(t, pool, user, "terms_updated"); len(rows) != 1 || rows[0].Status != "pending" {
+		t.Fatalf("notice emails = %+v", rows)
+	}
+	// Not yet in force, so readers still see v1 and the new one is "upcoming".
+	cur, err := svc.Get(ctx, "cookies", 0)
+	if err != nil || cur.Version != 1 || cur.Upcoming == nil || cur.Upcoming.Version != 2 {
+		t.Fatalf("current vs upcoming: %v %+v", err, cur)
+	}
+	// Published versions never change, and can't be deleted.
+	if _, err := pool.Exec(ctx, `UPDATE legal_documents SET body_markdown = 'tampered' WHERE id = $1`, pub.ID); err == nil {
+		t.Fatal("a published version must be immutable")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM legal_documents WHERE id = $1`, pub.ID); err == nil {
+		t.Fatal("a published version must not be deletable")
+	}
+	_, err = svc.Publish(ctx, adminID, pub.ID)
+	wantCode2(err, "CONFLICT")
+	wantCode2(svc.DeleteDraft(ctx, pub.ID), "NOT_FOUND")
+
+	// A draft can be discarded.
+	d4, _ := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Scrap me", EffectiveAt: time.Now().Add(24 * time.Hour)})
+	if err := svc.DeleteDraft(ctx, d4.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReacceptanceBlocksMarketActions(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	svc := NewLegalService(pool)
+	studio, offers := NewStudioService(pool), NewOfferService(pool)
+	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	cleanupUsers(t, pool, seller, buyer)
+	dropLegalVersions(t, pool, "terms", 1)
+
+	p := readyDraft(t, pool, seller, "Gated")
+	p, err := studio.Publish(ctx, seller, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Everyone accepted v1 when it was backfilled; give the buyer that too.
+	var v1 uuid.UUID
+	_ = pool.QueryRow(ctx, `SELECT id FROM legal_documents WHERE kind = 'terms' AND version = 1`).Scan(&v1)
+	exec(t, pool, `INSERT INTO legal_acceptances (user_id, document_id) VALUES ($1, $2), ($3, $2) ON CONFLICT DO NOTHING`, buyer, v1, seller)
+	if pending, _ := svc.Pending(ctx, buyer); len(pending) != 0 {
+		t.Fatalf("nothing pending yet: %+v", pending)
+	}
+
+	// Terms v2 comes into force and asks everyone to accept again.
+	var v2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO legal_documents (kind, version, body_markdown, effective_at, published_at, requires_reacceptance)
+		VALUES ('terms', 2, 'New terms', now() - interval '1 hour', now() - interval '2 days', true) RETURNING id`).Scan(&v2); err != nil {
+		t.Fatal(err)
+	}
+	_, err = offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000})
+	wantCode(t, err, "TERMS_REACCEPTANCE_REQUIRED")
+	pending, err := svc.Pending(ctx, buyer)
+	if err != nil || len(pending) != 1 || pending[0].Version != 2 || pending[0].Kind != "terms" {
+		t.Fatalf("pending: %v %+v", err, pending)
+	}
+	// Browsing and drafts stay open; accepting is the way out.
+	if _, err := NewListingService(pool).Detail(ctx, p.Listing.ID, &buyer); err != nil {
+		t.Fatalf("browsing must stay open: %v", err)
+	}
+	wantCode(t, svc.Accept(ctx, buyer, nil, "", ""), "VALIDATION_FAILED")
+	wantCode(t, svc.Accept(ctx, buyer, []uuid.UUID{uuid.New()}, "", ""), "NOT_FOUND")
+	if err := svc.Accept(ctx, buyer, []uuid.UUID{v2}, "198.51.100.4", "agent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Accept(ctx, buyer, []uuid.UUID{v2}, "198.51.100.4", "agent"); err != nil {
+		t.Fatalf("accepting twice is harmless: %v", err)
+	}
+	if _, err := offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000}); err != nil {
+		t.Fatalf("after accepting: %v", err)
+	}
+}

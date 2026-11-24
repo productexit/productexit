@@ -98,7 +98,8 @@ func sourceName(source string) string {
 func studioColumn(stage string, listingStatus *string) string {
 	if listingStatus != nil {
 		switch *listingStatus {
-		case models.ListingPublished, models.ListingUnderOffer, models.ListingEnded, models.ListingSold:
+		case models.ListingPublished, models.ListingUnderOffer, models.ListingEnded, models.ListingSold,
+			models.ListingPendingReview, models.ListingRemoved:
 			return models.ColumnListed
 		}
 	}

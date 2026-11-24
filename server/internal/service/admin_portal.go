@@ -428,3 +428,21 @@ func (s *AdminService) SendTestEmail(ctx context.Context, actorID uuid.UUID, key
 	}
 	return models.TestEmailResult{SentTo: actor.Email}, nil
 }
+
+// emailDeliveryLimit is how many recent emails the portal lists.
+const emailDeliveryLimit = 100
+
+// EmailDeliveries lists the most recent outbox rows with their status and
+// error, optionally for one template.
+func (s *AdminService) EmailDeliveries(ctx context.Context, actorID uuid.UUID, templateKey string) (models.EmailDeliveryList, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.EmailDeliveryList{}, err
+	}
+	if templateKey != "" {
+		if _, err := s.templateDef(templateKey); err != nil {
+			return models.EmailDeliveryList{}, apierr.Validation("That isn't an email template.")
+		}
+	}
+	rows, err := repos.RecentDeliveries(ctx, s.pool, templateKey, emailDeliveryLimit)
+	return models.EmailDeliveryList{Deliveries: rows}, err
+}

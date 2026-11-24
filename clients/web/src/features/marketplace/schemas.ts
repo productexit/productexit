@@ -55,6 +55,7 @@ export type AuctionSummary = z.infer<typeof auctionSummarySchema>
 
 export const listingSummarySchema = z.object({
   id: z.uuid(),
+  path: z.string(),
   name: z.string(),
   logoUrl: z.string(),
   tagline: z.string(),
@@ -74,6 +75,7 @@ export const listingSummarySchema = z.object({
   revenueVerified: z.boolean(),
   codeScanPassed: z.boolean(),
   ndaRequired: z.boolean(),
+  status: z.string(),
 })
 export type ListingSummary = z.infer<typeof listingSummarySchema>
 
@@ -100,3 +102,12 @@ export const contractMatches = {
   facets: true satisfies Same<ListingFacets, Api['ListingFacets']>,
   sort: true satisfies Same<ListingSort, Api['ListingSort']>,
 }
+
+export const categoryPageSchema = z.object({
+  category: categorySchema,
+  label: z.string(),
+  intro: z.string(),
+  listings: z.number().int().nonnegative(),
+})
+export type CategoryPage = z.infer<typeof categoryPageSchema>
+export const categoryResponseSchema = z.object({ category: categoryPageSchema })

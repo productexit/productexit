@@ -1,0 +1,352 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+var errAdminListingNotFound = apierr.NotFound("Listing not found.")
+
+// AuthorizeStaff allows admin and support. It returns the caller's role, which
+// the role is re-read from the database on every call.
+func (s *AdminService) AuthorizeStaff(ctx context.Context, userID uuid.UUID) (string, error) {
+	user, err := repos.GetUserByID(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return "", apierr.Unauthorized("Your session has expired. Please log in again.")
+	}
+	if err != nil {
+		return "", err
+	}
+	if user.PlatformRole != models.RoleAdmin && user.PlatformRole != models.RoleSupport {
+		return "", apierr.Forbidden("You need the support or admin role to do that.")
+	}
+	return user.PlatformRole, nil
+}
+
+// AdminListingQuery is the staff table's filter.
+type AdminListingQuery struct {
+	Status   string
+	Query    string
+	SellerID *uuid.UUID
+	Flagged  bool
+	Cursor   string
+}
+
+var listingStatuses = []string{
+	models.ListingDraft, models.ListingPendingReview, models.ListingPublished, models.ListingUnderOffer,
+	models.ListingEnded, models.ListingSold, models.ListingWithdrawn, models.ListingRemoved,
+}
+
+// Listings lists every listing in any state. Support and admin may read it.
+func (s *AdminService) Listings(ctx context.Context, actorID uuid.UUID, q AdminListingQuery) (models.AdminListingPage, error) {
+	if _, err := s.AuthorizeStaff(ctx, actorID); err != nil {
+		return models.AdminListingPage{}, err
+	}
+	if q.Status != "" && !slices.Contains(listingStatuses, q.Status) {
+		return models.AdminListingPage{}, apierr.Validation("Unknown listing status.")
+	}
+	return repos.AdminListings(ctx, s.pool, repos.AdminListingFilter{
+		Status: q.Status, Query: strings.TrimSpace(q.Query), SellerID: q.SellerID, Flagged: q.Flagged, Cursor: q.Cursor,
+	})
+}
+
+// ListingDetail returns one listing with its history, offers, deals, NDAs and flags.
+func (s *AdminService) ListingDetail(ctx context.Context, actorID, listingID uuid.UUID) (models.AdminListingDetail, error) {
+	role, err := s.AuthorizeStaff(ctx, actorID)
+	if err != nil {
+		return models.AdminListingDetail{}, err
+	}
+	d, err := repos.AdminListingDetail(ctx, s.pool, listingID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return d, errAdminListingNotFound
+	}
+	d.CanAct = role == models.RoleAdmin
+	return d, err
+}
+
+// QueueCounts are the open items shown on the admin navigation.
+type QueueCounts struct {
+	PendingReview int `json:"pendingReview"`
+	OpenFlags     int `json:"openFlags"`
+	OpenDisputes  int `json:"openDisputes"`
+	OpenReports   int `json:"openReports"`
+}
+
+// Queues counts what staff have waiting.
+func (s *AdminService) Queues(ctx context.Context, actorID uuid.UUID) (QueueCounts, error) {
+	var c QueueCounts
+	if _, err := s.AuthorizeStaff(ctx, actorID); err != nil {
+		return c, err
+	}
+	var err error
+	if c.PendingReview, err = repos.PendingReviewCount(ctx, s.pool); err != nil {
+		return c, err
+	}
+	if c.OpenFlags, err = repos.OpenListingFlagCount(ctx, s.pool); err != nil {
+		return c, err
+	}
+	if c.OpenDisputes, err = repos.OpenDisputeCount(ctx, s.pool); err != nil {
+		return c, err
+	}
+	c.OpenReports, err = repos.OpenMessageReportCount(ctx, s.pool)
+	return c, err
+}
+
+// RemoveListingInput is a take-down.
+type RemoveListingInput struct {
+	Reason       string `json:"reason"`
+	NotifySeller bool   `json:"notifySeller"`
+	Force        bool   `json:"force"`
+}
+
+func studioListingPath(productID uuid.UUID) string { return "/studio/listings/" + productID.String() }
+
+// RemoveListing takes a listing off the marketplace. Pending offers are
+// declined. Under offer it needs force, which also cancels a deal that is still
+// waiting for signatures; a deal further along must go through disputes.
+func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uuid.UUID, in RemoveListingInput) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if err := checkLen("Reason", reason, 1, 2000); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errAdminListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		cancelledDeal := uuid.Nil
+		switch l.Status {
+		case models.ListingDraft, models.ListingPendingReview, models.ListingPublished, models.ListingEnded:
+		case models.ListingUnderOffer:
+			if !in.Force {
+				return apierr.Conflict("This listing is under offer. Removing it cancels the deal in progress: confirm to force it.")
+			}
+			dealID, status, err := repos.ActiveDealOnListing(ctx, tx, listingID)
+			if err != nil && !errors.Is(err, repos.ErrNotFound) {
+				return err
+			}
+			if err == nil {
+				if status != models.DealAwaitingSignatures {
+					return apierr.Conflict("A deal on this listing is already past signing. Handle it through the dispute process instead.")
+				}
+				if err := repos.CancelDeal(ctx, tx, dealID); err != nil {
+					return err
+				}
+				if err := repos.AddDealEvent(ctx, tx, dealID, &actorID, "cancelled_by_staff", map[string]any{"reason": reason}); err != nil {
+					return err
+				}
+				cancelledDeal = dealID
+			}
+		default:
+			return apierr.Conflict("A listing that is " + l.Status + " can't be removed.")
+		}
+
+		declined, err := repos.DeclinePendingOffers(ctx, tx, listingID)
+		if err != nil {
+			return err
+		}
+		for _, o := range declined {
+			if err := notifyOffer(ctx, tx, offerEvent{
+				key: emailtpl.OfferDeclined, offerID: o.ID, listingID: listingID, buyerID: o.BuyerID,
+				sellerID: l.SellerID, amountCents: o.AmountCents,
+			}); err != nil {
+				return err
+			}
+		}
+		if cancelledDeal != uuid.Nil {
+			if err := notifyDeal(ctx, tx, cancelledDeal, dealNote{
+				key: emailtpl.DealCancelled, to: []string{"buyer", "seller"},
+				title: "{Listing}: the deal was cancelled", body: "Sellbility removed the listing.",
+			}); err != nil {
+				return err
+			}
+		}
+		if err := repos.MarkListingRemoved(ctx, tx, listingID, actorID, reason); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
+			"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
+			"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
+		}); err != nil {
+			return err
+		}
+		if !in.NotifySeller {
+			return nil
+		}
+		return enqueue(ctx, tx, notice{
+			userID: l.SellerID, key: emailtpl.ListingRemoved, dedupe: listingID.String() + eventSuffix(),
+			path: studioListingPath(l.ProductID), title: l.ProductName + " was removed", body: reason,
+			data: map[string]string{"Listing": l.ProductName, "Reason": reason},
+		})
+	})
+}
+
+// RestoreListing returns a removed listing to draft. The seller publishes it
+// again, so readiness and review are checked afresh.
+func (s *AdminService) RestoreListing(ctx context.Context, actorID, listingID uuid.UUID) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errAdminListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if l.Status != models.ListingRemoved {
+			return apierr.Conflict("Only a removed listing can be restored.")
+		}
+		if err := repos.MarkListingRestored(ctx, tx, listingID); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, actorID, "listing.restored", "listing", listingID, nil); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, notice{
+			userID: l.SellerID, key: emailtpl.ListingRestored, dedupe: listingID.String() + eventSuffix(),
+			path: studioListingPath(l.ProductID), title: l.ProductName + " was restored", body: "It is a draft again.",
+			data: map[string]string{"Listing": l.ProductName},
+		})
+	})
+}
+
+// ApproveListing publishes a listing waiting in the review queue.
+func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uuid.UUID) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errAdminListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if l.Status != models.ListingPendingReview {
+			return apierr.Conflict("This listing isn't waiting for review.")
+		}
+		if err := repos.ApproveListing(ctx, tx, listingID); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, actorID, "listing.approved", "listing", listingID, nil); err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, notice{
+			userID: l.SellerID, key: emailtpl.ListingApproved, dedupe: listingID.String() + eventSuffix(),
+			path: listingPath(listingID), title: l.ProductName + " is live", body: "A reviewer approved your listing.",
+			data: map[string]string{"Listing": l.ProductName},
+		}); err != nil {
+			return err
+		}
+		return listingWentLive(ctx, tx, listingID)
+	})
+}
+
+// RequestListingChanges sends a listing in review back to draft with a note.
+func (s *AdminService) RequestListingChanges(ctx context.Context, actorID, listingID uuid.UUID, note string) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	note = strings.TrimSpace(note)
+	if err := checkLen("Note", note, 1, 2000); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errAdminListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if l.Status != models.ListingPendingReview {
+			return apierr.Conflict("This listing isn't waiting for review.")
+		}
+		if err := repos.RequestListingChanges(ctx, tx, listingID, note); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, actorID, "listing.changes_requested", "listing", listingID, map[string]any{"note": note}); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, notice{
+			userID: l.SellerID, key: emailtpl.ListingChangesRequested, dedupe: listingID.String() + eventSuffix(),
+			path: studioListingPath(l.ProductID), title: "Changes needed on " + l.ProductName, body: plainPreview(note, 140),
+			data: map[string]string{"Listing": l.ProductName, "Note": note},
+		})
+	})
+}
+
+// ResolveListingFlag dismisses or actions an open flag.
+func (s *AdminService) ResolveListingFlag(ctx context.Context, actorID, flagID uuid.UUID, status, note string) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	if status != "dismissed" && status != "actioned" {
+		return apierr.Validation("Status must be dismissed or actioned.")
+	}
+	note = strings.TrimSpace(note)
+	if err := checkLen("Note", note, 0, 2000); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		listingID, err := repos.ResolveListingFlag(ctx, tx, flagID, actorID, status, note)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.NotFound("Flag not found, or already closed.")
+		}
+		if err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "listing.flag_"+status, "listing", listingID,
+			map[string]any{"flagId": flagID, "note": note})
+	})
+}
+
+// ReportListing lets a signed-in user flag a listing for staff, once each.
+func (s *ListingService) ReportListing(ctx context.Context, userID, listingID uuid.UUID, reason, detail string) error {
+	if !slices.Contains(models.UserFlagReasons, reason) {
+		return apierr.Validation("Choose a reason for the report.")
+	}
+	detail = strings.TrimSpace(detail)
+	if err := checkLen("Details", detail, 0, 2000); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && models.ListingHidden(l.Status)) {
+			return errListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if l.SellerID == userID {
+			return apierr.Forbidden("You can't report your own listing.")
+		}
+		added, err := repos.InsertListingFlag(ctx, tx, listingID, "user", reason, detail, &userID)
+		if err != nil {
+			return err
+		}
+		if !added {
+			return apierr.Conflict("You already reported this listing.")
+		}
+		return nil
+	})
+}

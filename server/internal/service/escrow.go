@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
 	"github.com/sellbility/sellbility/server/internal/escrowcom"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
@@ -116,6 +117,9 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 	client, _, _ := s.config()
 	if client == nil {
 		return models.Deal{}, apierr.Unavailable("Escrow funding is not configured. Add Escrow.com API credentials to enable it.")
+	}
+	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return models.Deal{}, err
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		d, err := repos.LockDeal(ctx, tx, dealID)
@@ -451,8 +455,18 @@ func (s *EscrowService) markFunded(ctx context.Context, tx pgx.Tx, d models.Deal
 		map[string]any{"amountCents": e.AmountCents, "provider": e.Provider}); err != nil {
 		return err
 	}
-	return repos.AddSystemAudit(ctx, tx, "deal.escrow_funded", "deal", d.ID, map[string]any{
+	if err := repos.AddSystemAudit(ctx, tx, "deal.escrow_funded", "deal", d.ID, map[string]any{
 		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "currency": e.Currency, "from": d.Status,
+	}); err != nil {
+		return err
+	}
+	return notifyDeal(ctx, tx, d.ID, dealNote{
+		key: emailtpl.DealFunded, to: []string{"buyer", "seller"},
+		title: "Payment secured for {Listing}", body: "The money is held in escrow. The handover can start.",
+		byRole: map[string]map[string]string{
+			"buyer":  {"Next": "The seller will now transfer the assets. You'll confirm each one as it arrives."},
+			"seller": {"Next": "Start the handover: transfer each asset and mark it as sent in the deal room."},
+		},
 	})
 }
 
@@ -466,12 +480,25 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.SetListingStatus(ctx, tx, d.ListingID, models.ListingSold); err != nil {
 		return err
 	}
+	if err := notifyWatchers(ctx, tx, d.ListingID, WatchSold, "", "sold"); err != nil {
+		return err
+	}
 	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowReleased,
 		map[string]any{"amountCents": e.AmountCents, "feeCents": e.FeeCents}); err != nil {
 		return err
 	}
-	return repos.AddSystemAudit(ctx, tx, "deal.escrow_released", "deal", d.ID, map[string]any{
+	if err := repos.AddSystemAudit(ctx, tx, "deal.escrow_released", "deal", d.ID, map[string]any{
 		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "feeCents": e.FeeCents, "from": d.Status,
+	}); err != nil {
+		return err
+	}
+	return notifyDeal(ctx, tx, d.ID, dealNote{
+		key: emailtpl.DealCompleted, to: []string{"buyer", "seller"},
+		title: "The deal for {Listing} is complete", body: "Escrow released the payment.",
+		byRole: map[string]map[string]string{
+			"buyer":  {"Next": "The business is yours. Rotate any shared credentials."},
+			"seller": {"Next": "Escrow.com is paying you out. Thanks for selling on Sellbility."},
+		},
 	})
 }
 
@@ -485,8 +512,14 @@ func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.De
 		map[string]any{"amountCents": e.AmountCents}); err != nil {
 		return err
 	}
-	return repos.AddSystemAudit(ctx, tx, "deal.escrow_refunded", "deal", d.ID, map[string]any{
+	if err := repos.AddSystemAudit(ctx, tx, "deal.escrow_refunded", "deal", d.ID, map[string]any{
 		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "from": d.Status,
+	}); err != nil {
+		return err
+	}
+	return notifyDeal(ctx, tx, d.ID, dealNote{
+		key: emailtpl.DealRefunded, to: []string{"buyer", "seller"},
+		title: "The payment for {Listing} was refunded", body: "Escrow returned the money to the buyer.",
 	})
 }
 

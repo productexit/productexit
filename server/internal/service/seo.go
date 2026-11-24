@@ -1,0 +1,453 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+// SEOOptions configures the SEO renderer.
+type SEOOptions struct {
+	// Origin is the public site address (no trailing slash): canonical URLs and the sitemap.
+	Origin string
+	// ShellURL is where the SPA's index.html can be fetched. The API injects meta tags into it.
+	ShellURL string
+	// MediaDir holds generated Open Graph images beside logos and photos.
+	MediaDir string
+}
+
+// SEOService renders the meta-only HTML shell for public routes, the sitemap,
+// robots.txt and Open Graph images. Everything it shows about a listing comes
+// from the anonymous visitor's view, so NDA-hidden sections never leak.
+type SEOService struct {
+	pool       *pgxpool.Pool
+	listings   *ListingService
+	profiles   *ProfileService
+	categories *CategoryService
+	opts       SEOOptions
+	client     *http.Client
+
+	mu        sync.Mutex
+	shell     string
+	shellAt   time.Time
+	fetchHook func(ctx context.Context) (string, error) // tests
+}
+
+// NewSEOService creates an SEOService.
+func NewSEOService(pool *pgxpool.Pool, listings *ListingService, profiles *ProfileService, categories *CategoryService, opts SEOOptions) *SEOService {
+	opts.Origin = strings.TrimRight(opts.Origin, "/")
+	if opts.MediaDir == "" {
+		opts.MediaDir = defaultImageDir()
+	}
+	return &SEOService{
+		pool: pool, listings: listings, profiles: profiles, categories: categories, opts: opts,
+		client: &http.Client{Timeout: 3 * time.Second},
+	}
+}
+
+// SEOPage is a rendered page: an HTML body, or a redirect.
+type SEOPage struct {
+	Status   int
+	Location string // set with a 301
+	HTML     string
+}
+
+const shellTTL = time.Minute
+
+// ErrShellUnavailable means the SPA shell could not be fetched; the web
+// server falls back to serving its own index.html.
+var ErrShellUnavailable = apierr.Unavailable("The page shell is not available.")
+
+func (s *SEOService) getShell(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shell != "" && time.Since(s.shellAt) < shellTTL {
+		return s.shell, nil
+	}
+	fetch := s.fetchShell
+	if s.fetchHook != nil {
+		fetch = s.fetchHook
+	}
+	body, err := fetch(ctx)
+	if err != nil || !strings.Contains(body, "</head>") {
+		if s.shell != "" {
+			return s.shell, nil // stale beats nothing
+		}
+		return "", ErrShellUnavailable
+	}
+	s.shell, s.shellAt = body, time.Now()
+	return body, nil
+}
+
+func (s *SEOService) fetchShell(ctx context.Context) (string, error) {
+	if s.opts.ShellURL == "" {
+		return "", errors.New("no shell URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.opts.ShellURL, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := s.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("shell: status %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	return string(b), err
+}
+
+// pageMeta is what a page puts in its head.
+type pageMeta struct {
+	Status      int
+	Title       string
+	Description string
+	Path        string // canonical path
+	Image       string // absolute URL
+	NoIndex     bool
+	JSONLD      []any
+	Noscript    string // HTML summary for crawlers that don't run scripts
+}
+
+const defaultDescription = "Buy and sell software businesses on Sellbility: verified figures, escrow-protected handovers."
+
+// Render builds the page for a public path. A path with the wrong slug, or
+// the old /listings/<uuid> form, answers a 301 to the canonical address.
+func (s *SEOService) Render(ctx context.Context, rawPath string) (SEOPage, error) {
+	path := rawPath
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	if !strings.HasPrefix(path, "/") || len(path) > 300 {
+		return SEOPage{}, apierr.BadRequest("path must be an absolute path.")
+	}
+	path = strings.TrimRight(path, "/")
+	if path == "" {
+		path = "/"
+	}
+
+	m, redirect, err := s.metaFor(ctx, path)
+	if err != nil {
+		return SEOPage{}, err
+	}
+	if redirect != "" {
+		return SEOPage{Status: http.StatusMovedPermanently, Location: s.opts.Origin + redirect}, nil
+	}
+	shell, err := s.getShell(ctx)
+	if err != nil {
+		return SEOPage{}, err
+	}
+	return SEOPage{Status: m.Status, HTML: s.inject(shell, m)}, nil
+}
+
+func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
+	home := pageMeta{Status: http.StatusOK, Title: "Sellbility: buy and sell SaaS businesses", Description: defaultDescription, Path: "/"}
+	switch {
+	case path == "/":
+		return home, "", nil
+	case strings.HasPrefix(path, "/listings/"):
+		return s.listingMeta(ctx, strings.TrimPrefix(path, "/listings/"), path)
+	case strings.HasPrefix(path, "/u/"):
+		return s.profileMeta(ctx, strings.TrimPrefix(path, "/u/"))
+	case strings.HasPrefix(path, "/c/"):
+		return s.categoryMeta(ctx, strings.TrimPrefix(path, "/c/"))
+	case strings.HasPrefix(path, "/legal/"):
+		return legalMeta(path), "", nil
+	}
+	home.Path = path
+	return home, "", nil
+}
+
+func notFoundMeta(path string) pageMeta {
+	return pageMeta{Status: http.StatusNotFound, Title: "Page not found · Sellbility", Description: defaultDescription, Path: path, NoIndex: true}
+}
+
+func (s *SEOService) listingMeta(ctx context.Context, ref, path string) (pageMeta, string, error) {
+	if strings.Contains(ref, "/") {
+		return notFoundMeta(path), "", nil
+	}
+	id, err := s.listings.Resolve(ctx, ref)
+	if err != nil {
+		return notFoundMeta(path), "", nil
+	}
+	d, err := s.listings.Detail(ctx, id, nil) // the anonymous view: NDA masks apply
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	if path != d.Path {
+		return pageMeta{}, d.Path, nil
+	}
+	return listingPageMeta(d, s.opts.Origin), "", nil
+}
+
+func moneyText(cents int64, currency string) string {
+	if currency == "" || currency == "USD" {
+		return formatUSD(cents)
+	}
+	return currency + " " + strings.TrimPrefix(formatUSD(cents), "$")
+}
+
+func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
+	category := models.CategoryLabel(d.Category)
+	price := moneyText(d.AskingPriceCents, d.Currency)
+	title := fmt.Sprintf("%s: %s SaaS for sale · %s · Sellbility", d.Name, category, price)
+
+	var parts []string
+	if d.Tagline != "" {
+		parts = append(parts, strings.TrimRight(d.Tagline, ".")+".")
+	}
+	if d.Metrics.MRRCents != nil && *d.Metrics.MRRCents > 0 {
+		parts = append(parts, "MRR "+moneyText(*d.Metrics.MRRCents, d.Currency)+".")
+	}
+	if d.AgeMonths > 0 {
+		parts = append(parts, fmt.Sprintf("%d months old.", d.AgeMonths))
+	}
+	parts = append(parts, "Asking "+price+".")
+	desc := clip(strings.Join(parts, " "), 200)
+
+	image := origin + "/api/v1/og/listings/" + d.ID.String() + ".png"
+	url := origin + d.Path
+	availability := "https://schema.org/InStock"
+	if d.Status == models.ListingUnderOffer {
+		availability = "https://schema.org/LimitedAvailability"
+	}
+	product := map[string]any{
+		"@context": "https://schema.org", "@type": "Product", "name": d.Name, "description": desc,
+		"url": url, "image": image, "category": category,
+		"offers": map[string]any{
+			"@type": "Offer", "price": fmt.Sprintf("%d.%02d", d.AskingPriceCents/100, d.AskingPriceCents%100),
+			"priceCurrency": d.Currency, "availability": availability, "url": url,
+		},
+	}
+	crumbs := map[string]any{
+		"@context": "https://schema.org", "@type": "BreadcrumbList",
+		"itemListElement": []any{
+			map[string]any{"@type": "ListItem", "position": 1, "name": "Marketplace", "item": origin + "/"},
+			map[string]any{"@type": "ListItem", "position": 2, "name": category, "item": origin + "/c/" + d.Category},
+			map[string]any{"@type": "ListItem", "position": 3, "name": d.Name, "item": url},
+		},
+	}
+	noscript := "<h1>" + html.EscapeString(d.Name) + "</h1><p>" + html.EscapeString(desc) + "</p>"
+	return pageMeta{
+		Status: http.StatusOK, Title: title, Description: desc, Path: d.Path, Image: image,
+		NoIndex: d.Status == models.ListingEnded, JSONLD: []any{product, crumbs}, Noscript: noscript,
+	}
+}
+
+func (s *SEOService) profileMeta(ctx context.Context, ref string) (pageMeta, string, error) {
+	path := "/u/" + ref
+	id, err := uuid.Parse(ref)
+	if err != nil {
+		return notFoundMeta(path), "", nil
+	}
+	p, err := s.profiles.Public(ctx, id)
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	desc := p.Headline
+	if desc == "" {
+		desc = clip(p.About, 200)
+	}
+	if desc == "" {
+		desc = p.DisplayName + " on Sellbility."
+	}
+	return pageMeta{
+		Status: http.StatusOK, Title: p.DisplayName + " · Sellbility", Description: clip(desc, 200), Path: path,
+		Noscript: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(clip(desc, 200)) + "</p>",
+	}, "", nil
+}
+
+func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, string, error) {
+	path := "/c/" + slug
+	page, err := s.categories.Get(ctx, slug)
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	title := page.Label + " SaaS businesses for sale · Sellbility"
+	return pageMeta{
+		Status: http.StatusOK, Title: title, Description: clip(page.Intro, 200), Path: path,
+		Noscript: "<h1>" + html.EscapeString(page.Label) + " SaaS businesses for sale</h1><p>" + html.EscapeString(page.Intro) + "</p>",
+	}, "", nil
+}
+
+var legalTitles = map[string]string{
+	"terms": "Terms of Service", "privacy": "Privacy Policy", "fees": "Fees", "acceptable-use": "Acceptable Use Policy", "cookies": "Cookie Policy",
+}
+
+func legalMeta(path string) pageMeta {
+	kind := strings.SplitN(strings.TrimPrefix(path, "/legal/"), "/", 2)[0]
+	title, ok := legalTitles[kind]
+	if !ok {
+		return notFoundMeta(path)
+	}
+	return pageMeta{
+		Status: http.StatusOK, Title: title + " · Sellbility", Description: title + " for Sellbility, the marketplace for software businesses.", Path: path,
+	}
+}
+
+func clip(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		return strings.TrimSpace(string(r[:max-1])) + "…"
+	}
+	return s
+}
+
+var (
+	titleTag = regexp.MustCompile(`(?is)<title>.*?</title>`)
+	descTag  = regexp.MustCompile(`(?is)<meta\s+name="description"[^>]*>`)
+	rootDiv  = regexp.MustCompile(`(?i)<div id="root"></div>`)
+)
+
+// inject puts a page's meta into the SPA shell. Every value is escaped.
+func (s *SEOService) inject(shell string, m pageMeta) string {
+	esc := html.EscapeString
+	out := titleTag.ReplaceAllLiteralString(shell, "<title>"+esc(m.Title)+"</title>")
+	out = descTag.ReplaceAllLiteralString(out, `<meta name="description" content="`+esc(m.Description)+`" />`)
+
+	var head strings.Builder
+	url := s.opts.Origin + m.Path
+	head.WriteString(`<link rel="canonical" href="` + esc(url) + `" />` + "\n")
+	if m.NoIndex {
+		head.WriteString(`<meta name="robots" content="noindex" />` + "\n")
+	}
+	head.WriteString(`<meta property="og:site_name" content="Sellbility" />` + "\n")
+	head.WriteString(`<meta property="og:type" content="website" />` + "\n")
+	head.WriteString(`<meta property="og:title" content="` + esc(m.Title) + `" />` + "\n")
+	head.WriteString(`<meta property="og:description" content="` + esc(m.Description) + `" />` + "\n")
+	head.WriteString(`<meta property="og:url" content="` + esc(url) + `" />` + "\n")
+	if m.Image != "" {
+		head.WriteString(`<meta property="og:image" content="` + esc(m.Image) + `" />` + "\n")
+		head.WriteString(`<meta property="og:image:width" content="1200" />` + "\n")
+		head.WriteString(`<meta property="og:image:height" content="630" />` + "\n")
+		head.WriteString(`<meta name="twitter:card" content="summary_large_image" />` + "\n")
+		head.WriteString(`<meta name="twitter:image" content="` + esc(m.Image) + `" />` + "\n")
+	} else {
+		head.WriteString(`<meta name="twitter:card" content="summary" />` + "\n")
+	}
+	head.WriteString(`<meta name="twitter:title" content="` + esc(m.Title) + `" />` + "\n")
+	head.WriteString(`<meta name="twitter:description" content="` + esc(m.Description) + `" />` + "\n")
+	for _, ld := range m.JSONLD {
+		// json.Marshal escapes <, > and &, so the value can't close the script tag.
+		if b, err := json.Marshal(ld); err == nil {
+			head.WriteString(`<script type="application/ld+json">` + string(b) + `</script>` + "\n")
+		}
+	}
+	if i := strings.Index(strings.ToLower(out), "</head>"); i >= 0 {
+		out = out[:i] + head.String() + out[i:]
+	}
+	if m.Noscript != "" {
+		out = rootDiv.ReplaceAllLiteralString(out, `<div id="root"></div><noscript>`+m.Noscript+`</noscript>`)
+	}
+	return out
+}
+
+// ---- robots and sitemap ----
+
+// Robots is robots.txt: private areas stay out of search, the sitemap is listed.
+func (s *SEOService) Robots() string {
+	return "User-agent: *\n" +
+		"Disallow: /studio\nDisallow: /deals\nDisallow: /messages\nDisallow: /admin\nDisallow: /account\n" +
+		"\nSitemap: " + s.opts.Origin + "/sitemap.xml\n"
+}
+
+type sitemapURL struct {
+	Loc     string `xml:"loc"`
+	LastMod string `xml:"lastmod,omitempty"`
+}
+
+func renderURLSet(urls []sitemapURL) string {
+	var b strings.Builder
+	b.WriteString(xml.Header)
+	b.WriteString(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	for _, u := range urls {
+		out, _ := xml.Marshal(struct {
+			XMLName xml.Name `xml:"url"`
+			sitemapURL
+		}{sitemapURL: u})
+		b.Write(out)
+		b.WriteByte('\n')
+	}
+	b.WriteString("</urlset>\n")
+	return b.String()
+}
+
+// SitemapIndex points at the three sitemaps.
+func (s *SEOService) SitemapIndex() string {
+	now := time.Now().UTC().Format("2006-01-02")
+	var b strings.Builder
+	b.WriteString(xml.Header)
+	b.WriteString(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	for _, name := range []string{"listings", "categories", "static"} {
+		out, _ := xml.Marshal(struct {
+			XMLName xml.Name `xml:"sitemap"`
+			sitemapURL
+		}{sitemapURL: sitemapURL{Loc: s.opts.Origin + "/sitemaps/" + name + ".xml", LastMod: now}})
+		b.Write(out)
+		b.WriteByte('\n')
+	}
+	b.WriteString("</sitemapindex>\n")
+	return b.String()
+}
+
+// Sitemap renders one of listings, categories or static.
+func (s *SEOService) Sitemap(ctx context.Context, name string) (string, error) {
+	switch name {
+	case "listings":
+		rows, err := repos.SitemapListings(ctx, s.pool, 50_000)
+		if err != nil {
+			return "", err
+		}
+		urls := make([]sitemapURL, 0, len(rows))
+		for _, r := range rows {
+			urls = append(urls, sitemapURL{
+				Loc:     s.opts.Origin + models.ListingPath(r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
+				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),
+			})
+		}
+		return renderURLSet(urls), nil
+	case "categories":
+		urls := make([]sitemapURL, 0, len(models.Categories))
+		for _, c := range models.Categories {
+			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/c/" + c})
+		}
+		return renderURLSet(urls), nil
+	case "static":
+		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}}
+		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
+			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
+		}
+		return renderURLSet(urls), nil
+	}
+	return "", apierr.NotFound("No such sitemap.")
+}

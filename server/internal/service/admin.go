@@ -27,6 +27,7 @@ type AdminService struct {
 	store        *integrations.Store
 	dedicatedKey bool
 	mailer       *mailer.Mailer
+	deals        *DealService
 }
 
 // NewAdminService creates an AdminService.

@@ -71,7 +71,11 @@ export function MessageItem({ message, mine, senderName, conversationId }: { mes
         className={`max-w-[85%] rounded-2xl px-4 py-3 ${mine ? 'rounded-br-md bg-brand-50' : 'rounded-bl-md border border-slate-200 bg-white'}`}
       >
         <p className="mb-1 text-xs font-semibold text-slate-500">{mine ? 'You' : senderName}</p>
-        {message.body && <MarkdownView source={message.body} />}
+        {message.removed ? (
+          <p className="text-[15px] text-slate-500 italic">{message.body}</p>
+        ) : (
+          message.body && <MarkdownView source={message.body} />
+        )}
         <AttachmentList attachments={message.attachments} />
         <div className="mt-2 flex items-center gap-3 text-xs text-slate-500">
           <time dateTime={message.createdAt}>{activityTime(message.createdAt)}</time>
@@ -82,7 +86,7 @@ export function MessageItem({ message, mine, senderName, conversationId }: { mes
                 <span className="sr-only">{message.likeCount === 1 ? 'like' : 'likes'}</span>
               </span>
             )
-          ) : (
+          ) : message.removed ? null : (
             <>
               <button
                 type="button"

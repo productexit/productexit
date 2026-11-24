@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { handoverContract } from '../deals/contract'
 import { SignatureName, signatureReady } from '../deals/signature-field'
+import { useCounterOffer } from '../offers/api'
+import { CounterDialog } from '../offers/counter-dialog'
 import { useOfferDecision } from './api'
 
 /** Accept (with the handover-contract signature) or decline one pending offer. */
@@ -11,15 +13,21 @@ export function OfferDecision({
   productName,
   supportDays,
   nonCompeteMonths,
+  currency,
+  amountCents,
 }: {
   offerId: string
   productId: string
   productName: string
   supportDays: number
   nonCompeteMonths: number
+  currency: string
+  amountCents: number
 }) {
   const navigate = useNavigate()
   const { accept, decline } = useOfferDecision(productId)
+  const counter = useCounterOffer(offerId)
+  const [countering, setCountering] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [signedName, setSignedName] = useState('')
   const error = accept.error ?? decline.error
@@ -53,14 +61,24 @@ export function OfferDecision({
             Cancel
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => decline.mutate(offerId)}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
-          >
-            {decline.isPending ? 'Declining…' : 'Decline'}
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setCountering(true)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
+            >
+              Counter
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => decline.mutate(offerId)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
+            >
+              {decline.isPending ? 'Declining…' : 'Decline'}
+            </button>
+          </>
         )}
       </div>
       {confirming && (
@@ -75,6 +93,15 @@ export function OfferDecision({
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error.message}</p>}
+      {countering && (
+        <CounterDialog
+          title={`Counter the offer on ${productName}`}
+          currency={currency}
+          currentCents={amountCents}
+          counter={counter}
+          onClose={() => setCountering(false)}
+        />
+      )}
     </div>
   )
 }

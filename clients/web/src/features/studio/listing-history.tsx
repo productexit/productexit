@@ -15,6 +15,8 @@ function isPast(status: ListingStatus): boolean {
     case 'published':
     case 'under_offer':
     case 'ended':
+    case 'pending_review':
+    case 'removed':
       return false
     default: {
       const exhaustive: never = status

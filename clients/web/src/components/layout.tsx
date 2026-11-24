@@ -4,7 +4,23 @@ import { useAuth } from '../features/auth/auth-context'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
 import { UnreadBadge } from '../features/messages/unread-badge'
+import { NotificationBell } from '../features/notifications/bell'
 import { UserMenu } from './user-menu'
+import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
+import { Analytics } from '../features/platform/analytics'
+import { PendingWatchHost } from '../features/watch/watch-button'
+import { CookieNotice } from '../features/legal/cookie-notice'
+import { ReacceptanceHost } from '../features/legal/reacceptance'
+import { RateLimitToastHost } from '../features/platform/toast'
+
+/** Every legal document, linked from the footer of every page. */
+const legalLinks = [
+  { to: '/legal/terms', label: 'Terms' },
+  { to: '/legal/privacy', label: 'Privacy' },
+  { to: '/legal/fees', label: 'Fees' },
+  { to: '/legal/acceptable-use', label: 'Acceptable use' },
+  { to: '/legal/cookies', label: 'Cookies' },
+]
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `rounded-lg px-3 py-2 text-[15px] font-medium ${
@@ -67,7 +83,10 @@ export function Layout() {
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {signedIn ? (
-              <UserMenu />
+              <>
+                <NotificationBell />
+                <UserMenu />
+              </>
             ) : (
               <>
                 <NavLink to="/login" className="rounded-lg px-4 py-2 text-[15px] font-medium text-ink hover:bg-slate-100">
@@ -85,6 +104,14 @@ export function Layout() {
         </nav>
       </header>
 
+      <VerifyEmailBanner />
+      <EmailNotVerifiedDialogHost />
+      <RateLimitToastHost />
+      <Analytics />
+      <PendingWatchHost />
+      <ReacceptanceHost />
+      <CookieNotice />
+
       <PageTransition className="flex-1">
         <main>
           <Outlet />
@@ -95,12 +122,11 @@ export function Layout() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-sm text-slate-500 lg:px-10">
           <p>© {new Date().getFullYear()} Sellbility · sellbility.com · SaaS acquisitions only</p>
           <ul className="flex flex-wrap gap-5 text-slate-600">
-            <li>
-              <Link to="/terms" className="hover:text-ink">Terms</Link>
-            </li>
-            <li>
-              <Link to="/privacy" className="hover:text-ink">Privacy</Link>
-            </li>
+            {legalLinks.map((l) => (
+              <li key={l.to}>
+                <Link to={l.to} className="hover:text-ink">{l.label}</Link>
+              </li>
+            ))}
             <li>
               <Link to={{ pathname: '/', hash: 'how-it-works' }} className="hover:text-ink">How escrow works</Link>
             </li>

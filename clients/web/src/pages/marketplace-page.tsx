@@ -9,6 +9,7 @@ import { emptyFilters, readFilters, writeFilters, type MarketplaceFilters } from
 import { listingSorts, sortLabel, stageLabel } from '../features/marketplace/labels'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { listingSortSchema, type Stage } from '../features/marketplace/schemas'
+import { SaveSearchButton } from '../features/watch/save-search'
 import { formatBps, usePublicSettings } from '../features/platform/api'
 
 const steps = [
@@ -113,6 +114,7 @@ function Listings() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <SaveSearchButton filters={filters} />
           <label htmlFor={sortId} className="text-sm text-slate-500">
             Sort by
           </label>

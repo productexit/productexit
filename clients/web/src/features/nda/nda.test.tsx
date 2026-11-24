@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { listingDetail, listingId, productId, studioProduct } from '../../test/mocks/fixtures'
+import { buyerSummary, listingDetail, listingId, productId, studioProduct } from '../../test/mocks/fixtures'
 import { signedIn } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -43,6 +43,11 @@ const signature = {
     backgroundClear: false,
     productsBought: 2,
   },
+  buyer: buyerSummary('Alex R.', {
+    id: '00000000-0000-4000-8000-0000000000b1',
+    identityVerified: true,
+    backgroundClear: false,
+  }),
 }
 
 describe('NDA-gated listing', () => {

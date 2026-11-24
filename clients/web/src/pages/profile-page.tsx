@@ -86,13 +86,19 @@ function ProfileForm({ user }: { user: User }) {
   const [editing, setEditing] = useState<{ source: Blob; settings: PhotoSettings } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const name = profileName({ ...user, firstName: draft.firstName, lastName: draft.lastName })
+  const emailChanged = draft.email.trim().toLowerCase() !== user.email.toLowerCase()
   const clear = user.backgroundCheckStatus === 'clear'
   const identityVerified = user.kycStatus === 'verified'
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setSaved(false)
-    update.mutate(draft, { onSuccess: () => setSaved(true) })
+    update.mutate(emailChanged ? draft : { ...draft, currentPassword: undefined }, {
+      onSuccess: () => {
+        setSaved(true)
+        setDraft((d) => ({ ...d, currentPassword: undefined }))
+      },
+    })
   }
 
   /** Reopens the editor on the original upload when this browser has it, else on the saved photo. */
@@ -139,12 +145,20 @@ function ProfileForm({ user }: { user: User }) {
             Buyers and sellers see your name, photo, bio, and qualifications. Your email stays private.
           </p>
         </div>
-        <Link
-          to={`/u/${user.id}`}
-          className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-        >
-          View public profile
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/account/buyer-profile"
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Buyer profile
+          </Link>
+          <Link
+            to={`/u/${user.id}`}
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            View public profile
+          </Link>
+        </div>
       </div>
 
       <ProfileTabs tab={tab} onSelect={selectTab} />
@@ -261,6 +275,23 @@ function ProfileForm({ user }: { user: User }) {
                 value={draft.email}
                 onChange={(e) => setDraft({ ...draft, email: e.target.value })}
               />
+              {emailChanged && (
+                <div className="space-y-2">
+                  <Field
+                    label="Current password"
+                    name="currentPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={draft.currentPassword ?? ''}
+                    onChange={(e) => setDraft({ ...draft, currentPassword: e.target.value })}
+                  />
+                  <p className="text-sm text-slate-500">
+                    We'll send a confirmation link to the new address and a notice to your current one. Until you confirm,
+                    you can't make offers, bid, message, or sign NDAs.
+                  </p>
+                </div>
+              )}
             </section>
 
             <section id="profile-about" className={sectionClass + ' space-y-6'}>
@@ -351,7 +382,7 @@ function ProfileForm({ user }: { user: User }) {
 }
 
 function ProfileTabs({ tab, onSelect }: { tab: ProfileTab; onSelect: (tab: ProfileTab) => void }) {
-  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     e.preventDefault()
     const index = profileTabs.findIndex((item) => item.id === tab)

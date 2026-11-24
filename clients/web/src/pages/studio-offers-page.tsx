@@ -2,9 +2,12 @@ import { useId } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { activityTime, money, shortDate } from '../lib/format'
 import { useMyOffers } from '../features/deals/api'
-import { useWithdrawOffer } from '../features/listing/api'
+import { BuyerOfferActions } from '../features/offers/buyer-actions'
+import { OfferHistory } from '../features/offers/history'
+import { buyerOfferLabel } from '../features/offers/labels'
 import { useReceivedOffers } from '../features/studio/api'
 import { receivedOfferStatusLabel, receivedOfferStatusTone } from '../features/studio/labels'
+import { BuyerCard } from '../features/buyers/buyer-card'
 import { OfferDecision } from '../features/studio/offer-decision'
 import type { Offer, ReceivedOffer } from '../features/studio/schemas'
 
@@ -53,26 +56,9 @@ function vsAsking(o: ReceivedOffer): string {
   return `${pct}% of asking`
 }
 
-function sentStatusLabel(status: Offer['status']): string {
-  switch (status) {
-    case 'pending':
-      return 'With the seller'
-    case 'accepted':
-      return 'Accepted'
-    case 'declined':
-      return 'Declined'
-    case 'withdrawn':
-      return 'Withdrawn'
-    default: {
-      const exhaustive: never = status
-      return exhaustive
-    }
-  }
-}
 
 /** Offers this account has made on other people's listings. */
 function SentOffers({ offers }: { offers: Offer[] }) {
-  const withdraw = useWithdrawOffer()
   if (offers.length === 0) return null
   return (
     <section aria-labelledby="sent-offers" className="mt-8">
@@ -85,47 +71,42 @@ function SentOffers({ offers }: { offers: Offer[] }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/listings/${o.listingId}`} className="text-lg font-semibold hover:text-brand-700">{o.productName}</Link>
                 <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${receivedOfferStatusTone(o.status)}`}>
-                  {sentStatusLabel(o.status)}
+                  {buyerOfferLabel(o)}
                 </span>
               </div>
               <p className="mt-0.5 text-sm text-slate-500">
                 Sent {shortDate(o.createdAt)}
                 {o.decidedAt && o.status !== 'pending' && ` · decided ${activityTime(o.decidedAt)}`}
               </p>
-              {o.message && <p className="mt-2 max-w-prose text-[15px] text-slate-600">“{o.message}”</p>}
+              {o.history.length < 2 && o.message && <p className="mt-2 max-w-prose text-[15px] text-slate-600">“{o.message}”</p>}
+              <OfferHistory offer={o} me="buyer" currency={o.currency} />
             </div>
             <p className="font-mono text-xl">{money(o.amountCents, o.currency)}</p>
-            {o.status === 'pending' && (
-              <button
-                type="button"
-                disabled={withdraw.isPending}
-                onClick={() => withdraw.mutate(o.id)}
-                className="text-sm font-semibold text-slate-600 underline hover:text-ink disabled:opacity-60"
-              >
-                Withdraw
-              </button>
-            )}
             {o.dealId && (
               <Link to={`/deals/${o.dealId}`} className="text-[15px] font-semibold text-brand-600 hover:text-brand-800">
                 Open deal room
               </Link>
             )}
+            {o.status === 'pending' && (
+              <div className="basis-full">
+                <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
-      {withdraw.error && <p role="alert" className="mt-2 text-sm text-red-700">{withdraw.error.message}</p>}
     </section>
   )
 }
 
 function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
-  const decidable = o.status === 'pending' && o.listingStatus === 'published'
+  const decidable = o.status === 'pending' && o.awaiting === 'seller' && o.listingStatus === 'published'
   return (
     <li className="py-5">
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+      <BuyerCard buyer={o.buyer} />
+      <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-2">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-lg font-semibold">{o.buyerName}</p>
             <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${receivedOfferStatusTone(o.status)}`}>
               {receivedOfferStatusLabel(o.status)}
             </span>
@@ -141,19 +122,25 @@ function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
           <p className="text-sm text-slate-500">{vsAsking(o)} · asking {money(o.askingPriceCents, o.currency)}</p>
         </div>
       </div>
-      {o.message && <p className="mt-2 max-w-prose text-[15px] text-slate-600">“{o.message}”</p>}
+      {o.history.length < 2 && o.message && <p className="mt-2 max-w-prose text-[15px] text-slate-600">“{o.message}”</p>}
+      <OfferHistory offer={o} me="seller" currency={o.currency} />
       {decidable && (
         <div className="mt-3">
           <OfferDecision
             offerId={o.id}
             productId={o.productId}
             productName={o.productName}
-            supportDays={o.supportDays}
+            supportDays={o.proposedSupportDays ?? o.supportDays}
             nonCompeteMonths={o.nonCompeteMonths}
+            currency={o.currency}
+            amountCents={o.amountCents}
           />
         </div>
       )}
-      {o.status === 'pending' && !decidable && (
+      {o.status === 'pending' && o.awaiting === 'buyer' && (
+        <p className="mt-2 text-sm text-slate-500">You countered. It's the buyer's move.</p>
+      )}
+      {o.status === 'pending' && o.awaiting === 'seller' && !decidable && (
         <p className="mt-2 text-sm text-slate-500">This listing isn't taking offers right now.</p>
       )}
       {o.dealId && (

@@ -1,8 +1,12 @@
 package httpserver
 
 import (
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/auth"
@@ -26,12 +30,19 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 		Email       string `json:"email"`
 		Password    string `json:"password"`
 		DisplayName string `json:"displayName"`
+		// The versions of the Terms and Privacy Policy the person agreed to.
+		AcceptedTermsVersion   int `json:"acceptedTermsVersion"`
+		AcceptedPrivacyVersion int `json:"acceptedPrivacyVersion"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	sess, err := h.deps.Auth.Signup(r.Context(), req.Email, req.Password, req.DisplayName)
+	sess, err := h.deps.Auth.SignupWith(r.Context(), service.SignupInput{
+		Email: req.Email, Password: req.Password, DisplayName: req.DisplayName,
+		AcceptedTerms: req.AcceptedTermsVersion, AcceptedPrivacy: req.AcceptedPrivacyVersion,
+		IP: h.clientIP(r), UserAgent: truncate(r.UserAgent(), 300),
+	})
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
@@ -48,7 +59,13 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	sess, err := h.deps.Auth.Login(r.Context(), req.Email, req.Password)
+	if err := h.checkLimit(r, "login_email", strings.ToLower(strings.TrimSpace(req.Email))); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	sess, err := h.deps.Auth.LoginFrom(r.Context(), req.Email, req.Password, service.LoginMeta{
+		IP: h.clientIP(r), UserAgent: truncate(r.UserAgent(), 300),
+	})
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
@@ -73,6 +90,66 @@ func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	h.clearRefreshCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// requestPasswordReset always answers 202 with the same body, whatever the email.
+func (h *handlers) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.checkLimit(r, "reset_email", strings.ToLower(strings.TrimSpace(req.Email))); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	ip := h.clientIP(r)
+	if err := h.deps.Auth.RequestPasswordReset(r.Context(), req.Email, ip); err != nil {
+		// Logged, not returned: an error here must not tell the caller whether the account exists.
+		slog.ErrorContext(r.Context(), "password reset request failed", "err", err)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+func (h *handlers) confirmPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.deps.Auth.ConfirmPasswordReset(r.Context(), req.Token, req.Password); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handlers) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.deps.Auth.VerifyEmail(r.Context(), req.Token); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+func (h *handlers) resendVerification(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	if err := h.deps.Auth.ResendVerification(r.Context(), userID); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+	return nil
 }
 
 func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
@@ -125,4 +202,11 @@ func refreshCookie(r *http.Request) string {
 		return ""
 	}
 	return c.Value
+}
+
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }

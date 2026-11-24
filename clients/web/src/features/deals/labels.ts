@@ -51,7 +51,7 @@ const sentence = (s: string) => (s.endsWith('.') ? s : `${s}.`)
 
 /** Text for an activity entry. Messages show their body; events are described. */
 export function activityText(a: Activity, currency: string, supportDays: number): string {
-  return a.kind === 'message' ? a.body : sentence(eventText(a, currency, supportDays))
+  return a.kind === 'message' || a.kind === 'support' ? a.body : sentence(eventText(a, currency, supportDays))
 }
 
 function eventText(a: Activity, currency: string, supportDays: number): string {
@@ -101,6 +101,17 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
         : 'Escrow.com released the funds to the seller. The deal is complete'
     case 'escrow_refunded':
       return amount !== null ? `Escrow.com refunded ${money(amount, currency)} to the buyer` : 'Escrow.com refunded the buyer'
+    case 'support':
+      return a.body
+    case 'dispute_resolved': {
+      const outcome = str(a.data.outcome)
+      const note = str(a.data.note)
+      const what =
+        outcome === 'resume' ? 'resumed the deal'
+          : outcome === 'cancel' ? 'cancelled the deal'
+            : 'referred the dispute to Escrow.com. The deal stays paused until it releases or refunds the payment'
+      return `Sellbility support ${what}${note ? `: ${note}` : ''}`
+    }
     default: {
       const exhaustive: never = a.kind
       return exhaustive

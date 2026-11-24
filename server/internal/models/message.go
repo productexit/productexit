@@ -30,14 +30,16 @@ type Attachment struct {
 
 // ChatMessage is one message in a conversation. Body is markdown.
 type ChatMessage struct {
-	ID           uuid.UUID    `json:"id"`
-	SenderID     uuid.UUID    `json:"senderId"`
-	Body         string       `json:"body"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	LikeCount    int          `json:"likeCount"`
-	LikedByMe    bool         `json:"likedByMe"`
-	ReportedByMe bool         `json:"reportedByMe"`
-	Attachments  []Attachment `json:"attachments"`
+	ID           uuid.UUID `json:"id"`
+	SenderID     uuid.UUID `json:"senderId"`
+	Body         string    `json:"body"`
+	CreatedAt    time.Time `json:"createdAt"`
+	LikeCount    int       `json:"likeCount"`
+	LikedByMe    bool      `json:"likedByMe"`
+	ReportedByMe bool      `json:"reportedByMe"`
+	// Removed is true once staff removed the message; Body is then a notice.
+	Removed     bool         `json:"removed"`
+	Attachments []Attachment `json:"attachments"`
 }
 
 // ConversationParty is the other side of a conversation. Never contact details.
@@ -63,6 +65,8 @@ type ConversationSummary struct {
 type Conversation struct {
 	ConversationSummary
 	Messages []ChatMessage `json:"messages"`
+	// Buyer is the other person when the viewer is the seller. Null for the buyer.
+	Buyer *BuyerSummary `json:"buyer"`
 }
 
 // PreviewableType reports whether a file of this type is safe to show inline.

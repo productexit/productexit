@@ -37,7 +37,7 @@ describe('marketplace', () => {
 
     expect(screen.getByRole('link', { name: 'ShipLog' })).toHaveAttribute(
       'href',
-      '/listings/20000000-0000-4000-8000-000000000001',
+      '/listings/listing-20000000',
     )
   })
 

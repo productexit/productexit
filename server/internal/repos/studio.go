@@ -48,7 +48,7 @@ type StudioRow struct {
 const currentListingJoin = `
 	LEFT JOIN LATERAL (
 	    SELECT * FROM listings cl WHERE cl.product_id = p.id
-	    ORDER BY (cl.status IN ('draft', 'published', 'under_offer', 'ended')) DESC, cl.created_at DESC LIMIT 1
+	    ORDER BY (cl.status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, cl.created_at DESC LIMIT 1
 	) l ON true`
 
 const studioSelect = `
@@ -245,16 +245,20 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool) (models.StudioListing, error) {
 	sql := `SELECT id, status, listing_type, asking_price_cents, currency, price_confirmed_at, sale_reason, support_days,
 		    non_compete_months, handover_signed_at, handover_signed_name,
-		    reserve_price_cents, auction_days, ends_at, current_bid_cents, bid_count
+		    reserve_price_cents, auction_days, ends_at, current_bid_cents, bid_count,
+		    removed_at, removal_reason, review_note, submitted_at,
+		    require_verified_identity, require_proof_of_funds
 		FROM listings WHERE product_id = $1
-		ORDER BY (status IN ('draft', 'published', 'under_offer', 'ended')) DESC, created_at DESC LIMIT 1`
+		ORDER BY (status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, created_at DESC LIMIT 1`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
 	var l models.StudioListing
 	err := db.QueryRow(ctx, sql, productID).Scan(&l.ID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
-		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount)
+		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount,
+		&l.RemovedAt, &l.RemovalReason, &l.ReviewNote, &l.SubmittedAt,
+		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds)
 	if err != nil {
 		return l, translate(err)
 	}
@@ -274,7 +278,7 @@ func SellerListings(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.S
 		       (SELECT d.id FROM deals d WHERE d.listing_id = l.id ORDER BY d.created_at DESC LIMIT 1)
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE p.owner_id = $1
-		ORDER BY (l.status IN ('draft', 'published', 'under_offer', 'ended')) DESC, l.created_at DESC
+		ORDER BY (l.status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, l.created_at DESC
 		LIMIT 200`, ownerID)
 	if err != nil {
 		return nil, err
@@ -318,6 +322,9 @@ type ListingPatch struct {
 	ClearPriceConfirmation bool
 	// ClearAuction removes the reserve and duration (switching to fixed price).
 	ClearAuction bool
+	// Buyer requirements. Nil leaves the stored value.
+	RequireVerifiedIdentity *bool
+	RequireProofOfFunds     *bool
 }
 
 // UpdateListing applies a patch to a listing.
@@ -334,10 +341,12 @@ func UpdateListing(ctx context.Context, db DBTX, listingID uuid.UUID, p ListingP
 		    auction_days = CASE WHEN $11 THEN NULL ELSE COALESCE($10, auction_days) END,
 		    handover_signed_name = COALESCE($12, handover_signed_name),
 		    handover_signed_at = CASE WHEN $12::text IS NOT NULL THEN now() ELSE handover_signed_at END,
+		    require_verified_identity = COALESCE($13, require_verified_identity),
+		    require_proof_of_funds = COALESCE($14, require_proof_of_funds),
 		    updated_at = now()
 		WHERE id = $1`, listingID, p.AskingPriceCents, p.SaleReason, p.SupportDays, p.NonCompeteMonths,
 		p.ConfirmPrice, p.ClearPriceConfirmation, p.ListingType, p.ReservePriceCents, p.AuctionDays, p.ClearAuction,
-		p.HandoverSignedName)
+		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds)
 	return err
 }
 

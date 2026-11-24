@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/mailer"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -69,18 +68,8 @@ func (r AuctionRules) extendedEnd(endsAt, now time.Time) time.Time {
 
 // AuctionService places bids and closes auctions.
 type AuctionService struct {
-	pool      *pgxpool.Pool
-	logger    *slog.Logger
-	mailer    *mailer.Mailer
-	webOrigin string
-}
-
-// WithMailer lets the service email outbid bidders. webOrigin is the public
-// site address used for links in those emails.
-func (s *AuctionService) WithMailer(m *mailer.Mailer, webOrigin string) *AuctionService {
-	s.mailer = m
-	s.webOrigin = strings.TrimRight(webOrigin, "/")
-	return s
+	pool   *pgxpool.Pool
+	logger *slog.Logger
 }
 
 // NewAuctionService creates an AuctionService.
@@ -92,6 +81,9 @@ func NewAuctionService(pool *pgxpool.Pool, logger *slog.Logger) *AuctionService 
 // row lock on the listing, so bids are strictly increasing and none can land
 // after the auction ends.
 func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.UUID, amountCents int64) error {
+	if err := requireVerifiedEmail(ctx, s.pool, bidderID); err != nil {
+		return err
+	}
 	rules, err := loadAuctionRules(ctx, s.pool)
 	if err != nil {
 		return err
@@ -99,11 +91,9 @@ func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.
 	if amountCents <= 0 || amountCents > MaxPriceCents {
 		return apierr.Validation("Bid must be between $1 and $100,000,000.")
 	}
-	var outbid *outbidNotice
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		outbid = nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		l, err := repos.LockListing(ctx, tx, listingID)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && l.Status == models.ListingDraft) {
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && models.ListingHidden(l.Status)) {
 			return errListingNotFound
 		}
 		if err != nil {
@@ -114,6 +104,9 @@ func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.
 		}
 		if l.SellerID == bidderID {
 			return apierr.Forbidden("You can't bid on your own auction.")
+		}
+		if err := enforceBuyerRequirements(ctx, tx, bidderID, l.AskingPriceCents, l.RequireVerifiedIdentity, l.RequireProofOfFunds); err != nil {
+			return err
 		}
 		now := time.Now()
 		if l.Status != models.ListingPublished || l.EndsAt == nil || !now.Before(*l.EndsAt) {
@@ -129,65 +122,56 @@ func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.
 		if err := repos.SetAuctionState(ctx, tx, listingID, amountCents, bidderID, rules.extendedEnd(*l.EndsAt, now)); err != nil {
 			return err
 		}
-		if l.HighBidderID != nil && *l.HighBidderID != bidderID && l.CurrentBidCents != nil {
-			outbid = &outbidNotice{
-				userID: *l.HighBidderID, listingID: listingID, listing: l.ProductName,
-				newCents: amountCents, oldCents: *l.CurrentBidCents,
-			}
+		if err := repos.AddAudit(ctx, tx, bidderID, "bid.placed", "listing", listingID,
+			map[string]any{"bidId": id, "amountCents": amountCents}); err != nil {
+			return err
 		}
-		return repos.AddAudit(ctx, tx, bidderID, "bid.placed", "listing", listingID,
-			map[string]any{"bidId": id, "amountCents": amountCents})
+		return notifyBid(ctx, tx, bidEvent{
+			bidID: id, listingID: listingID, sellerID: l.SellerID, amountCents: amountCents, bidCount: l.BidCount + 1,
+			outbidUserID: l.HighBidderID, outbidCents: l.CurrentBidCents, bidderID: bidderID,
+		})
 	})
+}
+
+// bidEvent is a bid that was just placed, with whoever it outbid.
+type bidEvent struct {
+	bidID, listingID, sellerID, bidderID uuid.UUID
+	amountCents                          int64
+	bidCount                             int
+	outbidUserID                         *uuid.UUID // the previous leader, if someone else
+	outbidCents                          *int64
+}
+
+// notifyBid tells the seller about a new bid and the previous leader that they
+// were outbid. Both are queued with the bid, so a failed email never fails it.
+func notifyBid(ctx context.Context, tx repos.DBTX, e bidEvent) error {
+	amount := formatUSD(e.amountCents)
+	sellerName, err := shownName(ctx, tx, e.listingID, e.sellerID)
 	if err != nil {
 		return err
 	}
-	if outbid != nil {
-		s.notifyOutbid(ctx, *outbid)
+	if err := enqueue(ctx, tx, notice{
+		userID: e.sellerID, key: emailtpl.BidReceived, dedupe: e.bidID.String(), path: listingPath(e.listingID),
+		title: "New bid of " + amount, body: sellerName,
+		data: map[string]string{"Listing": sellerName, "Amount": amount, "BidCount": strconv.Itoa(e.bidCount)},
+	}); err != nil {
+		return err
 	}
-	return nil
-}
-
-type outbidNotice struct {
-	userID, listingID uuid.UUID
-	listing           string
-	newCents          int64
-	oldCents          int64
-}
-
-// notifyOutbid emails the bidder who lost the lead. The bid is already saved,
-// so a failure is logged and never returned to the new bidder.
-func (s *AuctionService) notifyOutbid(ctx context.Context, n outbidNotice) {
-	if s.mailer == nil {
-		return
-	}
-	// The request may end as soon as the handler returns; don't cancel the send with it.
-	ctx = context.WithoutCancel(ctx)
-	user, err := repos.GetUserByID(ctx, s.pool, n.userID)
-	if err != nil {
-		s.logger.ErrorContext(ctx, "outbid email: load user", "user_id", n.userID, "err", err)
-		return
-	}
-	if prefs, err := repos.GetAccountSettings(ctx, s.pool, n.userID); err == nil && !prefs.NotifyBids {
-		return
+	if e.outbidUserID == nil || *e.outbidUserID == e.bidderID || e.outbidCents == nil {
+		return nil
 	}
 	// A confidential listing's name is only shown to bidders its NDA lets see it.
-	if name, err := repos.ListingNameFor(ctx, s.pool, n.listingID, n.userID); err == nil {
-		n.listing = name
-	}
-	subject, body, err := renderEmail(ctx, s.pool, emailtpl.Outbid, map[string]string{
-		"Name":    user.DisplayName,
-		"Listing": n.listing,
-		"NewBid":  formatUSD(n.newCents),
-		"YourBid": formatUSD(n.oldCents),
-		"URL":     s.webOrigin + "/listings/" + n.listingID.String(),
-	})
+	name, err := shownName(ctx, tx, e.listingID, *e.outbidUserID)
 	if err != nil {
-		s.logger.ErrorContext(ctx, "outbid email: render", "err", err)
-		return
+		return err
 	}
-	if err := s.mailer.Send(ctx, user.Email, subject, body); err != nil {
-		s.logger.ErrorContext(ctx, "outbid email: send", "user_id", n.userID, "err", err)
-	}
+	return enqueue(ctx, tx, notice{
+		userID: *e.outbidUserID, key: emailtpl.Outbid, dedupe: e.bidID.String(), path: listingPath(e.listingID),
+		title: "You've been outbid on " + name, body: "The new highest bid is " + amount + ".",
+		data: map[string]string{
+			"Listing": name, "NewBid": amount, "YourBid": formatUSD(*e.outbidCents),
+		},
+	})
 }
 
 // CloseDue closes every auction whose end time has passed. If the reserve
@@ -241,8 +225,23 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		if err := repos.SetListingStatus(ctx, tx, listingID, models.ListingEnded); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, l.SellerID, "auction.ended_unsold", "listing", listingID,
-			map[string]any{"bidCount": l.BidCount, "highBidCents": l.CurrentBidCents})
+		if err := repos.AddAudit(ctx, tx, l.SellerID, "auction.ended_unsold", "listing", listingID,
+			map[string]any{"bidCount": l.BidCount, "highBidCents": l.CurrentBidCents}); err != nil {
+			return err
+		}
+		summary := "No bids were placed."
+		if l.BidCount > 0 && l.CurrentBidCents != nil {
+			summary = "The highest bid was " + formatUSD(*l.CurrentBidCents) + "."
+		}
+		name, err := shownName(ctx, tx, listingID, l.SellerID)
+		if err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, notice{
+			userID: l.SellerID, key: emailtpl.AuctionReserveNotMet, dedupe: listingID.String(), path: "/studio/listings/" + l.ProductID.String(),
+			title: "Your auction ended without a sale", body: name + ": the reserve wasn't met. " + summary,
+			data: map[string]string{"Listing": name, "Summary": summary},
+		})
 	}
 	top, err := repos.TopBid(ctx, tx, listingID)
 	if err != nil {
@@ -252,8 +251,31 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 	if err != nil {
 		return err
 	}
-	return repos.AddAudit(ctx, tx, top.BidderID, "auction.won", "deal", dealID,
-		map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.feeBps})
+	if err := repos.AddAudit(ctx, tx, top.BidderID, "auction.won", "deal", dealID,
+		map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.feeBps}); err != nil {
+		return err
+	}
+	amount := formatUSD(top.AmountCents)
+	for _, side := range []struct {
+		userID     uuid.UUID
+		key, title string
+	}{
+		{top.BidderID, emailtpl.AuctionWon, "You won the auction with a bid of " + amount},
+		{l.SellerID, emailtpl.AuctionEndedSeller, "Your auction sold for " + amount},
+	} {
+		name, err := shownName(ctx, tx, listingID, side.userID)
+		if err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, notice{
+			userID: side.userID, key: side.key, dedupe: dealID.String(), path: dealPath(dealID),
+			title: side.title, body: name + ": review and sign the agreements to continue.",
+			data: map[string]string{"Listing": name, "Amount": amount},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RunCloser closes due auctions every interval until ctx is cancelled.

@@ -73,6 +73,9 @@ type User struct {
 	// SuspendedAt is set while an admin has the account suspended.
 	SuspendedAt      *time.Time `json:"-"`
 	SuspensionReason string     `json:"-"`
+	// EmailVerifiedAt is when the address was confirmed; nil until then.
+	EmailVerifiedAt *time.Time `json:"-"`
+	EmailVerified   bool       `json:"emailVerified"`
 }
 
 // AdminUser is an account as the admin portal shows it. No secrets.
@@ -145,6 +148,8 @@ type PublicProfile struct {
 	// IdentityVerified is true once Stripe Identity verified the person's ID.
 	IdentityVerified bool      `json:"identityVerified"`
 	MemberSince      time.Time `json:"memberSince"`
+	// Buyer is set when this person has saved a buyer profile.
+	Buyer *PublicBuyer `json:"buyer"`
 }
 
 // AvatarURL is the public path for a stored photo, or empty when there is none.
@@ -161,6 +166,7 @@ func (u *User) Finish() {
 		u.Expertise = []string{}
 	}
 	u.AvatarURL = AvatarURL(u.ID, u.AvatarFile, u.UpdatedAt)
+	u.EmailVerified = u.EmailVerifiedAt != nil
 	u.IdentityError = ""
 	if u.KYCStatus == KYCRejected {
 		u.IdentityError = IdentityErrorMessage(u.IdentityErrorCode)
@@ -199,6 +205,14 @@ type AccountSettings struct {
 	NotifyOffers bool `json:"notifyOffers"`
 	NotifyBids   bool `json:"notifyBids"`
 	NotifyDeals  bool `json:"notifyDeals"`
+	// NotifyMessages emails unread messages. On by default.
+	NotifyMessages bool `json:"notifyMessages"`
+	// NotifyMarketing emails product updates. Off by default.
+	NotifyMarketing bool `json:"notifyMarketing"`
+	// NotifyWatchlist emails watched-listing changes and saved-search alerts. On by default.
+	NotifyWatchlist bool `json:"notifyWatchlist"`
+	// Timezone is the IANA zone digests are timed in (09:00 there).
+	Timezone string `json:"timezone"`
 }
 
 // RefreshToken is a stored (hashed) refresh token.

@@ -14,7 +14,7 @@ func TestDeleteProduct(t *testing.T) {
 
 	var seller, other, buyer uuid.UUID
 	for _, dst := range []*uuid.UUID{&seller, &other, &buyer} {
-		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name) VALUES ($1, 'x', 'U') RETURNING id`,
+		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'U', now()) RETURNING id`,
 			"del-"+uuid.NewString()+"@example.com").Scan(dst); err != nil {
 			t.Fatal(err)
 		}

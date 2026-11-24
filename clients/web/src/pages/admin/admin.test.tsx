@@ -50,7 +50,7 @@ describe('admin portal', () => {
     server.use(signedIn)
     renderApp('/admin')
     expect(await screen.findByRole('heading', { name: 'Admin' })).toBeInTheDocument()
-    expect(screen.getByText(/doesn't have the admin role/)).toBeInTheDocument()
+    expect(screen.getByText(/doesn't have the support or admin role/)).toBeInTheDocument()
   })
 
   it('searches people with filters and opens one', async () => {
@@ -157,6 +157,7 @@ describe('admin portal', () => {
     server.use(
       asAdmin,
       http.get('*/api/v1/admin/email-templates', () => HttpResponse.json({ templates: [template], emailConfigured: false })),
+      http.get('*/api/v1/admin/email-deliveries', () => HttpResponse.json({ deliveries: [] })),
       http.put('*/api/v1/admin/email-templates/:key', async ({ request }) => {
         puts.push(await request.json())
         return HttpResponse.json(template)
@@ -177,5 +178,41 @@ describe('admin portal', () => {
 
     await user.click(screen.getByRole('button', { name: 'Preview' }))
     expect(await screen.findByText('Because spam')).toBeInTheDocument()
+  })
+  it('lists recent email deliveries and filters them by template', async () => {
+    const urls: string[] = []
+    const base = { attempts: 0, sendAfter: '2026-11-24T10:00:00Z', createdAt: '2026-11-24T10:00:00Z' }
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/email-templates', () =>
+        HttpResponse.json({
+          templates: [
+            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', defaultSubject: 's', defaultBody: 'b', customized: false, updatedAt: null },
+          ],
+          emailConfigured: true,
+        }),
+      ),
+      http.get('*/api/v1/admin/email-deliveries', ({ request }) => {
+        urls.push(new URL(request.url).search)
+        return HttpResponse.json({
+          deliveries: [
+            { ...base, id: '6f1c1d3e-0000-4000-8000-0000000000a1', templateKey: 'offer_received', recipient: 'seller@example.com', status: 'failed', attempts: 6, lastError: 'connect to the mail server: refused', sentAt: null },
+            { ...base, id: '6f1c1d3e-0000-4000-8000-0000000000a2', templateKey: 'offer_received', recipient: 'other@example.com', status: 'sent', attempts: 1, lastError: '', sentAt: '2026-11-24T10:00:05Z' },
+          ],
+        })
+      }),
+    )
+    renderApp('/admin/emails')
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole('heading', { name: 'Recent deliveries' })).toBeInTheDocument()
+    const rows = await screen.findAllByRole('row')
+    expect(rows[1]).toHaveTextContent('Failed')
+    expect(rows[1]).toHaveTextContent('6 tries')
+    expect(rows[1]).toHaveTextContent('connect to the mail server: refused')
+    expect(rows[2]).toHaveTextContent('Sent')
+
+    await user.selectOptions(screen.getByLabelText('Template'), 'offer_received')
+    await waitFor(() => expect(urls).toContain('?template=offer_received'))
   })
 })

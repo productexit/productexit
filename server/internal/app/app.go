@@ -22,6 +22,7 @@ import (
 	"github.com/sellbility/sellbility/server/internal/integrations"
 	"github.com/sellbility/sellbility/server/internal/mailer"
 	"github.com/sellbility/sellbility/server/internal/migrate"
+	"github.com/sellbility/sellbility/server/internal/ratelimit"
 	"github.com/sellbility/sellbility/server/internal/service"
 	"github.com/sellbility/sellbility/server/internal/siteinfo"
 	"github.com/sellbility/sellbility/server/internal/stripeidentity"
@@ -99,6 +100,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if err != nil {
 		return err
 	}
+	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)
 	var checkrClient *checkr.Client
 	if cfg.CheckrAPIKey != "" {
 		checkrClient = checkr.New(cfg.CheckrAPIKey, cfg.CheckrAPIBase)
@@ -123,10 +125,15 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	// Close auctions whose time is up. Runs in every instance; row locks with
 	// SKIP LOCKED keep them from closing the same auction twice.
-	auctions := service.NewAuctionService(pool, logger).WithMailer(appMailer, cfg.PublicWebOrigin)
+	auctions := service.NewAuctionService(pool, logger)
 	closerCtx, stopCloser := context.WithCancel(ctx)
 	defer stopCloser()
 	go auctions.RunCloser(closerCtx, 30*time.Second)
+
+	// Emails wait in an outbox written by the services; this sends them with
+	// retries and prunes old in-app notifications. Every instance runs it.
+	notifications := service.NewNotificationService(pool, logger, appMailer, cfg.PublicWebOrigin, cfg.JWTSecret)
+	go notifications.RunSender(closerCtx, 15*time.Second)
 
 	// Escrow.com funds deals. Credentials come from the admin portal or the
 	// environment; the syncer catches transactions whose webhook was missed.
@@ -134,6 +141,34 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	escrow := service.NewEscrowService(pool, nil, deals, service.EscrowOptions{Production: cfg.Env == "production"}).
 		WithSettings(integrationStore)
 	go escrow.RunSyncer(closerCtx, 5*time.Minute)
+	adminSvc.WithDeals(deals)
+
+	// Rate limits live in Postgres so they hold across instances.
+	trustedProxies, err := ratelimit.ParseProxies(cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	limiter := ratelimit.NewPostgres(pool)
+	go limiter.RunJanitor(closerCtx, 10*time.Minute)
+
+	listingSvc := service.NewListingService(pool)
+	categorySvc := service.NewCategoryService(pool)
+	shellURL := cfg.WebShellURL
+	if shellURL == "" {
+		shellURL = strings.TrimRight(cfg.PublicWebOrigin, "/") + "/index.html"
+	}
+	seoSvc := service.NewSEOService(pool, listingSvc, profiles, categorySvc, service.SEOOptions{
+		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, MediaDir: cfg.AvatarDir,
+	})
+
+	watchSvc := service.NewWatchService(pool, logger, cfg.PublicWebOrigin)
+	go watchSvc.RunScheduler(closerCtx, time.Minute)
+
+	offerSvc := service.NewOfferService(pool)
+	go offerSvc.RunExpirer(closerCtx, logger, time.Minute)
+
+	buyers := service.NewBuyerService(pool, logger)
+	go buyers.RunMaintainer(closerCtx, time.Minute)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
@@ -141,11 +176,17 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Logger:          logger,
 			DB:              pool,
 			Auth:            authSvc,
-			Listings:        service.NewListingService(pool),
+			Listings:        listingSvc,
+			SEO:             seoSvc,
+			Categories:      categorySvc,
+			Legal:           service.NewLegalService(pool),
+			Watch:           watchSvc,
+			Buyers:          buyers,
 			Settings:        service.NewSettingsService(pool),
-			Offers:          service.NewOfferService(pool),
+			Offers:          offerSvc,
 			Messages:        service.NewMessageService(pool),
-			NDAs:            service.NewNDAService(pool, logger).WithMailer(appMailer, cfg.PublicWebOrigin),
+			Notifications:   notifications,
+			NDAs:            service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin),
 			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir),
 			Autofill:        service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
 			Deals:           deals,
@@ -154,6 +195,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Profiles:        profiles,
 			Identity:        identity,
 			Admin:           adminSvc,
+			RateLimits:      ratelimit.NewPolicy(limiter, pool),
+			TrustedProxies:  trustedProxies,
 			Signer:          signer,
 			PublicWebOrigin: cfg.PublicWebOrigin,
 			CookieSecure:    cfg.CookieSecure,

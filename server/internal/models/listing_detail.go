@@ -81,6 +81,8 @@ type ListingViewer struct {
 	DealID       *uuid.UUID `json:"dealId"`
 	// ProductID is the Studio id, set only for the seller so they can open the editor.
 	ProductID *uuid.UUID `json:"productId"`
+	// Watching is true when the visitor has the listing on their watchlist.
+	Watching bool `json:"watching"`
 }
 
 // OfferRef is a minimal reference to an offer.
@@ -88,6 +90,16 @@ type OfferRef struct {
 	ID          uuid.UUID `json:"id"`
 	AmountCents int64     `json:"amountCents"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// ProposedBy is who made this offer; Awaiting is who must answer it.
+	// After a seller's counter the buyer is the one to respond.
+	ProposedBy     string     `json:"proposedBy"`
+	Awaiting       string     `json:"awaiting"`
+	Message        string     `json:"message"`
+	ExpiresAt      *time.Time `json:"expiresAt"`
+	InspectionDays *int       `json:"inspectionDays"`
+	SupportDays    *int       `json:"supportDays"`
+	TermsNote      string     `json:"termsNote"`
+	Round          int        `json:"round"`
 }
 
 // BidView is one entry in an auction's public bid history. Bidders are
@@ -118,8 +130,10 @@ type AuctionDetail struct {
 // ListingDetail is the public listing page.
 type ListingDetail struct {
 	// ProductID is internal; it only reaches the client through ListingViewer for the seller.
-	ProductID        uuid.UUID        `json:"-"`
-	ID               uuid.UUID        `json:"id"`
+	ProductID uuid.UUID `json:"-"`
+	ID        uuid.UUID `json:"id"`
+	// Path is the canonical address, /listings/<slug>-<shortId>.
+	Path             string           `json:"path"`
 	Status           string           `json:"status"`
 	Name             string           `json:"name"`
 	LogoURL          string           `json:"logoUrl"`
@@ -153,6 +167,8 @@ type ListingDetail struct {
 	Viewer           *ListingViewer   `json:"viewer"`
 	// NDA is null when the listing needs no NDA.
 	NDA *ListingNDA `json:"nda"`
+	// BuyerRequirements is what a buyer must have before signing, offering, or bidding.
+	BuyerRequirements ListingBuyerRequirements `json:"buyerRequirements"`
 
 	// Internal, for the auction panel.
 	ReservePriceCents *int64      `json:"-"`

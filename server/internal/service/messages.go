@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -53,6 +54,9 @@ type SentMessage struct {
 // Inquire sends the first (or next) message from a buyer to a listing's seller.
 // A buyer has one thread per listing, so asking again continues it.
 func (s *MessageService) Inquire(ctx context.Context, buyerID, listingID uuid.UUID, body string, files []UploadedFile) (SentMessage, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
+		return SentMessage{}, err
+	}
 	body, stored, err := prepareMessage(body, files)
 	if err != nil {
 		return SentMessage{}, err
@@ -78,14 +82,20 @@ func (s *MessageService) Inquire(ctx context.Context, buyerID, listingID uuid.UU
 		}
 		conv := repos.ConversationRow{ID: convID, ListingID: listingID, BuyerID: buyerID, SellerID: listing.SellerID}
 		msgID, err := repos.AddChatMessage(ctx, tx, conv, buyerID, body, stored)
+		if err != nil {
+			return err
+		}
 		out = SentMessage{ConversationID: convID, MessageID: msgID}
-		return err
+		return notifyMessage(ctx, tx, conv, buyerID, body)
 	})
 	return out, err
 }
 
 // Reply adds a message to a thread the caller is part of.
 func (s *MessageService) Reply(ctx context.Context, userID, conversationID uuid.UUID, body string, files []UploadedFile) (SentMessage, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return SentMessage{}, err
+	}
 	body, stored, err := prepareMessage(body, files)
 	if err != nil {
 		return SentMessage{}, err
@@ -100,8 +110,11 @@ func (s *MessageService) Reply(ctx context.Context, userID, conversationID uuid.
 			return err
 		}
 		msgID, err := repos.AddChatMessage(ctx, tx, conv, userID, body, stored)
+		if err != nil {
+			return err
+		}
 		out = SentMessage{ConversationID: conversationID, MessageID: msgID}
-		return err
+		return notifyMessage(ctx, tx, conv, userID, body)
 	})
 	return out, err
 }
@@ -127,7 +140,19 @@ func (s *MessageService) Conversation(ctx context.Context, userID, id uuid.UUID)
 		return models.Conversation{}, err
 	}
 	msgs, err := repos.ChatMessages(ctx, s.pool, id, userID, threadPageSize)
-	return models.Conversation{ConversationSummary: sum, Messages: msgs}, err
+	if err != nil {
+		return models.Conversation{}, err
+	}
+	conv := models.Conversation{ConversationSummary: sum, Messages: msgs}
+	if sum.Role == "seller" {
+		cards, err := repos.BuyerSummaries(ctx, s.pool, []uuid.UUID{sum.Other.ID})
+		if err != nil {
+			return models.Conversation{}, err
+		}
+		card := cards[sum.Other.ID]
+		conv.Buyer = &card
+	}
+	return conv, nil
 }
 
 // MarkRead clears the user's unread count on a thread.
@@ -256,4 +281,33 @@ func cleanFilename(name string) string {
 		name = string(r[:200])
 	}
 	return name
+}
+
+// notifyMessage tells the other side of a conversation about a new message.
+// The bell entry is immediate. The email waits ten minutes and is skipped if
+// they read the thread first; one email covers every message until they do,
+// because its dedupe key is the recipient's last-read mark.
+func notifyMessage(ctx context.Context, tx repos.DBTX, conv repos.ConversationRow, senderID uuid.UUID, body string) error {
+	recipient := conv.SellerID
+	if senderID == conv.SellerID {
+		recipient = conv.BuyerID
+	}
+	sender, err := repos.GetUserByID(ctx, tx, senderID)
+	if err != nil {
+		return err
+	}
+	mark, err := repos.ConversationReadMark(ctx, tx, conv, recipient)
+	if err != nil {
+		return err
+	}
+	preview := plainPreview(body, 140)
+	if preview == "" {
+		preview = "Sent an attachment."
+	}
+	return enqueue(ctx, tx, notice{
+		userID: recipient, key: emailtpl.NewMessage, dedupe: conv.ID.String() + ":" + recipient.String() + ":" + mark,
+		path: "/messages/" + conv.ID.String(), title: "New message from " + sender.DisplayName, body: preview,
+		data:      map[string]string{"ConversationID": conv.ID.String()},
+		sendAfter: time.Now().Add(messageEmailDelay),
+	})
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
+import { buyerSummarySchema } from '../buyers/schemas'
 
 const time = z.iso.datetime({ offset: true })
 
@@ -60,6 +61,7 @@ export const ndaSignatureSchema = z.object({
     backgroundClear: z.boolean(),
     productsBought: z.number().int(),
   }),
+  buyer: buyerSummarySchema,
 })
 export type NDASignature = z.infer<typeof ndaSignatureSchema>
 

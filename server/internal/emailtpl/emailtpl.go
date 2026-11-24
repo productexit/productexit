@@ -20,7 +20,46 @@ const (
 	NDASignedCopy     = "nda_signed_copy"
 	NDANewSignature   = "nda_new_signature"
 	NDAApproved       = "nda_approved"
+	PasswordReset     = "password_reset"
+	PasswordChanged   = "password_changed"
+	VerifyEmail       = "verify_email"
+	EmailChanged      = "email_changed"
+	LoginLocked       = "login_locked"
 )
+
+// Notification categories: the preference an email respects, and the group an
+// unsubscribe link switches off.
+const (
+	CategoryOffers    = "offers"
+	CategoryBids      = "bids"
+	CategoryDeals     = "deals"
+	CategoryMessages  = "messages"
+	CategoryMarketing = "marketing"
+	CategoryWatchlist = "watchlist"
+)
+
+// CategoryLabel is a category as it reads in an email footer.
+func CategoryLabel(category string) string {
+	switch category {
+	case CategoryOffers:
+		return "offer"
+	case CategoryBids:
+		return "bid"
+	case CategoryDeals:
+		return "deal"
+	case CategoryMessages:
+		return "message"
+	case CategoryMarketing:
+		return "product update"
+	case CategoryWatchlist:
+		return "watchlist and alert"
+	default:
+		return ""
+	}
+}
+
+// ValidCategory reports whether category is one a user can switch off.
+func ValidCategory(category string) bool { return CategoryLabel(category) != "" }
 
 // Variable is a placeholder an editor may use as {{.Name}}.
 type Variable struct {
@@ -37,6 +76,12 @@ type Def struct {
 	Variables   []Variable
 	Subject     string
 	Body        string
+	// Category is the preference this email respects. Empty for account and
+	// security emails, which aren't optional.
+	Category string
+	// Always sends the email whatever the preference says: it needs the
+	// recipient to act, or reports something they must know.
+	Always bool
 }
 
 const (
@@ -45,6 +90,103 @@ const (
 )
 
 var defs = []Def{
+	{
+		Key:         VerifyEmail,
+		Name:        "Confirm your email",
+		Description: "Sent after signup, when someone resends it, and when they change their email. The link works once.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"URL", "The one-time link that confirms the address", "https://sellbility.example/verify-email?token=abc123"},
+			{"Hours", "How many hours the link stays valid", "48"},
+		},
+		Subject: "Confirm your Sellbility email",
+		Body: `Hi {{.Name}},
+
+Confirm your email address to make offers, bid, message sellers and sign NDAs on Sellbility. This link works for {{.Hours}} hours:
+
+{{.URL}}
+
+If you didn't create a Sellbility account, you can ignore this email.
+
+The Sellbility team
+`,
+	},
+	{
+		Key:         EmailChanged,
+		Name:        "Email address changed",
+		Description: "Sent to the old address when an account's email is changed, so the owner notices if it wasn't them.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The old email address", "alex@example.com"},
+			{"NewEmail", "The new email address", "alex@new.example.com"},
+		},
+		Subject: "Your Sellbility email was changed",
+		Body: `Hi {{.Name}},
+
+The email for your Sellbility account was just changed from {{.Email}} to {{.NewEmail}}.
+
+If this wasn't you, contact support right away.
+
+The Sellbility team
+`,
+	},
+	{
+		Key:         LoginLocked,
+		Name:        "Sign-in locked",
+		Description: "Sent the first time in 24 hours that repeated failed sign-ins lock an account for a while.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Minutes", "How long sign-in stays locked", "15"},
+		},
+		Subject: "Sign-in to your Sellbility account is paused",
+		Body: `Hi {{.Name}},
+
+There were several failed attempts to sign in to your Sellbility account, so sign-in is paused for {{.Minutes}} minutes.
+
+If that was you, wait and try again, or reset your password. If it wasn't, we suggest resetting your password now.
+
+The Sellbility team
+`,
+	},
+	{
+		Key:         PasswordReset,
+		Name:        "Password reset link",
+		Description: "Sent when someone asks to reset a forgotten password. The link works once and expires.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"URL", "The one-time link to choose a new password", "https://sellbility.example/reset-password?token=abc123"},
+			{"Minutes", "How many minutes the link stays valid", "60"},
+		},
+		Subject: "Reset your Sellbility password",
+		Body: `Hi {{.Name}},
+
+Someone asked to reset the password for your Sellbility account. To choose a new one, open this link within {{.Minutes}} minutes:
+
+{{.URL}}
+
+If you didn't ask for this, you can ignore this email. Your password won't change.
+
+The Sellbility team
+`,
+	},
+	{
+		Key:         PasswordChanged,
+		Name:        "Password changed",
+		Description: "Sent after a password is changed or reset, so the owner notices if it wasn't them.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "Your Sellbility password was changed",
+		Body: `Hi {{.Name}},
+
+The password for your Sellbility account ({{.Email}}) was just changed, and any other devices were signed out.
+
+If this wasn't you, contact support right away.
+
+The Sellbility team
+`,
+	},
 	{
 		Key:         AccountSuspended,
 		Name:        "Account suspended",
@@ -86,6 +228,7 @@ The Sellbility team
 	{
 		Key:         Outbid,
 		Name:        "Outbid on a listing",
+		Category:    CategoryBids,
 		Description: "Sent to a bidder when someone else places a higher bid on an auction they were winning. Skipped if they turned off bid notifications.",
 		Variables: []Variable{
 			{"Name", "The outbid bidder's display name", "Alex Rivera"},

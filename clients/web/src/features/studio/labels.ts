@@ -22,6 +22,8 @@ export function listingStatusLabel(status: ListingStatus): string {
   switch (status) {
     case 'draft':
       return 'Draft'
+    case 'pending_review':
+      return 'In review'
     case 'published':
       return 'Live'
     case 'under_offer':
@@ -32,6 +34,8 @@ export function listingStatusLabel(status: ListingStatus): string {
       return 'Sold'
     case 'withdrawn':
       return 'Withdrawn'
+    case 'removed':
+      return 'Removed'
     default: {
       const exhaustive: never = status
       return exhaustive
@@ -46,7 +50,10 @@ export function listingStatusTone(status: ListingStatus): string {
       return 'bg-brand-50 text-brand-700'
     case 'under_offer':
     case 'ended':
+    case 'pending_review':
       return 'bg-orange-50 text-orange-700'
+    case 'removed':
+      return 'bg-red-50 text-red-700'
     case 'sold':
       return 'bg-ink text-white'
     case 'draft':
@@ -70,6 +77,10 @@ export function receivedOfferStatusLabel(status: Offer['status']): string {
       return 'Declined'
     case 'withdrawn':
       return 'Withdrawn by buyer'
+    case 'countered':
+      return 'Countered'
+    case 'expired':
+      return 'Expired'
     default: {
       const exhaustive: never = status
       return exhaustive
@@ -85,6 +96,8 @@ export function receivedOfferStatusTone(status: Offer['status']): string {
       return 'bg-brand-50 text-brand-700'
     case 'declined':
     case 'withdrawn':
+    case 'countered':
+    case 'expired':
       return 'bg-slate-100 text-slate-600'
     default: {
       const exhaustive: never = status

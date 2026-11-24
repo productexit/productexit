@@ -1,3 +1,5 @@
+import { useCounterHighBid } from '../features/offers/api'
+import { CounterDialog } from '../features/offers/counter-dialog'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { CheckIcon } from '../components/icons'
@@ -11,7 +13,9 @@ import { SignatureName, signatureReady } from '../features/deals/signature-field
 import { HandoverTermsEditor, ListingCopyEditor, RunbookEditor, ServicesEditor } from '../features/studio/editors'
 import { columnLabel } from '../features/studio/labels'
 import { ListingContentPanel } from '../features/studio/listing-editor'
+import { OfferHistory } from '../features/offers/history'
 import { OfferDecision } from '../features/studio/offer-decision'
+import { BuyerRequirementsCard } from '../features/buyers/requirements-card'
 import { PriceCard } from '../features/studio/price-card'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
 
@@ -292,24 +296,35 @@ function OffersCard({ product }: { product: StudioProduct }) {
         <p className="mt-3 text-[15px] text-slate-600">No open offers yet. Buyers see this listing on the marketplace.</p>
       ) : (
         <ul className="mt-4 divide-y divide-slate-200">
-          {product.offers.map((offer) => (
-            <li key={offer.id} className="py-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="font-semibold">{offer.buyerName}</p>
-                <p className="font-mono text-lg">{money(offer.amountCents, offer.currency)}</p>
-              </div>
-              {offer.message && <p className="mt-1 text-[15px] text-slate-600">“{offer.message}”</p>}
-              <div className="mt-3">
-                <OfferDecision
-                  offerId={offer.id}
-                  productId={product.id}
-                  productName={product.name}
-                  supportDays={product.listing?.supportDays ?? 0}
-                  nonCompeteMonths={product.listing?.nonCompeteMonths ?? 0}
-                />
-              </div>
-            </li>
-          ))}
+          {product.offers.map((offer) => {
+            const decidable = offer.awaiting === 'seller' && product.listing?.status === 'published'
+            return (
+              <li key={offer.id} className="py-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="font-semibold">{offer.buyerName}</p>
+                  <p className="font-mono text-lg">{money(offer.amountCents, offer.currency)}</p>
+                </div>
+                {offer.history.length < 2 && offer.message && <p className="mt-1 text-[15px] text-slate-600">“{offer.message}”</p>}
+                <OfferHistory offer={offer} me="seller" currency={offer.currency} />
+                {decidable && (
+                  <div className="mt-3">
+                    <OfferDecision
+                      offerId={offer.id}
+                      productId={product.id}
+                      productName={product.name}
+                      supportDays={offer.proposedSupportDays ?? product.listing?.supportDays ?? 0}
+                      nonCompeteMonths={product.listing?.nonCompeteMonths ?? 0}
+                      currency={offer.currency}
+                      amountCents={offer.amountCents}
+                    />
+                  </div>
+                )}
+                {offer.awaiting === 'buyer' && (
+                  <p className="mt-2 text-sm text-slate-500">You countered. It's the buyer's move.</p>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </Panel>
@@ -320,6 +335,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   const navigate = useNavigate()
   const { acceptHighBid, relist } = useEndedAuctionActions(product.id)
   const [signingBid, setSigningBid] = useState(false)
+  const [counteringBid, setCounteringBid] = useState(false)
+  const counterBid = useCounterHighBid(product.id)
   const [signedName, setSignedName] = useState('')
   const now = useNow(30_000)
   const l = product.listing
@@ -327,6 +344,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   const auction = l?.listingType === 'auction'
   const title =
     status === 'sold' ? `${product.name} is sold`
+      : status === 'pending_review' ? `${product.name} is in review`
+      : status === 'removed' ? `${product.name} was removed by Sellbility`
       : status === 'under_offer' ? `${product.name} is under offer`
         : status === 'ended' ? `${product.name}'s auction has ended`
           : auction ? `${product.name} is up for auction` : `${product.name} is for sale`
@@ -381,11 +400,26 @@ function ListedPanel({ product }: { product: StudioProduct }) {
                 {acceptHighBid.isPending ? 'Opening deal…' : 'Sign and open deal'}
               </button>
             )}
+            {l && l.bidCount > 0 && (
+              <button type="button" onClick={() => setCounteringBid(true)}
+                className="rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
+                Counter the high bidder
+              </button>
+            )}
             <button type="button" disabled={relist.isPending} onClick={() => relist.mutate(undefined)}
               className="rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50 disabled:opacity-60">
               {relist.isPending ? 'Relisting…' : 'Relist'}
             </button>
           </div>
+          {counteringBid && l && (
+            <CounterDialog
+              title="Counter the high bidder"
+              currency={l.currency}
+              currentCents={l.reservePriceCents ?? l.currentBidCents ?? l.askingPriceCents}
+              counter={counterBid}
+              onClose={() => setCounteringBid(false)}
+            />
+          )}
           {signingBid && l && (
             <div className="mt-4 max-w-xl space-y-3">
               <p className="text-sm text-slate-600">Selling to the highest bidder signs this contract. The buyer signs it in the deal room.</p>
@@ -403,10 +437,21 @@ function ListedPanel({ product }: { product: StudioProduct }) {
             : 'The listing is frozen while a deal is in progress.'}
         </p>
       )}
+      {status === 'pending_review' && (
+        <p className="mt-3 text-[15px] text-slate-600">
+          A reviewer will look at your listing before buyers can see it. You can still edit its details while you wait, and we'll email you when it goes live.
+        </p>
+      )}
+      {status === 'removed' && (
+        <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-4 text-[15px] text-red-900">
+          <p className="font-semibold">Removed by Sellbility: {l?.removalReason}</p>
+          <p className="mt-1">Editing and publishing are turned off. Reply to the email we sent if you think this is a mistake.</p>
+        </div>
+      )}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
 
       <div className="mt-5 flex flex-wrap gap-3">
-        {l && status !== 'ended' && (
+        {l && status !== 'ended' && status !== 'pending_review' && status !== 'removed' && (
           <Link to={`/listings/${l.id}`} className="press rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
             View listing
           </Link>
@@ -432,6 +477,12 @@ function ProductDetail({ id }: { id: string }) {
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_26rem]">
       <div className="min-w-0 space-y-6">
+        {p.listing?.status === 'draft' && p.listing.reviewNote && (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-[15px] text-amber-900">
+            <p className="font-semibold">A reviewer asked for changes before your listing can go live:</p>
+            <p className="mt-1 whitespace-pre-wrap">{p.listing.reviewNote}</p>
+          </div>
+        )}
         {listed ? <ListedPanel product={p} /> : <ReadinessChecklist product={p} />}
         <ListingContentPanel product={p} />
       </div>
@@ -441,6 +492,7 @@ function ProductDetail({ id }: { id: string }) {
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
           product={p}
         />
+        <BuyerRequirementsCard product={p} />
         <SourcesCard product={p} />
         <Panel>
           <h2 className="text-xl font-bold tracking-tight">Delete listing</h2>

@@ -1,3 +1,5 @@
+import { FirstOfferNudge, RequirementFailure } from '../buyers/requirements'
+import { BuyerAcknowledgement } from '../legal/acknowledge'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { dollarsToCents, money, shortDate, timeAgo, timeLeft } from '../../lib/format'
@@ -98,7 +100,9 @@ export function AuctionPanel({ listing, auction: a }: Props) {
             />
           </div>
           <p id={`${inputId}-hint`} className="text-sm text-slate-500">Minimum bid {money(a.minNextBidCents, c)}</p>
-          {bid.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{bid.error.message}</p>}
+          {auth.status === 'authenticated' && <BuyerAcknowledgement id={`${inputId}-ack`} />}
+          {auth.status === 'authenticated' && <FirstOfferNudge />}
+          <RequirementFailure error={bid.error} />
           <button type="submit" disabled={bid.isPending} className="w-full rounded-xl bg-brand-600 py-3.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
             {bid.isPending ? 'Placing bid…' : 'Place bid'}
           </button>

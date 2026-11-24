@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
 import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
 import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
+import { buyerSummarySchema } from '../buyers/schemas'
 import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
@@ -13,7 +14,7 @@ export const productStageSchema = z.enum(['building', 'pre_revenue', 'post_reven
 export type ProductStage = z.infer<typeof productStageSchema>
 export const studioColumnSchema = z.enum(['building', 'pre_revenue', 'post_revenue', 'listed'])
 export type StudioColumn = z.infer<typeof studioColumnSchema>
-export const listingStatusSchema = z.enum(['draft', 'published', 'under_offer', 'ended', 'sold', 'withdrawn'])
+export const listingStatusSchema = z.enum(['draft', 'pending_review', 'published', 'under_offer', 'ended', 'sold', 'withdrawn', 'removed'])
 export type ListingStatus = z.infer<typeof listingStatusSchema>
 export const readinessKeySchema = z.enum([
   'connect_repo',
@@ -30,6 +31,18 @@ export type ReadinessKey = z.infer<typeof readinessKeySchema>
 export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'plausible', 'domain'])
 export type SourceKind = z.infer<typeof sourceKindSchema>
 
+export const offerStepSchema = z.object({
+  id: z.uuid(),
+  proposedBy: z.enum(['buyer', 'seller']),
+  amountCents: cents,
+  message: z.string(),
+  inspectionDays: z.number().int().nullable(),
+  supportDays: z.number().int().nullable(),
+  termsNote: z.string(),
+  status: z.enum(['pending', 'accepted', 'declined', 'withdrawn', 'countered', 'expired']),
+  createdAt: time,
+})
+
 export const offerSchema = z.object({
   id: z.uuid(),
   listingId: z.uuid(),
@@ -38,10 +51,19 @@ export const offerSchema = z.object({
   amountCents: cents,
   currency: z.string(),
   message: z.string(),
-  status: z.enum(['pending', 'accepted', 'declined', 'withdrawn']),
+  status: z.enum(['pending', 'accepted', 'declined', 'withdrawn', 'countered', 'expired']),
   createdAt: time,
   decidedAt: time.nullable(),
   dealId: z.uuid().nullable(),
+  threadId: z.uuid(),
+  proposedBy: z.enum(['buyer', 'seller']),
+  awaiting: z.enum(['buyer', 'seller', '']),
+  expiresAt: time.nullable(),
+  proposedInspectionDays: z.number().int().nullable(),
+  proposedSupportDays: z.number().int().nullable(),
+  termsNote: z.string(),
+  round: z.number().int(),
+  history: z.array(offerStepSchema),
 })
 export type Offer = z.infer<typeof offerSchema>
 
@@ -87,6 +109,12 @@ export const studioListingSchema = z.object({
   nonCompeteMonths: z.number().int().nullable(),
   handoverSignedAt: time.nullable(),
   handoverSignedName: z.string(),
+  removedAt: time.nullable(),
+  removalReason: z.string(),
+  reviewNote: z.string(),
+  submittedAt: time.nullable(),
+  requireVerifiedIdentity: z.boolean(),
+  requireProofOfFunds: z.boolean(),
 })
 export type StudioListing = z.infer<typeof studioListingSchema>
 
@@ -155,6 +183,7 @@ export const receivedOfferSchema = offerSchema.extend({
   listingStatus: listingStatusSchema,
   supportDays: z.number().int(),
   nonCompeteMonths: z.number().int(),
+  buyer: buyerSummarySchema,
 })
 export type ReceivedOffer = z.infer<typeof receivedOfferSchema>
 

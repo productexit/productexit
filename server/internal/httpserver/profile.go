@@ -25,14 +25,23 @@ func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request, userID 
 		return err
 	}
 	var req struct {
-		FirstName string   `json:"firstName"`
-		LastName  string   `json:"lastName"`
-		Email     string   `json:"email"`
-		About     string   `json:"about"`
-		Expertise []string `json:"expertise"`
+		FirstName string `json:"firstName"`
+		LastName  string `json:"lastName"`
+		Email     string `json:"email"`
+		// CurrentPassword is required only when Email changes.
+		CurrentPassword string   `json:"currentPassword"`
+		About           string   `json:"about"`
+		Expertise       []string `json:"expertise"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
+	}
+	// An email change goes through the auth service first: it checks the
+	// password, the escrow lock and uniqueness, and sends the confirmation.
+	if req.Email != "" {
+		if _, err := h.deps.Auth.ChangeEmail(r.Context(), userID, req.Email, req.CurrentPassword); err != nil {
+			return err
+		}
 	}
 	user, err := profiles.Update(r.Context(), userID, req.FirstName, req.LastName, req.Email, req.About, req.Expertise)
 	if err != nil {

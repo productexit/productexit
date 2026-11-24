@@ -45,6 +45,10 @@ services:
       ESCROW_API_KEY: ${ESCROW_API_KEY:-}
       ESCROW_API_BASE: ${ESCROW_API_BASE:-}
       ESCROW_WEBHOOK_TOKEN: ${ESCROW_WEBHOOK_TOKEN:-}
+      # Proxies (IPs/CIDRs) whose X-Forwarded-For is believed, for rate limits.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Where the API fetches the SPA's index.html to inject SEO meta into.
+      WEB_SHELL_URL: ${WEB_SHELL_URL:-http://web:3000/index.html}
       # Grant this existing account the admin role when the API starts.
       # The person must already have signed up. Empty skips it.
       #   ADMIN_EMAIL=you@example.com docker compose up

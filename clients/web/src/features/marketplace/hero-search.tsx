@@ -129,7 +129,7 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
     setOpen(false)
     switch (suggestion.kind) {
       case 'listing':
-        void navigate(`/listings/${suggestion.listing.id}`)
+        void navigate(suggestion.listing.path)
         return
       case 'category': {
         const next = readFilters(params)

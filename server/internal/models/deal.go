@@ -84,6 +84,7 @@ const (
 
 // Offer is a buyer's offer on a listing.
 type Offer struct {
+	// ID is the latest offer of the thread: the one to act on.
 	ID          uuid.UUID  `json:"id"`
 	ListingID   uuid.UUID  `json:"listingId"`
 	ProductName string     `json:"productName"`
@@ -95,7 +96,43 @@ type Offer struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	DecidedAt   *time.Time `json:"decidedAt"`
 	DealID      *uuid.UUID `json:"dealId"`
+
+	// The negotiation this offer belongs to.
+	ThreadID uuid.UUID `json:"threadId"`
+	// ProposedBy is who made this proposal; Awaiting is who must answer it
+	// while it is pending (empty once it is decided).
+	ProposedBy string     `json:"proposedBy"`
+	Awaiting   string     `json:"awaiting"`
+	ExpiresAt  *time.Time `json:"expiresAt"`
+	// ProposedInspectionDays and ProposedSupportDays are the terms this proposal
+	// asks for (nil keeps the platform's and the listing's). They are named apart
+	// from a received offer's supportDays, which is the listing's own.
+	InspectionDays *int   `json:"proposedInspectionDays"`
+	SupportDays    *int   `json:"proposedSupportDays"`
+	TermsNote      string `json:"termsNote"`
+	// Round counts the proposals in the thread so far.
+	Round   int         `json:"round"`
+	History []OfferStep `json:"history"`
 }
+
+// OfferStep is one proposal in a thread, oldest first in Offer.History.
+type OfferStep struct {
+	ID             uuid.UUID `json:"id"`
+	ProposedBy     string    `json:"proposedBy"`
+	AmountCents    int64     `json:"amountCents"`
+	Message        string    `json:"message"`
+	InspectionDays *int      `json:"inspectionDays"`
+	SupportDays    *int      `json:"supportDays"`
+	TermsNote      string    `json:"termsNote"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// Offer statuses beyond pending, accepted, declined and withdrawn.
+const (
+	OfferCountered = "countered"
+	OfferExpired   = "expired"
+)
 
 // Party is a deal participant as the other side sees them.
 type Party struct {

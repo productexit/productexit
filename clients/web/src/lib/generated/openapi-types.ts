@@ -119,6 +119,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -160,6 +161,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -197,6 +199,151 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email a password reset link
+         * @description Always answers 202 with the same body, whether or not the email is
+         *     registered, so it can't be used to find out which emails have accounts.
+         *     When the account exists and isn't suspended, a one-time link
+         *     (`/reset-password?token=...`) is emailed. A newer link replaces any older one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PasswordResetRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "accepted";
+                        };
+                    };
+                };
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a new password from a reset link
+         * @description Spends the link, stores the new password, and signs out every session.
+         *     It does not sign the person in. A link that is unknown, expired or
+         *     already used fails with `RESET_TOKEN_INVALID`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PasswordResetConfirm"];
+                };
+            };
+            responses: {
+                /** @description Password updated */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm an email address from the emailed link
+         * @description Marks the account's email as verified and spends the link. It needs no
+         *     session. A link that is unknown, expired (48 hours), already used, or
+         *     issued for an address the account no longer has fails with
+         *     `VERIFY_TOKEN_INVALID`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VerifyEmailRequest"];
+                };
+            };
+            responses: {
+                /** @description Email confirmed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "verified";
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -374,13 +521,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public listing page (no account needed; signed-in visitors also get `viewer`) */
+        /**
+         * Public listing page (no account needed; signed-in visitors also get `viewer`)
+         * @description listingId is the full id, or a slug ending in the listing's short id (the first eight hex characters), as in /listings/invoicely-a1b2c3d4. The slug is cosmetic. `path` in the response is the canonical address.
+         */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    listingId: components["parameters"]["ListingId"];
+                    listingId: string;
                 };
                 cookie?: never;
             };
@@ -582,6 +732,7 @@ export interface paths {
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -633,6 +784,7 @@ export interface paths {
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -724,7 +876,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decline a pending offer on your listing */
+        /** Decline the pending offer in a thread (the seller declines a buyer's offer; the buyer declines a seller's counter) */
         post: {
             parameters: {
                 query?: never;
@@ -762,7 +914,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept an offer; the seller signs the handover contract, a deal opens, and other open offers are declined */
+        /** Accept the pending offer; a deal opens on its terms and other open offers are declined. The seller signs the handover contract here; a buyer accepting a counter-offer sends an empty signedName and the seller signs in the deal room. */
         post: {
             parameters: {
                 query?: never;
@@ -897,6 +1049,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 422: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -1140,6 +1293,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         /** Remove the product's logo */
@@ -1201,6 +1355,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -1715,6 +1870,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
                 502: components["responses"]["Error"];
             };
         };
@@ -2331,7 +2487,14 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update the current user's profile */
+        /**
+         * Update the current user's profile
+         * @description Changing `email` needs `currentPassword`. It clears `emailVerified`,
+         *     emails a confirmation link to the new address and a notice to the old
+         *     one. Fails with `409 EMAIL_TAKEN` when another account has the address,
+         *     and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
+         *     `awaiting_funding` or later (Escrow.com already has the address).
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -2358,6 +2521,51 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        trace?: never;
+    };
+    "/api/v1/me/verify-email/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend the confirmation email
+         * @description Limited to one request a minute and five a day (`429 RATE_LIMITED`).
+         *     Does nothing when the email is already verified.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "accepted";
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/settings": {
@@ -2420,6 +2628,220 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in user's notifications, newest first
+         * @description Entries older than 90 days are deleted. Pass nextCursor back as cursor for the next page.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of notifications */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotificationPage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many notifications are unread (the bell badge) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unread count */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            count: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark notifications as read
+         * @description Send ids, or all=true. Ids that aren't the caller's are ignored.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids?: string[];
+                        all?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Marked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/email/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One-click unsubscribe from a category of email
+         * @description The link in the footer of every optional email. The token is an HMAC of the user id and the category
+         *     and never expires, so it works without signing in. Returns a small HTML confirmation page.
+         */
+        get: {
+            parameters: {
+                query: {
+                    token: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unsubscribed (HTML page) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description The token is not valid (HTML page) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * One-click unsubscribe for mail clients (RFC 8058)
+         * @description Mail clients send this for the List-Unsubscribe-Post header. Same token and effect as GET.
+         */
+        post: {
+            parameters: {
+                query: {
+                    token: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unsubscribed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description The token is not valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2505,6 +2927,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -2640,6 +3063,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/buyer-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's buyer profile
+         * @description Always returns a profile. Before the first save, fields are empty, completeness is 0, and proof.status is none.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Buyer profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BuyerProfileResponse"];
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        /** Replace the caller's buyer profile */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BuyerProfileUpdate"];
+                };
+            };
+            responses: {
+                /** @description Saved buyer profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BuyerProfileResponse"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/proof-of-funds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a bank or brokerage statement for proof of funds
+         * @description PDF or image, up to 10 MB, multipart field `statement`. A new upload while one is already verified stays pending until an admin reviews it and does not clear the current tier. Plaid is not accepted here.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        statement: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Profile with the pending proof */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BuyerProfileResponse"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/{userId}": {
         parameters: {
             query?: never;
@@ -2762,7 +3300,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
-                429: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -2927,7 +3465,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 404: components["responses"]["Error"];
-                429: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -3071,6 +3609,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -3376,6 +3915,148 @@ export interface paths {
                 };
                 401: components["responses"]["Error"];
                 502: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proof-of-funds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proof-of-funds queue (admin only)
+         * @description Newest first. Omit status to list every review.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "pending" | "verified" | "rejected" | "expired";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Statements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminProofList"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proof-of-funds/{proofId}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The uploaded statement (admin only)
+         * @description Inline PDF or image. Gone 30 days after review.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    proofId: components["parameters"]["ProofId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The statement */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                        "image/png": string;
+                        "image/jpeg": string;
+                        "image/gif": string;
+                        "image/webp": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/proof-of-funds/{proofId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a tier or reject a statement (admin only)
+         * @description Only a pending upload can be reviewed. Verified lasts 90 days. The statement is deleted 30 days after this decision; the verdict stays.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    proofId: components["parameters"]["ProofId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProofReview"];
+                };
+            };
+            responses: {
+                /** @description The reviewed proof */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminProofResponse"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -3719,6 +4400,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/email-deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent email deliveries from the outbox, with status and error (admin only) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Only this template key. */
+                    template?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The newest 100 deliveries */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailDeliveryList"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/email-templates/{key}": {
         parameters: {
             query?: never;
@@ -3889,6 +4612,1751 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts of what staff have waiting (support and admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Open items per queue */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaffQueues"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every listing in any state, names unmasked (support and admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["ListingStatus"];
+                    /** @description Matches product name */
+                    q?: string;
+                    sellerId?: string;
+                    /** @description Only listings with an open flag */
+                    flagged?: boolean;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of listings, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminListingPage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One listing with its history, offers, deals, NDA signatures and flags (support and admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The listing as stored */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            listing: components["schemas"]["AdminListingDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a listing off the marketplace (admin only)
+         * @description Allowed from draft, pending_review, published and ended. Under offer it answers 409 unless force is true, which also cancels a deal still waiting for signatures; a deal further along must go through dispute handling. Pending offers are declined and their buyers emailed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                        notifySeller: boolean;
+                        force: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return a removed listing to draft (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored to draft */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a listing waiting in the review queue (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Published */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a listing in review back to draft with a note (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Sent back to draft; the seller is emailed the note */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listing-flags/{flagId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss or action an open listing flag (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    flagId: components["parameters"]["FlagId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "dismissed" | "actioned";
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Closed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a listing to staff
+         * @description One report per user per listing. Sellers can't report their own listing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        reason: "misleading" | "scam" | "prohibited" | "ip" | "other";
+                        detail: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Reported */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dispute queue, oldest first (support and admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "open" | "resolved";
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of disputes */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminDisputePage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/disputes/{disputeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A dispute with the whole deal room, read-only (support and admin)
+         * @description Every call writes a deal.staff_viewed entry to the audit log, since deal rooms are otherwise private to the parties.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    disputeId: components["parameters"]["DisputeId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The dispute, deal room, notes and each party's verification state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            dispute: components["schemas"]["AdminDisputeDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/disputes/{disputeId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a note to a dispute (support and admin)
+         * @description Internal notes never reach the parties. Notes with visibility "parties" join the deal room timeline as "Sellbility support" and are emailed to both parties.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    disputeId: components["parameters"]["DisputeId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        body: string;
+                        /** @enum {string} */
+                        visibility: "internal" | "parties";
+                    };
+                };
+            };
+            responses: {
+                /** @description Added */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/disputes/{disputeId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a dispute (admin only)
+         * @description resume returns the deal to where it was. cancel ends a deal that was never funded and puts the listing back on the market. refer_to_escrow leaves a funded deal disputed until Escrow.com releases or refunds the money. Disputes never move escrow money.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    disputeId: components["parameters"]["DisputeId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome: "resume" | "cancel" | "refer_to_escrow";
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved; both parties are emailed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reported inquiry messages with surrounding context (support and admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "open" | "closed";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One entry per reported message */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            reports: components["schemas"]["ReportedMessage"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/message-reports/{messageId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide every open report on a message (admin only)
+         * @description remove_message replaces the body with "Removed by Sellbility" for both parties and keeps it for audit. suspend_sender also suspends the sender, who sees the reason. Reporters get an in-app notification when the report was actioned.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    messageId: components["parameters"]["MessageId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        action: "dismiss" | "remove_message" | "suspend_sender";
+                        /** @description Required for suspend_sender */
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Resolved */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/seo/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The SPA shell with a public page's own meta tags (used by the web server)
+         * @description Returns index.html with the page's title, description, canonical link, Open Graph and Twitter tags and JSON-LD filled in, built only from what an anonymous visitor may see, so NDA-hidden sections never appear. Answers 301 to the canonical address for an old /listings/<uuid> URL or a stale slug, and a noindex 404 shell for a removed, draft or unknown page.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The page's path, e.g. /listings/invoicely-a1b2c3d4 */
+                    path: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description HTML */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description Redirect to the canonical address */
+                301: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A noindex shell for a page that doesn't exist */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/og/listings/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A listing's 1200x630 link-preview image
+         * @description {file} is the listing id (or short id) plus .png. Drawn from the masked view and cached on disk.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    file: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description PNG */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every category with its landing-page intro and live listing count */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Categories */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            categories: components["schemas"]["CategoryPage"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/{category}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One category's landing page */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    category: components["schemas"]["Category"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The category */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            category: components["schemas"]["CategoryPage"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/categories/{category}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit a category's landing-page intro (admin only) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    category: components["schemas"]["Category"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        intro: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            category: components["schemas"]["CategoryPage"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/robots.txt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** robots.txt (served at the site root) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Plain text */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sitemap.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sitemap index (served at the site root) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description XML */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/xml": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sitemaps/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One sitemap (listings.xml, categories.xml or static.xml) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description XML */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/xml": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The version in force of every legal document */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One entry per document kind */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            documents: components["schemas"]["LegalSummary"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The version in force of one document, with its earlier versions
+         * @description kind is terms, privacy, fees, acceptable-use or cookies. The fees text is filled in from platform_settings.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: components["parameters"]["LegalKind"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            document: components["schemas"]["LegalDocument"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legal/{kind}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An earlier published version */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: components["parameters"]["LegalKind"];
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            document: components["schemas"]["LegalDocument"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/legal/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Documents the caller must accept before their next market action */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Empty when nothing is pending */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            pending: components["schemas"]["PendingLegal"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/legal/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept published legal documents
+         * @description Records the version, time, IP address and user agent. Accepting twice is harmless.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        documentIds: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/legal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every version of every legal document, drafts first (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All versions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            documents: components["schemas"]["AdminLegalDocument"][];
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Create or replace the draft of a document (admin only)
+         * @description There is one draft per kind. Saving again replaces it.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        kind: components["schemas"]["LegalKind"];
+                        /** @description Markdown */
+                        body: string;
+                        /** Format: date-time */
+                        effectiveAt: string;
+                        requiresReacceptance: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            document: components["schemas"]["AdminLegalDocument"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/legal/{documentId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish a draft permanently (admin only)
+         * @description A published version never changes. A change that requires re-acceptance must take effect at least 14 days out, and every active user is emailed a terms_updated notice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: components["parameters"]["DocumentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The published version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            document: components["schemas"]["AdminLegalDocument"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/legal/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Discard an unpublished draft (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: components["parameters"]["DocumentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Discarded */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add a listing to the caller's watchlist (idempotent)
+         * @description Needs a confirmed email. You can't watch your own listing, or one that isn't public.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Watching */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Remove a listing from the watchlist (idempotent) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Not watching */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's watched listings, newest first, in any status
+         * @description Cards are masked exactly as in search, so an NDA-hidden name stays hidden. Sold and withdrawn listings stay on the list.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Watched listings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            listings: components["schemas"]["ListingSummary"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/saved-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's saved searches */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Saved searches, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            searches: components["schemas"]["SavedSearch"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Save a marketplace search (at most 20 per person)
+         * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, revenueVerified, codeScanPassed) and is validated with the same rules. New listings that match are alerted per alertFrequency.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveSearchRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            search: components["schemas"]["SavedSearch"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/saved-searches/{searchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a saved search */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    searchId: components["parameters"]["SearchId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename a saved search, change its filters or its alert frequency */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    searchId: components["parameters"]["SearchId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name?: string;
+                        query?: components["schemas"]["SavedSearchQuery"];
+                        alertFrequency?: components["schemas"]["AlertFrequency"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            search: components["schemas"]["SavedSearch"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/offers/{offerId}/counter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Counter a pending offer with a different price or terms
+         * @description The seller counters a buyer's offer, and the buyer can counter back. Only the side that did not make the pending proposal can answer it (409 otherwise). The old offer becomes countered and a new pending offer, linked to it, takes its place. The inspection period follows min_inspection_days and Escrow.com's 30-day cap. A thread has at most platform_settings.offer_max_rounds proposals. Not available while an auction is live.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    offerId: components["parameters"]["OfferId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CounterRequest"];
+                };
+            };
+            responses: {
+                /** @description The new pending offer */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            offer: components["schemas"]["OfferRef"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/listing/counter-high-bid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Counter the high bidder of an auction that ended without a sale
+         * @description Starts an offer thread with the top bidder. They can accept, decline or counter back.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CounterRequest"];
+                };
+            };
+            responses: {
+                /** @description The pending offer */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            offer: components["schemas"]["OfferRef"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3923,8 +6391,10 @@ export interface components {
             id: string;
             /** Format: uuid */
             senderId: string;
-            /** @description Markdown */
+            /** @description Markdown. Reads "Removed by Sellbility" once staff removed the message. */
             body: string;
+            /** @description True once staff removed the message */
+            removed: boolean;
             /** Format: date-time */
             createdAt: string;
             likeCount: number;
@@ -3958,6 +6428,8 @@ export interface components {
         };
         Conversation: components["schemas"]["ConversationSummary"] & {
             messages: components["schemas"]["ChatMessage"][];
+            /** @description The buyer, when the caller is the seller. Null for the buyer. Never includes an email. */
+            buyer: components["schemas"]["BuyerSummary"] | null;
         };
         Status: {
             status: string;
@@ -3967,6 +6439,8 @@ export interface components {
                 /** @example UNAUTHORIZED */
                 code: string;
                 message: string;
+                /** @description Set on BUYER_REQUIREMENTS_NOT_MET. Each code is a requirement the buyer has not met. */
+                missing?: ("identity" | "proof_of_funds")[];
             };
         };
         SignupRequest: {
@@ -3974,6 +6448,10 @@ export interface components {
             email: string;
             password: string;
             displayName: string;
+            /** @description The Terms of Service version the person agreed to. Must be the current one */
+            acceptedTermsVersion: number;
+            /** @description The Privacy Policy version the person agreed to. Must be the current one. */
+            acceptedPrivacyVersion: number;
         };
         LoginRequest: {
             /** Format: email */
@@ -3985,6 +6463,8 @@ export interface components {
             id: string;
             /** Format: email */
             email: string;
+            /** @description Whether the email is confirmed. Unverified accounts get `403 EMAIL_NOT_VERIFIED` on market actions. */
+            emailVerified: boolean;
             displayName: string;
             /** @enum {string} */
             platformRole: "user" | "support" | "admin";
@@ -4092,6 +6572,45 @@ export interface components {
             /** Format: date-time */
             updatedAt: string | null;
         };
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The email template key of the event. */
+            kind: string;
+            title: string;
+            body: string;
+            /** @description A path on the site, such as /deals/{id}. */
+            link: string;
+            /** Format: date-time */
+            readAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationPage: {
+            notifications: components["schemas"]["Notification"][];
+            /** @description Empty on the last page. */
+            nextCursor: string;
+        };
+        EmailDelivery: {
+            /** Format: uuid */
+            id: string;
+            templateKey: string;
+            recipient: string;
+            /** @enum {string} */
+            status: "pending" | "sent" | "failed" | "skipped";
+            attempts: number;
+            /** @description The last failure, or why it was skipped. */
+            lastError: string;
+            /** Format: date-time */
+            sendAfter: string;
+            /** Format: date-time */
+            sentAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        EmailDeliveryList: {
+            deliveries: components["schemas"]["EmailDelivery"][];
+        };
         EmailTemplateList: {
             templates: components["schemas"]["EmailTemplate"][];
             emailConfigured: boolean;
@@ -4113,11 +6632,16 @@ export interface components {
         };
         /** @enum {string} */
         BackgroundCheckStatus: "none" | "pending" | "clear" | "consider" | "suspended" | "expired" | "canceled";
+        VerifyEmailRequest: {
+            token: string;
+        };
         ProfileUpdate: {
             firstName: string;
             lastName: string;
             /** Format: email */
             email: string;
+            /** @description Required when email changes. */
+            currentPassword?: string;
             about: string;
             expertise: string[];
         };
@@ -4148,6 +6672,176 @@ export interface components {
             identityVerified: boolean;
             /** Format: date-time */
             memberSince: string;
+            /** @description The person's buyer profile, or null when they have not saved one. */
+            buyer: components["schemas"]["PublicBuyer"] | null;
+        };
+        /**
+         * @description Empty when the person has not chosen a type.
+         * @enum {string}
+         */
+        BuyerType: "" | "individual" | "company" | "fund" | "search_fund";
+        /**
+         * @description Empty when no verified tier is current. Sellers see the tier, never an amount.
+         * @enum {string}
+         */
+        ProofTier: "" | "under_50k" | "50k_250k" | "250k_1m" | "1m_plus";
+        /** @enum {string} */
+        ProofStatus: "none" | "pending" | "verified" | "rejected" | "expired";
+        BuyerProfile: {
+            /** @description False until the buyer saves a profile */
+            saved: boolean;
+            buyerType: components["schemas"]["BuyerType"];
+            companyName: string;
+            about: string;
+            /** Format: int64 */
+            budgetMinCents: number | null;
+            /** Format: int64 */
+            budgetMaxCents: number | null;
+            /** @enum {string} */
+            currency: "USD";
+            categories: components["schemas"]["Category"][];
+            businessModels: components["schemas"]["BillingModel"][];
+            /** Format: int64 */
+            minMrrCents: number | null;
+            /** Format: int64 */
+            maxMrrCents: number | null;
+            /** @description Self-reported acquisitions */
+            acquisitionsCount: number | null;
+            linkedinUrl: string;
+            websiteUrl: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description Owner only */
+            completeness: number;
+            /** @description Offers this buyer has proposed. Used for the first-offer nudge. */
+            offerCount: number;
+            proof: components["schemas"]["ProofState"];
+        };
+        BuyerProfileResponse: {
+            profile: components["schemas"]["BuyerProfile"];
+        };
+        BuyerProfileUpdate: {
+            /** @enum {string} */
+            buyerType: "individual" | "company" | "fund" | "search_fund";
+            companyName: string;
+            about: string;
+            /** Format: int64 */
+            budgetMinCents?: number | null;
+            /** Format: int64 */
+            budgetMaxCents?: number | null;
+            /** @enum {string} */
+            currency: "USD";
+            categories: components["schemas"]["Category"][];
+            businessModels: components["schemas"]["BillingModel"][];
+            /** Format: int64 */
+            minMrrCents?: number | null;
+            /** Format: int64 */
+            maxMrrCents?: number | null;
+            acquisitionsCount?: number | null;
+            /** @description Empty */
+            linkedinUrl: string;
+            /** @description Empty */
+            websiteUrl: string;
+        };
+        PublicBuyer: {
+            buyerType: components["schemas"]["BuyerType"];
+            companyName: string;
+            about: string;
+            /** Format: int64 */
+            budgetMinCents: number | null;
+            /** Format: int64 */
+            budgetMaxCents: number | null;
+            currency: string;
+            categories: components["schemas"]["Category"][];
+            businessModels: components["schemas"]["BillingModel"][];
+            /** Format: int64 */
+            minMrrCents: number | null;
+            /** Format: int64 */
+            maxMrrCents: number | null;
+            acquisitionsCount: number | null;
+            linkedinUrl: string;
+            websiteUrl: string;
+            proofOfFunds: boolean;
+            proofTier: components["schemas"]["ProofTier"];
+        };
+        ProofState: {
+            status: components["schemas"]["ProofStatus"];
+            /** @description The current verified tier */
+            tier: components["schemas"]["ProofTier"];
+            rejectionReason: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** @description A statement is waiting for review */
+            pending: boolean;
+        };
+        /** @description What a seller sees about a buyer. Never includes an email. */
+        BuyerSummary: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            avatarUrl: string;
+            buyerType: components["schemas"]["BuyerType"];
+            /** Format: int64 */
+            budgetMinCents: number | null;
+            /** Format: int64 */
+            budgetMaxCents: number | null;
+            currency: string;
+            identityVerified: boolean;
+            backgroundClear: boolean;
+            proofOfFunds: boolean;
+            proofTier: components["schemas"]["ProofTier"];
+            /** Format: date-time */
+            memberSince: string;
+            /** @description Completed deals on Sellbility where this person was the buyer */
+            acquisitions: number;
+            /** @description Share of conversations they replied to */
+            responseRateBps: number | null;
+        };
+        ListingBuyerRequirements: {
+            requireIdentity: boolean;
+            requireProofOfFunds: boolean;
+            /** @description Lowest tier that covers the asking price */
+            proofTier: components["schemas"]["ProofTier"];
+        };
+        AdminProof: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            method: "document" | "plaid";
+            /** @enum {string} */
+            status: "pending" | "verified" | "rejected" | "expired";
+            tier: components["schemas"]["ProofTier"];
+            rejectionReason: string;
+            filename: string;
+            hasDocument: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            reviewedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+        };
+        AdminProofList: {
+            proofs: components["schemas"]["AdminProof"][];
+        };
+        AdminProofResponse: {
+            proof: components["schemas"]["AdminProof"];
+        };
+        ProofReview: {
+            /** @enum {string} */
+            decision: "verified" | "rejected";
+            /**
+             * @description Required when decision is verified
+             * @enum {string}
+             */
+            tier?: "under_50k" | "50k_250k" | "250k_1m" | "1m_plus";
+            /** @description Required when decision is rejected */
+            reason?: string;
         };
         UserResponse: {
             user: components["schemas"]["User"];
@@ -4157,8 +6851,26 @@ export interface components {
             notifyOffers: boolean;
             /** @description Email when someone bids on one of your auctions. */
             notifyBids: boolean;
-            /** @description Email about deal-room messages, signatures, and handover. */
+            /**
+             * @description Email about deal progress (agreements, funding, handover, inspection, completion).
+             *     Cancellations, refunds and disputes, and offer or auction results that start a deal, are always sent.
+             */
             notifyDeals: boolean;
+            /** @description Email when you have unread messages in a conversation (one email per unread run, after 10 minutes). */
+            notifyMessages: boolean;
+            /** @description Product updates. Off by default. */
+            notifyMarketing: boolean;
+            /** @description Email about watched listings and saved-search alerts. On by default. In-app notifications always arrive. */
+            notifyWatchlist: boolean;
+            /** @description IANA time zone name. Saved-search digests go out at 09:00 here. An empty value on update leaves it unchanged. */
+            timezone: string;
+        };
+        PasswordResetRequest: {
+            email: string;
+        };
+        PasswordResetConfirm: {
+            token: string;
+            password: string;
         };
         PasswordChange: {
             currentPassword: string;
@@ -4223,6 +6935,8 @@ export interface components {
         ListingSummary: {
             /** Format: uuid */
             id: string;
+            /** @description Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name. */
+            path: string;
             name: string;
             /** @description Path to the product's logo; empty when it has none */
             logoUrl: string;
@@ -4253,6 +6967,8 @@ export interface components {
             traction: components["schemas"]["TractionSignal"][];
             revenueVerified: boolean;
             codeScanPassed: boolean;
+            /** @description published for marketplace results; a watchlist also holds under_offer, ended, sold and withdrawn */
+            status: string;
             /** @description Some details show only after a signed NDA. Cards always hide them: name, logo, revenue, traction and tech stack as the seller chose. */
             ndaRequired: boolean;
         };
@@ -4272,7 +6988,7 @@ export interface components {
         /** @enum {string} */
         ProductStage: "building" | "pre_revenue" | "post_revenue";
         /** @enum {string} */
-        ListingStatus: "draft" | "published" | "under_offer" | "ended" | "sold" | "withdrawn";
+        ListingStatus: "draft" | "pending_review" | "published" | "under_offer" | "ended" | "sold" | "withdrawn" | "removed";
         /** Format: date-time */
         NullableTime: string | null;
         MRRPoint: {
@@ -4344,9 +7060,20 @@ export interface components {
             amountCents: number;
             /** Format: date-time */
             createdAt: string;
+            proposedBy: components["schemas"]["OfferSide"];
+            awaiting: components["schemas"]["OfferSide"];
+            message: string;
+            expiresAt: components["schemas"]["NullableTime"];
+            inspectionDays: number | null;
+            supportDays: number | null;
+            termsNote: string;
+            /** @description Proposals in the thread so far */
+            round: number;
         };
         ListingViewer: {
             isSeller: boolean;
+            /** @description Whether the listing is on the caller's watchlist */
+            watching: boolean;
             /**
              * Format: uuid
              * @description Studio product id; only set for the seller
@@ -4387,6 +7114,8 @@ export interface components {
         ListingDetail: {
             /** Format: uuid */
             id: string;
+            /** @description Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name. */
+            path: string;
             /** @enum {string} */
             status: "published" | "under_offer" | "ended";
             name: string;
@@ -4434,6 +7163,7 @@ export interface components {
             viewer: components["schemas"]["ListingViewer"] | null;
             /** @description Null when the listing needs no NDA. Until the visitor is unlocked, the hidden sections are removed from this response: the name reads "Confidential listing" and the other fields are empty or null. */
             nda: components["schemas"]["ListingNDA"] | null;
+            buyerRequirements: components["schemas"]["ListingBuyerRequirements"];
         };
         /** @enum {string} */
         NDAMode: "none" | "builtin" | "custom";
@@ -4506,6 +7236,7 @@ export interface components {
             signedAt: string;
             decidedAt: components["schemas"]["NullableTime"];
             signer: components["schemas"]["NDASigner"];
+            buyer: components["schemas"]["BuyerSummary"];
         };
         MakeOfferRequest: {
             /** Format: int64 */
@@ -4513,9 +7244,29 @@ export interface components {
             message?: string;
         };
         /** @enum {string} */
-        OfferStatus: "pending" | "accepted" | "declined" | "withdrawn";
+        OfferStatus: "pending" | "accepted" | "declined" | "withdrawn" | "countered" | "expired";
+        /** @description One negotiation. The fields are those of its latest proposal; history lists every proposal, oldest first. */
         Offer: {
             /** Format: uuid */
+            threadId: string;
+            proposedBy: components["schemas"]["OfferSide"];
+            /**
+             * @description Who must answer while the offer is pending; empty once it is decided
+             * @enum {string}
+             */
+            awaiting: "buyer" | "seller" | "";
+            expiresAt: components["schemas"]["NullableTime"];
+            /** @description The inspection period this proposal asks for; null keeps the platform's */
+            proposedInspectionDays: number | null;
+            /** @description The post-sale support this proposal asks for; null keeps the listing's */
+            proposedSupportDays: number | null;
+            termsNote: string;
+            round: number;
+            history: components["schemas"]["OfferStep"][];
+            /**
+             * Format: uuid
+             * @description The latest proposal's id: act on this one
+             */
             id: string;
             /** Format: uuid */
             listingId: string;
@@ -4576,6 +7327,7 @@ export interface components {
             supportDays: number;
             /** @description Listing handover terms, 0 when unset */
             nonCompeteMonths: number;
+            buyer: components["schemas"]["BuyerSummary"];
         };
         /** @enum {string} */
         StudioColumn: "building" | "pre_revenue" | "post_revenue" | "listed";
@@ -4664,6 +7416,16 @@ export interface components {
             handoverSignedAt: components["schemas"]["NullableTime"];
             /** @description Name the seller typed to sign the handover contract. Empty until they sign. */
             handoverSignedName: string;
+            removedAt: components["schemas"]["NullableTime"];
+            /** @description Why staff removed the listing. Empty otherwise. */
+            removalReason: string;
+            /** @description What a reviewer asked the seller to change. Empty otherwise. */
+            reviewNote: string;
+            submittedAt: components["schemas"]["NullableTime"];
+            /** @description Buyers must have a verified identity before they can sign the NDA */
+            requireVerifiedIdentity: boolean;
+            /** @description Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. */
+            requireProofOfFunds: boolean;
         };
         StudioProduct: {
             /** Format: uuid */
@@ -4812,6 +7574,10 @@ export interface components {
             nonCompeteMonths?: number;
             /** @description Required when supportDays or nonCompeteMonths is sent. The seller's signature on the handover contract. */
             signedName?: string;
+            /** @description Editable only while the listing is not live. */
+            requireVerifiedIdentity?: boolean;
+            /** @description Editable only while the listing is not live. The required tier follows the asking price. */
+            requireProofOfFunds?: boolean;
         };
         SignRequest: {
             /** @description Full name typed as the signature */
@@ -4819,8 +7585,11 @@ export interface components {
         };
         /** @enum {string} */
         DealStatus: "awaiting_signatures" | "awaiting_funding" | "handover_in_progress" | "inspection" | "completed" | "disputed" | "cancelled" | "refunded";
-        /** @enum {string} */
-        DealRole: "buyer" | "seller";
+        /**
+         * @description The viewer's side. staff appears only in the read-only room support staff open from a dispute.
+         * @enum {string}
+         */
+        DealRole: "buyer" | "seller" | "staff";
         Party: {
             /** Format: uuid */
             id: string;
@@ -4867,7 +7636,7 @@ export interface components {
             sellerSignedName: string;
         };
         /** @enum {string} */
-        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded";
+        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved";
         Activity: {
             id: string;
             /** @enum {string} */
@@ -4968,6 +7737,324 @@ export interface components {
             /** Format: date-time */
             accessTokenExpiresAt: string;
         };
+        StaffQueues: {
+            pendingReview: number;
+            openFlags: number;
+            openDisputes: number;
+            openReports: number;
+        };
+        AdminListingRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            /** @description The real name */
+            name: string;
+            /** Format: uuid */
+            sellerId: string;
+            sellerName: string;
+            status: components["schemas"]["ListingStatus"];
+            listingType: components["schemas"]["ListingType"];
+            /** Format: int64 */
+            askingPriceCents: number;
+            currency: string;
+            publishedAt: components["schemas"]["NullableTime"];
+            submittedAt: components["schemas"]["NullableTime"];
+            /** Format: date-time */
+            createdAt: string;
+            offerCount: number;
+            openFlags: number;
+            /** @description Passed verification kinds */
+            verifications: string[];
+        };
+        AdminListingPage: {
+            listings: components["schemas"]["AdminListingRow"][];
+            /** @description Empty on the last page */
+            nextCursor: string;
+        };
+        ListingFlag: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listingId: string;
+            /** @enum {string} */
+            source: "user" | "system";
+            /** @enum {string} */
+            reason: "misleading" | "scam" | "prohibited" | "ip" | "other" | "price_high" | "mrr_mismatch" | "domain_unverified" | "new_seller";
+            detail: string;
+            /** @enum {string} */
+            status: "open" | "dismissed" | "actioned";
+            reporterName: string;
+            /** Format: date-time */
+            createdAt: string;
+            resolvedAt: components["schemas"]["NullableTime"];
+            resolutionNote: string;
+        };
+        AdminListingDetail: components["schemas"]["AdminListingRow"] & {
+            tagline: string;
+            description: string;
+            category: string;
+            websiteUrl: string;
+            saleReason: string;
+            /** Format: int64 */
+            mrrCents: number | null;
+            removedAt: components["schemas"]["NullableTime"];
+            removalReason: string;
+            reviewNote: string;
+            /** Format: date-time */
+            sellerCreatedAt: string;
+            /** @description False for support */
+            canAct: boolean;
+            flags: components["schemas"]["ListingFlag"][];
+            offers: {
+                /** Format: uuid */
+                id: string;
+                buyerName: string;
+                /** Format: int64 */
+                amountCents: number;
+                status: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+            deals: {
+                /** Format: uuid */
+                id: string;
+                reference: string;
+                status: string;
+                /** Format: int64 */
+                amountCents: number;
+                buyerName: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+            signatures: {
+                /** Format: uuid */
+                id: string;
+                signerName: string;
+                status: string;
+                /** Format: date-time */
+                signedAt: string;
+            }[];
+            history: components["schemas"]["AuditEntry"][];
+        };
+        AuditEntry: {
+            action: string;
+            actorName: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AdminDisputeRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            dealId: string;
+            dealReference: string;
+            /** Format: uuid */
+            listingId: string;
+            /** @description The real name */
+            listingName: string;
+            buyer: components["schemas"]["Party"];
+            seller: components["schemas"]["Party"];
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
+            dealStatus: string;
+            statusBeforeDispute: string | null;
+            reason: string;
+            openedByName: string;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            /** @enum {string|null} */
+            outcome: "resume" | "cancel" | "refer_to_escrow" | null;
+            resolutionNote: string;
+            /** Format: date-time */
+            createdAt: string;
+            resolvedAt: components["schemas"]["NullableTime"];
+            /** @description Status of the latest Escrow.com transaction */
+            escrowStatus: string | null;
+        };
+        AdminDisputePage: {
+            disputes: components["schemas"]["AdminDisputeRow"][];
+            nextCursor: string;
+        };
+        DisputeNote: {
+            id: number;
+            authorName: string;
+            body: string;
+            /** @enum {string} */
+            visibility: "internal" | "parties";
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PartyCheck: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            kycStatus: string;
+            backgroundCheckStatus: string;
+        };
+        AdminDisputeDetail: components["schemas"]["AdminDisputeRow"] & {
+            deal: components["schemas"]["Deal"];
+            notes: components["schemas"]["DisputeNote"][];
+            buyerCheck: components["schemas"]["PartyCheck"];
+            sellerCheck: components["schemas"]["PartyCheck"];
+            /** @description True for an admin on an open dispute */
+            canResolve: boolean;
+            /** @description Money is */
+            funded: boolean;
+        };
+        ReportedMessage: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            listingName: string;
+            /** @description The original text */
+            body: string;
+            removed: boolean;
+            /** Format: date-time */
+            sentAt: string;
+            sender: components["schemas"]["Party"];
+            senderSuspended: boolean;
+            /** @enum {string} */
+            status: "open" | "closed";
+            reports: {
+                reporterName: string;
+                reason: string;
+                details: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+            /** @description Up to five messages either side of the reported one, in order */
+            context: {
+                /** Format: uuid */
+                id: string;
+                senderName: string;
+                body: string;
+                /** Format: date-time */
+                sentAt: string;
+                reported: boolean;
+            }[];
+        };
+        CategoryPage: {
+            category: components["schemas"]["Category"];
+            label: string;
+            /** @description The paragraph at the top of /c/<category> */
+            intro: string;
+            /** @description Published listings in the category */
+            listings: number;
+        };
+        /** @enum {string} */
+        LegalKind: "terms" | "privacy" | "fees" | "acceptable_use" | "cookies";
+        LegalSummary: {
+            kind: components["schemas"]["LegalKind"];
+            title: string;
+            version: number;
+            /** Format: date-time */
+            effectiveAt: string;
+        };
+        LegalVersionRef: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** Format: date-time */
+            effectiveAt: string;
+            publishedAt: components["schemas"]["NullableTime"];
+            requiresReacceptance: boolean;
+        };
+        LegalDocument: components["schemas"]["LegalVersionRef"] & {
+            kind: components["schemas"]["LegalKind"];
+            title: string;
+            /** @description Markdown, with the fee placeholders filled in */
+            body: string;
+            /** @description Published versions */
+            versions: components["schemas"]["LegalVersionRef"][];
+            /** @description True when this is the version in force now */
+            current: boolean;
+            /** @description A published version that takes effect later */
+            upcoming: components["schemas"]["LegalVersionRef"] | null;
+        };
+        AdminLegalDocument: components["schemas"]["LegalVersionRef"] & {
+            kind: components["schemas"]["LegalKind"];
+            title: string;
+            /** @description As written, with the {{placeholders}} */
+            body: string;
+            /** @description As readers will see it */
+            renderedBody: string;
+            draft: boolean;
+        };
+        PendingLegal: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LegalKind"];
+            title: string;
+            version: number;
+            /** Format: date-time */
+            effectiveAt: string;
+        };
+        /** @enum {string} */
+        AlertFrequency: "instant" | "daily" | "weekly" | "off";
+        SavedSearchQuery: {
+            q?: string;
+            category?: components["schemas"]["Category"][];
+            billingModel?: string[];
+            stage?: string;
+            listingType?: string;
+            techStack?: string[];
+            /** Format: int64 */
+            minPriceCents?: number;
+            /** Format: int64 */
+            maxPriceCents?: number;
+            revenueVerified?: boolean;
+            codeScanPassed?: boolean;
+        };
+        SavedSearch: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            query: components["schemas"]["SavedSearchQuery"];
+            alertFrequency: components["schemas"]["AlertFrequency"];
+            lastAlertedAt: components["schemas"]["NullableTime"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SaveSearchRequest: {
+            name: string;
+            query: components["schemas"]["SavedSearchQuery"];
+            alertFrequency: components["schemas"]["AlertFrequency"];
+        };
+        CounterRequest: {
+            /** Format: int64 */
+            amountCents: number;
+            /** @description Omit to keep the platform's inspection period */
+            inspectionDays?: number | null;
+            /** @description Omit to keep the listing's support window */
+            supportDays?: number | null;
+            message: string;
+            /** @description Free-text terms; structured terms come later */
+            termsNote?: string;
+            /** @description Defaults to platform_settings.offer_default_expiry_days */
+            expiresInDays?: number | null;
+        };
+        OfferStep: {
+            /** Format: uuid */
+            id: string;
+            proposedBy: components["schemas"]["OfferSide"];
+            /** Format: int64 */
+            amountCents: number;
+            message: string;
+            inspectionDays: number | null;
+            supportDays: number | null;
+            termsNote: string;
+            status: components["schemas"]["OfferStatus"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @enum {string} */
+        OfferSide: "buyer" | "seller";
     };
     responses: {
         /** @description The product's Studio detail */
@@ -5012,8 +8099,24 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description Too many requests (code RATE_LIMITED). Retry-After says how many seconds to wait. */
+        RateLimited: {
+            headers: {
+                /** @description Seconds until the limit resets */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
     };
     parameters: {
+        SearchId: string;
+        LegalKind: "terms" | "privacy" | "fees" | "acceptable-use" | "cookies";
+        DocumentId: string;
+        DisputeId: string;
+        FlagId: string;
         TemplateKey: string;
         ListingId: string;
         OfferId: string;
@@ -5021,6 +8124,7 @@ export interface components {
         DealId: string;
         ItemId: string;
         UserId: string;
+        ProofId: string;
         ConversationId: string;
         MessageId: string;
         ImageId: string;

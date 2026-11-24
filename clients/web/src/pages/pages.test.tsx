@@ -28,7 +28,8 @@ describe('listing page', () => {
     expect(screen.getByText('3.1%')).toBeInTheDocument() // churn
     expect(screen.getByText('104%')).toBeInTheDocument() // NRR
     expect(screen.getByText('$59')).toBeInTheDocument() // monthly costs
-    expect(screen.getByText(/Verified via Stripe/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Verified by Stripe/).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'Metrics' })).toBeInTheDocument() // derived SaaS metrics
     // The chart has an accessible table.
     const table = screen.getByRole('table', { name: 'Monthly recurring revenue by month' })
     expect(within(table).getAllByRole('row')).toHaveLength(13)
@@ -149,9 +150,9 @@ describe('studio', () => {
     })
     const challenge = {
       domain: 'snapcron.dev',
-      recordHost: '_sellbility.snapcron.dev',
+      recordHost: '_productexit.snapcron.dev',
       recordType: 'TXT' as const,
-      recordValue: 'sellbility-verify=abc123',
+      recordValue: 'productexit-verify=abc123',
       expiresAt: '2026-11-30T15:00:00Z',
     }
     const started = captureBody('post', '*/api/v1/studio/products/:id/domain', () =>
@@ -174,15 +175,15 @@ describe('studio', () => {
     expect(screen.getByLabelText('Domain')).toHaveValue('snapcron.dev')
     await user.click(screen.getByRole('button', { name: 'Get TXT record' }))
     await waitFor(() => expect(started).toEqual([{ domain: 'snapcron.dev' }]))
-    expect(screen.getByLabelText('Host')).toHaveValue('_sellbility.snapcron.dev')
-    expect(screen.getByLabelText('Value')).toHaveValue('sellbility-verify=abc123')
+    expect(screen.getByLabelText('Host')).toHaveValue('_productexit.snapcron.dev')
+    expect(screen.getByLabelText('Value')).toHaveValue('productexit-verify=abc123')
     expect(screen.getByText('Pending')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check DNS' }))
     await waitFor(() => expect(checked).toEqual([null]))
     const result = screen.getByRole('status')
     expect(result).toHaveTextContent('DNS lookup finished')
-    expect(result).toHaveTextContent('_sellbility.snapcron.dev')
+    expect(result).toHaveTextContent('_productexit.snapcron.dev')
     expect(result).toHaveTextContent('snapcron.dev is verified')
     expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', 'https://snapcron.dev')
     expect(screen.queryByRole('button', { name: 'Check DNS' })).not.toBeInTheDocument()
@@ -286,8 +287,7 @@ describe('studio', () => {
     renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Accept' }))
-    await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
-    await user.click(screen.getByRole('button', { name: 'Accept and open deal' }))
+    await user.click(await screen.findByRole('button', { name: 'Open letter of intent' }))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()
   })
 })
@@ -467,11 +467,10 @@ describe('studio offers', () => {
     const row = (await screen.findByText('Marcus R.')).closest('li')
     if (!row) throw new Error('offer row not found')
     await user.click(within(row).getByRole('button', { name: 'Accept' }))
-    expect(within(row).getByText(/For 12 months after the sale is completed/)).toBeInTheDocument()
-    expect(within(row).getByText(/competes with Formwell/)).toBeInTheDocument()
-    await user.type(within(row).getByLabelText('Type your full name to sign'), 'Priya N.')
-    await user.click(within(row).getByRole('button', { name: 'Accept and open deal' }))
-    await waitFor(() => expect(accepted[0]).toEqual({ signedName: 'Priya N.' }))
+    expect(await within(row).findByText(/non-binding except for exclusivity and confidentiality/)).toBeInTheDocument()
+    expect(within(row).queryByLabelText('Type your full name to sign')).not.toBeInTheDocument()
+    await user.click(within(row).getByRole('button', { name: 'Open letter of intent' }))
+    await waitFor(() => expect(accepted[0]).toEqual({ signedName: '' }))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()
   })
 
@@ -528,11 +527,11 @@ describe('studio offers', () => {
           productId: '10000000-0000-4000-8000-000000000002',
           productName: 'Formwell', buyerName: 'Marcus R.', amountCents: 14_500_000, currency: 'USD',
           message: 'Meet me here', status: 'pending', createdAt: '2026-11-22T00:00:00Z', decidedAt: null, dealId: null,
-          askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12,
+          askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12, useLoi: false,
           buyer: {
             id: '00000000-0000-4000-8000-0000000000b1', displayName: 'Marcus R.', avatarUrl: '', buyerType: 'individual',
             budgetMinCents: null, budgetMaxCents: null, currency: 'USD', identityVerified: false, backgroundClear: false,
-            proofOfFunds: false, proofTier: '', memberSince: '2025-01-01T00:00:00Z', acquisitions: 0, responseRateBps: null,
+            proofOfFunds: false, proofTier: '', memberSince: '2025-01-01T00:00:00Z', proBuyer: false, acquisitions: 0, responseRateBps: null, ratingAverage: null, ratingCount: 0,
           },
           ...thread('40000000-0000-4000-8000-000000000010', 14_000_000, {
             proposedBy: 'seller', awaiting: 'buyer', round: 2, termsNote: 'Domain included.',
@@ -564,6 +563,7 @@ describe('studio settings', () => {
         notifyMessages: true,
         notifyMarketing: false,
         notifyWatchlist: true,
+        notifyReports: true,
         timezone: 'UTC',
       }),
     )
@@ -592,6 +592,7 @@ describe('studio settings', () => {
         notifyMessages: true,
         notifyMarketing: false,
         notifyWatchlist: true,
+        notifyReports: true,
         timezone: 'UTC',
       }),
     )
@@ -749,6 +750,45 @@ describe('deal room', () => {
     await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera' }))
   })
 
+  it('shows a non-binding letter of intent and posts a signature', async () => {
+    const text = 'LETTER OF INTENT (version 1)\n\nTHIS LOI IS NON-BINDING, EXCEPT FOR THE EXCLUSIVITY AND CONFIDENTIALITY CLAUSES BELOW, WHICH ARE BINDING.'
+    const loiDeal = deal({
+      status: 'loi',
+      usesLoi: true,
+      viewerRole: 'buyer',
+      agreementsSignedAt: null,
+      fundedAt: null,
+      escrowHeldCents: 0,
+      loi: {
+        amountCents: 6_000_000,
+        paymentStructure: 'cash_at_close',
+        assets: 'The codebase',
+        ddDays: 21,
+        exclusivityDays: 21,
+        targetClose: '2027-01-15',
+        supportDays: 30,
+        conditions: '',
+        governingLaw: 'Delaware',
+        buyerSignedAt: null,
+        sellerSignedAt: null,
+        buyerSignedName: '',
+        sellerSignedName: '',
+        text,
+        textVersion: 1,
+      },
+    })
+    const signs = captureBody('post', '*/api/v1/deals/:id/loi/sign', () => HttpResponse.json({ deal: loiDeal }))
+    server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: loiDeal })))
+    renderApp(`/deals/${dealId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByText(/NON-BINDING, EXCEPT FOR THE EXCLUSIVITY AND CONFIDENTIALITY/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign contract' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Handover checklist' })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
+    await user.click(screen.getByRole('button', { name: 'Sign letter of intent' }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera' }))
+  })
+
   it('hides deals from non-parties', async () => {
     server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Deal not found.' } }, { status: 404 })))
     renderApp(`/deals/${dealId}`)
@@ -826,7 +866,7 @@ describe('auctions', () => {
             priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
             handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
             reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-            requireVerifiedIdentity: false, requireProofOfFunds: false,
+            requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
           },
         }),
       })),

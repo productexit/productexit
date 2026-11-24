@@ -117,7 +117,7 @@ export async function loadImage(blob: Blob): Promise<ImageBitmap> {
 
 export type StoredPhoto = { original: Blob; settings: PhotoSettings }
 
-const dbName = 'sellbility-photos'
+const dbName = 'productexit-photos'
 const storeName = 'originals'
 
 function openDb(): Promise<IDBDatabase> {

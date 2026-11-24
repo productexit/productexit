@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // moderationRules are platform_settings.moderation_rules: the thresholds for

@@ -37,7 +37,7 @@ function LeavingDialog({ url, onClose }: { url: string; onClose: () => void }) {
   }, [seconds, blocked, url, onClose])
 
   return (
-    <Dialog title="You’re leaving Sellbility" onClose={onClose}>
+    <Dialog title="You’re leaving Product Exit" onClose={onClose}>
       <p className="text-[15px] leading-relaxed text-slate-700">
         This link is added by the seller and goes to a site we don’t control. Only continue if you trust it.
       </p>

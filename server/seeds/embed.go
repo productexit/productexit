@@ -20,17 +20,17 @@ type DemoUser struct {
 
 // DemoUsers are referenced by fixed ID from DevSQL.
 var DemoUsers = []DemoUser{
-	{ID: "00000000-0000-4000-8000-00000000d3e0", Email: "priya@sellbility.invalid", Name: "Priya N.",
+	{ID: "00000000-0000-4000-8000-00000000d3e0", Email: "priya@productexit.invalid", Name: "Priya N.",
 		Headline: "Full-stack engineer", KYC: "verified", Role: "seller: Studio, offers, ShipLog deal",
 		PlatformRole: "admin", Login: true},
-	{ID: "00000000-0000-4000-8000-00000000d3e1", Email: "marcus@sellbility.invalid", Name: "Marcus R.",
+	{ID: "00000000-0000-4000-8000-00000000d3e1", Email: "marcus@productexit.invalid", Name: "Marcus R.",
 		Headline: "Indie acquirer", KYC: "verified", Role: "buyer: ShipLog deal room", Login: true},
-	{ID: "00000000-0000-4000-8000-00000000d3e2", Email: "sam@sellbility.invalid", Name: "Sam K.",
+	{ID: "00000000-0000-4000-8000-00000000d3e2", Email: "sam@productexit.invalid", Name: "Sam K.",
 		Headline: "Serial builder", KYC: "unverified"},
-	{ID: "00000000-0000-4000-8000-00000000d3e3", Email: "jordan@sellbility.invalid", Name: "Jordan T.",
+	{ID: "00000000-0000-4000-8000-00000000d3e3", Email: "jordan@productexit.invalid", Name: "Jordan T.",
 		KYC: "unverified"},
-	{ID: "00000000-0000-4000-8000-00000000d3e4", Email: "lena@sellbility.invalid", Name: "Lena W.",
+	{ID: "00000000-0000-4000-8000-00000000d3e4", Email: "lena@productexit.invalid", Name: "Lena W.",
 		Headline: "Bootstrapped founder", KYC: "verified"},
-	{ID: "00000000-0000-4000-8000-00000000d3e5", Email: "diego@sellbility.invalid", Name: "Diego M.",
+	{ID: "00000000-0000-4000-8000-00000000d3e5", Email: "diego@productexit.invalid", Name: "Diego M.",
 		Headline: "Backend engineer", KYC: "verified"},
 }

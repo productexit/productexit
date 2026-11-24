@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 func (h *handlers) health(w http.ResponseWriter, _ *http.Request) {

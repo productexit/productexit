@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // CategoryPage is a category landing page.
@@ -36,7 +36,7 @@ func (s *CategoryService) page(ctx context.Context, slug string) (CategoryPage, 
 	err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE((SELECT intro FROM category_pages WHERE category = $1), ''),
 		       (SELECT count(*)::int FROM listings l JOIN products p ON p.id = l.product_id
-		         WHERE p.category = $1 AND l.status = 'published')`, slug).Scan(&p.Intro, &p.Listings)
+		         WHERE p.category = $1 AND l.status = 'published' AND COALESCE(l.public_at, l.published_at) <= now())`, slug).Scan(&p.Intro, &p.Listings)
 	return p, err
 }
 

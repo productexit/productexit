@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // GetBuyerProfile loads the owner's buyer profile. ErrNotFound when they have none.
@@ -218,10 +218,13 @@ func BuyerSummaries(ctx context.Context, db DBTX, ids []uuid.UUID) (map[uuid.UUI
 		          ) threads),
 		       (SELECT pf.tier FROM proof_of_funds pf
 		         WHERE pf.user_id = u.id AND pf.status = 'verified' AND pf.expires_at > now()
-		         ORDER BY pf.expires_at DESC LIMIT 1)
+		         ORDER BY pf.expires_at DESC LIMIT 1),
+		       `+ratingAvgSQL("u.id")+`, `+ratingCountSQL("u.id")+`,
+		       EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = u.id AND e.subject_type = 'user'
+		         AND e.subject_id = u.id AND `+grantsSQL("$2")+` AND `+activeEntitlementSQL+`)
 		FROM users u
 		LEFT JOIN buyer_profiles bp ON bp.user_id = u.id
-		WHERE u.id = ANY($1)`, ids)
+		WHERE u.id = ANY($1)`, ids, models.BuyerPro)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +237,7 @@ func BuyerSummaries(ctx context.Context, db DBTX, ids []uuid.UUID) (map[uuid.UUI
 		if err := rows.Scan(&s.ID, &s.DisplayName, &avatar, &updated, &s.MemberSince,
 			&s.IdentityVerified, &s.BackgroundClear,
 			&s.BuyerType, &s.BudgetMinCents, &s.BudgetMaxCents, &s.Currency,
-			&s.Acquisitions, &s.ResponseRateBps, &tier); err != nil {
+			&s.Acquisitions, &s.ResponseRateBps, &tier, &s.RatingAverage, &s.RatingCount, &s.ProBuyer); err != nil {
 			return nil, err
 		}
 		s.AvatarURL = models.AvatarURL(s.ID, avatar, updated)

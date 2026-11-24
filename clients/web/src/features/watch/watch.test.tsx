@@ -14,7 +14,7 @@ beforeEach(() => sessionStorage.clear())
 
 const search = (n: number, extra: Record<string, unknown> = {}) => ({
   id: `c0000000-0000-4000-8000-00000000000${n}`, name: `Search ${n}`, query: { category: ['finance'], maxPriceCents: 5_000_000 },
-  alertFrequency: 'daily', lastAlertedAt: null, createdAt: '2026-11-20T00:00:00Z', ...extra,
+  alertFrequency: 'daily', lastAlertedAt: null, createdAt: '2026-11-20T00:00:00Z', paused: false, ...extra,
 })
 
 describe('search queries', () => {
@@ -62,7 +62,7 @@ describe('watchlist', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Watch ShipLog' }))
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('sellbility.pendingWatch')).toBe(firstListingId)
+    expect(sessionStorage.getItem('productexit.pendingWatch')).toBe(firstListingId)
     // Signed in again: the pending heart is applied once.
     server.use(
       signedIn,
@@ -73,7 +73,7 @@ describe('watchlist', () => {
     )
     renderApp('/')
     await waitFor(() => expect(calls).toEqual([firstListingId]))
-    expect(sessionStorage.getItem('sellbility.pendingWatch')).toBeNull()
+    expect(sessionStorage.getItem('productexit.pendingWatch')).toBeNull()
   })
 
   it('lists watched listings and greys out ones that are gone', async () => {

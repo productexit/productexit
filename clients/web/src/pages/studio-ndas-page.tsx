@@ -88,7 +88,7 @@ function NdaRow({ nda }: { nda: NDASignature }) {
             </ul>
           )}
           <p className="mt-3 text-sm text-slate-500">
-            Signed {nda.kind === 'custom' ? 'your NDA' : 'Sellbility’s NDA'} as “{nda.signedName}” on{' '}
+            Signed {nda.kind === 'custom' ? 'your NDA' : 'Product Exit’s NDA'} as “{nda.signedName}” on{' '}
             <Link to={`/studio/listings/${nda.productId}`} className="font-medium text-slate-700 hover:text-brand-700">{nda.productName}</Link>
             {' · '}{activityTime(nda.signedAt)}
             {nda.decidedAt && nda.status !== 'pending' && ` · decided ${activityTime(nda.decidedAt)}`}

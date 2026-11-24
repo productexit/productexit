@@ -34,7 +34,7 @@ func TestMatch(t *testing.T) {
 	if Match([]string{want + "-extra", ValuePrefix + "other"}, token) {
 		t.Fatal("partial values must not match")
 	}
-	if RecordHost("example.com") != "_sellbility.example.com" {
+	if RecordHost("example.com") != "_productexit.example.com" {
 		t.Fatalf("host = %s", RecordHost("example.com"))
 	}
 }

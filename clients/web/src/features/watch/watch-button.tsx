@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { Dialog } from '../../components/dialog'
+import { FormError } from '../../components/form'
 import { HeartIcon } from '../../components/icons'
+import { ApiError } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { useToggleWatch, useWatchedIds } from './api'
 
-const PENDING_KEY = 'sellbility.pendingWatch'
+const PENDING_KEY = 'productexit.pendingWatch'
 
 /** A heart that adds or removes a listing from the watchlist. Signed-out visitors are sent to sign in first. */
 export function WatchButton({ listingId, name, className = '' }: { listingId: string; name: string; className?: string }) {
@@ -27,7 +30,15 @@ export function WatchButton({ listingId, name, className = '' }: { listingId: st
     toggle.mutate({ listingId, watch: !watched })
   }
 
+  const overLimit = toggle.error instanceof ApiError && toggle.error.code === 'MEMBERSHIP_REQUIRED'
+
   return (
+    <>
+      {overLimit && (
+        <Dialog title="Your watchlist is full" onClose={() => toggle.reset()}>
+          <FormError error={toggle.error} />
+        </Dialog>
+      )}
     <button
       type="button"
       aria-pressed={watched}
@@ -39,6 +50,7 @@ export function WatchButton({ listingId, name, className = '' }: { listingId: st
     >
       <HeartIcon filled={watched} className="size-5" />
     </button>
+    </>
   )
 }
 

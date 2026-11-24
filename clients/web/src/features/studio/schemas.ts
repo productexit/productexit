@@ -6,6 +6,7 @@ import { buyerSummarySchema } from '../buyers/schemas'
 import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
+import { listingPlanSchema } from '../promotions/schemas'
 
 const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
@@ -20,6 +21,7 @@ export const readinessKeySchema = z.enum([
   'connect_repo',
   'code_scan',
   'verify_revenue',
+  'connect_revenue_source',
   'verify_domain',
   'runbook',
   'accounts',
@@ -28,7 +30,7 @@ export const readinessKeySchema = z.enum([
   'handover_terms',
 ])
 export type ReadinessKey = z.infer<typeof readinessKeySchema>
-export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'plausible', 'domain'])
+export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'])
 export type SourceKind = z.infer<typeof sourceKindSchema>
 
 export const offerStepSchema = z.object({
@@ -64,6 +66,7 @@ export const offerSchema = z.object({
   termsNote: z.string(),
   round: z.number().int(),
   history: z.array(offerStepSchema),
+  pausedAt: time.nullable(),
 })
 export type Offer = z.infer<typeof offerSchema>
 
@@ -86,6 +89,7 @@ export const studioProductCardSchema = z.object({
   bidCount: z.number().int(),
   endsAt: time.nullable(),
   pendingOffers: z.number().int(),
+  traffic: z.object({ views7d: z.number().int(), watchers: z.number().int(), newWatchers7d: z.number().int() }).nullable(),
   activeDealId: z.uuid().nullable(),
   deleteBlockedReason: z.string(),
 })
@@ -115,6 +119,12 @@ export const studioListingSchema = z.object({
   submittedAt: time.nullable(),
   requireVerifiedIdentity: z.boolean(),
   requireProofOfFunds: z.boolean(),
+  useLoi: z.boolean(),
+  underLoi: z.boolean(),
+  publicAt: z.iso.datetime({ offset: true }).nullable(),
+  earlyAccessOptOut: z.boolean(),
+  plan: listingPlanSchema,
+  planFeeBps: z.number().int().nullable(),
 })
 export type StudioListing = z.infer<typeof studioListingSchema>
 
@@ -127,6 +137,34 @@ export const domainChallengeSchema = z.object({
 })
 export type DomainChallenge = z.infer<typeof domainChallengeSchema>
 
+export const revenueDiscrepancySchema = z.object({
+  selfReportedMrrCents: cents,
+  connectorMrrCents: cents,
+  diffBps: z.number().int(),
+})
+
+export const valuationFactorSchema = z.object({ label: z.string(), delta: z.number() })
+export const suggestedRangeSchema = z.object({
+  lowCents: cents,
+  midCents: cents,
+  highCents: cents,
+  factors: z.array(valuationFactorSchema),
+  verified: z.boolean(),
+})
+export type SuggestedRange = z.infer<typeof suggestedRangeSchema>
+
+export const sourceSchema = z.object({
+  kind: sourceKindSchema,
+  externalRef: z.string(),
+  connectedAt: time,
+  lastSyncedAt: time.nullable(),
+  syncStatus: z.enum(['', 'idle', 'syncing', 'error']).default(''),
+  syncNote: z.string().default(''),
+  disconnectedAt: time.nullable().default(null),
+  promptDisconnect: z.boolean().default(false),
+})
+export type Source = z.infer<typeof sourceSchema>
+
 export const productStatsSchema = z.object({
   mrrCents: cents.nullable(),
   trailingRevenueCents: cents.nullable(),
@@ -137,6 +175,10 @@ export const productStatsSchema = z.object({
   startedOn: z.iso.date(),
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
   revenueFromConnector: z.boolean(),
+  churnedMrrCents: cents.nullable().default(null),
+  newCustomers: z.number().int().nullable().default(null),
+  marketingSpendCents: cents.nullable().default(null),
+  discrepancy: revenueDiscrepancySchema.nullable().default(null),
 })
 export type ProductStats = z.infer<typeof productStatsSchema>
 
@@ -162,15 +204,14 @@ export const studioProductSchema = z.object({
   websiteUrl: z.string().nullable(),
   mrrCents: cents.nullable(),
   revenueVerified: z.boolean(),
-  readiness: z.array(z.object({ key: readinessKeySchema, done: z.boolean(), detail: z.string() })),
-  sources: z.array(
-    z.object({ kind: sourceKindSchema, externalRef: z.string(), connectedAt: time, lastSyncedAt: time.nullable() }),
-  ),
+  readiness: z.array(z.object({ key: readinessKeySchema, done: z.boolean(), detail: z.string(), optional: z.boolean().default(false) })),
+  sources: z.array(sourceSchema),
   domainChallenge: domainChallengeSchema.nullable(),
   services: z.array(productServiceSchema),
   noThirdPartyAccounts: z.boolean(),
   listing: studioListingSchema.nullable(),
   suggestedPriceCents: cents,
+  suggestedRange: suggestedRangeSchema.nullable().default(null),
   offers: z.array(offerSchema),
   activeDealId: z.uuid().nullable(),
   deleteBlockedReason: z.string(),
@@ -184,6 +225,7 @@ export const receivedOfferSchema = offerSchema.extend({
   supportDays: z.number().int(),
   nonCompeteMonths: z.number().int(),
   buyer: buyerSummarySchema,
+  useLoi: z.boolean(),
 })
 export type ReceivedOffer = z.infer<typeof receivedOfferSchema>
 

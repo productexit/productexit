@@ -24,6 +24,17 @@ const (
 	NewMessage                = "new_message"
 	NDADeclined               = "nda_declined"
 	ProofOfFundsExpiring      = "proof_of_funds_expiring"
+	LOIOpened                 = "loi_opened"
+	LOIUpdated                = "loi_updated"
+	LOISignatureNeeded        = "loi_signature_needed"
+	LOIExecuted               = "loi_executed"
+	LOIProceedRequested       = "loi_proceed_requested"
+	LOIProceeded              = "loi_proceeded"
+	OfferPaused               = "offer_paused"
+	ExclusivityProposed       = "exclusivity_proposed"
+	ExclusivityExtended       = "exclusivity_extended"
+	ExclusivityEnding         = "exclusivity_ending"
+	ExclusivityEnded          = "exclusivity_ended"
 )
 
 // marketVars is the placeholder list for a market email: the recipient, the
@@ -34,7 +45,7 @@ func marketVars(extra ...Variable) []Variable {
 		{"Listing", "The listing's name, or \"Confidential listing\" while its NDA hides it from the recipient", "Acme Analytics"},
 	}
 	out = append(out, extra...)
-	return append(out, Variable{"URL", "Link to the right page on Sellbility", "https://sellbility.example/deals/123"})
+	return append(out, Variable{"URL", "Link to the right page on Product Exit", "https://productexit.example/deals/123"})
 }
 
 var (
@@ -50,7 +61,7 @@ func init() {
 			{"Name", "The recipient's display name", "Alex Rivera"},
 			{"Tier", "The verified tier sellers see", "$50k–$250k"},
 			{"Date", "The date the verification expires", "February 22, 2027"},
-			{"URL", "Link to the buyer profile", "https://sellbility.example/account/buyer-profile"},
+			{"URL", "Link to the buyer profile", "https://productexit.example/account/buyer-profile"},
 		},
 		Subject: "Your proof of funds expires on {{.Date}}",
 		Body: `Hi {{.Name}},
@@ -60,7 +71,7 @@ Your proof of funds ({{.Tier}}) expires on {{.Date}}. After that, sellers who re
 Upload a new bank or brokerage statement to keep it:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 	})
 	defs = append(defs, []Def{
@@ -78,7 +89,7 @@ Message: {{.Message}}
 Review the offer and accept or decline it:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -93,7 +104,7 @@ Good news: {{.Seller}} accepted your {{.Amount}} offer for {{.Listing}}. A deal 
 Next, review and sign the agreements:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -108,7 +119,7 @@ The seller declined your {{.Amount}} offer for {{.Listing}}.
 You can make a new offer or keep browsing:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -123,7 +134,7 @@ The Sellbility team
 Your other offers:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -138,7 +149,7 @@ There's a new high bid of {{.Amount}} on {{.Listing}}. The auction now has {{.Bi
 Watch it live:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -153,7 +164,7 @@ You won {{.Listing}} with a bid of {{.Amount}}. A deal room is open.
 Next, review and sign the agreements:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -168,7 +179,7 @@ Your auction for {{.Listing}} ended with a winning bid of {{.Amount}}. A deal ro
 Next, review and sign the agreements:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -183,7 +194,7 @@ Your auction for {{.Listing}} ended and the reserve price wasn't met. {{.Summary
 You can review the listing and decide what to do next:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -198,7 +209,7 @@ The Sellbility team
 Open the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -213,7 +224,7 @@ Every agreement for {{.Listing}} is signed. {{.Next}}
 Open the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -228,7 +239,7 @@ The payment for {{.Listing}} is secured in escrow. {{.Next}}
 Open the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -241,7 +252,7 @@ The Sellbility team
 The seller marked "{{.Item}}" as sent for {{.Listing}}. Check that you have it, then confirm receipt:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -256,7 +267,7 @@ The buyer confirmed they received "{{.Item}}" for {{.Listing}}.
 Track the handover:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -271,7 +282,7 @@ Every asset for {{.Listing}} has been confirmed, so the {{.Days}}-day inspection
 Open the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -286,7 +297,7 @@ The deal for {{.Listing}} is complete. The {{.Amount}} payment was released. {{.
 Open the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -301,7 +312,7 @@ The deal for {{.Listing}} was cancelled.
 Details are in the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -316,7 +327,7 @@ Escrow.com refunded the {{.Amount}} payment for {{.Listing}} to the buyer, and t
 Details are in the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -331,7 +342,7 @@ The Sellbility team
 Read the issue and reply in the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -352,7 +363,7 @@ You have {{.Count}} unread message(s) from {{.Sender}} about {{.Listing}}:
 Read and reply:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -367,7 +378,228 @@ The Sellbility team
 You can still browse the public listing or message the seller:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
+`,
+		},
+	}...)
+}
+
+func init() {
+	defs = append(defs, []Def{
+		{
+			Key: LOIOpened, Name: "Letter of intent opened", Always: true,
+			Description: "Sent to the other party when an accepted offer opens a letter of intent instead of binding agreements.",
+			Variables:   marketVars(vAmount, vNext),
+			Subject:     "Letter of intent opened for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+An offer of {{.Amount}} for {{.Listing}} was accepted. The next step is a non-binding letter of intent.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: LOIUpdated, Name: "Letter of intent updated", Category: CategoryDeals,
+			Description: "Sent when a draft letter of intent changes, which clears both signatures.",
+			Variables:   marketVars(vNext),
+			Subject:     "The letter of intent for {{.Listing}} was updated",
+			Body: `Hi {{.Name}},
+
+The letter of intent for {{.Listing}} was edited, so both signatures were cleared.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: LOISignatureNeeded, Name: "Letter of intent needs a signature", Category: CategoryDeals,
+			Description: "Sent when one party has signed the letter of intent and the other has not.",
+			Variables:   marketVars(vNext),
+			Subject:     "Sign the letter of intent for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+The other party signed the letter of intent for {{.Listing}}.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: LOIExecuted, Name: "Letter of intent signed", Always: true,
+			Description: "Sent to both parties when the letter of intent is fully signed and due diligence starts.",
+			Variables:   marketVars(vNext),
+			Subject:     "The letter of intent for {{.Listing}} is signed",
+			Body: `Hi {{.Name}},
+
+Both parties signed the letter of intent for {{.Listing}}. Due diligence and exclusivity have started. The letter is non-binding except for exclusivity and confidentiality.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: LOIProceedRequested, Name: "Proceed to purchase agreement", Category: CategoryDeals,
+			Description: "Sent to the seller when the buyer wants to leave due diligence for the purchase agreements.",
+			Variables:   marketVars(vNext),
+			Subject:     "{{.Listing}}: the buyer wants to proceed",
+			Body: `Hi {{.Name}},
+
+The buyer finished due diligence on {{.Listing}} and wants to sign the purchase agreements.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: LOIProceeded, Name: "Purchase agreements ready", Always: true,
+			Description: "Sent to both parties when the seller confirms and the letter of intent's terms move into the purchase agreements.",
+			Variables:   marketVars(vNext),
+			Subject:     "Purchase agreements are ready for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+The letter of intent's terms for {{.Listing}} were carried into the asset purchase agreement. Those agreements are ready to sign.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: OfferPaused, Name: "Offer paused for exclusivity", Always: true,
+			Description: "Sent to other buyers when the seller enters exclusive talks, so their offers pause instead of being declined.",
+			Variables:   marketVars(vAmount),
+			Subject:     "The seller of {{.Listing}} is in exclusive talks",
+			Body: `Hi {{.Name}},
+
+The seller is in exclusive talks on {{.Listing}}. Your {{.Amount}} offer is paused, and its expiry is frozen, until those talks end.
+
+The listing:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ExclusivityProposed, Name: "Exclusivity extension proposed", Category: CategoryDeals,
+			Description: "Sent when one party proposes to extend exclusivity and the other needs to sign.",
+			Variables:   marketVars(Variable{"Date", "The proposed new end date", "January 20, 2027"}, vNext),
+			Subject:     "Extend exclusivity on {{.Listing}}?",
+			Body: `Hi {{.Name}},
+
+The other party wants exclusivity on {{.Listing}} to run until {{.Date}}. It changes only if you sign too.
+
+{{.Next}}
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ExclusivityExtended, Name: "Exclusivity extended", Category: CategoryDeals,
+			Description: "Sent to both parties when they both sign an amendment extending exclusivity.",
+			Variables:   marketVars(Variable{"Date", "The new end date", "January 20, 2027"}),
+			Subject:     "Exclusivity on {{.Listing}} now ends {{.Date}}",
+			Body: `Hi {{.Name}},
+
+Both parties signed an amendment. Exclusivity on {{.Listing}} now ends on {{.Date}}.
+
+The deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ExclusivityEnding, Name: "Exclusivity ending", Category: CategoryDeals,
+			Description: "Sent to both parties three days before exclusivity ends, if they have not moved to a purchase agreement.",
+			Variables:   marketVars(Variable{"Date", "The date exclusivity ends", "January 20, 2027"}),
+			Subject:     "Exclusivity on {{.Listing}} ends on {{.Date}}",
+			Body: `Hi {{.Name}},
+
+Exclusivity on {{.Listing}} ends on {{.Date}}. Proceed to the purchase agreement before then, or it ends and the seller may relist.
+
+The deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ExclusivityEnded, Name: "Exclusivity ended", Category: CategoryDeals,
+			Description: "Sent to both parties when exclusivity ends without a purchase agreement. The seller may then relist.",
+			Variables:   marketVars(Variable{"Date", "The date exclusivity ended", "January 20, 2027"}),
+			Subject:     "Exclusivity on {{.Listing}} has ended",
+			Body: `Hi {{.Name}},
+
+Exclusivity on {{.Listing}} ended on {{.Date}}. The seller may relist without the buyer's consent. The deal stays open until someone walks away or you proceed.
+
+The deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DDQuestionAsked, Name: "Diligence question asked", Category: CategoryDeals,
+			Description: "Sent to a seller when the buyer in due diligence asks a question. Skipped if they turned off deal emails.",
+			Variables:   marketVars(Variable{"Text", "The question, shortened", "Can you share the last twelve months of churn?"}),
+			Subject:     "New diligence question on {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+A buyer asked a due-diligence question about {{.Listing}}:
+
+{{.Text}}
+
+Answer it in the data room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DDQuestionAnswered, Name: "Diligence question answered", Category: CategoryDeals,
+			Description: "Sent to a buyer when the seller answers their due-diligence question. Skipped if they turned off deal emails.",
+			Variables:   marketVars(Variable{"Text", "The answer, shortened", "The export is in Financials."}),
+			Subject:     "Your diligence question on {{.Listing}} was answered",
+			Body: `Hi {{.Name}},
+
+The seller answered your question about {{.Listing}}:
+
+{{.Text}}
+
+Read it in the data room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DDQuestionClosed, Name: "Diligence question closed", Category: CategoryDeals,
+			Description: "Sent to the other party when a due-diligence question is closed. Skipped if they turned off deal emails.",
+			Variables:   marketVars(Variable{"Text", "The question, shortened", "Can you share the last twelve months of churn?"}),
+			Subject:     "A diligence question on {{.Listing}} was closed",
+			Body: `Hi {{.Name}},
+
+A due-diligence question about {{.Listing}} was closed:
+
+{{.Text}}
+
+The data room:
+{{.URL}}
+
+The Product Exit team
 `,
 		},
 	}...)

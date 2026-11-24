@@ -43,7 +43,7 @@ const (
 	BackgroundCanceled  = "canceled"
 )
 
-// User is a Sellbility account. A user can be both a buyer and a seller.
+// User is a Product Exit account. A user can be both a buyer and a seller.
 type User struct {
 	ID                        uuid.UUID  `json:"id"`
 	Email                     string     `json:"email"`
@@ -150,6 +150,10 @@ type PublicProfile struct {
 	MemberSince      time.Time `json:"memberSince"`
 	// Buyer is set when this person has saved a buyer profile.
 	Buyer *PublicBuyer `json:"buyer"`
+	// Track is the verified deal history; Reviews are the published, visible
+	// reviews other parties left (newest first, up to 50).
+	Track   TrackRecord `json:"track"`
+	Reviews []Review    `json:"reviews"`
 }
 
 // AvatarURL is the public path for a stored photo, or empty when there is none.
@@ -211,6 +215,8 @@ type AccountSettings struct {
 	NotifyMarketing bool `json:"notifyMarketing"`
 	// NotifyWatchlist emails watched-listing changes and saved-search alerts. On by default.
 	NotifyWatchlist bool `json:"notifyWatchlist"`
+	// NotifyReports emails the weekly report for each published listing. On by default.
+	NotifyReports bool `json:"notifyReports"`
 	// Timezone is the IANA zone digests are timed in (09:00 there).
 	Timezone string `json:"timezone"`
 }

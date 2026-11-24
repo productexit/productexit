@@ -6,9 +6,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 func (h *handlers) buyerService() (*service.BuyerService, error) {

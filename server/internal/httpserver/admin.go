@@ -6,9 +6,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // requireActive rejects an account that has been suspended, even when its

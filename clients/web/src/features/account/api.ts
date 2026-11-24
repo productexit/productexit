@@ -9,6 +9,7 @@ export const accountSettingsSchema = z.object({
   notifyMessages: z.boolean(),
   notifyMarketing: z.boolean(),
   notifyWatchlist: z.boolean(),
+  notifyReports: z.boolean(),
   timezone: z.string(),
 })
 export type AccountSettings = z.infer<typeof accountSettingsSchema>

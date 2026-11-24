@@ -14,11 +14,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/escrowcom"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // escrowSyncBatch caps how many transactions one sync pass fetches.
@@ -184,7 +184,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		case err == nil, errors.Is(err, escrowcom.ErrNotFound):
 			t, err = client.Create(ctx, escrowcom.NewTransaction{
 				Reference:       reference,
-				Description:     fmt.Sprintf("%s: sale of %s on Sellbility", d.Reference, d.ProductName),
+				Description:     fmt.Sprintf("%s: sale of %s on Product Exit", d.Reference, d.ProductName),
 				Currency:        d.Currency,
 				BuyerEmail:      buyerEmail,
 				SellerEmail:     sellerEmail,
@@ -492,14 +492,17 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	}); err != nil {
 		return err
 	}
-	return notifyDeal(ctx, tx, d.ID, dealNote{
+	if err := notifyDeal(ctx, tx, d.ID, dealNote{
 		key: emailtpl.DealCompleted, to: []string{"buyer", "seller"},
 		title: "The deal for {Listing} is complete", body: "Escrow released the payment.",
 		byRole: map[string]map[string]string{
 			"buyer":  {"Next": "The business is yours. Rotate any shared credentials."},
-			"seller": {"Next": "Escrow.com is paying you out. Thanks for selling on Sellbility."},
+			"seller": {"Next": "Escrow.com is paying you out. Thanks for selling on Product Exit."},
 		},
-	})
+	}); err != nil {
+		return err
+	}
+	return notifyReviewRequest(ctx, tx, d.ID, now)
 }
 
 // markRefunded closes the deal: Escrow.com returned the buyer's money. The
@@ -529,7 +532,7 @@ func itemDescription(d models.Deal, items []models.HandoverItem) string {
 	for _, it := range items {
 		titles = append(titles, it.Title)
 	}
-	desc := fmt.Sprintf("Sale of %s and its assets (Sellbility deal %s).", d.ProductName, d.Reference)
+	desc := fmt.Sprintf("Sale of %s and its assets (Product Exit deal %s).", d.ProductName, d.Reference)
 	if len(titles) > 0 {
 		desc += " Includes: " + strings.Join(titles, ", ") + "."
 	}

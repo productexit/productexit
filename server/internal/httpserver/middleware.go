@@ -8,8 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/auth"
 )
 
 // RequireAuth rejects requests without a valid Bearer access token and puts

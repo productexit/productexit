@@ -11,15 +11,20 @@ import {
   type SavedSearch,
 } from '../features/watch/api'
 import { fromSavedQuery } from '../features/watch/search-query'
+import { usePublicSettings } from '../features/platform/api'
 import { activityTime } from '../lib/format'
 
 /** Rename, re-time, open or delete saved searches. */
 export function SavedSearchesPage() {
   const searches = useSavedSearches()
+  const settings = usePublicSettings()
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-display text-4xl">Saved searches</h1>
-      <p className="mt-2 text-slate-600">Save the filters you use on the marketplace and we'll email you when a new listing matches. You can keep 20.</p>
+      <p className="mt-2 text-slate-600">Save the filters you use on the marketplace and we'll email you when a new listing matches.
+        {settings.data && ` The free plan keeps ${settings.data.freeSavedSearchLimit} with daily or weekly alerts.`}{' '}
+        <Link to="/pricing" className="font-semibold text-brand-700 hover:underline">Compare plans</Link>
+      </p>
       <div className="mt-8" aria-live="polite">
         {searches.isPending ? (
           <p className="text-slate-500 animate-loading">Loading…</p>
@@ -77,6 +82,11 @@ function Row({ search }: { search: SavedSearch }) {
           </select>
         </label>
       </div>
+      {search.paused && (
+        <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Paused: this search is over the free limit, so it sends no alerts. <Link to="/pricing" className="font-semibold underline">Upgrade to Pro</Link> or delete an older one.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
         <Link to={open} className="font-semibold text-brand-700 hover:underline">Open search</Link>
         <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(search.id)} className="font-semibold text-red-700 hover:underline">Delete</button>

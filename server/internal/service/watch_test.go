@@ -10,13 +10,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 func newWatch(t *testing.T) *WatchService {
 	t.Helper()
-	return NewWatchService(newTestPool(t), slog.New(slog.DiscardHandler), "https://sellbility.test")
+	return NewWatchService(newTestPool(t), slog.New(slog.DiscardHandler), "https://productexit.test")
 }
 
 func notificationKinds(t *testing.T, w *WatchService, user uuid.UUID) []string {
@@ -132,7 +132,7 @@ func TestWatchEventsAndBatchedEmail(t *testing.T) {
 	}
 	var data string
 	_ = pool.QueryRow(ctx, `SELECT data::text FROM email_outbox WHERE user_id = $1 AND template_key = 'watchlist_update'`, watcher).Scan(&data)
-	if !strings.Contains(data, "price dropped") || !strings.Contains(data, "under offer") || !strings.Contains(data, "https://sellbility.test/listings/") {
+	if !strings.Contains(data, "price dropped") || !strings.Contains(data, "under offer") || !strings.Contains(data, "https://productexit.test/listings/") {
 		t.Fatalf("email data = %s", data)
 	}
 
@@ -216,6 +216,7 @@ func TestSavedSearchesAndAlerts(t *testing.T) {
 	_, err = w.SaveSearch(ctx, buyer, SaveSearchInput{Name: "x", AlertFrequency: "hourly"})
 	wantCode(t, err, "VALIDATION_FAILED")
 
+	makeMember(t, pool, buyer) // instant alerts are a Pro benefit
 	instant, err := w.SaveSearch(ctx, buyer, SaveSearchInput{Name: "Dev tools", AlertFrequency: "instant",
 		Query: json.RawMessage(`{"category":["developer_tools"],"minPriceCents":1000000,"maxPriceCents":9000000}`)})
 	if err != nil {
@@ -229,6 +230,7 @@ func TestSavedSearchesAndAlerts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The seller never alerts themselves.
+	makeMember(t, pool, seller)
 	if _, err := w.SaveSearch(ctx, seller, SaveSearchInput{Name: "Mine", AlertFrequency: "instant", Query: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +321,7 @@ func (w *WatchService) countPendingHits(t *testing.T, user uuid.UUID) int {
 	return n
 }
 
-// SaveSearchLimitReached fills a user's quota and checks the 21st is refused.
+// SaveSearchLimitReached fills a user's quota and checks the abuse cap on members.
 func (w *WatchService) SaveSearchLimitReached(t *testing.T, user uuid.UUID) error {
 	ctx := context.Background()
 	for {
@@ -356,7 +358,7 @@ func TestWatchlistFilterIsTheMarketplaceFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = canonical
-		page, err := NewListingService(pool).Search(ctx, filter)
+		page, err := NewListingService(pool).Search(ctx, filter, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { listingDetail, listingId, productId, studioProduct } from '../../test/mocks/fixtures'
+import { listingDetail, listingId, noTrack, productId, studioProduct } from '../../test/mocks/fixtures'
 import { signedIn, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -121,6 +121,8 @@ describe('buyer profile', () => {
             backgroundClear: false,
             identityVerified: false,
             memberSince: '2026-01-01T00:00:00Z',
+            track: noTrack,
+            reviews: [],
             buyer: {
               buyerType: 'fund',
               companyName: 'Northwind',

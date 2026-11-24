@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/videolink"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/videolink"
 )
 
 // GetPublicListing loads a published or under-offer listing with everything
@@ -27,6 +27,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		       p.stage, p.tech_stack, l.listing_type, l.asking_price_cents,
 		       l.reserve_price_cents, l.current_bid_cents, l.bid_count, l.ends_at, l.high_bidder_id,
 		       l.currency, l.published_at,
+		       CASE WHEN NOT `+listingPublicSQL+` THEN COALESCE(l.public_at, l.published_at) END,
 		       (EXTRACT(YEAR FROM age(current_date, p.started_on)) * 12
 		        + EXTRACT(MONTH FROM age(current_date, p.started_on)))::int,
 		       l.support_days, l.non_compete_months, p.nda_mode, p.nda_hidden,
@@ -34,7 +35,9 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		       u.id, u.display_name, u.headline, u.created_at, u.kyc_status, u.background_check_status,
 		       u.avatar_file, u.updated_at,
 		       (SELECT count(*)::int FROM listings sl JOIN products sp ON sp.id = sl.product_id
-		         WHERE sp.owner_id = u.id AND sl.status = 'sold')
+		         WHERE sp.owner_id = u.id AND sl.status = 'sold'),
+		       `+ratingAvgSQL("u.id")+`, `+ratingCountSQL("u.id")+`,
+		       `+effectivePlanSQL+`
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
@@ -42,11 +45,11 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel,
 		&d.Stage, &d.TechStack, &d.ListingType, &d.AskingPriceCents,
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
-		&currency, &d.PublishedAt, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
+		&currency, &d.PublishedAt, &d.EarlyAccessUntil, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
 		&d.NDASettings.Mode, &d.NDASettings.Hidden,
 		&d.BuyerRequirements.RequireIdentity, &d.BuyerRequirements.RequireProofOfFunds,
 		&d.Seller.ID, &d.Seller.DisplayName, &d.Seller.Headline, &d.Seller.MemberSince, &kyc, &background,
-		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold)
+		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold, &d.Seller.RatingAverage, &d.Seller.RatingCount, &d.Plan)
 	if err != nil {
 		return d, d.Seller.ID, translate(err)
 	}
@@ -68,7 +71,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		d.TechStack = []string{}
 	}
 
-	if d.MRRHistory, err = mrrHistory(ctx, db, productID); err != nil {
+	if d.MRRHistory, err = MRRHistory(ctx, db, productID, defaultHistoryMonths); err != nil {
 		return d, d.Seller.ID, err
 	}
 	if d.Metrics, err = listingMetrics(ctx, db, productID); err != nil {
@@ -95,6 +98,9 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if costsOverride == nil {
 		d.Metrics.MonthlyCostsCents = SumServiceCosts(d.Tech.Services)
 	}
+	if d.SaaSMetrics, err = SaaSMetricsFor(ctx, db, productID); err != nil {
+		return d, d.Seller.ID, err
+	}
 	var videoLink string
 	if d.Images, videoLink, err = MediaFor(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
@@ -110,13 +116,19 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 
 // mrrHistory returns the last 12 months, preferring connector data over
 // self-reported rows for the same month.
-func mrrHistory(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.MRRPoint, error) {
+// defaultHistoryMonths is how much MRR history everyone sees on a listing.
+const defaultHistoryMonths = 12
+
+// MRRHistory returns a product's latest months of MRR, oldest first. A limit of
+// 0 returns every month.
+func MRRHistory(ctx context.Context, db DBTX, productID uuid.UUID, limit int) ([]models.MRRPoint, error) {
 	rows, err := db.Query(ctx, `
-		SELECT period::text, mrr_cents FROM (
-		    SELECT DISTINCT ON (period) period, mrr_cents
+		SELECT period::text, mrr_cents, source <> 'self_reported', revenue_cents,
+		       new_mrr_cents, expansion_mrr_cents, contraction_mrr_cents, churned_mrr_cents FROM (
+		    SELECT DISTINCT ON (period) *
 		    FROM product_metrics WHERE product_id = $1
 		    ORDER BY period DESC, (source = 'self_reported'), id DESC
-		) m ORDER BY period DESC LIMIT 12`, productID)
+		) m ORDER BY period DESC LIMIT NULLIF($2::int, 0)`, productID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +136,8 @@ func mrrHistory(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.MRR
 	out := []models.MRRPoint{}
 	for rows.Next() {
 		var p models.MRRPoint
-		if err := rows.Scan(&p.Period, &p.MRRCents); err != nil {
+		if err := rows.Scan(&p.Period, &p.MRRCents, &p.Verified, &p.RevenueCents,
+			&p.NewMRRCents, &p.ExpansionMRRCents, &p.ContractionMRRCents, &p.ChurnedMRRCents); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -152,9 +165,13 @@ func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID) (models.L
 		       (SELECT churn_bps FROM latest),
 		       (SELECT nrr_bps FROM latest),
 		       (SELECT source FROM latest),
-		       (SELECT verified_at FROM product_verifications
-		         WHERE product_id = $1 AND kind = 'revenue' AND status = 'passed')`, productID).Scan(
-		&m.MRRCents, &m.TrailingRevenueCents, &m.PayingCustomers, &m.ChurnBps, &m.NRRBps, &source, &m.RevenueSyncedAt)
+		       (SELECT COALESCE(s.last_synced_at, v.verified_at) FROM product_verifications v
+		         LEFT JOIN product_sources s ON s.product_id = v.product_id AND s.kind = v.detail
+		         WHERE v.product_id = $1 AND v.kind = 'revenue' AND v.status = 'passed'),
+		       (SELECT max(source_disconnected_at) FROM product_metrics
+		         WHERE product_id = $1 AND source <> 'self_reported')`, productID).Scan(
+		&m.MRRCents, &m.TrailingRevenueCents, &m.PayingCustomers, &m.ChurnBps, &m.NRRBps, &source, &m.RevenueSyncedAt,
+		&m.RevenueVerifiedUntil)
 	if source != nil {
 		m.RevenueSource = *source
 	}
@@ -242,7 +259,10 @@ func listingTech(ctx context.Context, db DBTX, productID uuid.UUID) (models.List
 	if err := rows.Err(); err != nil {
 		return t, err
 	}
-	t.Services, err = ProductServices(ctx, db, productID)
+	if t.Services, err = ProductServices(ctx, db, productID); err != nil {
+		return t, err
+	}
+	t.Code, err = ListingCode(ctx, db, productID, time.Now())
 	return t, err
 }
 
@@ -349,7 +369,7 @@ func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing,
 	rows, err := db.Query(ctx, `
 		SELECT l.id, p.name, p.nda_mode, p.nda_hidden, GREATEST(l.updated_at, p.updated_at)
 		FROM listings l JOIN products p ON p.id = l.product_id
-		WHERE l.status IN ('published', 'under_offer')
+		WHERE l.status IN ('published', 'under_offer') AND `+listingPublicSQL+`
 		ORDER BY l.published_at DESC, l.id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err

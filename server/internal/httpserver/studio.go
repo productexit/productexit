@@ -7,9 +7,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 func writeProduct(w http.ResponseWriter, status int, p models.StudioProduct) {
@@ -73,7 +73,12 @@ func (h *handlers) productAction(fn func(r *http.Request, w http.ResponseWriter,
 func (h *handlers) studioRoutes(r chi.Router) {
 	r.Get("/studio/products", withUser(h.studioProducts))
 	r.Post("/studio/products", withUser(h.createProduct))
+	r.Get("/studio/products/{productId}/analytics", withUser(h.listingAnalytics))
 	r.With(h.limitUser("autofill_user")).Post("/studio/products/autofill", withUser(h.autofillProduct))
+	r.Post("/studio/products/{productId}/sources/stripe/connect", withUser(h.connectStripe))
+	r.Delete("/studio/products/{productId}/sources/stripe", withUser(h.disconnectStripe))
+	r.With(h.limitUser("revenue_connect_user")).Post("/studio/products/{productId}/sources/{kind}/api-key", withUser(h.connectAPIKeySource))
+	r.Delete("/studio/products/{productId}/sources/{kind}", withUser(h.disconnectAPIKeySource))
 	r.Get("/studio/listings", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
 		listings, err := h.deps.Studio.Listings(r.Context(), u)
 		if err != nil {
@@ -190,8 +195,18 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.Post("/studio/products/{productId}/listing/confirm-price", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.ConfirmPrice(r.Context(), u, p)
 	}))
-	r.Post("/studio/products/{productId}/listing/publish", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
-		return h.deps.Studio.Publish(r.Context(), u, p)
+	r.Get("/studio/products/{productId}/promotion", withUser(h.studioPromotion))
+	r.Post("/studio/products/{productId}/listing/publish", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		// The body is optional: without a plan, whatever has been paid for applies.
+		var in struct {
+			Plan string `json:"plan"`
+		}
+		if r.ContentLength != 0 {
+			if err := decodeJSON(w, r, &in); err != nil {
+				return models.StudioProduct{}, err
+			}
+		}
+		return h.deps.Studio.PublishWithPlan(r.Context(), u, p, in.Plan)
 	}))
 	r.Post("/studio/products/{productId}/listing/relist", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.Relist(r.Context(), u, p)

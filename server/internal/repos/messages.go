@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // ConversationRow is a conversation with the parties needed to authorize access.
@@ -280,7 +280,7 @@ func GetAttachment(ctx context.Context, db DBTX, id, userID uuid.UUID) (Attachme
 }
 
 // removedBody replaces a message's text once staff have removed it.
-const removedBody = "Removed by Sellbility"
+const removedBody = "Removed by Product Exit"
 
 // chatBodySQL is a message's body as its parties may read it: the original,
 // or a notice once staff removed it. alias is the conversation_messages alias.

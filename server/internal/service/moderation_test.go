@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // readyDraft creates a product with a complete readiness checklist and a
@@ -240,6 +240,7 @@ func TestReviewQueue(t *testing.T) {
 		t.Fatalf("after approve: %+v", got.Listing)
 	}
 	wantCode(t, admin.ApproveListing(ctx, adminID, p.Listing.ID), "CONFLICT")
+	endEarlyAccess(t, pool, p.Listing.ID)
 	if _, err := NewListingService(pool).Detail(ctx, p.Listing.ID, nil); err != nil {
 		t.Fatalf("approved listing should be public: %v", err)
 	}

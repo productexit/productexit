@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/auth"
 )
 
 type fakeDB struct{ err error }

@@ -23,6 +23,8 @@ type Config struct {
 	RefreshTokenTTL time.Duration
 	// SeedDemoData loads internal/devseed demo data at startup (dev only).
 	SeedDemoData bool
+	// SkipEmailVerification treats every email address as confirmed (dev only).
+	SkipEmailVerification bool
 	// DemoPassword is the password for the demo logins; empty means random.
 	DemoPassword string
 	// BootstrapAdminEmail is promoted to admin at startup when no admin exists.
@@ -91,6 +93,9 @@ func Load() (Config, error) {
 	if cfg.SeedDemoData, err = getbool("SEED_DEMO_DATA", false); err != nil {
 		return Config{}, err
 	}
+	if cfg.SkipEmailVerification, err = getbool("SKIP_EMAIL_VERIFICATION", false); err != nil {
+		return Config{}, err
+	}
 	if cfg.AccessTokenTTL, err = getduration("ACCESS_TOKEN_TTL", 15*time.Minute); err != nil {
 		return Config{}, err
 	}
@@ -103,6 +108,9 @@ func Load() (Config, error) {
 	}
 	if cfg.SeedDemoData && cfg.Env == "production" {
 		return Config{}, errors.New("SEED_DEMO_DATA must not be enabled when APP_ENV=production")
+	}
+	if cfg.SkipEmailVerification && cfg.Env == "production" {
+		return Config{}, errors.New("SKIP_EMAIL_VERIFICATION must not be enabled when APP_ENV=production")
 	}
 	if cfg.SettingsEncryptionKey != "" && len(cfg.SettingsEncryptionKey) < 32 {
 		return Config{}, errors.New("SETTINGS_ENCRYPTION_KEY must be at least 32 characters")

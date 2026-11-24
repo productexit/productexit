@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // Error codes for email verification.
@@ -114,6 +114,38 @@ func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) error {
 	})
 }
 
+// WithoutEmailVerification counts every address as confirmed, so market
+// actions work without a mail server. Local development only: config refuses
+// it in production.
+func (s *AuthService) WithoutEmailVerification() *AuthService {
+	s.skipVerification = true
+	return s
+}
+
+// VerifyAllEmails confirms accounts created before verification was skipped.
+// It does nothing unless WithoutEmailVerification was set.
+func (s *AuthService) VerifyAllEmails(ctx context.Context) error {
+	if !s.skipVerification {
+		return nil
+	}
+	return repos.MarkAllEmailsVerified(ctx, s.pool)
+}
+
+// startVerification begins confirming a new address. It returns the token to
+// email, or confirms the address at once (and returns the updated user) when
+// verification is skipped.
+func (s *AuthService) startVerification(ctx context.Context, tx pgx.Tx, user models.User) (string, models.User, error) {
+	if !s.skipVerification {
+		token, err := s.issueVerification(ctx, tx, user.ID, user.Email)
+		return token, user, err
+	}
+	if err := repos.MarkEmailVerified(ctx, tx, user.ID); err != nil {
+		return "", user, err
+	}
+	user, err := repos.GetUserByID(ctx, tx, user.ID)
+	return "", user, err
+}
+
 // ResendVerification sends a fresh link: at most one a minute and five a day.
 // It does nothing for an account that is already verified.
 func (s *AuthService) ResendVerification(ctx context.Context, userID uuid.UUID) error {
@@ -204,17 +236,20 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 			}
 			return err
 		}
-		if raw, err = s.issueVerification(ctx, tx, userID, newEmail); err != nil {
+		changed, err := repos.GetUserByID(ctx, tx, userID)
+		if err != nil {
 			return err
 		}
-		updated, err = repos.GetUserByID(ctx, tx, userID)
+		raw, updated, err = s.startVerification(ctx, tx, changed)
 		return err
 	})
 	if err != nil {
 		return models.User{}, err
 	}
-	if raw != "" {
-		s.sendVerification(ctx, updated, raw)
+	if !strings.EqualFold(old.Email, updated.Email) {
+		if raw != "" {
+			s.sendVerification(ctx, updated, raw)
+		}
 		s.sendAsync(ctx, old, emailtpl.EmailChanged, map[string]string{"NewEmail": newEmail})
 	}
 	return updated, nil

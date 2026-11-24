@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/api'
+import { useAuth } from '../auth/auth-context'
 import { toApiQuery, type MarketplaceFilters } from './filters'
 import { categoryResponseSchema, listingFacetsSchema, listingPageSchema, type Category } from './schemas'
 
@@ -8,16 +9,22 @@ export const LISTING_SUGGEST_LIMIT = 5
 
 export const marketplaceKeys = {
   all: ['listings'] as const,
-  search: (query: string) => ['listings', 'search', query] as const,
-  suggest: (query: string) => ['listings', 'suggest', query] as const,
-  facets: ['listings', 'facets'] as const,
+  // Signed-in results can differ: Pro buyers also see early-access listings.
+  search: (query: string, signedIn: boolean) => ['listings', 'search', query, signedIn] as const,
+  suggest: (query: string, signedIn: boolean) => ['listings', 'suggest', query, signedIn] as const,
+  facets: (signedIn: boolean) => ['listings', 'facets', signedIn] as const,
+}
+
+function useSignedIn(): boolean {
+  return useAuth().status === 'authenticated'
 }
 
 /** Published listings matching filters, loaded a page at a time. */
 export function useListings(filters: MarketplaceFilters, { enabled = true }: { enabled?: boolean } = {}) {
   const query = toApiQuery(filters, LISTINGS_PAGE_SIZE)
+  const signedIn = useSignedIn()
   return useInfiniteQuery({
-    queryKey: marketplaceKeys.search(query),
+    queryKey: marketplaceKeys.search(query, signedIn),
     enabled,
     queryFn: ({ pageParam, signal }) =>
       apiFetch(`/api/v1/listings?${query}&offset=${pageParam}`, listingPageSchema, { signal }),
@@ -35,8 +42,9 @@ export function useListings(filters: MarketplaceFilters, { enabled = true }: { e
 export function useListingSuggestions(q: string) {
   const trimmed = q.trim()
   const params = new URLSearchParams({ q: trimmed, limit: String(LISTING_SUGGEST_LIMIT), sort: 'newest' })
+  const signedIn = useSignedIn()
   return useQuery({
-    queryKey: marketplaceKeys.suggest(trimmed),
+    queryKey: marketplaceKeys.suggest(trimmed, signedIn),
     enabled: trimmed.length > 0,
     queryFn: ({ signal }) => apiFetch(`/api/v1/listings?${params}`, listingPageSchema, { signal }),
     staleTime: 30_000,
@@ -44,8 +52,9 @@ export function useListingSuggestions(q: string) {
 }
 
 export function useListingFacets() {
+  const signedIn = useSignedIn()
   return useQuery({
-    queryKey: marketplaceKeys.facets,
+    queryKey: marketplaceKeys.facets(signedIn),
     queryFn: ({ signal }) => apiFetch('/api/v1/listings/facets', listingFacetsSchema, { signal }),
     staleTime: 5 * 60_000,
   })

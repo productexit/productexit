@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/integrations"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
 )
 
 var resetTokenRE = regexp.MustCompile(`/reset-password\?token=([A-Za-z0-9_-]+)`)
@@ -34,7 +34,7 @@ func newResetFixture(t *testing.T) resetFixture {
 	smtp := mailertest.Start(t)
 	t.Setenv("SMTP_HOST", smtp.Host)
 	t.Setenv("SMTP_PORT", smtp.Port)
-	t.Setenv("EMAIL_FROM", "Sellbility <no-reply@example.com>")
+	t.Setenv("EMAIL_FROM", "Product Exit <no-reply@example.com>")
 	// Sign up before the mailer is attached so the signup email does not
 	// land in the inbox these tests count.
 	email := "reset-" + uuid.NewString() + "@example.com"

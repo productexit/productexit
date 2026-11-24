@@ -13,9 +13,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/escrowcom"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // fakeEscrowCom is a minimal Escrow.com API. Created transactions echo the
@@ -35,7 +35,7 @@ func newFakeEscrowCom() *fakeEscrowCom {
 func (f *fakeEscrowCom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if user, _, ok := r.BasicAuth(); !ok || user != "api@sellbility.test" {
+	if user, _, ok := r.BasicAuth(); !ok || user != "api@productexit.test" {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
@@ -56,7 +56,7 @@ func (f *fakeEscrowCom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p := p.(map[string]any)
 			p["agreed"] = p["role"] == "broker" // the initiator agrees by creating
 			if p["customer"] == "me" {
-				p["customer"] = "api@sellbility.test"
+				p["customer"] = "api@productexit.test"
 			}
 		}
 		for _, it := range tx["items"].([]any) {
@@ -165,7 +165,7 @@ func TestEscrowNotConfigured(t *testing.T) {
 }
 
 func TestEscrowSettingsPickSandbox(t *testing.T) {
-	settings := mapSettings{"ESCROW_API_EMAIL": "api@sellbility.test", "ESCROW_API_KEY": "113;k"}
+	settings := mapSettings{"ESCROW_API_EMAIL": "api@productexit.test", "ESCROW_API_KEY": "113;k"}
 	dev := NewEscrowService(nil, nil, NewDealService(nil), EscrowOptions{}).WithSettings(settings)
 	if c, web, _ := dev.config(); c == nil || web != escrowcom.SandboxWeb {
 		t.Fatalf("dev config = %v %s", c, web)
@@ -197,7 +197,7 @@ func TestEscrowFundingFlow(t *testing.T) {
 
 	const token = "escrow-webhook-token-for-tests"
 	deals := NewDealService(pool)
-	svc := NewEscrowService(pool, escrowcom.New("api@sellbility.test", "113;key", srv.URL), deals, EscrowOptions{
+	svc := NewEscrowService(pool, escrowcom.New("api@productexit.test", "113;key", srv.URL), deals, EscrowOptions{
 		WebBase: escrowcom.SandboxWeb, WebhookToken: token,
 	})
 
@@ -294,7 +294,7 @@ func TestEscrowCancelRestartAndMismatch(t *testing.T) {
 	cleanupUsers(t, pool, seller, buyer)
 	dealID := dealAwaitingFunding(t, pool, seller, buyer, 100_000, "USD")
 	deals := NewDealService(pool)
-	svc := NewEscrowService(pool, escrowcom.New("api@sellbility.test", "113;key", srv.URL), deals, EscrowOptions{})
+	svc := NewEscrowService(pool, escrowcom.New("api@productexit.test", "113;key", srv.URL), deals, EscrowOptions{})
 
 	d, err := svc.Start(ctx, buyer, dealID)
 	if err != nil {
@@ -347,7 +347,7 @@ func TestEscrowAdoptsTransactionFromFailedCommit(t *testing.T) {
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, seller, buyer)
 	dealID := dealAwaitingFunding(t, pool, seller, buyer, 250_000, "EUR")
-	client := escrowcom.New("api@sellbility.test", "113;key", srv.URL)
+	client := escrowcom.New("api@productexit.test", "113;key", srv.URL)
 	svc := NewEscrowService(pool, client, NewDealService(pool), EscrowOptions{})
 
 	// The transaction exists on Escrow.com but was never recorded here.

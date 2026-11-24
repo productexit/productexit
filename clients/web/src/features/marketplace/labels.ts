@@ -4,7 +4,7 @@ export const categories: readonly Category[] = categorySchema.options
 
 export const billingModels: readonly BillingModel[] = ['subscription', 'usage_based', 'seat_based']
 
-export const listingSorts: readonly ListingSort[] = ['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon']
+export const listingSorts: readonly ListingSort[] = ['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon', 'profit_desc', 'growth_desc']
 
 export const listingTypes: readonly ListingType[] = ['fixed_price', 'auction']
 
@@ -127,6 +127,10 @@ export function sortLabel(sort: ListingSort): string {
       return 'Highest MRR'
     case 'ending_soon':
       return 'Auctions ending soonest'
+    case 'profit_desc':
+      return 'Highest annual profit'
+    case 'growth_desc':
+      return 'Fastest growth'
     default: {
       const exhaustive: never = sort
       return exhaustive

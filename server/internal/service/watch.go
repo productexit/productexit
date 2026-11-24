@@ -15,14 +15,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
-	maxSavedSearches   = 20
+	// maxSavedSearches is an abuse cap on members' "unlimited" saved searches.
+	maxSavedSearches   = 200
 	digestHour         = 9
 	digestListingLimit = 10
 	watchEmailInterval = time.Hour
@@ -77,8 +78,38 @@ func (s *WatchService) Watch(ctx context.Context, userID, listingID uuid.UUID) e
 		if err := s.watchable(ctx, tx, userID, listingID); err != nil {
 			return err
 		}
+		if err := checkWatchlistLimit(ctx, tx, userID, listingID); err != nil {
+			return err
+		}
 		return repos.Watch(ctx, tx, userID, listingID)
 	})
+}
+
+// checkWatchlistLimit refuses a new watch past the free limit. Watching a
+// listing again is fine, and a lapsed member keeps what they have.
+func checkWatchlistLimit(ctx context.Context, tx repos.DBTX, userID, listingID uuid.UUID) error {
+	if member, err := isMember(ctx, tx, &userID); err != nil || member {
+		return err
+	}
+	// Serialise a person's watches so the limit can't be beaten by two at once.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID); err != nil {
+		return err
+	}
+	if on, err := repos.IsWatching(ctx, tx, userID, listingID); err != nil || on {
+		return err
+	}
+	limit, err := freeLimit(ctx, tx, "free_watchlist_limit", 25)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*)::int FROM watchlist WHERE user_id = $1`, userID).Scan(&n); err != nil {
+		return err
+	}
+	if n >= limit {
+		return membershipRequired(fmt.Sprintf("The free plan watches up to %d listings. Upgrade to Pro for an unlimited watchlist, or remove one.", limit))
+	}
+	return nil
 }
 
 // Unwatch removes a listing from the watchlist. Idempotent, and open to any signed-in user.
@@ -157,8 +188,11 @@ type SavedSearch struct {
 	Name           string          `json:"name"`
 	Query          json.RawMessage `json:"query"`
 	AlertFrequency string          `json:"alertFrequency"`
-	LastAlertedAt  *time.Time      `json:"lastAlertedAt"`
-	CreatedAt      time.Time       `json:"createdAt"`
+	// Paused is true for a search beyond the free limit: kept, but not alerting
+	// until the owner is a Pro buyer or deletes older ones.
+	Paused        bool       `json:"paused"`
+	LastAlertedAt *time.Time `json:"lastAlertedAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 func savedFrom(r repos.SavedSearchRow) SavedSearch {
@@ -166,6 +200,8 @@ func savedFrom(r repos.SavedSearchRow) SavedSearch {
 }
 
 var alertFrequencies = []string{"instant", "daily", "weekly", "off"}
+
+var errInstantAlerts = membershipRequired("Instant alerts are a Pro buyer benefit. Choose daily or weekly.")
 
 // searchQuery is a saved search's filters, named like GET /listings' parameters.
 type searchQuery struct {
@@ -179,6 +215,10 @@ type searchQuery struct {
 	MaxPriceCents   int64    `json:"maxPriceCents,omitempty"`
 	RevenueVerified bool     `json:"revenueVerified,omitempty"`
 	CodeScanPassed  bool     `json:"codeScanPassed,omitempty"`
+	MaxChurnBps     *int     `json:"maxChurnBps,omitempty"`
+	MinNRRBps       *int     `json:"minNrrBps,omitempty"`
+	MinGrowthBps    *int     `json:"minGrowthBps,omitempty"`
+	MinMarginBps    *int     `json:"minMarginBps,omitempty"`
 }
 
 // parseSearch validates a saved query with the marketplace's own validator and
@@ -197,6 +237,7 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 		Query: q.Q, Categories: q.Category, BillingModels: q.BillingModel, Stage: q.Stage, ListingType: q.ListingType,
 		TechStack: q.TechStack, MinPriceCents: q.MinPriceCents, MaxPriceCents: q.MaxPriceCents,
 		RevenueVerified: q.RevenueVerified, CodeScanPassed: q.CodeScanPassed,
+		MaxChurnBps: q.MaxChurnBps, MinNRRBps: q.MinNRRBps, MinGrowthBps: q.MinGrowthBps, MinMarginBps: q.MinMarginBps,
 	})
 	if err != nil {
 		return nil, f, err
@@ -205,8 +246,30 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 		Q: f.Query, Category: f.Categories, BillingModel: f.BillingModels, Stage: f.Stage, ListingType: f.ListingType,
 		TechStack: f.TechStack, MinPriceCents: f.MinPriceCents, MaxPriceCents: f.MaxPriceCents,
 		RevenueVerified: f.RevenueVerified, CodeScanPassed: f.CodeScanPassed,
+		MaxChurnBps: f.MaxChurnBps, MinNRRBps: f.MinNRRBps, MinGrowthBps: f.MinGrowthBps, MinMarginBps: f.MinMarginBps,
 	})
 	return canonical, f, err
+}
+
+// pausedSearches returns the ids of a person's searches beyond the free limit.
+// The oldest keep running; nothing is deleted, and membership resumes them all.
+func (s *WatchService) pausedSearches(ctx context.Context, db repos.DBTX, userID uuid.UUID) (map[uuid.UUID]bool, error) {
+	if member, err := isMember(ctx, db, &userID); err != nil || member {
+		return nil, err
+	}
+	limit, err := freeLimit(ctx, db, "free_saved_search_limit", 3)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := repos.SavedSearchesFor(ctx, db, userID) // newest first
+	if err != nil {
+		return nil, err
+	}
+	paused := map[uuid.UUID]bool{}
+	for i := 0; i < len(rows)-limit; i++ {
+		paused[rows[i].ID] = true
+	}
+	return paused, nil
 }
 
 // SavedSearches lists the user's saved searches.
@@ -215,9 +278,15 @@ func (s *WatchService) SavedSearches(ctx context.Context, userID uuid.UUID) ([]S
 	if err != nil {
 		return nil, err
 	}
+	paused, err := s.pausedSearches(ctx, s.pool, userID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]SavedSearch, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, savedFrom(r))
+		search := savedFrom(r)
+		search.Paused = paused[r.ID]
+		out = append(out, search)
 	}
 	return out, nil
 }
@@ -238,6 +307,13 @@ func (s *WatchService) SaveSearch(ctx context.Context, userID uuid.UUID, in Save
 	if in.AlertFrequency == "" {
 		in.AlertFrequency = "daily"
 	}
+	member, err := isMember(ctx, s.pool, &userID)
+	if err != nil {
+		return SavedSearch{}, err
+	}
+	if in.AlertFrequency == "instant" && !member {
+		return SavedSearch{}, errInstantAlerts
+	}
 	if !slices.Contains(alertFrequencies, in.AlertFrequency) {
 		return SavedSearch{}, apierr.Validation("Alerts must be instant, daily, weekly, or off.")
 	}
@@ -254,6 +330,15 @@ func (s *WatchService) SaveSearch(ctx context.Context, userID uuid.UUID, in Save
 		n, err := repos.CountSavedSearches(ctx, tx, userID)
 		if err != nil {
 			return err
+		}
+		if !member {
+			limit, err := freeLimit(ctx, tx, "free_saved_search_limit", 3)
+			if err != nil {
+				return err
+			}
+			if n >= limit {
+				return membershipRequired(fmt.Sprintf("The free plan keeps %d saved searches. Upgrade to Pro for unlimited ones, or delete one.", limit))
+			}
 		}
 		if n >= maxSavedSearches {
 			return apierr.Conflict(fmt.Sprintf("You can keep at most %d saved searches. Delete one to add another.", maxSavedSearches))
@@ -284,6 +369,15 @@ func (s *WatchService) UpdateSearch(ctx context.Context, userID, id uuid.UUID, i
 	if in.AlertFrequency != nil && !slices.Contains(alertFrequencies, *in.AlertFrequency) {
 		return SavedSearch{}, apierr.Validation("Alerts must be instant, daily, weekly, or off.")
 	}
+	if in.AlertFrequency != nil && *in.AlertFrequency == "instant" {
+		member, err := isMember(ctx, s.pool, &userID)
+		if err != nil {
+			return SavedSearch{}, err
+		}
+		if !member {
+			return SavedSearch{}, errInstantAlerts
+		}
+	}
 	var query json.RawMessage
 	if len(in.Query) > 0 {
 		var err error
@@ -295,7 +389,13 @@ func (s *WatchService) UpdateSearch(ctx context.Context, userID, id uuid.UUID, i
 	if errors.Is(err, repos.ErrNotFound) {
 		return SavedSearch{}, apierr.NotFound("Saved search not found.")
 	}
-	return savedFrom(r), err
+	if err != nil {
+		return SavedSearch{}, err
+	}
+	paused, err := s.pausedSearches(ctx, s.pool, userID)
+	out := savedFrom(r)
+	out.Paused = paused[r.ID]
+	return out, err
 }
 
 // DeleteSearch removes a saved search.
@@ -309,21 +409,28 @@ func (s *WatchService) DeleteSearch(ctx context.Context, userID, id uuid.UUID) e
 
 // ---- matching ----
 
-// matchSavedSearches checks a listing that just went live against every saved
-// search with alerts on. Instant searches email at once; daily and weekly ones
-// collect the listing for their digest. A listing alerts a person only once,
-// and never its own seller. Run it in the transaction that published the listing.
+// matchSavedSearches checks a listing that just became visible against every
+// saved search with alerts on. While the listing is in early access only
+// members are matched; the scheduler calls this again when it turns public.
+// Instant searches (members only) email at once; daily and weekly ones collect
+// the listing for their digest. A listing alerts a person only once, and never
+// its own seller. Searches paused by the free limit are skipped. Run it in the
+// transaction that published the listing.
 func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID) error {
-	var sellerID uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT p.owner_id FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1`, listingID).Scan(&sellerID); err != nil {
+	_, public, sellerID, err := repos.ListingVisibility(ctx, tx, listingID)
+	if err != nil {
 		return err
 	}
-	searches, err := repos.AlertingSearches(ctx, tx)
+	limit, err := freeLimit(ctx, tx, "free_saved_search_limit", 3)
+	if err != nil {
+		return err
+	}
+	searches, err := repos.AlertingSearches(ctx, tx, limit, models.BuyerPro)
 	if err != nil {
 		return err
 	}
 	for _, ss := range searches {
-		if ss.UserID == sellerID {
+		if ss.UserID == sellerID || (!public && !ss.Member) {
 			continue
 		}
 		_, filter, err := parseSearch(ss.Query)
@@ -331,6 +438,7 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 			slog.WarnContext(ctx, "saved search no longer parses", "search", ss.ID, "err", err)
 			continue
 		}
+		filter.EarlyAccess = true // visibility was decided above
 		ok, err := repos.ListingMatches(ctx, tx, listingID, filter)
 		if err != nil {
 			return err
@@ -338,7 +446,9 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 		if !ok {
 			continue
 		}
-		instant := ss.AlertFrequency == "instant"
+		// Free accounts get daily alerts: an instant search left over from a
+		// membership joins the daily digest.
+		instant := ss.AlertFrequency == "instant" && ss.Member
 		fresh, err := repos.InsertSearchHit(ctx, tx, ss.ID, ss.UserID, listingID, instant)
 		if err != nil {
 			return err
@@ -347,19 +457,41 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 			continue
 		}
 		cards, err := repos.ListingSummariesByID(ctx, tx, []uuid.UUID{listingID})
-		if err != nil || len(cards) == 0 {
+		if err != nil {
 			return err
+		}
+		if len(cards) == 0 {
+			continue
 		}
 		c := cards[0]
 		if err := enqueue(ctx, tx, notice{
-			userID: ss.UserID, key: emailtpl.SavedSearchMatch, dedupe: ss.ID.String() + ":" + listingID.String(), path: c.Path,
+			userID: ss.UserID, key: emailtpl.SavedSearchMatch, dedupe: ss.ID.String() + ":" + listingID.String(), path: c.Path + "?src=email", // counts as email-alert traffic
 			title: "New match for “" + ss.Name + "”: " + c.Name, body: cardSummary(c),
 			data: map[string]string{"Listing": c.Name, "Search": ss.Name, "Tagline": c.Tagline, "Price": formatUSD(c.AskingPriceCents), "Summary": cardSummary(c)},
 		}); err != nil {
 			return err
 		}
 	}
+	if public {
+		return repos.MarkPublicMatched(ctx, tx, listingID)
+	}
 	return nil
+}
+
+// matchNewlyPublic alerts free accounts about listings whose early access ended.
+func (s *WatchService) matchNewlyPublic(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		ids, err := repos.NewlyPublicListings(ctx, tx, 100)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := matchSavedSearches(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func cardSummary(c models.ListingSummary) string {
@@ -395,6 +527,9 @@ func (s *WatchService) RunScheduler(ctx context.Context, interval time.Duration)
 
 // Tick does one round of scheduled work as of now.
 func (s *WatchService) Tick(ctx context.Context, now time.Time) error {
+	if err := s.matchNewlyPublic(ctx); err != nil {
+		return fmt.Errorf("newly public listings: %w", err)
+	}
 	if err := s.auctionReminders(ctx); err != nil {
 		return fmt.Errorf("auction reminders: %w", err)
 	}
@@ -454,7 +589,7 @@ func (s *WatchService) flushWatchEmails(ctx context.Context, now time.Time) erro
 				if err != nil {
 					return err
 				}
-				lines = append(lines, "• "+watchEventTitle(e.Kind, name, e.Detail)+"\n  "+s.webOrigin+listingPath(e.ListingID))
+				lines = append(lines, "• "+watchEventTitle(e.Kind, name, e.Detail)+"\n  "+s.webOrigin+listingPath(e.ListingID)+"?src=email")
 				ids = append(ids, e.ID)
 			}
 			if err := enqueueEmailOnly(ctx, tx, emailOnly{
@@ -494,7 +629,9 @@ func (s *WatchService) sendDigests(ctx context.Context, now time.Time) error {
 		if local.Hour() < digestHour {
 			continue
 		}
-		freqs := []string{"daily"}
+		// Members' instant searches never wait; a pending instant hit belongs to a
+		// free account, which gets it daily.
+		freqs := []string{"daily", "instant"}
 		if local.Weekday() == time.Monday {
 			freqs = append(freqs, "weekly")
 		}
@@ -535,7 +672,7 @@ func (s *WatchService) queueDigest(ctx context.Context, tx pgx.Tx, uid uuid.UUID
 	}
 	lines := make([]string, 0, len(shown))
 	for _, c := range shown {
-		lines = append(lines, c.Name+": "+c.Tagline+"\n"+cardSummary(c)+"\n"+s.webOrigin+c.Path)
+		lines = append(lines, c.Name+": "+c.Tagline+"\n"+cardSummary(c)+"\n"+s.webOrigin+c.Path+"?src=email")
 	}
 	more := ""
 	if extra := len(cards) - len(shown); extra > 0 {

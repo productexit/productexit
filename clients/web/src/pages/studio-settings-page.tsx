@@ -109,10 +109,16 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
             detail="Changes to listings you watch (at most one email an hour) and new listings that match your saved searches."
           />
           <Preference
+            checked={draft.notifyReports}
+            onChange={() => toggle('notifyReports')}
+            label="Weekly listing report"
+            detail="On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip."
+          />
+          <Preference
             checked={draft.notifyMarketing}
             onChange={() => toggle('notifyMarketing')}
             label="Product updates"
-            detail="News about new Sellbility features. Off unless you turn it on."
+            detail="News about new Product Exit features. Off unless you turn it on."
           />
         </ul>
         <label className="mt-4 block text-sm font-medium text-slate-700">

@@ -2,17 +2,20 @@ import { NavLink, Outlet } from 'react-router'
 import { useStaffQueues } from '../features/admin/listings-api'
 import { useAuth } from '../features/auth/auth-context'
 
-type NavItem = { to: string; label: string; hint: string; adminOnly: boolean; badge?: 'pendingReview' | 'openFlags' | 'openDisputes' | 'openReports' }
+type NavItem = { to: string; label: string; hint: string; adminOnly: boolean; badge?: 'pendingReview' | 'openFlags' | 'openDisputes' | 'openReports' | 'openReviewReports' }
 
 const nav: NavItem[] = [
   { to: '/admin/listings', label: 'Listings', hint: 'Review, flag, take down', adminOnly: false, badge: 'pendingReview' },
   { to: '/admin/disputes', label: 'Disputes', hint: 'Issues on deals', adminOnly: false, badge: 'openDisputes' },
   { to: '/admin/reports', label: 'Message reports', hint: 'Reported messages', adminOnly: false, badge: 'openReports' },
+  { to: '/admin/review-reports', label: 'Review reports', hint: 'Reported reviews', adminOnly: false, badge: 'openReviewReports' },
   { to: '/admin/legal', label: 'Legal', hint: 'Terms, privacy, fees', adminOnly: true },
   { to: '/admin/users', label: 'People', hint: 'Look up, suspend, grant roles', adminOnly: true },
   { to: '/admin/proof-of-funds', label: 'Proof of funds', hint: 'Review buyer statements', adminOnly: true },
   { to: '/admin/integrations', label: 'Integrations', hint: 'Stripe, Checkr, Escrow.com, email', adminOnly: true },
+  { to: '/admin/billing', label: 'Billing', hint: 'Revenue, catalog, review calls', adminOnly: true },
   { to: '/admin/emails', label: 'Email templates', hint: 'What people receive', adminOnly: true },
+  { to: '/admin/valuation-leads', label: 'Valuation leads', hint: 'Calculator sign-ups', adminOnly: true },
 ]
 
 /** Admin portal chrome: a title and a section menu beside the page. Support staff see the queues only. */

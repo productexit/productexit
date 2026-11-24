@@ -3,7 +3,7 @@ package httpserver
 import (
 	"net/http"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 // publicSettings serves GET /api/v1/settings.

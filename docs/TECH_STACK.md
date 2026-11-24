@@ -1,12 +1,12 @@
-# Sellbility — Architecture & Stack Blueprint
+# Product Exit — Architecture & Stack Blueprint
 
-This is the reference for how Sellbility is built: a **monorepo** with a **Go API**, a **React SPA**, and **PostgreSQL**, set up for local Docker development and straightforward deployment.
+This is the reference for how Product Exit is built: a **monorepo** with a **Go API**, a **React SPA**, and **PostgreSQL**, set up for local Docker development and straightforward deployment.
 
 ---
 
-## 1. What Sellbility Is
+## 1. What Product Exit Is
 
-**Sellbility** is a marketplace where software engineers **build products, grow them to pre-revenue or post-revenue, and sell them**. Buyers find listings, review verified metrics, make offers, pay through escrow, and receive a **guided handover** of every asset (code, domains, infrastructure, accounts, customers).
+**Product Exit** is a marketplace where software engineers **build products, grow them to pre-revenue or post-revenue, and sell them**. Buyers find listings, review verified metrics, make offers, pay through escrow, and receive a **guided handover** of every asset (code, domains, infrastructure, accounts, customers).
 
 ### Core flows
 
@@ -30,8 +30,8 @@ This is the reference for how Sellbility is built: a **monorepo** with a **Go AP
 ## 2. Monorepo Layout
 
 ```
-sellbility/
-├── server/                   # Go API (module: github.com/sellbility/sellbility/server)
+productexit/
+├── server/                   # Go API (module: github.com/productexit/productexit/server)
 │   ├── cmd/
 │   │   └── server/           # Main HTTP entry point
 │   ├── api/
@@ -48,7 +48,7 @@ sellbility/
 │   │   ├── models/           # Domain types and constants
 │   │   ├── auth/             # JWT, Argon2id passwords, refresh tokens
 │   │   ├── apierr/           # JSON error envelope
-│   │   ├── escrowcom/        # Escrow.com API client (deal funding; Sellbility is the broker)
+│   │   ├── escrowcom/        # Escrow.com API client (deal funding; Product Exit is the broker)
 │   │   ├── integrations/     # Revenue/analytics verification connectors (planned)
 │   │   └── jobs/             # Postgres-backed job queue + workers (planned)
 │   ├── Dockerfile
@@ -76,7 +76,7 @@ sellbility/
 | **API** | Go **1.26**, [chi v5](https://github.com/go-chi/chi), [pgx v5](https://github.com/jackc/pgx), `log/slog` (JSON logs) |
 | **Auth** | Short-lived JWT access tokens (`golang-jwt/jwt/v5`), rotating refresh tokens in an httpOnly cookie, Argon2id passwords; TOTP/WebAuthn MFA before money moves |
 | **DB** | PostgreSQL **16** |
-| **Payments / escrow** | **Escrow.com** (Sellbility as broker; the success fee is a `broker_fee` item). Parties agree, pay and accept on Escrow.com; Sellbility mirrors the state by webhook, sync and refresh. Stripe Connect may follow for small deals. |
+| **Payments / escrow** | **Escrow.com** (Product Exit as broker; the success fee is a `broker_fee` item). Parties agree, pay and accept on Escrow.com; Product Exit mirrors the state by webhook, sync and refresh. Stripe Connect may follow for small deals. |
 | **Identity / KYC** | Stripe Identity (or the Connect onboarding KYC) required before listing or funding a deal |
 | **Metric verification** | Read-only OAuth connectors: Stripe, Paddle, Lemon Squeezy (revenue); Plausible / Google Analytics (traffic) |
 | **File storage** | S3-compatible (MinIO locally, S3/R2 in prod) for data-room documents |
@@ -99,7 +99,7 @@ sellbility/
 |---------|------|
 | Web (Vite) | `5173` |
 | API | `8080` |
-| Postgres | `5432` (user/pass/db: `sellbility` / `sellbility` / `sellbility`) |
+| Postgres | `5432` (user/pass/db: `productexit` / `productexit` / `productexit`) |
 | MinIO (when added) | `9000` (API), `9001` (console) |
 | Mailpit (when added) | `8025` (UI), `1025` (SMTP) |
 
@@ -382,4 +382,4 @@ eslint@^9, typescript-eslint, eslint-plugin-jsx-a11y, eslint-plugin-react-hooks
 
 ## 12. One-Paragraph Summary
 
-**Sellbility** is a **monorepo marketplace** for buying and selling software products. It runs as a **stateless Go API** (chi + pgx + JWT, layered `httpserver → service → repos → models`) and a **React 19 SPA** (Vite + TS + Tailwind v4 + TanStack Query + Zod), backed by **PostgreSQL 16** and run with **Docker Compose**. Its core is a **listing → offer → escrow-backed deal → guided handover** pipeline. Money is stored as integer cents and moved only through a licensed provider (Stripe Connect first). Every deal transition is transactional and audited. Secrets live in env vars and product toggles in the database. The platform patterns that mature projects add late (an OpenAPI contract, auth middleware, server-state caching, a Postgres job queue) are adopted **from day one**.
+**Product Exit** is a **monorepo marketplace** for buying and selling software products. It runs as a **stateless Go API** (chi + pgx + JWT, layered `httpserver → service → repos → models`) and a **React 19 SPA** (Vite + TS + Tailwind v4 + TanStack Query + Zod), backed by **PostgreSQL 16** and run with **Docker Compose**. Its core is a **listing → offer → escrow-backed deal → guided handover** pipeline. Money is stored as integer cents and moved only through a licensed provider (Stripe Connect first). Every deal transition is transactional and audited. Secrets live in env vars and product toggles in the database. The platform patterns that mature projects add late (an OpenAPI contract, auth middleware, server-state caching, a Postgres job queue) are adopted **from day one**.

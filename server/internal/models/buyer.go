@@ -257,11 +257,16 @@ type BuyerSummary struct {
 	ProofOfFunds     bool      `json:"proofOfFunds"`
 	ProofTier        string    `json:"proofTier"`
 	MemberSince      time.Time `json:"memberSince"`
-	// Acquisitions is completed deals on Sellbility where this person was the buyer.
+	// ProBuyer is true for a current buyer_pro member.
+	ProBuyer bool `json:"proBuyer"`
+	// Acquisitions is completed deals on Product Exit where this person was the buyer.
 	Acquisitions int `json:"acquisitions"`
 	// ResponseRateBps is how often they replied after the other person wrote, in basis points.
 	// Null when nobody has written to them yet.
 	ResponseRateBps *int `json:"responseRateBps"`
+	// RatingAverage is null until the buyer has a visible review.
+	RatingAverage *float64 `json:"ratingAverage"`
+	RatingCount   int      `json:"ratingCount"`
 }
 
 // ListingBuyerRequirements is what a listing asks of a buyer before they can engage.

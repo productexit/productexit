@@ -16,6 +16,11 @@ export type MarketplaceFilters = {
   maxPrice: number | null
   revenueVerified: boolean
   codeScanPassed: boolean
+  /** SaaS metric filters, in percent. Listings that hide their financials never match. */
+  maxChurn: number | null
+  minNrr: number | null
+  minGrowth: number | null
+  minMargin: number | null
   techStack: string[]
   sort: ListingSort
 }
@@ -30,6 +35,10 @@ export const emptyFilters: MarketplaceFilters = {
   maxPrice: null,
   revenueVerified: false,
   codeScanPassed: false,
+  maxChurn: null,
+  minNrr: null,
+  minGrowth: null,
+  minMargin: null,
   techStack: [],
   sort: 'newest',
 }
@@ -56,6 +65,13 @@ export function parseDollars(value: string | null): number | null {
   return Number.isSafeInteger(n) && n <= maxPriceDollars ? n : null
 }
 
+/** A percentage such as "2.5" or "-5"; anything else is dropped. */
+export function parsePercent(value: string | null): number | null {
+  if (value === null || value.trim() === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) && Math.abs(n) <= 100_000 ? n : null
+}
+
 /** Read filters from URL search params, dropping anything invalid. */
 export function readFilters(params: URLSearchParams): MarketplaceFilters {
   const stage = stageSchema.safeParse(params.get('stage'))
@@ -71,6 +87,10 @@ export function readFilters(params: URLSearchParams): MarketplaceFilters {
     maxPrice: parseDollars(params.get('max')),
     revenueVerified: params.get('revenueVerified') === '1',
     codeScanPassed: params.get('codeScan') === '1',
+    maxChurn: parsePercent(params.get('maxChurn')),
+    minNrr: parsePercent(params.get('minNrr')),
+    minGrowth: parsePercent(params.get('minGrowth')),
+    minMargin: parsePercent(params.get('minMargin')),
     techStack: uniq(params.getAll('stack').filter((s) => s.trim() !== '')),
     sort: sort.success ? sort.data : 'newest',
   }
@@ -88,6 +108,10 @@ export function writeFilters(f: MarketplaceFilters): URLSearchParams {
   if (f.maxPrice !== null) params.set('max', String(f.maxPrice))
   if (f.revenueVerified) params.set('revenueVerified', '1')
   if (f.codeScanPassed) params.set('codeScan', '1')
+  if (f.maxChurn !== null) params.set('maxChurn', String(f.maxChurn))
+  if (f.minNrr !== null) params.set('minNrr', String(f.minNrr))
+  if (f.minGrowth !== null) params.set('minGrowth', String(f.minGrowth))
+  if (f.minMargin !== null) params.set('minMargin', String(f.minMargin))
   for (const s of f.techStack) params.append('stack', s)
   if (f.sort !== 'newest') params.set('sort', f.sort)
   return params
@@ -105,6 +129,10 @@ export function toApiQuery(f: MarketplaceFilters, limit: number): string {
   if (f.maxPrice !== null && f.maxPrice > 0) params.set('maxPriceCents', String(f.maxPrice * 100))
   if (f.revenueVerified) params.set('revenueVerified', 'true')
   if (f.codeScanPassed) params.set('codeScanPassed', 'true')
+  if (f.maxChurn !== null) params.set('maxChurn', String(f.maxChurn))
+  if (f.minNrr !== null) params.set('minNrr', String(f.minNrr))
+  if (f.minGrowth !== null) params.set('minGrowth', String(f.minGrowth))
+  if (f.minMargin !== null) params.set('minMargin', String(f.minMargin))
   for (const s of f.techStack) params.append('techStack', s)
   params.set('sort', f.sort)
   params.set('limit', String(limit))

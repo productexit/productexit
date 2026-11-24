@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
+import { listingPlanSchema } from '../promotions/schemas'
 
 export const categorySchema = z.enum([
   'agriculture',
@@ -36,7 +37,7 @@ export type BillingModel = z.infer<typeof billingModelSchema>
 export const stageSchema = z.enum(['pre_revenue', 'post_revenue'])
 export type Stage = z.infer<typeof stageSchema>
 
-export const listingSortSchema = z.enum(['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon'])
+export const listingSortSchema = z.enum(['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon', 'profit_desc', 'growth_desc'])
 export type ListingSort = z.infer<typeof listingSortSchema>
 
 const cents = z.number().int().nonnegative()
@@ -76,6 +77,10 @@ export const listingSummarySchema = z.object({
   codeScanPassed: z.boolean(),
   ndaRequired: z.boolean(),
   status: z.string(),
+  earlyAccess: z.boolean(),
+  plan: listingPlanSchema,
+  /** True only in the featured strip. */
+  featured: z.boolean(),
 })
 export type ListingSummary = z.infer<typeof listingSummarySchema>
 

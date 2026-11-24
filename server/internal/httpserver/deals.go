@@ -7,9 +7,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 func (h *handlers) listDeals(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
@@ -109,6 +109,53 @@ func (h *handlers) dealRoutes(r chi.Router) {
 			return models.Deal{}, err
 		}
 		return h.deps.Deals.RaiseIssue(r.Context(), u, id[0], in.Reason)
+	}))
+	r.Post("/deals/{dealId}/loi", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in service.LOIInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.EditLOI(r.Context(), u, id[0], in)
+	}))
+	r.Post("/deals/{dealId}/loi/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			SignedName string `json:"signedName"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.SignLOI(r.Context(), u, id[0], in.SignedName)
+	}))
+	r.Post("/deals/{dealId}/loi/proceed", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.Proceed(r.Context(), u, id[0])
+	}))
+	r.Post("/deals/{dealId}/loi/proceed/confirm", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		return h.deps.Deals.ConfirmProceed(r.Context(), u, id[0])
+	}))
+	r.Post("/deals/{dealId}/loi/walk-away", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.WalkAway(r.Context(), u, id[0], in.Reason)
+	}))
+	r.Post("/deals/{dealId}/exclusivity", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in service.ExclusivityInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.ProposeExclusivity(r.Context(), u, id[0], in)
+	}))
+	r.Post("/deals/{dealId}/exclusivity/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			SignedName string `json:"signedName"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.SignExclusivity(r.Context(), u, id[0], in.SignedName)
 	}))
 }
 

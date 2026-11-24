@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // Platforms lists the supported social platforms in display order, with the

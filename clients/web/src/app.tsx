@@ -5,7 +5,10 @@ import { RequireAdmin } from './features/auth/require-admin'
 import { RequireStaff } from './features/auth/require-staff'
 import { useAuth } from './features/auth/auth-context'
 import { RequireAuth } from './features/auth/require-auth'
+import { GitHubCallbackPage } from './pages/github-callback-page'
 import { AdminLayout } from './components/admin-layout'
+import { AdminBillingPage } from './pages/admin/billing-page'
+import { AdminBillingReportPage } from './pages/admin/billing-report-page'
 import { AdminEmailsPage } from './pages/admin/emails-page'
 import { AdminProofOfFundsPage } from './pages/admin/proof-of-funds-page'
 import { AdminIntegrationsPage } from './pages/admin/integrations-page'
@@ -14,8 +17,10 @@ import { AdminDisputesPage } from './pages/admin/disputes-page'
 import { AdminLegalPage } from './pages/admin/legal-page'
 import { AdminListingPage } from './pages/admin/listing-page'
 import { AdminReportsPage } from './pages/admin/reports-page'
+import { AdminReviewReportsPage } from './pages/admin/review-reports-page'
 import { AdminListingsPage } from './pages/admin/listings-page'
 import { AdminUserPage } from './pages/admin/user-page'
+import { AdminValuationLeadsPage } from './pages/admin/valuation-leads-page'
 import { AdminUsersPage } from './pages/admin/users-page'
 import { CategoryPage } from './pages/category-page'
 import { DealPage } from './pages/deal-page'
@@ -25,7 +30,11 @@ import { ForgotPasswordPage } from './pages/forgot-password-page'
 import { LegalPage } from './pages/legal-page'
 import { LoginPage } from './pages/login-page'
 import { ResetPasswordPage } from './pages/reset-password-page'
+import { AccountBillingPage } from './pages/account-billing-page'
+import { BillingReturnPage } from './pages/billing-return-page'
 import { SavedSearchesPage } from './pages/saved-searches-page'
+import { ValuationPage } from './pages/valuation-page'
+import { PricingPage } from './pages/pricing-page'
 import { VerifyEmailPage } from './pages/verify-email-page'
 import { WatchlistPage } from './pages/watchlist-page'
 import { MarketplacePage } from './pages/marketplace-page'
@@ -73,6 +82,8 @@ export function App() {
         <Route path="listings/:listingId" element={<ListingPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="valuation" element={<ValuationPage />} />
+        <Route path="pricing" element={<PricingPage />} />
         <Route path="forgot-password" element={<ForgotPasswordPage />} />
         <Route path="reset-password" element={<ResetPasswordPage />} />
         <Route path="verify-email" element={<VerifyEmailPage />} />
@@ -84,11 +95,15 @@ export function App() {
           <Route path="disputes" element={<AdminDisputesPage />} />
           <Route path="disputes/:disputeId" element={<AdminDisputePage />} />
           <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="review-reports" element={<AdminReviewReportsPage />} />
           <Route path="legal" element={<RequireAdmin><AdminLegalPage /></RequireAdmin>} />
           <Route path="users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
           <Route path="users/:userId" element={<RequireAdmin><AdminUserPage /></RequireAdmin>} />
           <Route path="integrations" element={<RequireAdmin><AdminIntegrationsPage /></RequireAdmin>} />
+          <Route path="billing/catalog" element={<RequireAdmin><AdminBillingPage /></RequireAdmin>} />
+          <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
           <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+          <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
           <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
         </Route>
         <Route path="c/:category" element={<CategoryPage />} />
@@ -100,9 +115,12 @@ export function App() {
         <Route path="dashboard" element={<Navigate to="/studio" replace />} />
         <Route path="watchlist" element={<RequireAuth><WatchlistPage /></RequireAuth>} />
         <Route path="account/saved-searches" element={<RequireAuth><SavedSearchesPage /></RequireAuth>} />
+        <Route path="account/billing" element={<RequireAuth><AccountBillingPage /></RequireAuth>} />
+        <Route path="billing/return" element={<RequireAuth><BillingReturnPage /></RequireAuth>} />
         <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
         <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
         <Route path="messages/:conversationId" element={<RequireAuth><MessagesPage /></RequireAuth>} />
+        <Route path="github/callback" element={<RequireAuth><GitHubCallbackPage /></RequireAuth>} />
         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
         <Route path="deals/:dealId" element={<RequireAuth><DealPage /></RequireAuth>} />
         <Route path="*" element={<NotFoundPage />} />

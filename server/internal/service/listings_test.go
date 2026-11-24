@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/internal/repos"
-	"github.com/sellbility/sellbility/server/migrations"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/migrations"
 )
 
 func TestNormalizeListingFilterDefaults(t *testing.T) {
@@ -177,7 +177,7 @@ func TestListingSearch(t *testing.T) {
 	search := func(f repos.ListingFilter) ListingPage {
 		t.Helper()
 		f.Query = token
-		page, err := svc.Search(ctx, f)
+		page, err := svc.Search(ctx, f, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestListingSearch(t *testing.T) {
 		}
 	})
 	t.Run("search wildcards are literal", func(t *testing.T) {
-		page, err := svc.Search(ctx, repos.ListingFilter{Query: token + "%"})
+		page, err := svc.Search(ctx, repos.ListingFilter{Query: token + "%"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +249,7 @@ func TestListingSearch(t *testing.T) {
 		}
 	})
 
-	facets, err := svc.Facets(ctx)
+	facets, err := svc.Facets(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

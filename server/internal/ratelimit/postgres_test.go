@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/migrations"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/migrations"
 )
 
 func TestPostgresLimiter(t *testing.T) {

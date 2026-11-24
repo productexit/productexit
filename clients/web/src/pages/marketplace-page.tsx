@@ -9,6 +9,7 @@ import { emptyFilters, readFilters, writeFilters, type MarketplaceFilters } from
 import { listingSorts, sortLabel, stageLabel } from '../features/marketplace/labels'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { listingSortSchema, type Stage } from '../features/marketplace/schemas'
+import { FeaturedStrip } from '../features/promotions/featured-strip'
 import { SaveSearchButton } from '../features/watch/save-search'
 import { formatBps, usePublicSettings } from '../features/platform/api'
 
@@ -41,7 +42,7 @@ function Hero() {
             Hello software.
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-relaxed text-slate-300">
-            Sellbility is only for SaaS and software products. List yours pre-revenue or post-revenue; buyers pay into
+            Product Exit is only for SaaS and software products. List yours pre-revenue or post-revenue; buyers pay into
             escrow, you hand over code, infrastructure, subscriptions and customers through a guided checklist, and funds
             release when they confirm.
           </p>
@@ -268,7 +269,7 @@ function Features() {
   ]
 
   return (
-    <section aria-label="Why Sellbility" className="border-t border-slate-200 bg-slate-50">
+    <section aria-label="Why Product Exit" className="border-t border-slate-200 bg-slate-50">
       <div className="mx-auto grid max-w-7xl gap-10 px-6 py-16 sm:grid-cols-2 lg:grid-cols-4 lg:px-10">
         {features.map(({ icon: FeatureIcon, title, body, id }) => (
           <div key={title} id={id} className="scroll-mt-24">
@@ -287,6 +288,7 @@ export function MarketplacePage() {
   return (
     <>
       <Hero />
+      <FeaturedStrip className="mx-auto max-w-7xl px-6 pt-16 lg:px-10" />
       <Listings />
       <Features />
     </>

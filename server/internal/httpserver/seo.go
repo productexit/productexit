@@ -7,7 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 // seoRender serves GET /api/v1/seo/render?path=: the SPA shell with the page's

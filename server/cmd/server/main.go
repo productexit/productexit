@@ -1,4 +1,4 @@
-// Command server runs the Sellbility HTTP API.
+// Command server runs the Product Exit HTTP API.
 package main
 
 import (
@@ -8,9 +8,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/sellbility/sellbility/server/api"
-	"github.com/sellbility/sellbility/server/internal/app"
-	"github.com/sellbility/sellbility/server/migrations"
+	"github.com/productexit/productexit/server/api"
+	"github.com/productexit/productexit/server/internal/app"
+	"github.com/productexit/productexit/server/migrations"
 )
 
 func main() {

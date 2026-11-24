@@ -11,7 +11,7 @@ const asRole = (platformRole: 'admin' | 'support') =>
   http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole } }))
 
 const queues = http.get('*/api/v1/admin/queues', () =>
-  HttpResponse.json({ pendingReview: 1, openFlags: 2, openDisputes: 0, openReports: 0 }),
+  HttpResponse.json({ pendingReview: 1, openFlags: 2, openDisputes: 0, openReports: 0, openReviewReports: 0 }),
 )
 
 const listingId = '20000000-0000-4000-8000-0000000000aa'
@@ -101,7 +101,7 @@ describe('listing moderation', () => {
     expect(screen.getByRole('button', { name: 'Remove listing' })).toBeDisabled()
     await user.type(screen.getByLabelText('Reason'), 'Fake revenue')
     await user.click(screen.getByRole('button', { name: 'Remove listing' }))
-    await waitFor(() => expect(calls).toContain('{"reason":"Fake revenue","notifySeller":true,"force":false}'))
+    await waitFor(() => expect(calls).toContain('{"reason":"Fake revenue","notifySeller":true,"force":false,"platformFault":false}'))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
   })
 })

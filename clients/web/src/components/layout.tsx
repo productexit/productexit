@@ -48,7 +48,7 @@ export function Layout() {
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <nav className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3.5 lg:px-10" aria-label="Main">
-          <Link to="/" aria-label="Sellbility home" className="shrink-0">
+          <Link to="/" aria-label="Product Exit home" className="shrink-0">
             <Logo />
           </Link>
 
@@ -58,6 +58,12 @@ export function Layout() {
             </NavLink>
             <NavLink to={sellHref} className={navClass}>
               Sell your SaaS
+            </NavLink>
+            <NavLink to="/valuation" className={navClass}>
+              Valuation
+            </NavLink>
+            <NavLink to="/pricing" className={navClass}>
+              Pricing
             </NavLink>
             {signedIn ? (
               <>
@@ -120,7 +126,7 @@ export function Layout() {
 
       <footer className="border-t border-slate-200">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-sm text-slate-500 lg:px-10">
-          <p>© {new Date().getFullYear()} Sellbility · sellbility.com · SaaS acquisitions only</p>
+          <p>© {new Date().getFullYear()} Product Exit · productexit.com · SaaS acquisitions only</p>
           <ul className="flex flex-wrap gap-5 text-slate-600">
             {legalLinks.map((l) => (
               <li key={l.to}>

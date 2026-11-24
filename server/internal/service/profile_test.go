@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 func TestCleanProfile(t *testing.T) {

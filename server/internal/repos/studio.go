@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // ReadinessInput is everything the listing-readiness checklist is derived from.
@@ -223,8 +223,11 @@ func ReplaceServices(ctx context.Context, db DBTX, productID uuid.UUID, services
 // ProductSources returns connected sources in display order.
 func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.Source, error) {
 	rows, err := db.Query(ctx, `
-		SELECT kind, external_ref, connected_at, last_synced_at FROM product_sources WHERE product_id = $1
-		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'plausible', 'domain'], kind)`, productID)
+		SELECT kind, external_ref, connected_at, last_synced_at, sync_status, sync_note, disconnected_at,
+		       disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy')
+		         AND EXISTS (SELECT 1 FROM listings l WHERE l.product_id = product_sources.product_id AND l.status = 'sold')
+		FROM product_sources WHERE product_id = $1
+		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'], kind)`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +235,7 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 	out := []models.Source{}
 	for rows.Next() {
 		var s models.Source
-		if err := rows.Scan(&s.Kind, &s.ExternalRef, &s.ConnectedAt, &s.LastSyncedAt); err != nil {
+		if err := rows.Scan(&s.Kind, &s.ExternalRef, &s.ConnectedAt, &s.LastSyncedAt, &s.SyncStatus, &s.SyncNote, &s.DisconnectedAt, &s.PromptDisconnect); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -247,8 +250,10 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		    non_compete_months, handover_signed_at, handover_signed_name,
 		    reserve_price_cents, auction_days, ends_at, current_bid_cents, bid_count,
 		    removed_at, removal_reason, review_note, submitted_at,
-		    require_verified_identity, require_proof_of_funds
-		FROM listings WHERE product_id = $1
+		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out,
+		    EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id AND d.status = 'due_diligence' AND d.exclusivity_ends_at > now()),
+		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END
+		FROM listings l WHERE product_id = $1
 		ORDER BY (status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, created_at DESC LIMIT 1`
 	if lock {
 		sql += ` FOR UPDATE`
@@ -258,7 +263,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
 		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount,
 		&l.RemovedAt, &l.RemovalReason, &l.ReviewNote, &l.SubmittedAt,
-		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds)
+		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps)
 	if err != nil {
 		return l, translate(err)
 	}
@@ -325,6 +330,7 @@ type ListingPatch struct {
 	// Buyer requirements. Nil leaves the stored value.
 	RequireVerifiedIdentity *bool
 	RequireProofOfFunds     *bool
+	UseLOI                  *bool
 }
 
 // UpdateListing applies a patch to a listing.
@@ -343,10 +349,11 @@ func UpdateListing(ctx context.Context, db DBTX, listingID uuid.UUID, p ListingP
 		    handover_signed_at = CASE WHEN $12::text IS NOT NULL THEN now() ELSE handover_signed_at END,
 		    require_verified_identity = COALESCE($13, require_verified_identity),
 		    require_proof_of_funds = COALESCE($14, require_proof_of_funds),
+		    use_loi = COALESCE($15, use_loi),
 		    updated_at = now()
 		WHERE id = $1`, listingID, p.AskingPriceCents, p.SaleReason, p.SupportDays, p.NonCompeteMonths,
 		p.ConfirmPrice, p.ClearPriceConfirmation, p.ListingType, p.ReservePriceCents, p.AuctionDays, p.ClearAuction,
-		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds)
+		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds, p.UseLOI)
 	return err
 }
 
@@ -369,6 +376,10 @@ func ReplaceInclusions(ctx context.Context, db DBTX, listingID uuid.UUID, labels
 // end after their duration.
 func PublishListing(ctx context.Context, db DBTX, listingID uuid.UUID) error {
 	_, err := db.Exec(ctx, `UPDATE listings SET status = 'published', published_at = now(), updated_at = now(),
+		    public_at = `+publicAtSQL+`, public_matched_at = NULL,
+		    homepage_until = CASE WHEN plan_homepage_days > 0 THEN COALESCE(homepage_until,
+		        (`+publicAtSQL+`) + make_interval(days => plan_homepage_days)) END,
+		    requested_plan = '',
 		    ends_at = CASE WHEN listing_type = 'auction' THEN now() + make_interval(days => auction_days) END
 		WHERE id = $1 AND status = 'draft'`, listingID)
 	return err

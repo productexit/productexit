@@ -27,7 +27,7 @@ import (
 const (
 	maxBodyBytes = 1 << 20 // 1 MiB of HTML is plenty for the <head> and a landing page
 	maxRedirects = 5
-	userAgent    = "Mozilla/5.0 (compatible; SellbilityBot/1.0; listing autofill)"
+	userAgent    = "Mozilla/5.0 (compatible; Product ExitBot/1.0; listing autofill)"
 )
 
 // ErrBlocked means the URL points somewhere the fetcher will not go.

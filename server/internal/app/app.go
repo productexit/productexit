@@ -13,19 +13,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/checkr"
-	"github.com/sellbility/sellbility/server/internal/config"
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/devseed"
-	"github.com/sellbility/sellbility/server/internal/httpserver"
-	"github.com/sellbility/sellbility/server/internal/integrations"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/internal/ratelimit"
-	"github.com/sellbility/sellbility/server/internal/service"
-	"github.com/sellbility/sellbility/server/internal/siteinfo"
-	"github.com/sellbility/sellbility/server/internal/stripeidentity"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/checkr"
+	"github.com/productexit/productexit/server/internal/config"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/devseed"
+	"github.com/productexit/productexit/server/internal/httpserver"
+	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/internal/ratelimit"
+	"github.com/productexit/productexit/server/internal/service"
+	"github.com/productexit/productexit/server/internal/siteinfo"
+	"github.com/productexit/productexit/server/internal/storage"
+	"github.com/productexit/productexit/server/internal/stripebilling"
+	"github.com/productexit/productexit/server/internal/stripeidentity"
 )
 
 // Run starts the API and blocks until ctx is cancelled.
@@ -101,6 +103,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		return err
 	}
 	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)
+	if cfg.SkipEmailVerification {
+		authSvc.WithoutEmailVerification()
+		if err := authSvc.VerifyAllEmails(ctx); err != nil {
+			return fmt.Errorf("skip email verification: %w", err)
+		}
+		logger.Warn("SKIP_EMAIL_VERIFICATION is on: every email address counts as confirmed")
+	}
 	var checkrClient *checkr.Client
 	if cfg.CheckrAPIKey != "" {
 		checkrClient = checkr.New(cfg.CheckrAPIKey, cfg.CheckrAPIBase)
@@ -119,6 +128,17 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	}
 	identity := service.NewIdentityService(pool, stripeClient, service.IdentityOptions{
 		ReturnURL:             strings.TrimRight(cfg.PublicWebOrigin, "/") + "/profile?identity=returned#profile-identity",
+		WebhookSecret:         cfg.StripeWebhookSecret,
+		AllowUnsignedWebhooks: cfg.Env != "production",
+	}).WithSettings(integrationStore)
+
+	// Platform billing (Stripe Checkout, subscriptions) and the entitlements it grants.
+	var billingClient *stripebilling.Client
+	if cfg.StripeSecretKey != "" {
+		billingClient = stripebilling.New(cfg.StripeSecretKey, cfg.StripeAPIBase)
+	}
+	billing := service.NewBillingService(pool, billingClient, service.BillingOptions{
+		Origin:                cfg.PublicWebOrigin,
 		WebhookSecret:         cfg.StripeWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	}).WithSettings(integrationStore)
@@ -151,7 +171,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	limiter := ratelimit.NewPostgres(pool)
 	go limiter.RunJanitor(closerCtx, 10*time.Minute)
 
-	listingSvc := service.NewListingService(pool)
+	listingSvc := service.NewListingService(pool).WithShareSecret(cfg.JWTSecret)
 	categorySvc := service.NewCategoryService(pool)
 	shellURL := cfg.WebShellURL
 	if shellURL == "" {
@@ -166,9 +186,38 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	offerSvc := service.NewOfferService(pool)
 	go offerSvc.RunExpirer(closerCtx, logger, time.Minute)
+	go deals.RunExclusivityReminders(closerCtx, logger, time.Hour)
+
+	reviews := service.NewReviewService(pool, logger)
+	go reviews.RunScheduler(closerCtx, 10*time.Minute)
+
+	// GitHub App: code stats for listings and verified repository transfers.
+	githubSvc := service.NewGitHubService(pool, deals, integrationStore, service.GitHubOptions{
+		Secret: cfg.JWTSecret, Origin: cfg.PublicWebOrigin, AllowUnsignedWebhooks: cfg.Env != "production",
+	})
+	go githubSvc.RunSyncer(closerCtx, 15*time.Minute)
+
+	// Featured placements: the strip is read live; this sends "ending soon" notices.
+	promotions := service.NewPromotionService(pool, logger)
+	go promotions.RunScheduler(closerCtx, 10*time.Minute)
 
 	buyers := service.NewBuyerService(pool, logger)
 	go buyers.RunMaintainer(closerCtx, time.Minute)
+
+	analytics := service.NewAnalyticsService(pool, logger, cfg.JWTSecret, cfg.PublicWebOrigin)
+	go analytics.RunScheduler(closerCtx, time.Hour)
+
+	// Sellers link Stripe read-only; the importer pulls their metrics daily.
+	revenueSvc := service.NewRevenueService(pool, integrationStore, integrationStore, logger, service.RevenueOptions{
+		StateKey:              cfg.JWTSecret,
+		RedirectURI:           strings.TrimRight(cfg.PublicWebOrigin, "/") + "/api/v1/oauth/stripe/callback",
+		AllowUnsignedWebhooks: cfg.Env != "production",
+	})
+	go revenueSvc.Run(closerCtx, time.Minute)
+	go revenueSvc.Backfill(closerCtx)
+	valuationSvc := service.NewValuationService(pool, appMailer, cfg.PublicWebOrigin)
+
+	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
@@ -181,19 +230,28 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Categories:      categorySvc,
 			Legal:           service.NewLegalService(pool),
 			Watch:           watchSvc,
+			Analytics:       analytics,
 			Buyers:          buyers,
 			Settings:        service.NewSettingsService(pool),
 			Offers:          offerSvc,
 			Messages:        service.NewMessageService(pool),
 			Notifications:   notifications,
 			NDAs:            service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin),
-			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir),
+			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir).WithBlobs(blobs).WithValuation(valuationSvc),
+			Revenue:         revenueSvc,
+			Valuation:       valuationSvc,
+			DataRoom:        service.NewDataRoomService(pool, blobs),
+			GitHub:          githubSvc,
+			Reviews:         reviews,
 			Autofill:        service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
 			Deals:           deals,
 			Escrow:          escrow,
 			Auctions:        auctions,
 			Profiles:        profiles,
 			Identity:        identity,
+			Billing:         billing,
+			Entitlements:    service.NewEntitlementService(pool),
+			Promotions:      promotions,
 			Admin:           adminSvc,
 			RateLimits:      ratelimit.NewPolicy(limiter, pool),
 			TrustedProxies:  trustedProxies,
@@ -203,8 +261,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			OpenAPISpec:     openAPISpec,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 

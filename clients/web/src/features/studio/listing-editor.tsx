@@ -148,6 +148,9 @@ function StatsEditor({ product, onDone }: Props) {
   const [customers, setCustomers] = useState(s.payingCustomers === null ? '' : String(s.payingCustomers))
   const [churn, setChurn] = useState(bpsToText(s.churnBps))
   const [nrr, setNrr] = useState(bpsToText(s.nrrBps))
+  const [churnedMrr, setChurnedMrr] = useState(centsToText(s.churnedMrrCents))
+  const [newCustomers, setNewCustomers] = useState(s.newCustomers === null ? '' : String(s.newCustomers))
+  const [marketing, setMarketing] = useState(centsToText(s.marketingSpendCents))
   const [costs, setCosts] = useState(centsToText(s.monthlyCostsCents))
   const [startedOn, setStartedOn] = useState(s.startedOn)
   const [traction, setTraction] = useState<TractionDraft[]>(
@@ -177,6 +180,9 @@ function StatsEditor({ product, onDone }: Props) {
       customers: optional('Paying customers', customers, int),
       churn: optional('Monthly churn', churn, percentTextToBps),
       nrr: optional('Net revenue retention', nrr, percentTextToBps),
+      churnedMrr: optional('Churned MRR', churnedMrr, moneyTextToCents),
+      newCustomers: optional('New customers', newCustomers, int),
+      marketing: optional('Marketing spend', marketing, moneyTextToCents),
       costs: optional('Monthly costs', costs, moneyTextToCents),
     }
     if (Object.values(fields).some((f) => !f.ok)) return
@@ -199,6 +205,9 @@ function StatsEditor({ product, onDone }: Props) {
         payingCustomers: value(fields.customers),
         churnBps: value(fields.churn),
         nrrBps: value(fields.nrr),
+        churnedMrrCents: value(fields.churnedMrr),
+        newCustomers: value(fields.newCustomers),
+        marketingSpendCents: value(fields.marketing),
         monthlyCostsCents: value(fields.costs),
         startedOn,
         traction: rows,
@@ -245,6 +254,9 @@ function StatsEditor({ product, onDone }: Props) {
           <Labeled label="Paying customers">{(id) => plain(id, customers, setCustomers)}</Labeled>
           <Labeled label="Monthly churn">{(id) => plain(id, churn, setChurn, '%')}</Labeled>
           <Labeled label="Net revenue retention">{(id) => plain(id, nrr, setNrr, '%')}</Labeled>
+          <Labeled label="Churned MRR this month (optional)">{(id) => money(id, churnedMrr, setChurnedMrr)}</Labeled>
+          <Labeled label="New customers this month (optional)">{(id) => plain(id, newCustomers, setNewCustomers)}</Labeled>
+          <Labeled label="Marketing spend this month (optional)">{(id) => money(id, marketing, setMarketing)}</Labeled>
         </div>
       ) : (
         <fieldset className="space-y-2">
@@ -295,7 +307,7 @@ function linksDetail(p: StudioProduct): string {
 function ndaDetail(p: StudioProduct): string {
   const { mode, hidden, pendingCount } = p.nda
   if (mode === 'none') return 'Off. Everything on your listing is public.'
-  const which = mode === 'builtin' ? 'Sellbility’s NDA' : 'your own NDA'
+  const which = mode === 'builtin' ? 'Product Exit’s NDA' : 'your own NDA'
   const pending = pendingCount > 0 ? ` ${pendingCount} waiting for your review.` : ''
   return `Buyers sign ${which} to see ${hidden.length} hidden section${hidden.length === 1 ? '' : 's'}.${pending}`
 }

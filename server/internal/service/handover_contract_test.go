@@ -8,7 +8,7 @@ import (
 func TestHandoverContract(t *testing.T) {
 	got := HandoverContract(" ShipLog ", 30, 12)
 	for _, want := range []string{
-		"sale of ShipLog on Sellbility",
+		"sale of ShipLog on Product Exit",
 		"For 12 months after the sale is completed",
 		"will not create, operate, or acquire a product that competes with ShipLog",
 		"For 30 days after the buyer confirms the handover",

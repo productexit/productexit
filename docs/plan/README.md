@@ -1,6 +1,6 @@
-# Sellbility roadmap: user stories
+# Product Exit roadmap: user stories
 
-These stories come from a feature audit that compared Sellbility with Flippa, Acquire.com and other marketplaces for buying and selling software. Each file is one **epic**. Each epic holds user stories with acceptance criteria and implementation notes tied to this codebase.
+These stories come from a feature audit that compared Product Exit with Flippa, Acquire.com and other marketplaces for buying and selling software. Each file is one **epic**. Each epic holds user stories with acceptance criteria and implementation notes tied to this codebase.
 
 Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its conventions: handler → service → repo layers, `*apierr.Error`, money in cents, a new migration per schema change, an OpenAPI update, Zod-parsed responses, and feature code in `src/features/<domain>/`.
 
@@ -10,7 +10,7 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 |---|---------|
 | **P0** | Launch blocker. The product is unsafe, unusable or legally exposed without it. |
 | **P1** | Buyers and sellers expect it from a competitor to Flippa or Acquire. Build it right after launch. |
-| **P2** | Revenue. Sellbility currently earns only the Escrow.com broker fee. |
+| **P2** | Revenue. Product Exit currently earns only the Escrow.com broker fee. |
 | **P3** | Hardening and growth. Schedule when capacity allows. |
 
 ## Epics
@@ -27,17 +27,17 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 | 09 | [Watchlist and saved-search alerts](09-watchlist-and-alerts.md) | P1 | M | 03 |
 | 10 | Counter-offers (shipped) | P1 | M | 03 |
 | 11 | Buyer profiles and proof of funds (shipped) | P1 | M | — |
-| 12 | [Letter of intent and exclusivity](12-loi-and-exclusivity.md) | P1 | L | 10 |
-| 13 | [Due-diligence data room](13-data-room.md) | P1 | L | 12 |
-| 14 | [Verified revenue: Stripe connector](14-stripe-revenue-connector.md) | P1 | L | — |
-| 15 | [Expanded SaaS metrics](15-saas-metrics.md) | P1 | M | 14 |
-| 16 | [Valuation tool](16-valuation-tool.md) | P1 | M | 15 |
-| 17 | [Seller listing analytics](17-seller-analytics.md) | P1 | M | 09 |
-| 18 | [Reviews and track record](18-reviews-and-track-record.md) | P1 | M | — |
-| 19 | [GitHub integration](19-github-integration.md) | P1 | M | — |
-| 20 | [Platform billing foundation](20-billing-foundation.md) | P2 | M | — |
-| 21 | [Listing plans and featured listings](21-listing-plans-and-featured.md) | P2 | M | 20 |
-| 22 | [Buyer membership](22-buyer-membership.md) | P2 | M | 20, 09 |
+| 12 | Letter of intent and exclusivity (shipped) | P1 | L | 10 |
+| 13 | Due-diligence data room (shipped) | P1 | L | 12 |
+| 14 | Verified revenue: Stripe connector (shipped) | P1 | L | — |
+| 15 | Expanded SaaS metrics (shipped) | P1 | M | 14 |
+| 16 | Valuation tool (shipped) | P1 | M | 15 |
+| 17 | Seller listing analytics (shipped) | P1 | M | 09 |
+| 18 | Reviews and track record (shipped) | P1 | M | — |
+| 19 | GitHub integration (shipped) | P1 | M | — |
+| 20 | Platform billing foundation (shipped) | P2 | M | — |
+| 21 | Listing plans and featured listings (shipped) | P2 | M | 20 |
+| 22 | Buyer membership (shipped) | P2 | M | 20, 09 |
 | 23 | [Paid add-ons](23-paid-add-ons.md) | P2 | M | 20, 16 |
 | 24 | [Referral program](24-referral-program.md) | P2 | M | 20 |
 | 25 | [Two-factor authentication](25-two-factor-auth.md) | P3 | M | — |

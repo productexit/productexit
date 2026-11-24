@@ -20,7 +20,7 @@ Users earn rewards for bringing in sellers whose listings close. Founders, indie
 ### 24.2 Rewards
 
 **Acceptance criteria**
-- When a referred seller's deal reaches `completed`, the referrer earns `platform_settings.referral_reward_bps` of Sellbility's success fee (default 20% of the fee), recorded in `referral_rewards (id, referrer_id, deal_id, amount_cents, currency, status pending|approved|paid|void, created_at)`.
+- When a referred seller's deal reaches `completed`, the referrer earns `platform_settings.referral_reward_bps` of Product Exit's success fee (default 20% of the fee), recorded in `referral_rewards (id, referrer_id, deal_id, amount_cents, currency, status pending|approved|paid|void, created_at)`.
 - Rewards stay `pending` until the deal's inspection and refund window has passed. They're voided if the deal is refunded.
 - Payouts are made manually at first: an admin marks them paid with a reference (PayPal or Wise). Payouts over $600 per year in the US need the referrer's W-9. Collect it through a form whose files are visible only to admins.
 - Referred sellers get a discount: 1 free featured week (epic 21) granted as an entitlement on their first publish.

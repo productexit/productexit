@@ -1,0 +1,132 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Listing plans.
+const (
+	PlanBasic   = "basic"
+	PlanPlus    = "plus"
+	PlanPremium = "premium"
+)
+
+// PaidPlans are the plans that cost money, best first.
+var PaidPlans = []string{PlanPremium, PlanPlus}
+
+// PlanRank orders plans: a higher rank includes everything below it.
+func PlanRank(plan string) int {
+	switch plan {
+	case PlanPremium:
+		return 2
+	case PlanPlus:
+		return 1
+	}
+	return 0
+}
+
+// PlanName is a plan's display name.
+func PlanName(plan string) string {
+	switch plan {
+	case PlanPremium:
+		return "Premium"
+	case PlanPlus:
+		return "Plus"
+	}
+	return "Basic"
+}
+
+// Featured placement catalog keys. A catalog entry with metadata.grants =
+// "featured" counts too.
+const (
+	Featured7Days  = "featured_7d"
+	Featured30Days = "featured_30d"
+	FeaturedGrant  = "featured"
+)
+
+// IsFeatured reports whether a catalog entry buys a featured placement.
+func (p BillingProduct) IsFeatured() bool {
+	return p.Key == Featured7Days || p.Key == Featured30Days || p.Grants() == FeaturedGrant
+}
+
+// PlanOption is one choice in the publish flow.
+type PlanOption struct {
+	Plan string `json:"plan"`
+	Name string `json:"name"`
+	// ProductKey is the catalog entry to buy; empty for basic.
+	ProductKey  string `json:"productKey"`
+	AmountCents int64  `json:"amountCents"`
+	Currency    string `json:"currency"`
+	// Available means it can be used now: already paid for, or on sale.
+	Available bool `json:"available"`
+	// Paid means no payment is needed to publish with it.
+	Paid bool `json:"paid"`
+	// FeeBps is the success fee on a sale under this plan.
+	FeeBps       int  `json:"feeBps"`
+	HomepageDays int  `json:"homepageDays"`
+	ReviewCall   bool `json:"reviewCall"`
+}
+
+// BoostOption is a featured placement on sale.
+type BoostOption struct {
+	ProductKey  string `json:"productKey"`
+	Name        string `json:"name"`
+	Days        int    `json:"days"`
+	AmountCents int64  `json:"amountCents"`
+	Currency    string `json:"currency"`
+}
+
+// StudioPromotion is what the seller sees about plans and featuring for one product.
+type StudioPromotion struct {
+	// Plan is the current listing's plan.
+	Plan   string        `json:"plan"`
+	Plans  []PlanOption  `json:"plans"`
+	Boosts []BoostOption `json:"boosts"`
+	// FeaturedFrom is set only while a bought placement hasn't started (early
+	// access); FeaturedUntil is the end of the last one bought.
+	FeaturedFrom  *time.Time `json:"featuredFrom"`
+	FeaturedUntil *time.Time `json:"featuredUntil"`
+	HomepageUntil *time.Time `json:"homepageUntil"`
+}
+
+// ProductRevenue is what one catalog entry has earned, in one currency.
+type ProductRevenue struct {
+	ProductKey      string `json:"productKey"`
+	ProductName     string `json:"productName"`
+	Currency        string `json:"currency"`
+	Payments        int    `json:"payments"`
+	GrossCents      int64  `json:"grossCents"`
+	RefundedCents   int64  `json:"refundedCents"`
+	NetCents        int64  `json:"netCents"`
+	Last30DaysCents int64  `json:"last30DaysCents"`
+	// ActiveGrants counts free entitlements staff have given that are in force.
+	ActiveGrants int `json:"activeGrants"`
+}
+
+// RefundDue is a plan payment to refund in Stripe after a platform-fault removal.
+type RefundDue struct {
+	ListingID     uuid.UUID `json:"listingId"`
+	ListingName   string    `json:"listingName"`
+	Plan          string    `json:"plan"`
+	AmountCents   int64     `json:"amountCents"`
+	Currency      string    `json:"currency"`
+	PaymentIntent string    `json:"paymentIntent"`
+	DueSince      time.Time `json:"dueSince"`
+}
+
+// StaffTask is a manual follow-up, such as a premium review call.
+type StaffTask struct {
+	ID          uuid.UUID  `json:"id"`
+	Kind        string     `json:"kind"`
+	ListingID   uuid.UUID  `json:"listingId"`
+	ListingName string     `json:"listingName"`
+	SellerID    uuid.UUID  `json:"sellerId"`
+	SellerName  string     `json:"sellerName"`
+	SellerEmail string     `json:"sellerEmail"`
+	Status      string     `json:"status"`
+	Note        string     `json:"note"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	CompletedAt *time.Time `json:"completedAt"`
+}

@@ -28,7 +28,7 @@ func HandoverContract(product string, supportDays, nonCompeteMonths int) string 
 	}
 	return fmt.Sprintf(`Non-compete and post-sale support
 
-This contract is part of the sale of %s on Sellbility. The handover terms below were set by the seller and are frozen when the offer is accepted. It is binding once the buyer and the seller have each signed by typing their name.
+This contract is part of the sale of %s on Product Exit. The handover terms below were set by the seller and are frozen when the offer is accepted. It is binding once the buyer and the seller have each signed by typing their name.
 
 Non-compete
 %s

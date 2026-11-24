@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // Listing sort orders.
@@ -19,6 +19,8 @@ const (
 	SortPriceDesc  = "price_desc"
 	SortMRRDesc    = "mrr_desc"
 	SortEndingSoon = "ending_soon"
+	SortProfitDesc = "profit_desc"
+	SortGrowthDesc = "growth_desc"
 )
 
 // priceSQL is what a buyer would pay now: the fixed price, or an auction's
@@ -36,11 +38,20 @@ type ListingFilter struct {
 	MaxPriceCents   int64
 	RevenueVerified bool
 	CodeScanPassed  bool
-	TechStack       []string // matches listings using any of these
-	IDs             []uuid.UUID
-	Sort            string
-	Limit           int
-	Offset          int
+	// SaaS metric filters, in basis points; nil means no filter. Listings that
+	// hide their financials behind an NDA never match them.
+	MaxChurnBps  *int
+	MinNRRBps    *int
+	MinGrowthBps *int
+	MinMarginBps *int
+	TechStack    []string // matches listings using any of these
+	IDs          []uuid.UUID
+	// EarlyAccess includes listings not yet public. The service sets it from the
+	// viewer's membership; it is never read from a request.
+	EarlyAccess bool
+	Sort        string
+	Limit       int
+	Offset      int
 }
 
 // where builds the shared WHERE clause and its arguments.
@@ -50,6 +61,9 @@ func (f ListingFilter) where() (string, []any) {
 	arg := func(v any) string {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
+	}
+	if !f.EarlyAccess {
+		conds = append(conds, listingPublicSQL)
 	}
 
 	if f.Query != "" {
@@ -87,6 +101,20 @@ func (f ListingFilter) where() (string, []any) {
 	if f.CodeScanPassed {
 		conds = append(conds, verifiedSQL(models.VerificationCodeScan))
 	}
+	for _, c := range []struct {
+		v      *int
+		column string
+		op     string
+	}{
+		{f.MaxChurnBps, "gross_churn_bps", "<="}, {f.MinNRRBps, "nrr_bps", ">="},
+		{f.MinGrowthBps, "growth_bps", ">="}, {f.MinMarginBps, "margin_bps", ">="},
+	} {
+		if c.v != nil {
+			// column and op are constants above, never user input.
+			conds = append(conds, `EXISTS (SELECT 1 FROM product_metric_summary s WHERE s.product_id = p.id AND s.`+
+				c.column+` `+c.op+` `+arg(*c.v)+`) AND NOT `+ndaHidesSQL(models.NDASectionFinancials))
+		}
+	}
 	if len(f.TechStack) > 0 {
 		conds = append(conds, "p.tech_stack && "+arg(f.TechStack)+"::text[] AND NOT "+ndaHidesSQL(models.NDASectionTech))
 	}
@@ -97,6 +125,13 @@ func verifiedSQL(kind string) string {
 	// kind is a package constant, never user input.
 	return `EXISTS (SELECT 1 FROM product_verifications v
 	                WHERE v.product_id = p.id AND v.kind = '` + kind + `' AND v.status = 'passed')`
+}
+
+// summarySortSQL is a derived metric as a sort key. Listings whose financials
+// are hidden by an NDA yield NULL, so they sort last, as the MRR sort does.
+func summarySortSQL(column string) string {
+	return `(SELECT s.` + column + ` FROM product_metric_summary s WHERE s.product_id = p.id AND NOT ` +
+		ndaHidesSQL(models.NDASectionFinancials) + `)`
 }
 
 func escapeLike(s string) string {
@@ -111,10 +146,16 @@ func orderBy(sort string) string {
 		return priceSQL + " DESC, l.id"
 	case SortEndingSoon:
 		return "(l.listing_type = 'auction') DESC, l.ends_at ASC NULLS LAST, l.published_at DESC, l.id"
+	case SortProfitDesc:
+		return summarySortSQL("annual_profit_cents") + " DESC NULLS LAST, l.published_at DESC, l.id"
+	case SortGrowthDesc:
+		return summarySortSQL("growth_bps") + " DESC NULLS LAST, l.published_at DESC, l.id"
 	case SortMRRDesc:
 		return "m.mrr_cents DESC NULLS LAST, l.published_at DESC, l.id"
 	default:
-		return "l.published_at DESC, l.id"
+		// Newest first. Within one day, paid plans lead; they never pass a
+		// newer day, and featuring doesn't affect the order at all.
+		return "date_trunc('day', l.published_at AT TIME ZONE 'UTC') DESC, " + planRankSQL + " DESC, l.published_at DESC, l.id"
 	}
 }
 
@@ -162,7 +203,9 @@ func summarySelectSQL() string {
 		                 FROM traction_signals t WHERE t.product_id = p.id), '[]'::jsonb),
 		       ` + verifiedSQL(models.VerificationRevenue) + `,
 		       ` + verifiedSQL(models.VerificationCodeScan) + `,
-		       p.nda_mode, p.nda_hidden, l.status
+		       p.nda_mode, p.nda_hidden, l.status,
+		       NOT COALESCE(` + listingPublicSQL + `, true),
+		       ` + effectivePlanSQL + `
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		LEFT JOIN LATERAL (
@@ -190,7 +233,7 @@ func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,
-			&nda.Mode, &nda.Hidden, &s.Status); err != nil {
+			&nda.Mode, &nda.Hidden, &s.Status, &s.EarlyAccess, &s.Plan); err != nil {
 			return nil, err
 		}
 		s.Currency = strings.TrimSpace(currency)
@@ -235,16 +278,16 @@ func ListingSummariesByID(ctx context.Context, db DBTX, ids []uuid.UUID) ([]mode
 }
 
 // TopTechStacks returns the technologies used by the most published listings.
-func TopTechStacks(ctx context.Context, db DBTX, limit int) ([]models.TechStackCount, error) {
+func TopTechStacks(ctx context.Context, db DBTX, earlyAccess bool, limit int) ([]models.TechStackCount, error) {
 	rows, err := db.Query(ctx, `
 		SELECT tech, count(*)::int
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		CROSS JOIN LATERAL unnest(p.tech_stack) AS tech
-		WHERE l.status = 'published' AND NOT `+ndaHidesSQL(models.NDASectionTech)+`
+		WHERE l.status = 'published' AND ($2 OR `+listingPublicSQL+`) AND NOT `+ndaHidesSQL(models.NDASectionTech)+`
 		GROUP BY tech
 		ORDER BY count(*) DESC, lower(tech)
-		LIMIT $1`, limit)
+		LIMIT $1`, limit, earlyAccess)
 	if err != nil {
 		return nil, err
 	}

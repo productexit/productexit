@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { UnreadBadge } from '../features/messages/unread-badge'
 import { initials } from '../lib/format'
-import { BoxIcon, HeartIcon, LogOutIcon, MessageIcon, SearchIcon, ShieldCheckIcon, TransferIcon, UserIcon } from './icons'
+import { BoxIcon, CardIcon, HeartIcon, LogOutIcon, MessageIcon, SearchIcon, ShieldCheckIcon, TransferIcon, UserIcon } from './icons'
 import { IdentityBadge, VerifiedBadge } from './verified-badge'
 
 type MenuIcon = ComponentType<SVGProps<SVGSVGElement>>
@@ -62,6 +62,7 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
       items: [
         { label: 'Profile', to: '/profile', icon: UserIcon },
         { label: 'Buyer profile', to: '/account/buyer-profile', icon: UserIcon },
+        { label: 'Billing', to: '/account/billing', icon: CardIcon },
       ],
     },
     {

@@ -3,6 +3,10 @@ import type { Activity, AgreementKind, DealStatus } from './schemas'
 
 export function dealStatusLabel(status: DealStatus): string {
   switch (status) {
+    case 'loi':
+      return 'Letter of intent'
+    case 'due_diligence':
+      return 'Due diligence'
     case 'awaiting_signatures':
       return 'Awaiting signatures'
     case 'awaiting_funding':
@@ -36,6 +40,8 @@ export function agreementLabel(kind: AgreementKind, supportDays: number): string
       return supportDays > 0 ? `Transition services (${supportDays} days)` : 'Transition services'
     case 'non_compete_support':
       return 'Non-compete and post-sale support'
+    case 'loi':
+      return 'Letter of intent'
     default: {
       const exhaustive: never = kind
       return exhaustive
@@ -85,6 +91,8 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
       return `${title} transfer confirmed by ${actor}`
     case 'item_unconfirmed':
       return `${actor} reopened ${title}`
+    case 'repo_transfer_verified':
+      return `${title} transfer verified through GitHub for ${actor}`
     case 'inspection_started': {
       const days = num(a.data.days)
       return `Every asset is confirmed. The ${days ?? ''}${days ? '-day ' : ''}inspection window has started`
@@ -110,8 +118,26 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
         outcome === 'resume' ? 'resumed the deal'
           : outcome === 'cancel' ? 'cancelled the deal'
             : 'referred the dispute to Escrow.com. The deal stays paused until it releases or refunds the payment'
-      return `Sellbility support ${what}${note ? `: ${note}` : ''}`
+      return `Product Exit support ${what}${note ? `: ${note}` : ''}`
     }
+    case 'loi_edited':
+      return `${actor} updated the letter of intent`
+    case 'loi_signed':
+      return `${actor} signed the letter of intent`
+    case 'loi_executed':
+      return 'Both parties signed the letter of intent. Due diligence has started'
+    case 'exclusivity_proposed':
+      return `${actor} proposed extending exclusivity`
+    case 'exclusivity_extended':
+      return 'Both parties extended exclusivity'
+    case 'exclusivity_reminder':
+      return 'Exclusivity is ending. Both parties were reminded'
+    case 'proceed_requested':
+      return 'The buyer asked to proceed to the purchase agreement'
+    case 'proceed_confirmed':
+      return 'The seller confirmed. The purchase agreements are ready'
+    case 'deal_walked_away':
+      return `${actor} ended the deal`
     default: {
       const exhaustive: never = a.kind
       return exhaustive
@@ -122,6 +148,8 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
 /** Whether a deal still needs work from either side. */
 export function isDealActive(status: DealStatus): boolean {
   switch (status) {
+    case 'loi':
+    case 'due_diligence':
     case 'awaiting_signatures':
     case 'awaiting_funding':
     case 'handover_in_progress':
@@ -142,6 +170,8 @@ export function isDealActive(status: DealStatus): boolean {
 /** Badge colours for a deal status. */
 export function dealStatusTone(status: DealStatus): string {
   switch (status) {
+    case 'loi':
+    case 'due_diligence':
     case 'awaiting_signatures':
     case 'awaiting_funding':
       return 'bg-orange-50 text-orange-700'

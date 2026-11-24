@@ -1,4 +1,4 @@
-// Package emailtpl defines the emails Sellbility sends and renders them. The
+// Package emailtpl defines the emails Product Exit sends and renders them. The
 // defaults live here; an admin can override a subject and body in the portal.
 package emailtpl
 
@@ -9,22 +9,25 @@ import (
 	"text/template"
 	"unicode/utf8"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 // Template keys.
 const (
-	AccountSuspended  = "account_suspended"
-	AccountReinstated = "account_reinstated"
-	Outbid            = "outbid"
-	NDASignedCopy     = "nda_signed_copy"
-	NDANewSignature   = "nda_new_signature"
-	NDAApproved       = "nda_approved"
-	PasswordReset     = "password_reset"
-	PasswordChanged   = "password_changed"
-	VerifyEmail       = "verify_email"
-	EmailChanged      = "email_changed"
-	LoginLocked       = "login_locked"
+	AccountSuspended   = "account_suspended"
+	AccountReinstated  = "account_reinstated"
+	Outbid             = "outbid"
+	NDASignedCopy      = "nda_signed_copy"
+	NDANewSignature    = "nda_new_signature"
+	NDAApproved        = "nda_approved"
+	DDQuestionAsked    = "dd_question_asked"
+	DDQuestionAnswered = "dd_question_answered"
+	DDQuestionClosed   = "dd_question_closed"
+	PasswordReset      = "password_reset"
+	PasswordChanged    = "password_changed"
+	VerifyEmail        = "verify_email"
+	EmailChanged       = "email_changed"
+	LoginLocked        = "login_locked"
 )
 
 // Notification categories: the preference an email respects, and the group an
@@ -36,6 +39,7 @@ const (
 	CategoryMessages  = "messages"
 	CategoryMarketing = "marketing"
 	CategoryWatchlist = "watchlist"
+	CategoryReports   = "reports"
 )
 
 // CategoryLabel is a category as it reads in an email footer.
@@ -53,6 +57,8 @@ func CategoryLabel(category string) string {
 		return "product update"
 	case CategoryWatchlist:
 		return "watchlist and alert"
+	case CategoryReports:
+		return "weekly report"
 	default:
 		return ""
 	}
@@ -96,19 +102,19 @@ var defs = []Def{
 		Description: "Sent after signup, when someone resends it, and when they change their email. The link works once.",
 		Variables: []Variable{
 			{"Name", "The person's display name", "Alex Rivera"},
-			{"URL", "The one-time link that confirms the address", "https://sellbility.example/verify-email?token=abc123"},
+			{"URL", "The one-time link that confirms the address", "https://productexit.example/verify-email?token=abc123"},
 			{"Hours", "How many hours the link stays valid", "48"},
 		},
-		Subject: "Confirm your Sellbility email",
+		Subject: "Confirm your Product Exit email",
 		Body: `Hi {{.Name}},
 
-Confirm your email address to make offers, bid, message sellers and sign NDAs on Sellbility. This link works for {{.Hours}} hours:
+Confirm your email address to make offers, bid, message sellers and sign NDAs on Product Exit. This link works for {{.Hours}} hours:
 
 {{.URL}}
 
-If you didn't create a Sellbility account, you can ignore this email.
+If you didn't create a Product Exit account, you can ignore this email.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -120,14 +126,14 @@ The Sellbility team
 			{"Email", "The old email address", "alex@example.com"},
 			{"NewEmail", "The new email address", "alex@new.example.com"},
 		},
-		Subject: "Your Sellbility email was changed",
+		Subject: "Your Product Exit email was changed",
 		Body: `Hi {{.Name}},
 
-The email for your Sellbility account was just changed from {{.Email}} to {{.NewEmail}}.
+The email for your Product Exit account was just changed from {{.Email}} to {{.NewEmail}}.
 
 If this wasn't you, contact support right away.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -138,14 +144,14 @@ The Sellbility team
 			{"Name", "The person's display name", "Alex Rivera"},
 			{"Minutes", "How long sign-in stays locked", "15"},
 		},
-		Subject: "Sign-in to your Sellbility account is paused",
+		Subject: "Sign-in to your Product Exit account is paused",
 		Body: `Hi {{.Name}},
 
-There were several failed attempts to sign in to your Sellbility account, so sign-in is paused for {{.Minutes}} minutes.
+There were several failed attempts to sign in to your Product Exit account, so sign-in is paused for {{.Minutes}} minutes.
 
 If that was you, wait and try again, or reset your password. If it wasn't, we suggest resetting your password now.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -154,19 +160,19 @@ The Sellbility team
 		Description: "Sent when someone asks to reset a forgotten password. The link works once and expires.",
 		Variables: []Variable{
 			{"Name", "The person's display name", "Alex Rivera"},
-			{"URL", "The one-time link to choose a new password", "https://sellbility.example/reset-password?token=abc123"},
+			{"URL", "The one-time link to choose a new password", "https://productexit.example/reset-password?token=abc123"},
 			{"Minutes", "How many minutes the link stays valid", "60"},
 		},
-		Subject: "Reset your Sellbility password",
+		Subject: "Reset your Product Exit password",
 		Body: `Hi {{.Name}},
 
-Someone asked to reset the password for your Sellbility account. To choose a new one, open this link within {{.Minutes}} minutes:
+Someone asked to reset the password for your Product Exit account. To choose a new one, open this link within {{.Minutes}} minutes:
 
 {{.URL}}
 
 If you didn't ask for this, you can ignore this email. Your password won't change.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -177,14 +183,14 @@ The Sellbility team
 			{"Name", "The person's display name", "Alex Rivera"},
 			{"Email", "The account's email address", "alex@example.com"},
 		},
-		Subject: "Your Sellbility password was changed",
+		Subject: "Your Product Exit password was changed",
 		Body: `Hi {{.Name}},
 
-The password for your Sellbility account ({{.Email}}) was just changed, and any other devices were signed out.
+The password for your Product Exit account ({{.Email}}) was just changed, and any other devices were signed out.
 
 If this wasn't you, contact support right away.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -196,17 +202,17 @@ The Sellbility team
 			{"Email", "The account's email address", "alex@example.com"},
 			{"Reason", "The reason the admin gave", "Repeated reports of misleading revenue figures on a listing."},
 		},
-		Subject: "Your Sellbility account has been suspended",
+		Subject: "Your Product Exit account has been suspended",
 		Body: `Hi {{.Name}},
 
-Your Sellbility account ({{.Email}}) has been suspended.
+Your Product Exit account ({{.Email}}) has been suspended.
 
 Reason:
 {{.Reason}}
 
 While your account is suspended you can't sign in or use the marketplace. If you think this is a mistake, reply to this email and we'll take another look.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -217,12 +223,12 @@ The Sellbility team
 			{"Name", "The person's display name", "Alex Rivera"},
 			{"Email", "The account's email address", "alex@example.com"},
 		},
-		Subject: "Your Sellbility account is active again",
+		Subject: "Your Product Exit account is active again",
 		Body: `Hi {{.Name}},
 
-The suspension on your Sellbility account ({{.Email}}) has been lifted. You can sign in again.
+The suspension on your Product Exit account ({{.Email}}) has been lifted. You can sign in again.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -235,7 +241,7 @@ The Sellbility team
 			{"Listing", "The name of the listing", "Acme Analytics"},
 			{"NewBid", "The new highest bid, formatted as dollars", "$12,500"},
 			{"YourBid", "The bidder's own previous bid, formatted as dollars", "$12,000"},
-			{"URL", "Link to the listing", "https://sellbility.example/listings/123"},
+			{"URL", "Link to the listing", "https://productexit.example/listings/123"},
 		},
 		Subject: "You've been outbid on {{.Listing}}",
 		Body: `Hi {{.Name}},
@@ -248,7 +254,7 @@ Your bid: {{.YourBid}}
 Place a higher bid to get back in the lead:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -262,7 +268,7 @@ The Sellbility team
 			{"SignedName", "The full name the buyer typed to sign", "Alex J. Rivera"},
 			{"SignedAt", "When they signed (UTC)", "Nov 23, 2026 at 14:05 UTC"},
 			{"Agreement", "The full agreement text, or a note about the attached PDF", "MUTUAL NON-DISCLOSURE AGREEMENT …"},
-			{"URL", "Link to the listing", "https://sellbility.example/listings/123"},
+			{"URL", "Link to the listing", "https://productexit.example/listings/123"},
 		},
 		Subject: "Your signed NDA for {{.Listing}}",
 		Body: `Hi {{.Name}},
@@ -277,7 +283,7 @@ You signed the non-disclosure agreement for {{.Listing}} on {{.SignedAt}}, as "{
 
 {{.Agreement}}
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -288,7 +294,7 @@ The Sellbility team
 			{"Name", "The seller's display name", "Priya Shah"},
 			{"Listing", "The listing's name", "Acme Analytics"},
 			{"Signer", "The buyer's display name", "Alex Rivera"},
-			{"URL", "Link to the NDA review page in Studio", "https://sellbility.example/studio/ndas"},
+			{"URL", "Link to the NDA review page in Studio", "https://productexit.example/studio/ndas"},
 		},
 		Subject: "{{.Signer}} signed the NDA for {{.Listing}}",
 		Body: `Hi {{.Name}},
@@ -297,7 +303,7 @@ The Sellbility team
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 	{
@@ -308,7 +314,7 @@ The Sellbility team
 			{"Name", "The buyer's display name", "Alex Rivera"},
 			{"Listing", "The listing's name", "Acme Analytics"},
 			{"Seller", "The seller's display name", "Priya Shah"},
-			{"URL", "Link to the listing", "https://sellbility.example/listings/123"},
+			{"URL", "Link to the listing", "https://productexit.example/listings/123"},
 		},
 		Subject: "{{.Seller}} shared the details of {{.Listing}}",
 		Body: `Hi {{.Name}},
@@ -319,7 +325,7 @@ The Sellbility team
 
 Remember that the NDA you signed covers everything you see.
 
-The Sellbility team
+The Product Exit team
 `,
 	},
 }

@@ -15,6 +15,7 @@ Bring buyers back regularly and introduce matching buyers and sellers to each ot
 **Acceptance criteria**
 - `/newsletter` signup for visitors too (double opt-in via a confirmation email), stored in `newsletter_subscribers (email, confirmed_at, unsubscribed_at, source)`. For users, `notify_digest` (default on for buyers).
 - The Monday digest includes the week's new listings (Plus and Premium plans first, then by quality score: verified revenue, completeness, photos), newly sold listings with multiples (epic 29), and one guide.
+- Plans are shipped (epic 21): rank with `effectivePlanSQL` / `planRankSQL` (`repos/promotions.go`), and add "In the weekly digest" to the plan step's benefits.
 - It is sent in batches through the outbox at a controlled rate. Includes the one-click unsubscribe (epic 03.5).
 - The NDA mask applies: masked listings appear by category and metrics only.
 
@@ -35,7 +36,7 @@ Bring buyers back regularly and introduce matching buyers and sellers to each ot
 **Acceptance criteria**
 - API keys issued by admins (`api_keys (id, name, owner, key_hash, scopes, rate_limit, created_at, revoked_at)`), passed as `Authorization: Bearer sk_…`.
 - `GET /public-api/v1/listings` and `/listings/{id}` return the **masked summary** only, with the same visibility rules as anonymous browsing, including early access (epic 22). Documented in a separate OpenAPI file.
-- Per-key rate limits (epic 04). Responses include a canonical link back to Sellbility.
+- Per-key rate limits (epic 04). Responses include a canonical link back to Product Exit.
 
 ## Out of scope
 

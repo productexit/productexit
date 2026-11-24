@@ -42,6 +42,11 @@ export function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** "Nov 26, 2026, 9:12 AM" in the reader's time zone. */
+export function longDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
 /** "Today, 9:12 am" / "Yesterday" / "Nov 15". */
 export function activityTime(iso: string, now = new Date()): string {
   const d = new Date(iso)

@@ -1,4 +1,4 @@
-// Package escrowcom calls the Escrow.com API (version 2017-09-01). Sellbility
+// Package escrowcom calls the Escrow.com API (version 2017-09-01). Product Exit
 // is the broker on every transaction: it creates the transaction with the
 // buyer and seller as parties and its success fee as a broker_fee item. The
 // buyer and seller agree, pay, and accept on Escrow.com's own site, so this
@@ -111,7 +111,7 @@ type NewTransaction struct {
 	ItemTitle       string
 	ItemDescription string
 	AmountCents     int64
-	BrokerFeeCents  int64 // Sellbility's success fee, paid by the seller; 0 for none
+	BrokerFeeCents  int64 // Product Exit's success fee, paid by the seller; 0 for none
 	InspectionDays  int   // clamped to Escrow.com's 1–30 days
 	EscrowFeePayer  string
 }
@@ -218,7 +218,7 @@ func (t NewTransaction) Body() (any, error) {
 		// The seller pays the success fee out of the sale proceeds at release.
 		items = append(items, itemInput{
 			ParentReference: "asset",
-			Title:           "Sellbility success fee",
+			Title:           "Product Exit success fee",
 			Description:     truncate("Marketplace success fee for "+t.ItemTitle, maxItemDesc),
 			Type:            "broker_fee",
 			Schedule: []scheduleInput{{

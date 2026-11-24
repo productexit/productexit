@@ -3,7 +3,7 @@ package weblinks
 import (
 	"testing"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 func TestSocials(t *testing.T) {

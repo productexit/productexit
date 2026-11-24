@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
 )
 
 func (h *handlers) listNotifications(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
@@ -74,13 +74,13 @@ func (h *handlers) unsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeUnsubscribePage(w, "You're unsubscribed",
-		"You won't get "+emailtpl.CategoryLabel(category)+" emails from Sellbility any more. Emails that need your attention, like a deal that needs you to act, are still sent.",
+		"You won't get "+emailtpl.CategoryLabel(category)+" emails from Product Exit any more. Emails that need your attention, like a deal that needs you to act, are still sent.",
 		h.deps.PublicWebOrigin)
 }
 
 func writeUnsubscribePage(w http.ResponseWriter, title, message, origin string) {
 	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>` + html.EscapeString(title) + ` · Sellbility</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>` + html.EscapeString(title) + ` · Product Exit</title>
 <style>body{font:17px/1.55 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;color:#0f172a}
 h1{font-size:1.75rem;margin:0 0 .5rem}a{color:#1d4ed8;font-weight:600}</style></head><body><main>
 <h1>` + html.EscapeString(title) + `</h1><p>` + html.EscapeString(message) + `</p>

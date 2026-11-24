@@ -3,8 +3,8 @@ package httpserver
 import (
 	"net/http"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/ratelimit"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/ratelimit"
 )
 
 func (h *handlers) clientIP(r *http.Request) string {

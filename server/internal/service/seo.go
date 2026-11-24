@@ -17,9 +17,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // SEOOptions configures the SEO renderer.
@@ -127,7 +127,7 @@ type pageMeta struct {
 	Noscript    string // HTML summary for crawlers that don't run scripts
 }
 
-const defaultDescription = "Buy and sell software businesses on Sellbility: verified figures, escrow-protected handovers."
+const defaultDescription = "Buy and sell software businesses on Product Exit: verified figures, escrow-protected handovers."
 
 // Render builds the page for a public path. A path with the wrong slug, or
 // the old /listings/<uuid> form, answers a 301 to the canonical address.
@@ -159,7 +159,7 @@ func (s *SEOService) Render(ctx context.Context, rawPath string) (SEOPage, error
 }
 
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
-	home := pageMeta{Status: http.StatusOK, Title: "Sellbility: buy and sell SaaS businesses", Description: defaultDescription, Path: "/"}
+	home := pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell SaaS businesses", Description: defaultDescription, Path: "/"}
 	switch {
 	case path == "/":
 		return home, "", nil
@@ -177,7 +177,7 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 }
 
 func notFoundMeta(path string) pageMeta {
-	return pageMeta{Status: http.StatusNotFound, Title: "Page not found · Sellbility", Description: defaultDescription, Path: path, NoIndex: true}
+	return pageMeta{Status: http.StatusNotFound, Title: "Page not found · Product Exit", Description: defaultDescription, Path: path, NoIndex: true}
 }
 
 func (s *SEOService) listingMeta(ctx context.Context, ref, path string) (pageMeta, string, error) {
@@ -212,7 +212,7 @@ func moneyText(cents int64, currency string) string {
 func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 	category := models.CategoryLabel(d.Category)
 	price := moneyText(d.AskingPriceCents, d.Currency)
-	title := fmt.Sprintf("%s: %s SaaS for sale · %s · Sellbility", d.Name, category, price)
+	title := fmt.Sprintf("%s: %s SaaS for sale · %s · Product Exit", d.Name, category, price)
 
 	var parts []string
 	if d.Tagline != "" {
@@ -275,10 +275,10 @@ func (s *SEOService) profileMeta(ctx context.Context, ref string) (pageMeta, str
 		desc = clip(p.About, 200)
 	}
 	if desc == "" {
-		desc = p.DisplayName + " on Sellbility."
+		desc = p.DisplayName + " on Product Exit."
 	}
 	return pageMeta{
-		Status: http.StatusOK, Title: p.DisplayName + " · Sellbility", Description: clip(desc, 200), Path: path,
+		Status: http.StatusOK, Title: p.DisplayName + " · Product Exit", Description: clip(desc, 200), Path: path,
 		Noscript: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(clip(desc, 200)) + "</p>",
 	}, "", nil
 }
@@ -293,7 +293,7 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 		}
 		return pageMeta{}, "", err
 	}
-	title := page.Label + " SaaS businesses for sale · Sellbility"
+	title := page.Label + " SaaS businesses for sale · Product Exit"
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: clip(page.Intro, 200), Path: path,
 		Noscript: "<h1>" + html.EscapeString(page.Label) + " SaaS businesses for sale</h1><p>" + html.EscapeString(page.Intro) + "</p>",
@@ -311,7 +311,7 @@ func legalMeta(path string) pageMeta {
 		return notFoundMeta(path)
 	}
 	return pageMeta{
-		Status: http.StatusOK, Title: title + " · Sellbility", Description: title + " for Sellbility, the marketplace for software businesses.", Path: path,
+		Status: http.StatusOK, Title: title + " · Product Exit", Description: title + " for Product Exit, the marketplace for software businesses.", Path: path,
 	}
 }
 
@@ -341,7 +341,7 @@ func (s *SEOService) inject(shell string, m pageMeta) string {
 	if m.NoIndex {
 		head.WriteString(`<meta name="robots" content="noindex" />` + "\n")
 	}
-	head.WriteString(`<meta property="og:site_name" content="Sellbility" />` + "\n")
+	head.WriteString(`<meta property="og:site_name" content="Product Exit" />` + "\n")
 	head.WriteString(`<meta property="og:type" content="website" />` + "\n")
 	head.WriteString(`<meta property="og:title" content="` + esc(m.Title) + `" />` + "\n")
 	head.WriteString(`<meta property="og:description" content="` + esc(m.Description) + `" />` + "\n")

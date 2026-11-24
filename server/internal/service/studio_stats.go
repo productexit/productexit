@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -33,6 +33,9 @@ type UpdateStatsInput struct {
 	PayingCustomers      *int                    `json:"payingCustomers"`
 	ChurnBps             *int                    `json:"churnBps"`
 	NRRBps               *int                    `json:"nrrBps"`
+	ChurnedMRRCents      *int64                  `json:"churnedMrrCents"`
+	NewCustomers         *int                    `json:"newCustomers"`
+	MarketingSpendCents  *int64                  `json:"marketingSpendCents"`
 	MonthlyCostsCents    *int64                  `json:"monthlyCostsCents"`
 	StartedOn            string                  `json:"startedOn"` // YYYY-MM-DD; empty keeps the current date
 	Traction             []models.TractionSignal `json:"traction"`
@@ -46,13 +49,17 @@ func (s *StudioService) UpdateStats(ctx context.Context, ownerID, productID uuid
 		label string
 		v     *int64
 	}{{"Monthly recurring revenue", in.MRRCents}, {"Trailing 12-month revenue", in.TrailingRevenueCents},
-		{"Monthly costs", in.MonthlyCostsCents}} {
+		{"Monthly costs", in.MonthlyCostsCents}, {"Churned MRR", in.ChurnedMRRCents},
+		{"Marketing spend", in.MarketingSpendCents}} {
 		if c.v != nil && (*c.v < 0 || *c.v > MaxPriceCents) {
 			return models.StudioProduct{}, apierr.Validation(c.label + " is out of range.")
 		}
 	}
 	if in.PayingCustomers != nil && (*in.PayingCustomers < 0 || *in.PayingCustomers > maxPayingCustomer) {
 		return models.StudioProduct{}, apierr.Validation("Paying customers is out of range.")
+	}
+	if in.NewCustomers != nil && (*in.NewCustomers < 0 || *in.NewCustomers > maxPayingCustomer) {
+		return models.StudioProduct{}, apierr.Validation("New customers is out of range.")
 	}
 	if in.ChurnBps != nil && (*in.ChurnBps < 0 || *in.ChurnBps > 10000) {
 		return models.StudioProduct{}, apierr.Validation("Monthly churn must be between 0% and 100%.")
@@ -111,7 +118,8 @@ func (s *StudioService) UpdateStats(ctx context.Context, ownerID, productID uuid
 		}
 		return repos.SaveProductStats(ctx, tx, productID, repos.StatsWrite{
 			MRRCents: in.MRRCents, TrailingRevenueCents: in.TrailingRevenueCents, PayingCustomers: in.PayingCustomers,
-			ChurnBps: in.ChurnBps, NRRBps: in.NRRBps, MonthlyCostsCents: costs, StartedOn: started, Traction: traction,
+			ChurnBps: in.ChurnBps, NRRBps: in.NRRBps, ChurnedMRRCents: in.ChurnedMRRCents, NewCustomers: in.NewCustomers,
+			MarketingSpendCents: in.MarketingSpendCents, MonthlyCostsCents: costs, StartedOn: started, Traction: traction,
 		})
 	})
 	if err != nil {

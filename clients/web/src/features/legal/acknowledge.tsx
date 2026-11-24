@@ -21,7 +21,7 @@ export function BuyerAcknowledgement({ id }: { id: string }) {
 export function ListingDisclaimer() {
   return (
     <p className="text-sm text-slate-500">
-      Figures are provided by the seller. Badges mark what Sellbility has verified. Do your own due diligence.
+      Figures are provided by the seller. Badges mark what Product Exit has verified. Do your own due diligence.
     </p>
   )
 }

@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 const maxBodyBytes = 1 << 20

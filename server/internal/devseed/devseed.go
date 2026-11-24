@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/seeds"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/seeds"
 )
 
 // versionKey stores a hash of the seed that was last applied.

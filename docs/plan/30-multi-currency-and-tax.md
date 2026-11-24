@@ -32,7 +32,7 @@ Sellers and buyers outside the US see prices in a currency they understand. Plat
 
 **Acceptance criteria**
 - Stripe Tax is enabled on Checkout (epic 20). Sellers and buyers enter a billing address and an optional VAT ID (validated by Stripe), and invoices show tax.
-- The broker fee on Escrow.com: get guidance from an accountant on VAT for EU and UK sellers. If tax is due, issue a separate Sellbility invoice for the fee via Stripe Invoicing (not charged, just issued) when the deal completes, so sellers have a compliant document.
+- The broker fee on Escrow.com: get guidance from an accountant on VAT for EU and UK sellers. If tax is due, issue a separate Product Exit invoice for the fee via Stripe Invoicing (not charged, just issued) when the deal completes, so sellers have a compliant document.
 - `/legal/fees` (epic 08) states how tax applies.
 
 ## Out of scope

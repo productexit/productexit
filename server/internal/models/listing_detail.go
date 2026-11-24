@@ -16,6 +16,25 @@ var ProductStages = []string{StageBuilding, StagePreRevenue, StagePostRevenue}
 type MRRPoint struct {
 	Period   string `json:"period"` // YYYY-MM-DD, first of the month
 	MRRCents int64  `json:"mrrCents"`
+	// Verified is true when a connector supplied the month.
+	Verified     bool  `json:"verified"`
+	RevenueCents int64 `json:"revenueCents"`
+	// The MRR movement of the month; nil when the source can't tell.
+	NewMRRCents         *int64 `json:"newMrrCents"`
+	ExpansionMRRCents   *int64 `json:"expansionMrrCents"`
+	ContractionMRRCents *int64 `json:"contractionMrrCents"`
+	ChurnedMRRCents     *int64 `json:"churnedMrrCents"`
+}
+
+// SaaSMetric is one derived ratio on a listing (see internal/saasmetrics).
+// Value is in basis points or cents by Unit. NA means defined but not
+// computable for this product, such as LTV with zero churn.
+type SaaSMetric struct {
+	Key    string `json:"key"`
+	Unit   string `json:"unit"`
+	Value  int64  `json:"value"`
+	Source string `json:"source"` // verified | self_reported | partial
+	NA     bool   `json:"na"`
 }
 
 // ListingMetrics are the headline numbers on a listing.
@@ -28,6 +47,9 @@ type ListingMetrics struct {
 	MonthlyCostsCents    *int64     `json:"monthlyCostsCents"`
 	RevenueSource        string     `json:"revenueSource"` // self_reported | stripe | paddle | lemon_squeezy | ""
 	RevenueSyncedAt      *time.Time `json:"revenueSyncedAt"`
+	// RevenueVerifiedUntil is set when the connector was disconnected: the
+	// verified figures stop at that date.
+	RevenueVerifiedUntil *time.Time `json:"revenueVerifiedUntil"`
 }
 
 // Verification is a platform check on a product.
@@ -60,6 +82,8 @@ type ListingTech struct {
 	CodeScanPassed  bool             `json:"codeScanPassed"`
 	Languages       []Language       `json:"languages"`
 	Services        []ProductService `json:"services"`
+	// Code is the GitHub-verified code card; null until a repository is linked.
+	Code *ListingCode `json:"code"`
 }
 
 // PublicSeller is what buyers see about a seller. Never includes contact details.
@@ -72,6 +96,9 @@ type PublicSeller struct {
 	IdentityVerified bool      `json:"identityVerified"`
 	BackgroundClear  bool      `json:"backgroundClear"`
 	AvatarURL        string    `json:"avatarUrl"`
+	// RatingAverage is null until the seller has a visible review.
+	RatingAverage *float64 `json:"ratingAverage"`
+	RatingCount   int      `json:"ratingCount"`
 }
 
 // ListingViewer describes the signed-in visitor's relation to a listing.
@@ -133,29 +160,37 @@ type ListingDetail struct {
 	ProductID uuid.UUID `json:"-"`
 	ID        uuid.UUID `json:"id"`
 	// Path is the canonical address, /listings/<slug>-<shortId>.
-	Path             string           `json:"path"`
-	Status           string           `json:"status"`
-	Name             string           `json:"name"`
-	LogoURL          string           `json:"logoUrl"`
-	Images           []MediaImage     `json:"images"`
-	Video            *MediaVideo      `json:"video"`
-	Socials          []SocialLink     `json:"socials"`
-	Links            []LabeledLink    `json:"links"`
-	Tagline          string           `json:"tagline"`
-	Description      string           `json:"description"`
-	SaleReason       string           `json:"saleReason"`
-	Category         string           `json:"category"`
-	BillingModel     string           `json:"billingModel"`
-	Stage            string           `json:"stage"`
-	TechStack        []string         `json:"techStack"`
-	ListingType      string           `json:"listingType"`
-	AskingPriceCents int64            `json:"askingPriceCents"`
-	Auction          *AuctionDetail   `json:"auction"`
-	Currency         string           `json:"currency"`
-	PublishedAt      time.Time        `json:"publishedAt"`
-	AgeMonths        int              `json:"ageMonths"`
-	Metrics          ListingMetrics   `json:"metrics"`
-	MRRHistory       []MRRPoint       `json:"mrrHistory"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	// Plan is the seller's paid plan, shown as a badge.
+	Plan             string         `json:"plan"`
+	Name             string         `json:"name"`
+	LogoURL          string         `json:"logoUrl"`
+	Images           []MediaImage   `json:"images"`
+	Video            *MediaVideo    `json:"video"`
+	Socials          []SocialLink   `json:"socials"`
+	Links            []LabeledLink  `json:"links"`
+	Tagline          string         `json:"tagline"`
+	Description      string         `json:"description"`
+	SaleReason       string         `json:"saleReason"`
+	Category         string         `json:"category"`
+	BillingModel     string         `json:"billingModel"`
+	Stage            string         `json:"stage"`
+	TechStack        []string       `json:"techStack"`
+	ListingType      string         `json:"listingType"`
+	AskingPriceCents int64          `json:"askingPriceCents"`
+	Auction          *AuctionDetail `json:"auction"`
+	Currency         string         `json:"currency"`
+	PublishedAt      time.Time      `json:"publishedAt"`
+	AgeMonths        int            `json:"ageMonths"`
+	Metrics          ListingMetrics `json:"metrics"`
+	MRRHistory       []MRRPoint     `json:"mrrHistory"`
+	// EarlyAccessUntil is set while only members (and the seller) can see the listing.
+	EarlyAccessUntil *time.Time `json:"earlyAccessUntil"`
+	// ProViewer is true when the visitor is a Pro buyer, who gets the full
+	// metrics history and can export it.
+	ProViewer        bool             `json:"proViewer"`
+	SaaSMetrics      []SaaSMetric     `json:"saasMetrics"`
 	Traction         []TractionSignal `json:"traction"`
 	Verifications    []Verification   `json:"verifications"`
 	Inclusions       []string         `json:"inclusions"`
@@ -169,6 +204,8 @@ type ListingDetail struct {
 	NDA *ListingNDA `json:"nda"`
 	// BuyerRequirements is what a buyer must have before signing, offering, or bidding.
 	BuyerRequirements ListingBuyerRequirements `json:"buyerRequirements"`
+	// UnderLOI is true while a signed letter of intent still has exclusivity left.
+	UnderLOI bool `json:"underLoi"`
 
 	// Internal, for the auction panel.
 	ReservePriceCents *int64      `json:"-"`

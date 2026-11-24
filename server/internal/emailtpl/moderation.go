@@ -24,7 +24,7 @@ func init() {
 			Subject:     "Your listing {{.Listing}} was removed",
 			Body: `Hi {{.Name}},
 
-Sellbility removed your listing {{.Listing}} from the marketplace.
+Product Exit removed your listing {{.Listing}} from the marketplace.
 
 Reason:
 {{.Reason}}
@@ -33,7 +33,7 @@ Open offers were declined. If you think this is a mistake, reply to this email.
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -43,11 +43,11 @@ The Sellbility team
 			Subject:     "Your listing {{.Listing}} was restored",
 			Body: `Hi {{.Name}},
 
-Sellbility restored {{.Listing}}. It is a draft again: review it and publish it when you're ready.
+Product Exit restored {{.Listing}}. It is a draft again: review it and publish it when you're ready.
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -61,7 +61,7 @@ We reviewed {{.Listing}} and it is now live on the marketplace.
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -79,24 +79,24 @@ Your listing is a draft again. Update it and publish it to send it back for revi
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
 			Key: DealSupportMessage, Name: "Message from support (deal)", Always: true,
-			Description: "Sent to the buyer and the seller when Sellbility support posts a message to them on a disputed deal. Always sent.",
+			Description: "Sent to the buyer and the seller when Product Exit support posts a message to them on a disputed deal. Always sent.",
 			Variables:   marketVars(Variable{"Message", "What support wrote", "Please upload the invoice by Friday."}),
-			Subject:     "{{.Listing}}: a message from Sellbility support",
+			Subject:     "{{.Listing}}: a message from Product Exit support",
 			Body: `Hi {{.Name}},
 
-Sellbility support wrote on the deal for {{.Listing}}:
+Product Exit support wrote on the deal for {{.Listing}}:
 
 {{.Message}}
 
 Reply in the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -106,7 +106,7 @@ The Sellbility team
 			Subject:     "{{.Listing}}: the issue was resolved",
 			Body: `Hi {{.Name}},
 
-Sellbility support resolved the issue on the deal for {{.Listing}}.
+Product Exit support resolved the issue on the deal for {{.Listing}}.
 
 {{.Outcome}}
 
@@ -116,7 +116,7 @@ Note from support:
 Details are in the deal room:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -126,7 +126,7 @@ The Sellbility team
 				{"Name", "The recipient's display name", "Alex Rivera"},
 				{"Document", "The document that changed", "Terms of Service"},
 				{"Effective", "When the new version takes effect", "December 15, 2026"},
-				{"URL", "Link to read the new version", "https://sellbility.example/legal/terms"},
+				{"URL", "Link to read the new version", "https://productexit.example/legal/terms"},
 			},
 			Subject: "We're updating our {{.Document}}",
 			Body: `Hi {{.Name}},
@@ -138,7 +138,7 @@ Read it here:
 
 When you next sign in after that date you'll be asked to accept it before you can make offers, bid or message sellers.
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -160,7 +160,7 @@ The Sellbility team
 You can accept, decline or counter back until {{.Expires}}:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -175,7 +175,7 @@ The Sellbility team
 Sign the agreements to continue:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -190,7 +190,7 @@ The Sellbility team
 Your offers:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -204,7 +204,7 @@ The {{.Amount}} offer on {{.Listing}} wasn't answered in time and has expired.
 
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 	}...)

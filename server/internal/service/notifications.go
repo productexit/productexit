@@ -17,11 +17,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // Delivery limits.
@@ -260,7 +260,7 @@ func (s *NotificationService) UnsubscribeURL(userID uuid.UUID, category string) 
 
 func (s *NotificationService) sign(payload string) []byte {
 	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte("sellbility/email-unsubscribe\n" + payload))
+	mac.Write([]byte("productexit/email-unsubscribe\n" + payload))
 	return mac.Sum(nil)
 }
 

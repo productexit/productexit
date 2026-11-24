@@ -8,11 +8,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/integrations"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -93,7 +93,7 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 				return err
 			}
 			if n <= 1 {
-				return apierr.Conflict("Sellbility needs at least one admin.")
+				return apierr.Conflict("Product Exit needs at least one admin.")
 			}
 		}
 		out, err = repos.SetPlatformRole(ctx, tx, targetID, role)

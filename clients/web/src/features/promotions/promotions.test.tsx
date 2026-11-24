@@ -1,0 +1,96 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { productId, readiness, studioProduct } from '../../test/mocks/fixtures'
+import { signedIn, testListings, testSession, testUser } from '../../test/mocks/handlers'
+import { server } from '../../test/mocks/server'
+import { renderApp } from '../../test/render'
+
+const id = '6f1c1d3e-0000-4000-8000-0000000000bb'
+
+describe('promotions', () => {
+  it('shows a labelled featured strip above the marketplace', async () => {
+    server.use(
+      http.get('*/api/v1/listings/featured', () =>
+        HttpResponse.json({ listings: [{ ...testListings[0], plan: 'premium', featured: true }] }),
+      ),
+    )
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: 'Featured' })
+    expect(within(strip).getByTitle('Paid placement')).toHaveTextContent('Featured')
+    expect(within(strip).getByText('Premium')).toBeInTheDocument()
+  })
+
+  it('lets an admin see revenue and finish a review call', async () => {
+    const notes: unknown[] = []
+    server.use(
+      http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole: 'admin' } })),
+      http.get('*/api/v1/admin/billing/report', () =>
+        HttpResponse.json({
+          products: [{ productKey: 'listing_plan_premium', productName: 'Premium listing', currency: 'usd', payments: 2, grossCents: 59800, refundedCents: 29900, netCents: 29900, last30DaysCents: 29900, activeGrants: 0 }],
+          refundsDue: [],
+          tasks: [{ id, kind: 'review_call', listingId: id, listingName: 'Shiplog', sellerId: testUser.id, sellerName: 'Sam', sellerEmail: 'sam@example.com', status: 'open', note: '', createdAt: '2026-03-01T00:00:00Z', completedAt: null }],
+        }),
+      ),
+      http.post('*/api/v1/admin/billing/tasks/:task/complete', async ({ request }) => {
+        notes.push(await request.json())
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderApp('/admin/billing')
+    expect(await screen.findByRole('rowheader', { name: 'Premium listing' })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Note for Shiplog'), 'Called')
+    await user.click(screen.getByRole('button', { name: 'Mark done' }))
+    await waitFor(() => expect(notes).toEqual([{ note: 'Called' }]))
+  })
+
+  it('sends an unpaid plan to Checkout instead of publishing', async () => {
+    const checkouts: unknown[] = []
+    let published = false
+    const option = { currency: 'usd', available: true, homepageDays: 0, reviewCall: false }
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () =>
+        HttpResponse.json({
+          product: studioProduct({
+            readiness: readiness(['connect_repo', 'code_scan', 'verify_revenue', 'verify_domain', 'runbook', 'accounts', 'listing_copy', 'asking_price', 'handover_terms']),
+          }),
+        }),
+      ),
+      http.get('*/api/v1/studio/products/:id/promotion', () =>
+        HttpResponse.json({
+          plan: 'basic',
+          plans: [
+            { ...option, plan: 'basic', name: 'Basic', productKey: '', amountCents: 0, paid: true, feeBps: 500 },
+            { ...option, plan: 'premium', name: 'Premium', productKey: 'listing_plan_premium', amountCents: 29_900, paid: false, feeBps: 350, homepageDays: 7, reviewCall: true },
+          ],
+          boosts: [],
+          featuredFrom: null,
+          featuredUntil: null,
+          homepageUntil: null,
+        }),
+      ),
+      http.post('*/api/v1/studio/products/:id/listing/publish', () => {
+        published = true
+        return HttpResponse.json({ product: studioProduct() })
+      }),
+      http.post('*/api/v1/billing/checkout', async ({ request }) => {
+        checkouts.push(await request.json())
+        return HttpResponse.json({ url: 'about:blank#checkout', sessionId: 'cs_1' })
+      }),
+    )
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('radio', { name: /Premium/ }))
+    expect(screen.getByText('Featured on the homepage for 7 days')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Pay $299 and list' }))
+    await waitFor(() =>
+      expect(checkouts).toEqual([
+        { productKey: 'listing_plan_premium', context: { productId, returnPath: `/studio/listings/${productId}` } },
+      ]),
+    )
+    expect(published).toBe(false)
+  })
+})

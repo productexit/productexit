@@ -17,6 +17,8 @@ const (
 
 // Deal statuses. See docs/TECH_STACK.md for the state machine.
 const (
+	DealLOI                = "loi"
+	DealDueDiligence       = "due_diligence"
 	DealAwaitingSignatures = "awaiting_signatures"
 	DealAwaitingFunding    = "awaiting_funding"
 	DealHandover           = "handover_in_progress"
@@ -30,26 +32,47 @@ const (
 // Agreement kinds signed for every deal. The handover contract is last.
 const AgreementNonCompeteSupport = "non_compete_support"
 
+const AgreementLOI = "loi"
+
+// AgreementKinds are the binding contracts created with every deal. The letter
+// of intent is stored beside them once it is signed, and is not one of these.
 var AgreementKinds = []string{"asset_purchase", "ip_assignment", "transition_services", AgreementNonCompeteSupport}
+
+// AgreementOrder is the order a deal room lists agreements, LOI last.
+var AgreementOrder = []string{"asset_purchase", "ip_assignment", "transition_services", AgreementNonCompeteSupport, AgreementLOI}
 
 // Deal event kinds (deal_events.kind).
 const (
-	EventDealOpened         = "deal_opened"
-	EventAgreementSigned    = "agreement_signed"
-	EventAgreementsComplete = "agreements_complete"
-	EventFunded             = "funded"
-	EventItemSent           = "item_sent"
-	EventItemUnsent         = "item_unsent"
-	EventItemConfirmed      = "item_confirmed"
-	EventItemUnconfirmed    = "item_unconfirmed"
-	EventInspectionStarted  = "inspection_started"
-	EventIssueRaised        = "issue_raised"
-	EventAuctionWon         = "auction_won"
-	EventEscrowStarted      = "escrow_started"
-	EventEscrowCancelled    = "escrow_cancelled"
-	EventEscrowReleased     = "escrow_released"
-	EventEscrowRefunded     = "escrow_refunded"
+	EventDealOpened           = "deal_opened"
+	EventAgreementSigned      = "agreement_signed"
+	EventAgreementsComplete   = "agreements_complete"
+	EventFunded               = "funded"
+	EventItemSent             = "item_sent"
+	EventItemUnsent           = "item_unsent"
+	EventItemConfirmed        = "item_confirmed"
+	EventItemUnconfirmed      = "item_unconfirmed"
+	EventRepoTransferVerified = "repo_transfer_verified"
+	EventInspectionStarted    = "inspection_started"
+	EventIssueRaised          = "issue_raised"
+	EventAuctionWon           = "auction_won"
+	EventEscrowStarted        = "escrow_started"
+	EventEscrowCancelled      = "escrow_cancelled"
+	EventEscrowReleased       = "escrow_released"
+	EventEscrowRefunded       = "escrow_refunded"
+	EventLOIEdited            = "loi_edited"
+	EventLOISigned            = "loi_signed"
+	EventLOIExecuted          = "loi_executed"
+	EventExclusivityProposed  = "exclusivity_proposed"
+	EventExclusivityExtended  = "exclusivity_extended"
+	EventExclusivityReminder  = "exclusivity_reminder"
+	EventProceedRequested     = "proceed_requested"
+	EventProceedConfirmed     = "proceed_confirmed"
+	EventDealWalkedAway       = "deal_walked_away"
 )
+
+// PaymentCashAtClose is the only payment structure until seller financing and
+// earnouts exist. The LOI records it so those can be added later.
+const PaymentCashAtClose = "cash_at_close"
 
 // Escrow transaction statuses (escrow_transactions.status).
 const (
@@ -96,6 +119,9 @@ type Offer struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	DecidedAt   *time.Time `json:"decidedAt"`
 	DealID      *uuid.UUID `json:"dealId"`
+	// PausedAt is set while the seller is in exclusive talks. The offer stays
+	// pending and its expiry is frozen until the talks end.
+	PausedAt *time.Time `json:"pausedAt"`
 
 	// The negotiation this offer belongs to.
 	ThreadID uuid.UUID `json:"threadId"`
@@ -230,8 +256,62 @@ type Deal struct {
 	Escrow          *Escrow `json:"escrow"`
 	EscrowAvailable bool    `json:"escrowAvailable"`
 
+	// UsesLOI is true when this deal opened on a letter of intent. LOI is the
+	// draft (or the frozen signed text) and is null otherwise.
+	UsesLOI            bool          `json:"usesLoi"`
+	LOI                *LOI          `json:"loi"`
+	DDEndsAt           *time.Time    `json:"ddEndsAt"`
+	ExclusivityEndsAt  *time.Time    `json:"exclusivityEndsAt"`
+	ProceedRequestedAt *time.Time    `json:"proceedRequestedAt"`
+	OpenAmendment      *LOIAmendment `json:"openAmendment"`
+
 	// Internal: used by the service, not serialized.
-	BuyerID             uuid.UUID `json:"-"`
-	SellerID            uuid.UUID `json:"-"`
-	StatusBeforeDispute *string   `json:"-"`
+	BuyerID             uuid.UUID  `json:"-"`
+	SellerID            uuid.UUID  `json:"-"`
+	StatusBeforeDispute *string    `json:"-"`
+	LOIAssets           string     `json:"-"`
+	DDDays              int        `json:"-"`
+	ExclusivityDays     int        `json:"-"`
+	TargetClose         *time.Time `json:"-"`
+	LOIConditions       string     `json:"-"`
+	GoverningLaw        string     `json:"-"`
+	LOISupportDays      int        `json:"-"`
+	PaymentStructure    string     `json:"-"`
+	LOIBuyerSignedAt    *time.Time `json:"-"`
+	LOISellerSignedAt   *time.Time `json:"-"`
+	LOIBuyerSignedName  string     `json:"-"`
+	LOISellerSignedName string     `json:"-"`
+}
+
+// LOI is the letter of intent on a deal. Text is the draft until both parties
+// sign, then the exact text that was signed.
+type LOI struct {
+	AmountCents      int64      `json:"amountCents"`
+	PaymentStructure string     `json:"paymentStructure"`
+	Assets           string     `json:"assets"`
+	DDDays           int        `json:"ddDays"`
+	ExclusivityDays  int        `json:"exclusivityDays"`
+	TargetClose      string     `json:"targetClose"`
+	SupportDays      int        `json:"supportDays"`
+	Conditions       string     `json:"conditions"`
+	GoverningLaw     string     `json:"governingLaw"`
+	BuyerSignedAt    *time.Time `json:"buyerSignedAt"`
+	SellerSignedAt   *time.Time `json:"sellerSignedAt"`
+	BuyerSignedName  string     `json:"buyerSignedName"`
+	SellerSignedName string     `json:"sellerSignedName"`
+	Text             string     `json:"text"`
+	TextVersion      int        `json:"textVersion"`
+}
+
+// LOIAmendment is an unsigned proposal to extend exclusivity. It leaves the
+// response once both parties have signed and the new end date is applied.
+type LOIAmendment struct {
+	ID                uuid.UUID  `json:"id"`
+	ExclusivityEndsAt time.Time  `json:"exclusivityEndsAt"`
+	Body              string     `json:"body"`
+	ProposedBy        string     `json:"proposedBy"`
+	BuyerSignedAt     *time.Time `json:"buyerSignedAt"`
+	SellerSignedAt    *time.Time `json:"sellerSignedAt"`
+	BuyerSignedName   string     `json:"buyerSignedName"`
+	SellerSignedName  string     `json:"sellerSignedName"`
 }

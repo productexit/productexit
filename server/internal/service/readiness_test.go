@@ -3,8 +3,8 @@ package service
 import (
 	"testing"
 
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -33,8 +33,18 @@ func TestReadinessAllDone(t *testing.T) {
 func TestReadinessByStage(t *testing.T) {
 	// Pre-revenue no longer has a traction step.
 	pre := Readiness(repos.ReadinessInput{Stage: models.StagePreRevenue, HasTraction: true})
-	if len(pre) != 5 || itemByKey(pre, models.ReadyRevenue) != nil {
+	if requiredCount(pre) != 5 || itemByKey(pre, models.ReadyRevenue) != nil {
 		t.Fatalf("pre-revenue items = %+v", pre)
+	}
+	// Connecting a revenue source is recommended, never required.
+	if opt := itemByKey(pre, models.ReadyRevenueSource); opt == nil || !opt.Optional || opt.Done {
+		t.Fatalf("revenue source item = %+v", opt)
+	}
+	if readyCount(pre) != 0 {
+		t.Fatal("optional items must not count")
+	}
+	if done := Readiness(repos.ReadinessInput{Stage: models.StagePreRevenue, RevenueVerified: true}); readyCount(done) != 0 {
+		t.Fatal("a verified source must not complete a required step")
 	}
 	// A verified revenue flag does nothing for a building product.
 	building := Readiness(repos.ReadinessInput{Stage: models.StageBuilding, RevenueVerified: true})

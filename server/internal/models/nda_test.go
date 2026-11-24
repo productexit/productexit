@@ -12,13 +12,13 @@ func sampleDetail() ListingDetail {
 	commits := 500
 	return ListingDetail{
 		Name: "Acme", LogoURL: "/api/v1/logos/x", Description: "Secret sauce", SaleReason: "Tired",
-		Socials:       []SocialLink{{Platform: "x", URL: "https://x.com/acme"}},
-		Links:         []LabeledLink{{Label: "Docs", URL: "https://acme.dev"}},
-		Images:        []MediaImage{{ID: uuid.New(), URL: "/img"}},
-		Video:         &MediaVideo{Provider: "youtube"},
-		TechStack:     []string{"Go"},
-		Metrics:       ListingMetrics{MRRCents: &mrr, MonthlyCostsCents: &cost, RevenueSource: "stripe"},
-		MRRHistory:    []MRRPoint{{Period: "2026-01-01", MRRCents: mrr}},
+		Socials:     []SocialLink{{Platform: "x", URL: "https://x.com/acme"}},
+		Links:       []LabeledLink{{Label: "Docs", URL: "https://acme.dev"}},
+		Images:      []MediaImage{{ID: uuid.New(), URL: "/img"}},
+		Video:       &MediaVideo{Provider: "youtube"},
+		TechStack:   []string{"Go"},
+		Metrics:     ListingMetrics{MRRCents: &mrr, MonthlyCostsCents: &cost, RevenueSource: "stripe"},
+		SaaSMetrics: []SaaSMetric{{Key: "gross_churn", Unit: "bps", Value: 200, Source: "verified"}}, MRRHistory: []MRRPoint{{Period: "2026-01-01", MRRCents: mrr}},
 		Traction:      []TractionSignal{{Label: "Waitlist", Value: 10}},
 		Verifications: []Verification{{Kind: VerificationDomain, Status: "passed", Detail: "acme.dev"}},
 		Tech: ListingTech{
@@ -40,6 +40,9 @@ func TestMaskDetailHidesOnlyChosenSections(t *testing.T) {
 	}
 	if d.Metrics.MRRCents != nil || d.Metrics.MonthlyCostsCents != nil || len(d.MRRHistory) != 0 {
 		t.Fatalf("financials not hidden: %+v", d.Metrics)
+	}
+	if len(d.SaaSMetrics) != 0 || d.SaaSMetrics == nil {
+		t.Fatalf("derived SaaS metrics are financials and must be stripped to an empty list: %+v", d.SaaSMetrics)
 	}
 	if d.Metrics.RevenueSource != "stripe" {
 		t.Fatal("revenue source is a verification, not a figure; it should stay")

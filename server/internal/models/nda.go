@@ -139,8 +139,10 @@ func (s NDASettings) MaskDetail(d *ListingDetail) {
 		d.SaleReason = ""
 	}
 	if s.Hides(NDASectionFinancials) {
-		d.Metrics = ListingMetrics{RevenueSource: d.Metrics.RevenueSource, RevenueSyncedAt: d.Metrics.RevenueSyncedAt}
+		d.Metrics = ListingMetrics{RevenueSource: d.Metrics.RevenueSource, RevenueSyncedAt: d.Metrics.RevenueSyncedAt,
+			RevenueVerifiedUntil: d.Metrics.RevenueVerifiedUntil}
 		d.MRRHistory = []MRRPoint{}
+		d.SaaSMetrics = []SaaSMetric{}
 		for i := range d.Tech.Services {
 			d.Tech.Services[i].MonthlyCostCents = nil
 			d.Tech.Services[i].CostNote = ""

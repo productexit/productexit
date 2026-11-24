@@ -25,8 +25,8 @@ import (
 	"golang.org/x/image/math/fixed"
 	_ "golang.org/x/image/webp"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 const (
@@ -132,7 +132,7 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	fillRect(img, img.Bounds(), ogBg)
 	fillRect(img, image.Rect(0, 0, ogWidth, 10), ogAccent)
 
-	drawText(img, faces.bold, ogAccent, ogMargin, 78, "Sellbility")
+	drawText(img, faces.bold, ogAccent, ogMargin, 78, "Product Exit")
 	label := models.CategoryLabel(d.Category) + " · " + stageText(d.Stage)
 	w := font.MeasureString(faces.small, label).Ceil()
 	drawText(img, faces.small, ogMuted, ogWidth-ogMargin-w, 78, label)

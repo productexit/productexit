@@ -1,0 +1,274 @@
+// Package stripebilling calls the parts of the Stripe API that Product Exit
+// uses to charge its own users: customers, products and prices, Checkout, the
+// Customer Portal and subscriptions. Card details never reach this server.
+package stripebilling
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const defaultBaseURL = "https://api.stripe.com/v1"
+
+// Client is a Stripe API client. Auth is a bearer secret key.
+type Client struct {
+	secretKey string
+	base      string
+	http      *http.Client
+}
+
+// APIError is a non-2xx response from Stripe.
+type APIError struct {
+	Status int
+	Body   string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("stripe status %d", e.Status) }
+
+// New builds a client. An empty baseURL uses the production API (test mode is
+// chosen by the key, not the URL).
+func New(secretKey, baseURL string) *Client {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = defaultBaseURL
+	}
+	return &Client{
+		secretKey: secretKey,
+		base:      base,
+		http: &http.Client{
+			Timeout:       20 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+type idResponse struct {
+	ID string `json:"id"`
+}
+
+// CreateCustomer makes a Stripe customer. The idempotency key makes a retry
+// return the same customer.
+func (c *Client) CreateCustomer(ctx context.Context, userID, email, name, idempotencyKey string) (string, error) {
+	form := url.Values{}
+	form.Set("email", email)
+	if name != "" {
+		form.Set("name", name)
+	}
+	form.Set("metadata[user_id]", userID)
+	var out idResponse
+	if err := c.do(ctx, http.MethodPost, "/customers", form, idempotencyKey, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("stripe customer response has no id")
+	}
+	return out.ID, nil
+}
+
+// CreateProduct makes the Stripe product a catalog entry's prices hang from.
+func (c *Client) CreateProduct(ctx context.Context, key, name, description string) (string, error) {
+	form := url.Values{}
+	form.Set("name", name)
+	if description != "" {
+		form.Set("description", description)
+	}
+	form.Set("metadata[product_key]", key)
+	var out idResponse
+	if err := c.do(ctx, http.MethodPost, "/products", form, "", &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("stripe product response has no id")
+	}
+	return out.ID, nil
+}
+
+// UpdateProduct renames a product.
+func (c *Client) UpdateProduct(ctx context.Context, id, name, description string) error {
+	form := url.Values{}
+	form.Set("name", name)
+	form.Set("description", description)
+	return c.do(ctx, http.MethodPost, "/products/"+url.PathEscape(id), form, "", nil)
+}
+
+// Price describes a price to create. Interval is empty for a one-time price.
+type Price struct {
+	ProductID   string
+	AmountCents int64
+	Currency    string
+	Interval    string
+	Key         string
+}
+
+// CreatePrice makes a price. Prices are immutable in Stripe.
+func (c *Client) CreatePrice(ctx context.Context, p Price) (string, error) {
+	form := url.Values{}
+	form.Set("product", p.ProductID)
+	form.Set("unit_amount", strconv.FormatInt(p.AmountCents, 10))
+	form.Set("currency", p.Currency)
+	if p.Interval != "" {
+		form.Set("recurring[interval]", p.Interval)
+	}
+	form.Set("metadata[product_key]", p.Key)
+	var out idResponse
+	if err := c.do(ctx, http.MethodPost, "/prices", form, "", &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("stripe price response has no id")
+	}
+	return out.ID, nil
+}
+
+// ArchivePrice stops a price from being used for new purchases.
+func (c *Client) ArchivePrice(ctx context.Context, id string) error {
+	form := url.Values{}
+	form.Set("active", "false")
+	return c.do(ctx, http.MethodPost, "/prices/"+url.PathEscape(id), form, "", nil)
+}
+
+// CheckoutParams is what a Checkout Session needs.
+type CheckoutParams struct {
+	CustomerID   string
+	PriceID      string
+	Subscription bool
+	UserID       string
+	Metadata     map[string]string
+	SuccessURL   string
+	CancelURL    string
+	AutomaticTax bool
+}
+
+// CheckoutSession is the part of a Session we use. URL is where the user pays.
+type CheckoutSession struct {
+	ID            string            `json:"id"`
+	URL           string            `json:"url"`
+	Mode          string            `json:"mode"`
+	Status        string            `json:"status"`
+	PaymentStatus string            `json:"payment_status"`
+	PaymentIntent string            `json:"payment_intent"`
+	Subscription  string            `json:"subscription"`
+	AmountTotal   int64             `json:"amount_total"`
+	Currency      string            `json:"currency"`
+	ClientRef     string            `json:"client_reference_id"`
+	Metadata      map[string]string `json:"metadata"`
+}
+
+// CreateCheckoutSession starts hosted Checkout. client_reference_id and
+// metadata trace the session back to the user and catalog key.
+func (c *Client) CreateCheckoutSession(ctx context.Context, p CheckoutParams) (CheckoutSession, error) {
+	form := url.Values{}
+	if p.Subscription {
+		form.Set("mode", "subscription")
+	} else {
+		form.Set("mode", "payment")
+		form.Set("invoice_creation[enabled]", "true")
+	}
+	form.Set("customer", p.CustomerID)
+	form.Set("client_reference_id", p.UserID)
+	form.Set("line_items[0][price]", p.PriceID)
+	form.Set("line_items[0][quantity]", "1")
+	form.Set("success_url", p.SuccessURL)
+	form.Set("cancel_url", p.CancelURL)
+	for k, v := range p.Metadata {
+		form.Set("metadata["+k+"]", v)
+		if p.Subscription {
+			form.Set("subscription_data[metadata]["+k+"]", v)
+		} else {
+			form.Set("payment_intent_data[metadata]["+k+"]", v)
+		}
+	}
+	if p.AutomaticTax {
+		form.Set("automatic_tax[enabled]", "true")
+		form.Set("customer_update[address]", "auto")
+		form.Set("customer_update[name]", "auto")
+	}
+	var out CheckoutSession
+	if err := c.do(ctx, http.MethodPost, "/checkout/sessions", form, "", &out); err != nil {
+		return CheckoutSession{}, err
+	}
+	if out.ID == "" || out.URL == "" {
+		return CheckoutSession{}, fmt.Errorf("stripe checkout session response is missing an id or url")
+	}
+	return out, nil
+}
+
+// GetCheckoutSession retrieves a session, for when the user returns before the webhook does.
+func (c *Client) GetCheckoutSession(ctx context.Context, id string) (CheckoutSession, error) {
+	var out CheckoutSession
+	if err := c.do(ctx, http.MethodGet, "/checkout/sessions/"+url.PathEscape(id), nil, "", &out); err != nil {
+		return CheckoutSession{}, err
+	}
+	return out, nil
+}
+
+// CreatePortalSession opens the Customer Portal for a customer.
+func (c *Client) CreatePortalSession(ctx context.Context, customerID, returnURL string) (string, error) {
+	form := url.Values{}
+	form.Set("customer", customerID)
+	form.Set("return_url", returnURL)
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/billing_portal/sessions", form, "", &out); err != nil {
+		return "", err
+	}
+	if out.URL == "" {
+		return "", fmt.Errorf("stripe portal session response has no url")
+	}
+	return out.URL, nil
+}
+
+// GetSubscription retrieves a subscription.
+func (c *Client) GetSubscription(ctx context.Context, id string) (Subscription, error) {
+	var out Subscription
+	if err := c.do(ctx, http.MethodGet, "/subscriptions/"+url.PathEscape(id), nil, "", &out); err != nil {
+		return Subscription{}, err
+	}
+	return out, nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, form url.Values, idempotencyKey string, out any) error {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.secretKey)
+	req.Header.Set("Accept", "application/json")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("stripe: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("stripe: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &APIError{Status: resp.StatusCode, Body: string(raw)}
+	}
+	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("stripe: %w", err)
+		}
+	}
+	return nil
+}

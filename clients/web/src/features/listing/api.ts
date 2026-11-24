@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
+import { visitQuery } from '../analytics/traffic'
 import { listingResponseSchema, makeOfferResponseSchema } from './schemas'
 
 /**
@@ -21,11 +22,17 @@ export const listingKeys = {
   myOffers: ['offers', 'mine'] as const,
 }
 
-export function useListing(id: string) {
+export function useListing(id: string, share = '') {
   const { status } = useAuth()
   return useQuery({
     queryKey: listingKeys.detail(id, status === 'authenticated'),
-    queryFn: async ({ signal }) => (await apiFetch(`/api/v1/listings/${id}`, listingResponseSchema, { signal })).listing,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams(visitQuery(listingShortId(id)))
+      // A seller's early-access link carries the token that opens the page.
+      if (share) params.set('share', share)
+      const query = params.size > 0 ? `?${params}` : ''
+      return (await apiFetch(`/api/v1/listings/${id}${query}`, listingResponseSchema, { signal })).listing
+    },
     // Wait for the session check so we don't fetch twice on load.
     enabled: status !== 'loading',
     // Keep live auctions fresh so bidders see new bids and extensions.

@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 const userColumns = `id, email, password_hash, display_name, platform_role, kyc_status, created_at, updated_at,
@@ -90,9 +90,9 @@ func UpdatePasswordHash(ctx context.Context, db DBTX, id uuid.UUID, hash string)
 func GetAccountSettings(ctx context.Context, db DBTX, id uuid.UUID) (models.AccountSettings, error) {
 	var s models.AccountSettings
 	err := db.QueryRow(ctx, `
-		SELECT notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, timezone
+		SELECT notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, notify_reports, timezone
 		FROM users WHERE id = $1`, id).
-		Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals, &s.NotifyMessages, &s.NotifyMarketing, &s.NotifyWatchlist, &s.Timezone)
+		Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals, &s.NotifyMessages, &s.NotifyMarketing, &s.NotifyWatchlist, &s.NotifyReports, &s.Timezone)
 	return s, translate(err)
 }
 
@@ -102,11 +102,11 @@ func UpdateAccountSettings(ctx context.Context, db DBTX, id uuid.UUID, s models.
 	err := db.QueryRow(ctx, `
 		UPDATE users
 		SET notify_offers = $2, notify_bids = $3, notify_deals = $4, notify_messages = $5, notify_marketing = $6,
-		    notify_watchlist = $7, timezone = COALESCE(NULLIF($8, ''), timezone), updated_at = now()
+		    notify_watchlist = $7, notify_reports = $9, timezone = COALESCE(NULLIF($8, ''), timezone), updated_at = now()
 		WHERE id = $1
-		RETURNING notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, timezone`,
-		id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals, s.NotifyMessages, s.NotifyMarketing, s.NotifyWatchlist, s.Timezone).
-		Scan(&out.NotifyOffers, &out.NotifyBids, &out.NotifyDeals, &out.NotifyMessages, &out.NotifyMarketing, &out.NotifyWatchlist, &out.Timezone)
+		RETURNING notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, notify_reports, timezone`,
+		id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals, s.NotifyMessages, s.NotifyMarketing, s.NotifyWatchlist, s.Timezone, s.NotifyReports).
+		Scan(&out.NotifyOffers, &out.NotifyBids, &out.NotifyDeals, &out.NotifyMessages, &out.NotifyMarketing, &out.NotifyWatchlist, &out.NotifyReports, &out.Timezone)
 	return out, translate(err)
 }
 

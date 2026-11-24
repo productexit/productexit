@@ -1,8 +1,8 @@
 .PHONY: help dev down db server seed web test test-server test-web lint lint-server lint-web openapi build clean
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
-DEV_DATABASE_URL ?= postgres://sellbility:sellbility@localhost:5432/sellbility?sslmode=disable
-TEST_DATABASE_URL ?= postgres://sellbility:sellbility@localhost:5432/sellbility?sslmode=disable
+DEV_DATABASE_URL ?= postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
+TEST_DATABASE_URL ?= postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -22,7 +22,7 @@ server: ## Run the API locally (needs server/.env)
 	cd server && set -a && . ./.env && set +a && go run ./cmd/server
 
 seed: ## Re-apply demo data to the dev database (make dev does this automatically)
-	cd server && DATABASE_URL=$(DEV_DATABASE_URL) APP_ENV=development DEMO_PASSWORD=$${DEMO_PASSWORD:-sellbility-demo} go run ./cmd/seed
+	cd server && DATABASE_URL=$(DEV_DATABASE_URL) APP_ENV=development DEMO_PASSWORD=$${DEMO_PASSWORD:-productexit-demo} go run ./cmd/seed
 
 web: ## Run the Vite dev server locally
 	cd clients/web && npm install && npm run dev

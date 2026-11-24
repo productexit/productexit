@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // PublicSettings are the platform settings anyone may read.
@@ -16,6 +16,13 @@ type PublicSettings struct {
 	SuccessFeeBps int `json:"successFeeBps"`
 	// AuctionDurationsDays are the durations a seller can pick for an auction.
 	AuctionDurationsDays []int `json:"auctionDurationsDays"`
+	// LOIThresholdCents is the offer size at which a letter of intent is required.
+	LOIThresholdCents int64 `json:"loiThresholdCents"`
+	// EarlyAccessHours is how long new listings are shown to Pro buyers only.
+	EarlyAccessHours int `json:"earlyAccessHours"`
+	// The free plan's limits.
+	FreeSavedSearchLimit int `json:"freeSavedSearchLimit"`
+	FreeWatchlistLimit   int `json:"freeWatchlistLimit"`
 }
 
 // SettingsService reads runtime platform settings.
@@ -42,5 +49,24 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 		return out, err
 	}
 	out.AuctionDurationsDays = rules.DurationsDays
+	if err := repos.GetSetting(ctx, s.pool, "loi_threshold_cents", &out.LOIThresholdCents); err != nil {
+		if errors.Is(err, repos.ErrNotFound) {
+			return out, errors.New("platform setting loi_threshold_cents is missing")
+		}
+		return out, fmt.Errorf("read loi_threshold_cents: %w", err)
+	}
+	for _, v := range []struct {
+		key      string
+		fallback int
+		dst      *int
+	}{
+		{"early_access_hours", 48, &out.EarlyAccessHours},
+		{"free_saved_search_limit", 3, &out.FreeSavedSearchLimit},
+		{"free_watchlist_limit", 25, &out.FreeWatchlistLimit},
+	} {
+		if *v.dst, err = freeLimit(ctx, s.pool, v.key, v.fallback); err != nil {
+			return out, fmt.Errorf("read %s: %w", v.key, err)
+		}
+	}
 	return out, nil
 }

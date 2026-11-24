@@ -33,7 +33,7 @@ Meet GDPR and CCPA rights of access and erasure without breaking deal records th
   - a deal not in `completed`, `cancelled` or `refunded`
   - a pending offer or a leading bid
 - Deletion **anonymises** rather than removing the row:
-  - email becomes `deleted+<id>@sellbility.invalid` and the password hash is cleared
+  - email becomes `deleted+<id>@productexit.invalid` and the password hash is cleared
   - display name becomes "Deleted user"; avatar, bio, links, buyer profile, saved searches and watchlist are removed
   - refresh tokens are revoked, `deleted_at` is set and login is blocked
 - Kept for 7 years, for legal and financial reasons: deals, signed agreements, NDA signatures, escrow mirror rows and audit log. Their personal fields are minimised where the law allows. The privacy policy (epic 08) documents what is kept.

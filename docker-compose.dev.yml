@@ -7,11 +7,14 @@ services:
       # Load demo marketplace/studio/deal data at startup (re-applied only when
       # server/seeds/dev.sql changes). Dev only: refused when APP_ENV=production.
       SEED_DEMO_DATA: "true"
-      # Demo logins (priya@ / marcus@sellbility.invalid). Local dev only.
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-sellbility-demo}
+      # Demo logins (priya@ / marcus@productexit.invalid). Local dev only.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-productexit-demo}
       # Promote this account when the database has no admin yet. Priya is a demo login.
-      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-priya@sellbility.invalid}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-priya@productexit.invalid}
       AVATAR_DIR: /src/data/avatars
+      # No mail server needed: accounts count as email-verified. Dev only:
+      # refused when APP_ENV=production. Set to "false" to test the real flow.
+      SKIP_EMAIL_VERIFICATION: ${SKIP_EMAIL_VERIFICATION:-true}
     volumes:
       - ./server:/src
       - go-mod-cache:/go/pkg/mod

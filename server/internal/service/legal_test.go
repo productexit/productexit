@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // dropLegalVersions removes versions a test published. They are immutable, so
@@ -42,7 +42,7 @@ func TestLegalDocumentsAndFees(t *testing.T) {
 		t.Fatalf("current: %v %+v", err, current)
 	}
 	doc, err := svc.Get(ctx, "acceptable-use", 0)
-	if err != nil || doc.Kind != models.LegalAcceptableUse || doc.Version != 1 || !doc.Current || len(doc.Versions) != 1 {
+	if err != nil || doc.Kind != models.LegalAcceptableUse || doc.Version != 2 || !doc.Current || len(doc.Versions) != 2 {
 		t.Fatalf("acceptable use: %v %+v", err, doc.LegalVersionRef)
 	}
 	if _, err := svc.Get(ctx, "nonsense", 0); err == nil {
@@ -119,10 +119,13 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	adminID := newStaff(t, pool, models.RoleAdmin)
 	user := newUser(t, pool, "Notified")
 	cleanupUsers(t, pool, user)
-	dropLegalVersions(t, pool, "cookies", 1)
+	dropLegalVersions(t, pool, "cookies", 2)
+	started := time.Now().Add(-time.Minute)
 	t.Cleanup(func() {
-		_, _ = pool.Exec(ctx, `DELETE FROM email_outbox WHERE template_key = 'terms_updated' AND user_id = $1`, user)
-		_, _ = pool.Exec(ctx, `DELETE FROM notifications WHERE kind = 'terms_updated' AND user_id = $1`, user)
+		// Publishing notifies every active user, not just the test user, so
+		// clear what this run queued for everyone in the shared dev database.
+		_, _ = pool.Exec(ctx, `DELETE FROM email_outbox WHERE template_key = 'terms_updated' AND created_at >= $1`, started)
+		_, _ = pool.Exec(ctx, `DELETE FROM notifications WHERE kind = 'terms_updated' AND created_at >= $1`, started)
 	})
 
 	wantCode2 := func(err error, code string) { t.Helper(); wantCode(t, err, code) }
@@ -133,7 +136,7 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 
 	// A second save replaces the draft instead of adding a version.
 	d1, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "First draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
-	if err != nil || !d1.Draft || d1.Version != 2 {
+	if err != nil || !d1.Draft || d1.Version != 3 {
 		t.Fatalf("draft: %v %+v", err, d1)
 	}
 	d2, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
@@ -156,9 +159,9 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	if rows := outboxRows(t, pool, user, "terms_updated"); len(rows) != 1 || rows[0].Status != "pending" {
 		t.Fatalf("notice emails = %+v", rows)
 	}
-	// Not yet in force, so readers still see v1 and the new one is "upcoming".
+	// Not yet in force, so readers still see the renamed v2 and the new one is "upcoming".
 	cur, err := svc.Get(ctx, "cookies", 0)
-	if err != nil || cur.Version != 1 || cur.Upcoming == nil || cur.Upcoming.Version != 2 {
+	if err != nil || cur.Version != 2 || cur.Upcoming == nil || cur.Upcoming.Version != 3 {
 		t.Fatalf("current vs upcoming: %v %+v", err, cur)
 	}
 	// Published versions never change, and can't be deleted.
@@ -186,13 +189,14 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 	studio, offers := NewStudioService(pool), NewOfferService(pool)
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, seller, buyer)
-	dropLegalVersions(t, pool, "terms", 1)
+	dropLegalVersions(t, pool, "terms", 2)
 
 	p := readyDraft(t, pool, seller, "Gated")
 	p, err := studio.Publish(ctx, seller, p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	endEarlyAccess(t, pool, p.Listing.ID)
 	// Everyone accepted v1 when it was backfilled; give the buyer that too.
 	var v1 uuid.UUID
 	_ = pool.QueryRow(ctx, `SELECT id FROM legal_documents WHERE kind = 'terms' AND version = 1`).Scan(&v1)
@@ -201,16 +205,16 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 		t.Fatalf("nothing pending yet: %+v", pending)
 	}
 
-	// Terms v2 comes into force and asks everyone to accept again.
+	// A later terms version comes into force and asks everyone to accept again.
 	var v2 uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO legal_documents (kind, version, body_markdown, effective_at, published_at, requires_reacceptance)
-		VALUES ('terms', 2, 'New terms', now() - interval '1 hour', now() - interval '2 days', true) RETURNING id`).Scan(&v2); err != nil {
+		VALUES ('terms', 3, 'New terms', now() - interval '1 hour', now() - interval '2 days', true) RETURNING id`).Scan(&v2); err != nil {
 		t.Fatal(err)
 	}
 	_, err = offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000})
 	wantCode(t, err, "TERMS_REACCEPTANCE_REQUIRED")
 	pending, err := svc.Pending(ctx, buyer)
-	if err != nil || len(pending) != 1 || pending[0].Version != 2 || pending[0].Kind != "terms" {
+	if err != nil || len(pending) != 1 || pending[0].Version != 3 || pending[0].Kind != "terms" {
 		t.Fatalf("pending: %v %+v", err, pending)
 	}
 	// Browsing and drafts stay open; accepting is the way out.

@@ -431,7 +431,7 @@ export interface paths {
         };
         /**
          * Search published marketplace listings (no account needed)
-         * @description Repeat a parameter (`?category=a&category=b`) to select several values.
+         * @description Repeat a parameter (`?category=a&category=b`) to select several values. A listing in early access (before its public date) is included only when the bearer token belongs to a Pro buyer.
          */
         get: {
             parameters: {
@@ -446,6 +446,14 @@ export interface paths {
                     maxPriceCents?: number;
                     revenueVerified?: boolean;
                     codeScanPassed?: boolean;
+                    /** @description Gross monthly MRR churn at or below this percent (2.5 = 2.5%). Listings that hide their financials behind an NDA never match. */
+                    maxChurn?: number;
+                    /** @description Annualised net revenue retention at or above this percent */
+                    minNrr?: number;
+                    /** @description Compounded monthly MRR growth at or above this percent */
+                    minGrowth?: number;
+                    /** @description Annual profit margin at or above this percent */
+                    minMargin?: number;
                     /** @description Matches listings that use any of these technologies */
                     techStack?: string[];
                     sort?: components["schemas"]["ListingSort"];
@@ -485,7 +493,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Marketplace filter options (no account needed) */
+        /**
+         * Marketplace filter options (no account needed)
+         * @description Listings in early access count only for Pro buyers.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -514,6 +525,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings/featured": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The featured strip (no account needed)
+         * @description At most six public, published listings with a featured placement, rotating every five minutes so each gets the same exposure. Without a category it is the homepage strip, which also holds premium-plan listings inside their homepage days. The strip is separate from search results, which featuring never reorders.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    category?: components["schemas"]["Category"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The listings to show, in order */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            listings: components["schemas"]["ListingSummary"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/listings/{listingId}": {
         parameters: {
             query?: never;
@@ -523,11 +578,20 @@ export interface paths {
         };
         /**
          * Public listing page (no account needed; signed-in visitors also get `viewer`)
-         * @description listingId is the full id, or a slug ending in the listing's short id (the first eight hex characters), as in /listings/invoicely-a1b2c3d4. The slug is cosmetic. `path` in the response is the canonical address.
+         * @description listingId is the full id, or a slug ending in the listing's short id (the first eight hex characters), as in /listings/invoicely-a1b2c3d4. The slug is cosmetic. `path` in the response is the canonical address. A visit to a live listing is counted for the seller's analytics after the response is sent (never the seller's own, staff or bots). `ref` and `src` only classify where the visitor came from; they never change the response. Before its public date a listing is 404 except to Pro buyers, the seller, staff, people with an offer, deal or NDA on it, and holders of the seller's `share` token.
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The token from a seller's early-access share link */
+                    share?: string;
+                    /** @description Referrer host or URL the SPA read on landing, or `internal` for in-app navigation */
+                    ref?: string;
+                    /** @description Campaign tag from an email link, e.g. `email` */
+                    src?: string;
+                    /** @description `0` marks a refetch (polling, after a mutation) that must not count as a new view */
+                    view?: "0";
+                };
                 header?: never;
                 path: {
                     listingId: string;
@@ -1256,6 +1320,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Views, funnel, traffic sources, benchmarks and tips for the product's current listing
+         * @description Owner only: anyone else gets 404. Views come from anonymous per-day visitor hashes, so unique visitors are counted per day and nobody is identified. `benchmark` is null unless 10 or more other live listings share the category and price band.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Days to cover */
+                    range?: 7 | 30 | 90;
+                };
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The analytics */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ListingAnalytics"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/logo": {
         parameters: {
             query?: never;
@@ -1536,7 +1646,7 @@ export interface paths {
         get?: never;
         /**
          * Require an NDA and choose what it hides
-         * @description `mode` none turns the NDA off (the hidden sections are kept for next time). builtin uses Sellbility's NDA; custom uses the uploaded PDF, so upload it first. At least one section must be hidden when the NDA is on. Allowed on a live listing; it applies at once.
+         * @description `mode` none turns the NDA off (the hidden sections are kept for next time). builtin uses Product Exit's NDA; custom uses the uploaded PDF, so upload it first. At least one section must be hidden when the NDA is on. Allowed on a live listing; it applies at once.
          */
         put: {
             parameters: {
@@ -1813,7 +1923,7 @@ export interface paths {
         put?: never;
         /**
          * Start a DNS TXT check that proves you control a domain
-         * @description Returns a TXT record to publish at _sellbility.<domain>. It stays valid for 7 days. Starting again replaces it. The domain stays unverified until the check finds that record.
+         * @description Returns a TXT record to publish at _productexit.<domain>. It stays valid for 7 days. Starting again replaces it. The domain stays unverified until the check finds that record.
          */
         post: {
             parameters: {
@@ -1958,8 +2068,48 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** List the product for sale (requires a complete readiness checklist) */
+        /**
+         * List the product for sale (requires a complete readiness checklist)
+         * @description A paid plan needs its entitlement first, else 409 PLAN_PAYMENT_REQUIRED: buy it with POST /billing/checkout (the plan's productKey and this product), and the confirmed payment publishes the listing. Without a plan, the best one already paid for applies. A plan already on the listing is never downgraded.
+         */
         post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        plan?: components["schemas"]["ListingPlan"];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/promotion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listing plans and featured placements for one of the seller's products */
+        get: {
             parameters: {
                 query?: never;
                 header?: never;
@@ -1970,12 +2120,20 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                200: components["responses"]["StudioProduct"];
-                403: components["responses"]["Error"];
+                /** @description What can be used or bought, and what is running */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StudioPromotion"];
+                    };
+                };
                 404: components["responses"]["Error"];
-                409: components["responses"]["Error"];
             };
         };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2141,7 +2299,7 @@ export interface paths {
         put?: never;
         /**
          * Buyer opens the Escrow.com transaction for a deal awaiting funding
-         * @description Sellbility is the broker; its success fee is a broker_fee item paid by the seller. Escrow.com emails both parties to agree, and the buyer pays on Escrow.com. The buyer's and seller's account emails are sent to Escrow.com. 503 when Escrow.com is not configured, 502 when it rejects the request.
+         * @description Product Exit is the broker; its success fee is a broker_fee item paid by the seller. Escrow.com emails both parties to agree, and the buyer pays on Escrow.com. The buyer's and seller's account emails are sent to Escrow.com. 503 when Escrow.com is not configured, 502 when it rejects the request.
          */
         post: {
             parameters: {
@@ -2439,6 +2597,267 @@ export interface paths {
                     "application/json": {
                         reason: string;
                     };
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/loi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the draft letter of intent
+         * @description Either party may edit while the deal is in loi. A real change clears both signatures.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LOIDraftRequest"];
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/loi/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the letter of intent
+         * @description The second signature freezes the text, starts due diligence and exclusivity, and pauses other offers.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/loi/proceed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buyer asks to move from due diligence to the purchase agreements */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["Deal"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/loi/proceed/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seller confirms and opens the purchase agreements on the letter of intent's terms */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["Deal"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/loi/walk-away": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the deal during the letter of intent or due diligence
+         * @description The listing goes back on sale and paused offers resume. After exclusivity has ended, this is how the seller relists.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/exclusivity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose an exclusivity extension
+         * @description Either party proposes a new end date and signs at once. Replacing an unsigned proposal clears its signatures.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ExclusivityRequest"];
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/exclusivity/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign an exclusivity extension
+         * @description The other party's signature applies the new end date.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
                 };
             };
             responses: {
@@ -3833,6 +4252,535 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active catalog entries for sale
+         * @description Public. Stripe ids are never returned; code refers to products by key.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Active products */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            products: components["schemas"]["BillingProduct"][];
+                        };
+                    };
+                };
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a Stripe Checkout Session
+         * @description Needs a confirmed email. Returns the Stripe-hosted URL to redirect to. Nothing is granted by returning from Stripe: the webhook (or a server-side re-read of the session) grants the entitlement. A product whose subject is a listing needs context.productId, which the caller must own.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        productKey: string;
+                        context?: {
+                            /** Format: uuid */
+                            productId?: string;
+                            /** @description Same-site path the return page links back to */
+                            returnPath?: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Where to send the user */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CheckoutSession"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+                502: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/checkout/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Has this checkout settled
+         * @description Polled by the return page. While pending it re-reads the session from Stripe.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Purchase state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CheckoutStatus"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Purchases and active entitlements for the signed-in user */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Billing summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyBilling"];
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open the Stripe Customer Portal */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Portal URL */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The whole catalog, inactive entries included (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Catalog */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            products: components["schemas"]["BillingProduct"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/products/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update a catalog entry and sync it to Stripe (admin only)
+         * @description A changed amount, currency or interval creates a new Stripe price and archives the old one. Without a Stripe key the entry is saved with synced=false and cannot be sold. metadata.subject is listing or user; metadata.duration_days is how long a one-time purchase lasts.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        description?: string;
+                        /** @enum {string} */
+                        kind: "one_time" | "subscription";
+                        /** Format: int64 */
+                        amountCents: number;
+                        currency?: string;
+                        /** @enum {string} */
+                        interval?: "" | "month" | "year";
+                        active: boolean;
+                        metadata?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description The saved entry */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingProduct"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                502: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A user's entitlements, ended ones included (admin only) */
+        get: {
+            parameters: {
+                query: {
+                    userId: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Entitlements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            entitlements: components["schemas"]["Entitlement"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** Grant an entitlement without a payment (admin only, audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        userId: string;
+                        productKey: string;
+                        /** @enum {string} */
+                        subjectType: "listing" | "user";
+                        /**
+                         * Format: uuid
+                         * @description The Studio product id
+                         */
+                        subjectId?: string;
+                        /** Format: date-time */
+                        endsAt?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The grant */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Entitlement"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/entitlements/{entitlementId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an entitlement now (admin only, audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    entitlementId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The revoked entitlement */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Entitlement"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Revenue by product, plan refunds owed and staff tasks (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingReport"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/tasks/{taskId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a staff task, such as a premium review call, as done (admin only, audited) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Done */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/stripe": {
         parameters: {
             query?: never;
@@ -3844,7 +4792,7 @@ export interface paths {
         put?: never;
         /**
          * Stripe webhook
-         * @description identity.verification_session.* events update kycStatus; other events are acknowledged and ignored. When STRIPE_WEBHOOK_SECRET is set, the Stripe-Signature header must verify against the raw body. The payload is not stored.
+         * @description identity.verification_session.* events update kycStatus. Billing events (checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid, customer.subscription.updated, customer.subscription.deleted, charge.refunded) grant or revoke entitlements, each event id applied once; other events are acknowledged and ignored. When STRIPE_WEBHOOK_SECRET is set, the Stripe-Signature header must verify against the raw body. The payload is not stored.
          */
         post: {
             parameters: {
@@ -3869,6 +4817,490 @@ export interface paths {
                     content?: never;
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The product's GitHub connection (installations, available and linked repositories) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitHubSettings"];
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/github/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** GitHub's page for installing the Product Exit app (read-only), returning to /github/callback */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/github/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a repository the app can see (one repository belongs to one product) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        installationId: number;
+                        /** Format: int64 */
+                        repoId: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitHubSettings"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/github/repos/{repoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink a repository */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    repoId: components["parameters"]["RepoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitHubSettings"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Choose whether the repository's name is shown on the listing */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    repoId: components["parameters"]["RepoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        showName: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitHubSettings"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/github/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh the repositories' stats now (they also refresh daily) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitHubSettings"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an app installation or a "Sign in with GitHub" round trip
+         * @description The SPA page /github/callback posts GitHub's `code` and the signed `state` (plus `installationId` after an installation). An installation is accepted only if GitHub lists it for the user the code belongs to.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                        state: string;
+                        /** Format: int64 */
+                        installationId?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            purpose: "install" | "link";
+                            /** Format: uuid */
+                            productId: string | null;
+                            login: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                502: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The GitHub account the user proved they own, if any */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            configured: boolean;
+                            identity: null | components["schemas"]["GitHubIdentity"];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Forget the linked GitHub account */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Unlinked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/github/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** GitHub's authorize URL for proving account ownership (the token is never stored) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                        };
+                    };
+                };
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/items/{itemId}/github-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buyer checks a github_repo item by asking GitHub who owns the repository
+         * @description Needs the buyer's linked GitHub account (409 GITHUB_NOT_LINKED otherwise). Passes when the buyer owns every linked repository or has admin rights on it; the item is then confirmed with a repo_transfer_verified event, and the seller's app installation is removed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                    itemId: components["parameters"]["ItemId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                502: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * GitHub App webhook
+         * @description Verified with X-Hub-Signature-256 and GITHUB_WEBHOOK_SECRET (unsigned only outside production). Handles installation deleted and installation_repositories removed: links are dropped, except a repository a handover is waiting on, which is kept (marked lost) for the transfer check.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 401: components["responses"]["Error"];
             };
         };
@@ -4059,6 +5491,397 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/sources/stripe/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting the seller's Stripe account (read-only)
+         * @description Returns the Stripe Connect OAuth URL (scope read_only). The state it carries binds the product, the user and a nonce and expires after 10 minutes. 503 when the platform has no STRIPE_CONNECT_CLIENT_ID.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Where to send the seller */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/sources/stripe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Stripe
+         * @description Revokes the access token on Stripe and wipes it here. Past metric months stay, marked with the date the feed stopped; the partial current month is dropped and revenue is no longer verified. The buyer is never given the seller's token.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/sources/{kind}/api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Paddle or Lemon Squeezy with a read-only API key
+         * @description kind is paddle or lemon_squeezy. The key is checked against the provider, sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one). Rate limited (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a Paddle sandbox key), 409 SOURCE_ALREADY_LINKED when that account backs another product, 503 when the provider can't be reached.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    kind: "paddle" | "lemon_squeezy";
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        apiKey: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/sources/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Paddle or Lemon Squeezy
+         * @description Wipes the stored key. Past metric months stay, marked with the date the feed stopped; the partial current month is dropped and revenue is no longer verified. Nothing is revoked at the provider, so the seller should also delete the key there.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    kind: "paddle" | "lemon_squeezy";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/stripe/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stripe Connect OAuth callback
+         * @description No bearer token: the signed state authenticates it. Always answers with a 302 to /studio/listings/{productId}?stripe=connected|declined|already_linked|error. already_linked is SOURCE_ALREADY_LINKED: one Stripe account backs one product at a time.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    code?: string;
+                    state?: string;
+                    error?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Redirect to the listing page */
+                302: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/stripe/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stripe Connect webhook
+         * @description account.application.deauthorized disconnects that seller's source; other events are acknowledged and ignored. Verified against STRIPE_CONNECT_WEBHOOK_SECRET (unsigned events are accepted only outside production).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "Stripe-Signature"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/valuation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Value a SaaS business (public, 30 per hour per IP)
+         * @description Runs the versioned model (ModelV1) with the coefficients in platform_settings.valuation_model. Nothing is stored. An estimate, not financial advice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ValuationInputs"];
+                };
+            };
+            responses: {
+                /** @description The valuation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            result: components["schemas"]["ValuationResult"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/valuation/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email the valuation report (public, 10 per hour per IP)
+         * @description Stores the inputs and result with the email as a lead (visible to admins) and emails the valuation_report template. The only call that stores anything.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        email: string;
+                        consentMarketing: boolean;
+                        inputs: components["schemas"]["ValuationInputs"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored; the email is sent in the background */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            result: components["schemas"]["ValuationResult"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/valuation-leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valuation calculator leads (admin only) */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            leads: components["schemas"]["ValuationLead"][];
+                            total: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4768,6 +6591,8 @@ export interface paths {
                         reason: string;
                         notifySeller: boolean;
                         force: boolean;
+                        /** @description Flags a paid listing plan for refund; plans are otherwise not refundable once published */
+                        platformFault?: boolean;
                     };
                 };
             };
@@ -5114,7 +6939,7 @@ export interface paths {
         put?: never;
         /**
          * Add a note to a dispute (support and admin)
-         * @description Internal notes never reach the parties. Notes with visibility "parties" join the deal room timeline as "Sellbility support" and are emailed to both parties.
+         * @description Internal notes never reach the parties. Notes with visibility "parties" join the deal room timeline as "Product Exit support" and are emailed to both parties.
          */
         post: {
             parameters: {
@@ -5257,7 +7082,7 @@ export interface paths {
         put?: never;
         /**
          * Decide every open report on a message (admin only)
-         * @description remove_message replaces the body with "Removed by Sellbility" for both parties and keeps it for audit. suspend_sender also suspends the sender, who sees the reason. Reporters get an in-app notification when the report was actioned.
+         * @description remove_message replaces the body with "Removed by Product Exit" for both parties and keeps it for audit. suspend_sender also suspends the sender, who sees the reason. Reporters get an in-app notification when the report was actioned.
          */
         post: {
             parameters: {
@@ -5287,6 +7112,329 @@ export interface paths {
                     content?: never;
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The review panel for a deal (buyer and seller only; others get 404)
+         * @description The other party's review stays null until both are published (double-blind). canReview is true while the deal is completed, the 60-day window is open and the viewer has not reviewed.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DealReview"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Review the other party of a completed deal
+         * @description Needs a verified email. Allowed once per deal, only while the deal is completed and for 60 days after. When reviewing a seller, accuracy and handover are required; when reviewing a buyer they must be absent. The review goes public when both parties have reviewed, or 14 days after the first one. It cannot be edited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReviewInput"];
+                };
+            };
+            responses: {
+                201: components["responses"]["DealReview"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{reviewId}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The reviewee posts one public reply (at most 1,000 characters) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: components["parameters"]["ReviewId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        body: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The review with its reply */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review: components["schemas"]["Review"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{reviewId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The reviewee reports a published review to staff */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: components["parameters"]["ReviewId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Reported */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/review-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reported reviews with their reports (support and admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "open" | "closed";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One entry per reported review */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            reviews: components["schemas"]["ReportedReview"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{reviewId}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide a review from the profile and the rating (admin only)
+         * @description Closes its open reports and records the reason in the audit log. A hidden review still counts in deals completed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: components["parameters"]["ReviewId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Hidden */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{reviewId}/unhide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show a hidden review again (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: components["parameters"]["ReviewId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reviews/{reviewId}/dismiss-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close the open reports on a review and leave it public (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: components["parameters"]["ReviewId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Dismissed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
@@ -6307,6 +8455,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings/{listingId}/metrics.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a listing's full metrics history as CSV (Pro buyer or the seller) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One row per month, amounts in whole cents */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                /** @description MEMBERSHIP_REQUIRED, or NDA_REQUIRED when the financials are hidden from this user */
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/listing/show-to-everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End early access for the live listing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The listing is public */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/listing/share-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A link that opens the live listing during early access */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The link */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            link: {
+                                /** @description Listing path including the share query parameter */
+                                path: string;
+                                token: string;
+                            };
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/listing/counter-high-bid": {
         parameters: {
             query?: never;
@@ -6357,10 +8628,816 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/data-room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The seller's data room, including private folders, old versions and activity */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a data-room folder */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomFolderInput"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder data-room folders */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders/{folderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["parameters"]["ProductId"];
+                folderId: components["parameters"]["FolderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a folder and its files */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    folderId: components["parameters"]["FolderId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename a folder or change who can open it */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    folderId: components["parameters"]["FolderId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomFolderPatch"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders/{folderId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a file into a folder
+         * @description The type is sniffed from the bytes. PDF, images, CSV, Excel, Word, text and zip, up to 50 MB.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    folderId: components["parameters"]["FolderId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/files/{fileId}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace a file and keep the previous version for the seller */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    fileId: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a data-room file */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    fileId: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders/{folderId}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Let one buyer open a folder */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    folderId: components["parameters"]["FolderId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        userId: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/folders/{folderId}/grants/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a buyer's access to a folder */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    folderId: components["parameters"]["FolderId"];
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/questions/{questionId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a due-diligence question and optionally attach data-room files */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomAnswer"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/data-room/questions/{questionId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a due-diligence question */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/data-room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data room an unlocked buyer can see on a listing
+         * @description Hidden listings and visitors with nothing to see get 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/data-room/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a due-diligence question from the listing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomQuestionInput"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/data-room/questions/{questionId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a question from the listing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/data-room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data room for a party of the deal
+         * @description Non-parties get 404. Parties get the room even when no folder is shared yet.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/data-room/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a due-diligence question in the deal room */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomQuestionInput"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/data-room/questions/{questionId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a question from the deal room */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DataRoomAnswer"];
+                };
+            };
+            responses: {
+                200: components["responses"]["DataRoom"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/data-room/questions/{questionId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a question from the deal room */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["DataRoom"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-room/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download or preview a data-room file
+         * @description Requires the bearer token. PDFs for anyone but the seller are watermarked. A view-only folder refuses ?download=1 with 403 VIEW_ONLY. Images are served as stored. Non-parties and replaced versions get 404, except a version attached to a question the caller can see.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    download?: "1";
+                };
+                header?: never;
+                path: {
+                    fileId: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File bytes */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BillingProduct: {
+            key: string;
+            name: string;
+            description: string;
+            /** @enum {string} */
+            kind: "one_time" | "subscription";
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
+            /** @enum {string} */
+            interval: "" | "month" | "year";
+            active: boolean;
+            /** @description A Stripe price exists for the current amount */
+            synced: boolean;
+            metadata: {
+                [key: string]: unknown;
+            };
+        };
+        CheckoutSession: {
+            url: string;
+            sessionId: string;
+        };
+        CheckoutStatus: {
+            /** @enum {string} */
+            status: "pending" | "paid" | "refunded" | "expired";
+            productKey: string;
+        };
+        Entitlement: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            productKey: string;
+            productName: string;
+            /** @enum {string} */
+            subjectType: "listing" | "user";
+            /** Format: uuid */
+            subjectId: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string | null;
+            /** @enum {string} */
+            source: "checkout" | "subscription" | "admin" | "referral";
+            /** Format: date-time */
+            revokedAt: string | null;
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description Set while a failed subscription payment is retried; access lasts until then
+             */
+            graceUntil: string | null;
+        };
+        Purchase: {
+            /** Format: uuid */
+            id: string;
+            productKey: string;
+            productName: string;
+            /** @enum {string} */
+            subjectType: "listing" | "user";
+            /** Format: uuid */
+            subjectId: string;
+            /** @enum {string} */
+            status: "pending" | "paid" | "refunded" | "expired";
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            paidAt: string | null;
+        };
+        MyBilling: {
+            purchases: components["schemas"]["Purchase"][];
+            entitlements: components["schemas"]["Entitlement"][];
+            /** @description Has a Stripe customer */
+            canManage: boolean;
+        };
         MessageForm: {
             /** @description Markdown */
             body?: string;
@@ -6391,7 +9468,7 @@ export interface components {
             id: string;
             /** Format: uuid */
             senderId: string;
-            /** @description Markdown. Reads "Removed by Sellbility" once staff removed the message. */
+            /** @description Markdown. Reads "Removed by Product Exit" once staff removed the message. */
             body: string;
             /** @description True once staff removed the message */
             removed: boolean;
@@ -6674,6 +9751,9 @@ export interface components {
             memberSince: string;
             /** @description The person's buyer profile, or null when they have not saved one. */
             buyer: components["schemas"]["PublicBuyer"] | null;
+            track: components["schemas"]["TrackRecord"];
+            /** @description Published, visible reviews about this person, newest first (up to 50). */
+            reviews: components["schemas"]["Review"][];
         };
         /**
          * @description Empty when the person has not chosen a type.
@@ -6792,10 +9872,15 @@ export interface components {
             proofTier: components["schemas"]["ProofTier"];
             /** Format: date-time */
             memberSince: string;
-            /** @description Completed deals on Sellbility where this person was the buyer */
+            /** @description Completed deals on Product Exit where this person was the buyer */
             acquisitions: number;
             /** @description Share of conversations they replied to */
             responseRateBps: number | null;
+            /** @description Average of visible reviews (1 decimal). Null with none. */
+            ratingAverage: number | null;
+            ratingCount: number;
+            /** @description A current buyer_pro member */
+            proBuyer: boolean;
         };
         ListingBuyerRequirements: {
             requireIdentity: boolean;
@@ -6862,6 +9947,8 @@ export interface components {
             notifyMarketing: boolean;
             /** @description Email about watched listings and saved-search alerts. On by default. In-app notifications always arrive. */
             notifyWatchlist: boolean;
+            /** @description Email the weekly report for each published listing (Mondays, 09:00 in your time zone). On by default. */
+            notifyReports: boolean;
             /** @description IANA time zone name. Saved-search digests go out at 09:00 here. An empty value on update leaves it unchanged. */
             timezone: string;
         };
@@ -6877,9 +9964,18 @@ export interface components {
             newPassword: string;
         };
         PublicSettings: {
+            /** @description How long new listings are shown to Pro buyers only */
+            earlyAccessHours: number;
+            freeSavedSearchLimit: number;
+            freeWatchlistLimit: number;
             /** @description Success fee in basis points (500 = 5%) */
             successFeeBps: number;
             auctionDurationsDays: number[];
+            /**
+             * Format: int64
+             * @description Offers at or above this amount open a letter of intent. Default $50
+             */
+            loiThresholdCents: number;
         };
         /** @enum {string} */
         ListingType: "fixed_price" | "auction";
@@ -6921,16 +10017,108 @@ export interface components {
         /** @enum {string} */
         Stage: "pre_revenue" | "post_revenue";
         /**
-         * @description Price sorts and filters use the current price (an auction's current bid, or its starting bid before any bids).
+         * @description Price sorts and filters use the current price (an auction's current bid, or its starting bid before any bids). profit_desc and growth_desc sort listings that hide their financials last.
          * @default newest
          * @enum {string}
          */
-        ListingSort: "newest" | "price_asc" | "price_desc" | "mrr_desc" | "ending_soon";
+        ListingSort: "newest" | "price_asc" | "price_desc" | "mrr_desc" | "ending_soon" | "profit_desc" | "growth_desc";
         TractionSignal: {
             /** @example Waitlist */
             label: string;
             /** Format: int64 */
             value: number;
+        };
+        /** @enum {string} */
+        ListingPlan: "basic" | "plus" | "premium";
+        PlanOption: {
+            plan: components["schemas"]["ListingPlan"];
+            name: string;
+            /** @description Catalog entry to buy; empty for basic */
+            productKey: string;
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
+            /** @description Already paid for */
+            available: boolean;
+            /** @description No payment is needed to publish with it */
+            paid: boolean;
+            /** @description Success fee on a sale under this plan */
+            feeBps: number;
+            homepageDays: number;
+            reviewCall: boolean;
+        };
+        BoostOption: {
+            productKey: string;
+            name: string;
+            days: number;
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
+        };
+        StudioPromotion: {
+            plan: components["schemas"]["ListingPlan"];
+            plans: components["schemas"]["PlanOption"][];
+            boosts: components["schemas"]["BoostOption"][];
+            /**
+             * Format: date-time
+             * @description Set while a bought placement waits for early access to end
+             */
+            featuredFrom: string | null;
+            /** Format: date-time */
+            featuredUntil: string | null;
+            /** Format: date-time */
+            homepageUntil: string | null;
+        };
+        BillingReport: {
+            products: {
+                productKey: string;
+                productName: string;
+                currency: string;
+                payments: number;
+                /** Format: int64 */
+                grossCents: number;
+                /** Format: int64 */
+                refundedCents: number;
+                /** Format: int64 */
+                netCents: number;
+                /** Format: int64 */
+                last30DaysCents: number;
+                /** @description Free entitlements staff granted that are in force */
+                activeGrants: number;
+            }[];
+            refundsDue: {
+                /** Format: uuid */
+                listingId: string;
+                listingName: string;
+                plan: components["schemas"]["ListingPlan"];
+                /** Format: int64 */
+                amountCents: number;
+                currency: string;
+                /** @description Refund this payment in the Stripe dashboard */
+                paymentIntent: string;
+                /** Format: date-time */
+                dueSince: string;
+            }[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "review_call";
+                /** Format: uuid */
+                listingId: string;
+                listingName: string;
+                /** Format: uuid */
+                sellerId: string;
+                sellerName: string;
+                sellerEmail: string;
+                /** @enum {string} */
+                status: "open" | "done";
+                note: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                completedAt: string | null;
+            }[];
         };
         ListingSummary: {
             /** Format: uuid */
@@ -6965,6 +10153,11 @@ export interface components {
             payingCustomers: number | null;
             /** @description Pre-revenue traction */
             traction: components["schemas"]["TractionSignal"][];
+            /** @description Still shown to Pro buyers only */
+            earlyAccess: boolean;
+            plan: components["schemas"]["ListingPlan"];
+            /** @description True only in the featured strip, where the card is labelled Featured */
+            featured: boolean;
             revenueVerified: boolean;
             codeScanPassed: boolean;
             /** @description published for marketplace results; a watchlist also holds under_offer, ended, sold and withdrawn */
@@ -6996,6 +10189,34 @@ export interface components {
             period: string;
             /** Format: int64 */
             mrrCents: number;
+            /** @description A connector supplied this month */
+            verified: boolean;
+            /** Format: int64 */
+            revenueCents: number;
+            /**
+             * Format: int64
+             * @description Null when the source can't tell
+             */
+            newMrrCents: number | null;
+            /** Format: int64 */
+            expansionMrrCents: number | null;
+            /** Format: int64 */
+            contractionMrrCents: number | null;
+            /** Format: int64 */
+            churnedMrrCents: number | null;
+        };
+        /** @enum {string} */
+        SaaSMetricKey: "growth_3m" | "growth_6m" | "growth_12m" | "gross_churn" | "nrr" | "logo_churn" | "arpu" | "ltv" | "cac" | "annual_profit" | "profit_margin" | "top_customer" | "top10_customers";
+        /** @description A ratio derived the same way on every listing (internal/saasmetrics). A metric with too little data (under 3 months for the time-based ones) is left out, never sent as 0. na means it is defined but can't be computed, such as LTV with zero churn. */
+        SaaSMetric: {
+            key: components["schemas"]["SaaSMetricKey"];
+            /** @enum {string} */
+            unit: "bps" | "cents";
+            /** Format: int64 */
+            value: number;
+            /** @enum {string} */
+            source: "verified" | "self_reported" | "partial";
+            na: boolean;
         };
         ListingMetrics: {
             /** Format: int64 */
@@ -7012,7 +10233,10 @@ export interface components {
             monthlyCostsCents: number | null;
             /** @enum {string} */
             revenueSource: "" | "self_reported" | "stripe" | "paddle" | "lemon_squeezy";
+            /** @description When the connector last synced */
             revenueSyncedAt: components["schemas"]["NullableTime"];
+            /** @description Set when the connector was disconnected; the verified figures stop here */
+            revenueVerifiedUntil: components["schemas"]["NullableTime"];
         };
         Verification: {
             /** @enum {string} */
@@ -7031,6 +10255,83 @@ export interface components {
             /** @example % of volume */
             costNote: string;
         };
+        ListingCode: {
+            verified: boolean;
+            languages: {
+                name: string;
+                shareBps: number;
+            }[];
+            commits30d: number;
+            commits90d: number;
+            /** Format: date-time */
+            lastCommitAt: string | null;
+            contributors: number;
+            repoAgeMonths: number;
+            openIssues: number;
+            /**
+             * Format: int64
+             * @description Estimated from bytes of code
+             */
+            approxLines: number;
+            ciConfigured: boolean;
+            /** @description Only repositories the seller chose to show */
+            repoNames: string[];
+            /** Format: date-time */
+            syncedAt: string | null;
+        };
+        GitHubIdentity: {
+            login: string;
+            /** Format: date-time */
+            linkedAt: string;
+        };
+        GitHubRepo: {
+            /** Format: int64 */
+            repoId: number;
+            /** Format: int64 */
+            installationId: number;
+            fullName: string;
+            private: boolean;
+            showName: boolean;
+            languages: {
+                name: string;
+                shareBps: number;
+            }[];
+            commits30d: number | null;
+            commits90d: number | null;
+            /** Format: date-time */
+            lastCommitAt: string | null;
+            contributors: number | null;
+            /** Format: date-time */
+            repoCreatedAt: string | null;
+            openIssues: number | null;
+            ciConfigured: boolean | null;
+            /** Format: date-time */
+            syncedAt: string | null;
+            syncError: string;
+        };
+        GitHubSettings: {
+            /** @description False until the app credentials are set in the admin portal */
+            configured: boolean;
+            installations: {
+                /** Format: int64 */
+                id: number;
+                accountLogin: string;
+                accountType: string;
+            }[];
+            available: {
+                /** Format: int64 */
+                repoId: number;
+                /** Format: int64 */
+                installationId: number;
+                fullName: string;
+                private: boolean;
+                /** @description Already belongs to a product */
+                linked: boolean;
+            }[];
+            repos: components["schemas"]["GitHubRepo"][];
+            /** @description Languages the code uses */
+            suggestedTechStack: string[];
+        };
         ListingTech: {
             commitCount: number | null;
             testCoverageBps: number | null;
@@ -7040,6 +10341,8 @@ export interface components {
                 shareBps: number;
             }[];
             services: components["schemas"]["ProductService"][];
+            /** @description Code stats verified through GitHub. Null until a repository is linked, and while an NDA hides the tech section. */
+            code: null | components["schemas"]["ListingCode"];
         };
         PublicSeller: {
             /** Format: uuid */
@@ -7052,6 +10355,9 @@ export interface components {
             identityVerified: boolean;
             backgroundClear: boolean;
             avatarUrl: string;
+            /** @description Average of visible reviews (1 decimal). Null with none. */
+            ratingAverage: number | null;
+            ratingCount: number;
         };
         OfferRef: {
             /** Format: uuid */
@@ -7146,10 +10452,20 @@ export interface components {
             currency: string;
             /** Format: date-time */
             publishedAt: string;
+            /**
+             * Format: date-time
+             * @description When the listing becomes public; null once it is
+             */
+            earlyAccessUntil: string | null;
+            plan: components["schemas"]["ListingPlan"];
+            /** @description The visitor is a Pro buyer */
+            proViewer: boolean;
             ageMonths: number;
             metrics: components["schemas"]["ListingMetrics"];
-            /** @description Up to 12 months */
+            /** @description Oldest first. Up to 12 months; every month for a Pro buyer. */
             mrrHistory: components["schemas"]["MRRPoint"][];
+            /** @description Part of the financials NDA section */
+            saasMetrics: components["schemas"]["SaaSMetric"][];
             traction: components["schemas"]["TractionSignal"][];
             verifications: components["schemas"]["Verification"][];
             inclusions: string[];
@@ -7164,6 +10480,8 @@ export interface components {
             /** @description Null when the listing needs no NDA. Until the visitor is unlocked, the hidden sections are removed from this response: the name reads "Confidential listing" and the other fields are empty or null. */
             nda: components["schemas"]["ListingNDA"] | null;
             buyerRequirements: components["schemas"]["ListingBuyerRequirements"];
+            /** @description True while a signed letter of intent still has exclusivity left. The listing status stays under_offer. */
+            underLoi: boolean;
         };
         /** @enum {string} */
         NDAMode: "none" | "builtin" | "custom";
@@ -7212,7 +10530,7 @@ export interface components {
             memberSince: string;
             identityVerified: boolean;
             backgroundClear: boolean;
-            /** @description Completed purchases on Sellbility */
+            /** @description Completed purchases on Product Exit */
             productsBought: number;
         };
         NDASignature: {
@@ -7282,6 +10600,8 @@ export interface components {
             decidedAt: components["schemas"]["NullableTime"];
             /** Format: uuid */
             dealId: string | null;
+            /** @description Set while the seller is in exclusive talks. The offer stays pending and its expiry is frozen. */
+            pausedAt: components["schemas"]["NullableTime"];
         };
         OfferList: {
             offers: components["schemas"]["Offer"][];
@@ -7328,6 +10648,8 @@ export interface components {
             /** @description Listing handover terms, 0 when unset */
             nonCompeteMonths: number;
             buyer: components["schemas"]["BuyerSummary"];
+            /** @description The listing sends every accepted offer through a letter of intent */
+            useLoi: boolean;
         };
         /** @enum {string} */
         StudioColumn: "building" | "pre_revenue" | "post_revenue" | "listed";
@@ -7354,35 +10676,141 @@ export interface components {
             bidCount: number;
             endsAt: components["schemas"]["NullableTime"];
             pendingOffers: number;
+            /** @description Null until the product has a listing */
+            traffic: components["schemas"]["ListingTraffic"] | null;
             /** Format: uuid */
             activeDealId: string | null;
             /** @description Empty when the product can be deleted; otherwise why it can't */
             deleteBlockedReason: string;
         };
+        ListingTraffic: {
+            views7d: number;
+            /** @description People watching now */
+            watchers: number;
+            newWatchers7d: number;
+        };
+        AnalyticsDay: {
+            /** Format: date */
+            day: string;
+            views: number;
+            /** @description Counted per day */
+            uniqueVisitors: number;
+        };
+        AnalyticsSource: {
+            /** @enum {string} */
+            source: "search" | "direct" | "social" | "email_alert" | "internal" | "other";
+            views: number;
+            /** @description Fraction of all views in the range */
+            share: number;
+        };
+        AnalyticsFunnel: {
+            views: number;
+            uniqueVisitors: number;
+            /** @description Current total */
+            watchers: number;
+            /** @description Added in the range */
+            watchersNew: number;
+            ndaRequests: number;
+            ndaApproved: number;
+            ndaDeclined: number;
+            conversations: number;
+            /** @description Distinct people who opened a data-room file; the seller's own opens are not counted */
+            dataRoomVisitors: number;
+            /** @description Negotiations buyers started */
+            offers: number;
+            bids: number;
+            /** @description People who made an offer or a bid */
+            buyers: number;
+            currency: string;
+            /** Format: int64 */
+            highestOfferCents: number | null;
+            /**
+             * Format: int64
+             * @description Median of each buyer's best offer
+             */
+            medianOfferCents: number | null;
+            /** Format: int64 */
+            highestBidCents: number | null;
+        };
+        AnalyticsStep: {
+            /** @enum {string} */
+            key: "visitors" | "watchers" | "nda" | "data_room" | "conversations" | "buyers";
+            label: string;
+            count: number;
+            /** @description Fraction of unique visitors; null with no visitors */
+            rateOfVisitors: number | null;
+        };
+        AnalyticsBenchmark: {
+            category: string;
+            priceBand: string;
+            comparable: number;
+            viewsPerDay: number;
+            medianViewsPerDay: number;
+            /** @description Buyers who signed an NDA */
+            engagementRate: number;
+            medianEngagementRate: number;
+        };
+        AnalyticsTip: {
+            /** @enum {string} */
+            key: "slow_replies" | "no_verified_revenue" | "price_above_valuation" | "few_photos" | "no_video";
+            title: string;
+            detail: string;
+            /** @description Where to fix it */
+            href: string;
+        };
+        ListingAnalytics: {
+            /**
+             * Format: uuid
+             * @description Null when the product has never had a listing
+             */
+            listingId: string | null;
+            listingStatus: components["schemas"]["ListingStatus"] | null;
+            /** @enum {integer} */
+            range: 7 | 30 | 90;
+            /** @description One entry per day */
+            series: components["schemas"]["AnalyticsDay"][];
+            sources: components["schemas"]["AnalyticsSource"][];
+            funnel: components["schemas"]["AnalyticsFunnel"];
+            steps: components["schemas"]["AnalyticsStep"][];
+            benchmark: components["schemas"]["AnalyticsBenchmark"] | null;
+            tips: components["schemas"]["AnalyticsTip"][];
+        };
         /** @enum {string} */
-        ReadinessKey: "connect_repo" | "code_scan" | "verify_revenue" | "verify_domain" | "runbook" | "accounts" | "listing_copy" | "asking_price" | "handover_terms";
+        ReadinessKey: "connect_repo" | "code_scan" | "verify_revenue" | "connect_revenue_source" | "verify_domain" | "runbook" | "accounts" | "listing_copy" | "asking_price" | "handover_terms";
         ReadinessItem: {
             key: components["schemas"]["ReadinessKey"];
             done: boolean;
             detail: string;
+            /** @description Recommended only; it doesn't count towards publishing */
+            optional: boolean;
         };
         /** @enum {string} */
-        SourceKind: "github" | "stripe" | "paddle" | "plausible" | "domain";
+        SourceKind: "github" | "stripe" | "paddle" | "lemon_squeezy" | "plausible" | "domain";
         Source: {
             kind: components["schemas"]["SourceKind"];
             externalRef: string;
             /** Format: date-time */
             connectedAt: string;
             lastSyncedAt: components["schemas"]["NullableTime"];
+            /**
+             * @description For revenue connectors. A new connection shows syncing until its first import (within minutes).
+             * @enum {string}
+             */
+            syncStatus: "" | "idle" | "syncing" | "error";
+            /** @description The last failure */
+            syncNote: string;
+            disconnectedAt: components["schemas"]["NullableTime"];
+            /** @description The product sold; ask the seller to disconnect the source */
+            promptDisconnect: boolean;
         };
         /** @description TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
         DomainChallenge: {
             domain: string;
-            /** @example _sellbility.example.com */
+            /** @example _productexit.example.com */
             recordHost: string;
             /** @enum {string} */
             recordType: "TXT";
-            /** @example sellbility-verify=0123456789abcdef0123456789abcdef */
+            /** @example productexit-verify=0123456789abcdef0123456789abcdef */
             recordValue: string;
             /** Format: date-time */
             expiresAt: string;
@@ -7404,6 +10832,12 @@ export interface components {
             reservePriceCents: number | null;
             auctionDays: number | null;
             endsAt: components["schemas"]["NullableTime"];
+            publicAt: components["schemas"]["NullableTime"];
+            /** @description The seller chose to show the listing to everyone at once */
+            earlyAccessOptOut: boolean;
+            plan: components["schemas"]["ListingPlan"];
+            /** @description The plan's success fee; null means the platform's */
+            planFeeBps: number | null;
             /** Format: int64 */
             currentBidCents: number | null;
             bidCount: number;
@@ -7426,6 +10860,10 @@ export interface components {
             requireVerifiedIdentity: boolean;
             /** @description Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. */
             requireProofOfFunds: boolean;
+            /** @description Every accepted offer opens a letter of intent */
+            useLoi: boolean;
+            /** @description True while exclusivity on this listing's deal is still running */
+            underLoi: boolean;
         };
         StudioProduct: {
             /** Format: uuid */
@@ -7469,6 +10907,8 @@ export interface components {
              * @description 2.5x annualized MRR, or $5,000 without revenue
              */
             suggestedPriceCents: number;
+            /** @description The valuation model's range for the stored metrics */
+            suggestedRange: components["schemas"]["SuggestedRange"] | null;
             /** @description Pending offers on the listing */
             offers: components["schemas"]["Offer"][];
             /** Format: uuid */
@@ -7534,6 +10974,28 @@ export interface components {
             traction: components["schemas"]["TractionSignal"][];
             /** @description A connected revenue source supplies the revenue numbers */
             revenueFromConnector: boolean;
+            /**
+             * Format: int64
+             * @description Optional self-reported churned MRR this month
+             */
+            churnedMrrCents: number | null;
+            /** @description Optional self-reported new customers this month */
+            newCustomers: number | null;
+            /**
+             * Format: int64
+             * @description Optional self-reported marketing spend this month (labelled self-reported on the listing)
+             */
+            marketingSpendCents: number | null;
+            /** @description Set when the seller's own MRR differs from the connector's by more than 10%. Buyers see the connector's figure. */
+            discrepancy: components["schemas"]["RevenueDiscrepancy"] | null;
+        };
+        RevenueDiscrepancy: {
+            /** Format: int64 */
+            selfReportedMrrCents: number;
+            /** Format: int64 */
+            connectorMrrCents: number;
+            /** @description Gap as basis points of the connector's figure */
+            diffBps: number;
         };
         /** @description Replaces every stat. Omitted or null fields are cleared. */
         UpdateStatsRequest: {
@@ -7544,6 +11006,11 @@ export interface components {
             payingCustomers?: number | null;
             churnBps?: number | null;
             nrrBps?: number | null;
+            /** Format: int64 */
+            churnedMrrCents?: number | null;
+            newCustomers?: number | null;
+            /** Format: int64 */
+            marketingSpendCents?: number | null;
             /** Format: int64 */
             monthlyCostsCents?: number | null;
             /**
@@ -7578,13 +11045,32 @@ export interface components {
             requireVerifiedIdentity?: boolean;
             /** @description Editable only while the listing is not live. The required tier follows the asking price. */
             requireProofOfFunds?: boolean;
+            /** @description Send every accepted offer through a letter of intent */
+            useLoi?: boolean;
         };
         SignRequest: {
             /** @description Full name typed as the signature */
             signedName: string;
         };
+        LOIDraftRequest: {
+            /** Format: int64 */
+            amountCents: number;
+            assets: string;
+            ddDays: number;
+            exclusivityDays: number;
+            /** @description YYYY-MM-DD, today or later */
+            targetClose: string;
+            supportDays: number;
+            conditions: string;
+            governingLaw: string;
+        };
+        ExclusivityRequest: {
+            /** @description YYYY-MM-DD. The new exclusivity end, after the current end and at most 60 days out. */
+            endsOn: string;
+            signedName: string;
+        };
         /** @enum {string} */
-        DealStatus: "awaiting_signatures" | "awaiting_funding" | "handover_in_progress" | "inspection" | "completed" | "disputed" | "cancelled" | "refunded";
+        DealStatus: "loi" | "due_diligence" | "awaiting_signatures" | "awaiting_funding" | "handover_in_progress" | "inspection" | "completed" | "disputed" | "cancelled" | "refunded";
         /**
          * @description The viewer's side. staff appears only in the read-only room support staff open from a dispute.
          * @enum {string}
@@ -7623,7 +11109,7 @@ export interface components {
             confirmedAt: components["schemas"]["NullableTime"];
         };
         /** @enum {string} */
-        AgreementKind: "asset_purchase" | "ip_assignment" | "transition_services" | "non_compete_support";
+        AgreementKind: "asset_purchase" | "ip_assignment" | "transition_services" | "non_compete_support" | "loi";
         Agreement: {
             kind: components["schemas"]["AgreementKind"];
             /** @description Frozen contract text. Set for non_compete_support; empty for the others. */
@@ -7636,7 +11122,7 @@ export interface components {
             sellerSignedName: string;
         };
         /** @enum {string} */
-        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved";
+        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "repo_transfer_verified" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved" | "loi_edited" | "loi_signed" | "loi_executed" | "exclusivity_proposed" | "exclusivity_extended" | "exclusivity_reminder" | "proceed_requested" | "proceed_confirmed" | "deal_walked_away";
         Activity: {
             id: string;
             /** @enum {string} */
@@ -7730,6 +11216,49 @@ export interface components {
             escrow: components["schemas"]["Escrow"] | null;
             /** @description Whether Escrow.com funding is configured on this server */
             escrowAvailable: boolean;
+            /** @description True when this deal opened on a letter of intent */
+            usesLoi: boolean;
+            /** @description The draft */
+            loi: components["schemas"]["LOI"] | null;
+            ddEndsAt: components["schemas"]["NullableTime"];
+            exclusivityEndsAt: components["schemas"]["NullableTime"];
+            proceedRequestedAt: components["schemas"]["NullableTime"];
+            /** @description An unsigned proposal to extend exclusivity */
+            openAmendment: components["schemas"]["LOIAmendment"] | null;
+        };
+        LOI: {
+            /** Format: int64 */
+            amountCents: number;
+            /** @enum {string} */
+            paymentStructure: "cash_at_close";
+            assets: string;
+            ddDays: number;
+            exclusivityDays: number;
+            /** @description YYYY-MM-DD, or empty until a date is chosen */
+            targetClose: string;
+            supportDays: number;
+            conditions: string;
+            governingLaw: string;
+            buyerSignedAt: components["schemas"]["NullableTime"];
+            sellerSignedAt: components["schemas"]["NullableTime"];
+            buyerSignedName: string;
+            sellerSignedName: string;
+            /** @description The draft until both parties sign */
+            text: string;
+            textVersion: number;
+        };
+        LOIAmendment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            exclusivityEndsAt: string;
+            body: string;
+            /** @enum {string} */
+            proposedBy: "buyer" | "seller";
+            buyerSignedAt: components["schemas"]["NullableTime"];
+            sellerSignedAt: components["schemas"]["NullableTime"];
+            buyerSignedName: string;
+            sellerSignedName: string;
         };
         SessionResponse: {
             user: components["schemas"]["User"];
@@ -7742,6 +11271,7 @@ export interface components {
             openFlags: number;
             openDisputes: number;
             openReports: number;
+            openReviewReports: number;
         };
         AdminListingRow: {
             /** Format: uuid */
@@ -7906,6 +11436,105 @@ export interface components {
             /** @description Money is */
             funded: boolean;
         };
+        ReviewScore: number;
+        ReviewInput: {
+            rating: components["schemas"]["ReviewScore"];
+            /** @description Required when reviewing a seller */
+            accuracy?: components["schemas"]["ReviewScore"] | null;
+            communication: components["schemas"]["ReviewScore"];
+            /** @description Required when reviewing a seller */
+            handover?: components["schemas"]["ReviewScore"] | null;
+            body?: string;
+        };
+        ReviewReply: {
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        Review: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            dealId: string;
+            /** Format: uuid */
+            reviewerId: string;
+            reviewerName: string;
+            reviewerAvatarUrl: string;
+            /** @enum {string} */
+            reviewerRole: "buyer" | "seller";
+            /** Format: uuid */
+            revieweeId: string;
+            rating: number;
+            /** @description Set only on reviews of a seller */
+            accuracy: number | null;
+            communication: number;
+            /** @description Set only on reviews of a seller */
+            handover: number | null;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Null until published
+             */
+            publishedAt: string | null;
+            reply: components["schemas"]["ReviewReply"] | null;
+            /** @description True when staff removed it from the profile and the rating */
+            hidden: boolean;
+            /** @description The listing, or "a SaaS business in {category}" while its NDA hides the identity */
+            listingName: string;
+        };
+        DealReviewState: {
+            canReview: boolean;
+            /** Format: date-time */
+            windowEndsAt: string | null;
+            /** Format: uuid */
+            revieweeId: string;
+            revieweeName: string;
+            /** @enum {string} */
+            revieweeRole: "buyer" | "seller";
+            mine: components["schemas"]["Review"] | null;
+            /** @description Null until both reviews are published */
+            theirs: components["schemas"]["Review"] | null;
+            /**
+             * Format: date-time
+             * @description The latest time the viewer's review goes public
+             */
+            publishesAt: string | null;
+        };
+        DealRef: {
+            listingName: string;
+            /** @enum {string} */
+            role: "buyer" | "seller";
+            /** Format: date-time */
+            completedAt: string;
+        };
+        TrackRecord: {
+            dealsAsBuyer: number;
+            dealsAsSeller: number;
+            /** @description Range of total completed deal volume, e.g. "$100k–$500k". Empty with no deals. */
+            volumeBand: string;
+            ratingAverage: number | null;
+            ratingCount: number;
+            accuracyAverage: number | null;
+            communicationAverage: number | null;
+            handoverAverage: number | null;
+            /** @description Median time to a first reply to an inquiry over the last 90 days */
+            medianResponseSeconds: number | null;
+            recentDeals: components["schemas"]["DealRef"][];
+        };
+        ReportedReview: components["schemas"]["Review"] & {
+            revieweeName: string;
+            hiddenReason: string;
+            /** @enum {string} */
+            status: "open" | "closed";
+            reports: {
+                reporterName: string;
+                reason: string;
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+        };
         ReportedMessage: {
             /** Format: uuid */
             messageId: string;
@@ -8020,6 +11649,8 @@ export interface components {
             lastAlertedAt: components["schemas"]["NullableTime"];
             /** Format: date-time */
             createdAt: string;
+            /** @description Beyond the free limit; kept but not alerting */
+            paused: boolean;
         };
         SaveSearchRequest: {
             name: string;
@@ -8055,6 +11686,189 @@ export interface components {
         };
         /** @enum {string} */
         OfferSide: "buyer" | "seller";
+        /** @enum {string} */
+        DataRoomAccess: "nda" | "loi" | "seller_only";
+        /** @enum {string} */
+        DataRoomQuestionStatus: "open" | "answered" | "closed";
+        DataRoomFile: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            mime: string;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            /** Format: uuid */
+            uploadedBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            new: boolean;
+            versions?: components["schemas"]["DataRoomFile"][];
+        };
+        DataRoomGrant: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DataRoomFolder: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            position: number;
+            access: components["schemas"]["DataRoomAccess"];
+            viewOnly: boolean;
+            files: components["schemas"]["DataRoomFile"][];
+            grants?: components["schemas"]["DataRoomGrant"][];
+        };
+        DataRoomPerson: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            reason: string;
+        };
+        DataRoomFileStat: {
+            /** Format: uuid */
+            fileId: string;
+            name: string;
+            views: number;
+            downloads: number;
+            /** Format: date-time */
+            lastAt: string;
+        };
+        DataRoomActivity: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            filesViewed: number;
+            downloads: number;
+            /** Format: date-time */
+            lastVisit: string | null;
+            files: components["schemas"]["DataRoomFileStat"][];
+        };
+        DDQuestionFile: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            mime: string;
+            /** Format: int64 */
+            size: number;
+        };
+        DDQuestion: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            dealId: string | null;
+            /** Format: uuid */
+            askedBy: string;
+            askerName: string;
+            /** Format: uuid */
+            folderId: string | null;
+            folderName: string;
+            question: string;
+            answer: string;
+            /** Format: date-time */
+            answeredAt: string | null;
+            status: components["schemas"]["DataRoomQuestionStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            files: components["schemas"]["DDQuestionFile"][];
+        };
+        DataRoom: {
+            /** Format: uuid */
+            productId: string;
+            /** @enum {string} */
+            ndaMode: "none" | "builtin" | "custom";
+            hint: string;
+            canAsk: boolean;
+            folders: components["schemas"]["DataRoomFolder"][];
+            questions: components["schemas"]["DDQuestion"][];
+            candidates?: components["schemas"]["DataRoomPerson"][];
+            activity?: components["schemas"]["DataRoomActivity"][];
+        };
+        DataRoomFolderInput: {
+            name: string;
+            access?: components["schemas"]["DataRoomAccess"];
+            viewOnly?: boolean;
+        };
+        DataRoomFolderPatch: {
+            name?: string;
+            access?: components["schemas"]["DataRoomAccess"];
+            viewOnly?: boolean;
+        };
+        DataRoomQuestionInput: {
+            question: string;
+            /** Format: uuid */
+            folderId?: string | null;
+        };
+        DataRoomAnswer: {
+            answer: string;
+            fileIds?: string[];
+        };
+        ValuationFactor: {
+            label: string;
+            /** @description Added to the multiple of annual revenue (0.4 = +0.4x) */
+            delta: number;
+        };
+        SuggestedRange: {
+            /** Format: int64 */
+            lowCents: number;
+            /** Format: int64 */
+            midCents: number;
+            /** Format: int64 */
+            highCents: number;
+            factors: components["schemas"]["ValuationFactor"][];
+            /** @description The figures come from a connector */
+            verified: boolean;
+        };
+        ValuationInputs: {
+            /** Format: int64 */
+            ttmRevenueCents: number;
+            /**
+             * Format: int64
+             * @description At least one of mrrCents and ttmRevenueCents must be above 0
+             */
+            mrrCents: number;
+            /** @description 12-month growth */
+            growthBps: number;
+            monthlyChurnBps: number;
+            profitMarginBps: number;
+            ageMonths: number;
+            ownerHoursPerWeek: number;
+            topCustomerShareBps: number;
+            category: components["schemas"]["Category"] | "";
+            revenueVerified: boolean;
+        };
+        ValuationResult: {
+            /** @example v1 */
+            version: string;
+            /** Format: int64 */
+            lowCents: number;
+            /** Format: int64 */
+            midCents: number;
+            /** Format: int64 */
+            highCents: number;
+            /** @description Middle value over annual revenue */
+            multipleRevenue: number;
+            /** @description Middle value over annual profit; null when profit isn't positive */
+            multipleProfit: number | null;
+            baseMultiple: number;
+            /** @description The adjustments that moved the multiple most */
+            factors: components["schemas"]["ValuationFactor"][];
+        };
+        ValuationLead: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            inputs: components["schemas"]["ValuationInputs"];
+            result: components["schemas"]["ValuationResult"];
+            consentMarketing: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            convertedUserId: string | null;
+        };
     };
     responses: {
         /** @description The product's Studio detail */
@@ -8079,6 +11893,17 @@ export interface components {
                 };
             };
         };
+        /** @description The deal's review panel */
+        DealReview: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    review: components["schemas"]["DealReviewState"];
+                };
+            };
+        };
         /** @description The refreshed deal room */
         Deal: {
             headers: {
@@ -8087,6 +11912,17 @@ export interface components {
             content: {
                 "application/json": {
                     deal: components["schemas"]["Deal"];
+                };
+            };
+        };
+        /** @description The data room as this caller may see it */
+        DataRoom: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    room: components["schemas"]["DataRoom"];
                 };
             };
         };
@@ -8112,6 +11948,7 @@ export interface components {
         };
     };
     parameters: {
+        RepoId: number;
         SearchId: string;
         LegalKind: "terms" | "privacy" | "fees" | "acceptable-use" | "cookies";
         DocumentId: string;
@@ -8127,9 +11964,13 @@ export interface components {
         ProofId: string;
         ConversationId: string;
         MessageId: string;
+        ReviewId: string;
         ImageId: string;
         AttachmentId: string;
         SignatureId: string;
+        FolderId: string;
+        FileId: string;
+        QuestionId: string;
     };
     requestBodies: never;
     headers: never;

@@ -10,15 +10,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
-const testShell = `<!doctype html><html><head><title>Sellbility</title><meta name="description" content="x" /></head><body><div id="root"></div></body></html>`
+const testShell = `<!doctype html><html><head><title>Product Exit</title><meta name="description" content="x" /></head><body><div id="root"></div></body></html>`
 
 func newSEO(t *testing.T, pool *pgxpool.Pool) *SEOService {
 	t.Helper()
 	svc := NewSEOService(pool, NewListingService(pool), NewProfileService(pool, nil, ProfileOptions{AvatarDir: t.TempDir()}),
-		NewCategoryService(pool), SEOOptions{Origin: "https://sellbility.test", MediaDir: t.TempDir()})
+		NewCategoryService(pool), SEOOptions{Origin: "https://productexit.test", MediaDir: t.TempDir()})
 	svc.fetchHook = func(context.Context) (string, error) { return testShell, nil }
 	return svc
 }
@@ -52,9 +52,9 @@ func TestSEOListingMeta(t *testing.T) {
 		t.Fatalf("render: %v %+v", err, page.Status)
 	}
 	for _, want := range []string{
-		"<title>" + fullName + ": Finance SaaS for sale · $64,000 · Sellbility</title>",
-		`<link rel="canonical" href="https://sellbility.test` + canonical + `" />`,
-		`property="og:image" content="https://sellbility.test/api/v1/og/listings/` + id.String() + `.png"`,
+		"<title>" + fullName + ": Finance SaaS for sale · $64,000 · Product Exit</title>",
+		`<link rel="canonical" href="https://productexit.test` + canonical + `" />`,
+		`property="og:image" content="https://productexit.test/api/v1/og/listings/` + id.String() + `.png"`,
 		`name="twitter:card" content="summary_large_image"`,
 		`"@type":"Product"`, `"@type":"BreadcrumbList"`, `"priceCurrency":"USD"`, "MRR $2,140.", "<noscript>",
 	} {
@@ -69,7 +69,7 @@ func TestSEOListingMeta(t *testing.T) {
 	// The old uuid form and a stale slug both 301 to the canonical address.
 	for _, p := range []string{"/listings/" + id.String(), "/listings/old-name-" + models.ListingShortID(id), "/listings/" + models.ListingShortID(id)} {
 		page, err := seo.Render(ctx, p)
-		if err != nil || page.Status != 301 || page.Location != "https://sellbility.test"+canonical {
+		if err != nil || page.Status != 301 || page.Location != "https://productexit.test"+canonical {
 			t.Errorf("%s: %v status=%d location=%q", p, err, page.Status, page.Location)
 		}
 	}
@@ -128,7 +128,7 @@ func TestSEORespectsNDAMask(t *testing.T) {
 		}
 		// The sitemap announces the same canonical address.
 		sm, err := seo.Sitemap(ctx, "listings")
-		if err != nil || !strings.Contains(sm, "https://sellbility.test"+path) {
+		if err != nil || !strings.Contains(sm, "https://productexit.test"+path) {
 			t.Errorf("hidden=%v: sitemap lacks %s", hidden, path)
 		}
 		// And the old slug no longer matches: it redirects to the masked one.
@@ -166,7 +166,7 @@ func TestSEOEscapesAndPages(t *testing.T) {
 
 	// Category pages, robots and static sitemaps.
 	cat, err := seo.Render(ctx, "/c/finance")
-	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance SaaS businesses for sale · Sellbility</title>") {
+	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance SaaS businesses for sale · Product Exit</title>") {
 		t.Fatalf("category: %v %d", err, cat.Status)
 	}
 	if bad, _ := seo.Render(ctx, "/c/nonsense"); bad.Status != 404 {
@@ -176,14 +176,14 @@ func TestSEOEscapesAndPages(t *testing.T) {
 		t.Fatal("home meta missing")
 	}
 	robots := seo.Robots()
-	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Sitemap: https://sellbility.test/sitemap.xml"} {
+	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Sitemap: https://productexit.test/sitemap.xml"} {
 		if !strings.Contains(robots, want) {
 			t.Errorf("robots.txt lacks %q", want)
 		}
 	}
 	idx := seo.SitemapIndex()
 	for _, n := range []string{"listings", "categories", "static"} {
-		if !strings.Contains(idx, "https://sellbility.test/sitemaps/"+n+".xml") {
+		if !strings.Contains(idx, "https://productexit.test/sitemaps/"+n+".xml") {
 			t.Errorf("sitemap index lacks %s", n)
 		}
 	}

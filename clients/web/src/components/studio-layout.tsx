@@ -94,7 +94,7 @@ export function StudioLayout() {
     <div className="flex min-h-screen flex-col bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
         <div className="flex items-center gap-4 px-6 py-3.5">
-          <Link to="/studio" aria-label="Sellbility Studio" className="flex items-center gap-2.5">
+          <Link to="/studio" aria-label="Product Exit Studio" className="flex items-center gap-2.5">
             <Logo />
             <span className="rounded-md bg-ink px-2 py-0.5 font-mono text-xs text-white">studio</span>
           </Link>

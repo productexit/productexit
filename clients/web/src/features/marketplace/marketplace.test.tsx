@@ -69,7 +69,7 @@ describe('marketplace', () => {
     // Filters render twice (mobile <details> + desktop); use the desktop copy.
     const finance = screen.getAllByRole('checkbox', { name: 'Finance' }).at(-1)!
     await user.click(finance)
-    await user.click(screen.getAllByRole('checkbox', { name: 'Revenue verified' }).at(-1)!)
+    await user.click(screen.getAllByRole('checkbox', { name: 'Verified revenue only' }).at(-1)!)
     await user.click(screen.getByRole('button', { name: 'Pre-revenue' }))
     await user.selectOptions(screen.getByLabelText('Sort by'), 'price_desc')
 
@@ -186,5 +186,32 @@ describe('marketplace filters', () => {
     expect(q.get('minPriceCents')).toBe('1250000')
     expect(q.get('billingModel')).toBe('usage_based')
     expect(q.get('limit')).toBe('24')
+  })
+})
+
+describe('SaaS metric filters', () => {
+  it('reads and writes percentages and sends them to the API', () => {
+    const filters = readFilters(new URLSearchParams('maxChurn=2.5&minNrr=105&minGrowth=-5&minMargin=20&sort=profit_desc'))
+    expect(filters).toMatchObject({ maxChurn: 2.5, minNrr: 105, minGrowth: -5, minMargin: 20, sort: 'profit_desc' })
+    expect(writeFilters(filters).toString()).toContain('maxChurn=2.5')
+    const query = new URLSearchParams(toApiQuery(filters, 24))
+    expect(query.get('maxChurn')).toBe('2.5')
+    expect(query.get('minGrowth')).toBe('-5')
+    expect(query.get('sort')).toBe('profit_desc')
+  })
+
+  it('drops values that are not numbers', () => {
+    const filters = readFilters(new URLSearchParams('maxChurn=abc&minNrr='))
+    expect(filters.maxChurn).toBeNull()
+    expect(filters.minNrr).toBeNull()
+  })
+
+  it('filters from the sidebar', async () => {
+    const requests = captureListingRequests()
+    renderApp('/')
+    const user = userEvent.setup()
+    const input = (await screen.findAllByLabelText('Churn at most (monthly)')).at(-1)!
+    await user.type(input, '3{Enter}')
+    await waitFor(() => expect(requests.at(-1)!.get('maxChurn')).toBe('3'))
   })
 })

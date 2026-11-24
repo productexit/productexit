@@ -46,6 +46,12 @@ func MarkEmailVerified(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	return err
 }
 
+// MarkAllEmailsVerified confirms every unconfirmed account. Development only.
+func MarkAllEmailsVerified(ctx context.Context, db DBTX) error {
+	_, err := db.Exec(ctx, `UPDATE users SET email_verified_at = now(), updated_at = now() WHERE email_verified_at IS NULL`)
+	return err
+}
+
 // EmailVerifiedAt returns when the user's email was confirmed (nil if not).
 // found is false when the user does not exist.
 func EmailVerifiedAt(ctx context.Context, db DBTX, userID uuid.UUID) (at *time.Time, found bool, err error) {

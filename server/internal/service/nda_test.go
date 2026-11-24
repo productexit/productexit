@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 func TestCleanNDASettings(t *testing.T) {
@@ -50,8 +50,8 @@ func TestNDAFlow(t *testing.T) {
 	m := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
 	studio := NewStudioService(pool)
 	listings := NewListingService(pool)
-	ndas := NewNDAService(pool, nil).WithOrigin("https://sellbility.test")
-	notes := NewNotificationService(pool, nil, m, "https://sellbility.test", "test-secret")
+	ndas := NewNDAService(pool, nil).WithOrigin("https://productexit.test")
+	notes := NewNotificationService(pool, nil, m, "https://productexit.test", "test-secret")
 
 	seller, buyer, stranger := newUser(t, pool, "Priya Seller"), newUser(t, pool, "Alex Buyer"), newUser(t, pool, "Sam Stranger")
 	cleanupUsers(t, pool, seller, buyer, stranger)
@@ -103,7 +103,7 @@ func TestNDAFlow(t *testing.T) {
 		t.Fatalf("anonymous view leaks: name=%q desc=%q stack=%v nda=%+v", d.Name, d.Description, d.TechStack, d.NDA)
 	}
 	for _, q := range []string{token, token + "Lang"} {
-		page, err := listings.Search(ctx, repos.ListingFilter{Query: q})
+		page, err := listings.Search(ctx, repos.ListingFilter{Query: q}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestNDAFlow(t *testing.T) {
 			t.Fatalf("search for hidden %q found the listing", q)
 		}
 	}
-	page, err := listings.Search(ctx, repos.ListingFilter{Query: "A product.", Limit: 100})
+	page, err := listings.Search(ctx, repos.ListingFilter{Query: "A product.", Limit: 100}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

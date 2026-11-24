@@ -16,9 +16,9 @@ import (
 
 const (
 	// HostLabel is the DNS label placed in front of the domain.
-	HostLabel = "_sellbility"
+	HostLabel = "_productexit"
 	// ValuePrefix is the start of the TXT value. The rest is the token.
-	ValuePrefix = "sellbility-verify="
+	ValuePrefix = "productexit-verify="
 	// RecordType is the DNS record type the seller adds.
 	RecordType = "TXT"
 	// ChallengeTTL is how long a token stays valid.
@@ -28,7 +28,7 @@ const (
 	TokenBytes = 16
 )
 
-// ErrBadDomain means the input is not a domain Sellbility will check.
+// ErrBadDomain means the input is not a domain Product Exit will check.
 var ErrBadDomain = errors.New("dnsverify: bad domain")
 
 // NewToken returns a random hex token.

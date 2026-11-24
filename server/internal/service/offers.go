@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 var (
@@ -207,9 +207,12 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 			return err
 		}
 		signedName := ""
+		loi := terms.usesLOI(listing, offer.AmountCents)
 		if role == "seller" {
-			if signedName, err = signatureName(in.SignedName); err != nil {
-				return err
+			if !loi {
+				if signedName, err = signatureName(in.SignedName); err != nil {
+					return err
+				}
 			}
 			if listing.Status != models.ListingPublished {
 				return apierr.Conflict("This listing already has a deal in progress.")
@@ -228,17 +231,25 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 			return err
 		}
 		if err := repos.AddAudit(ctx, tx, actorID, "offer.accepted", "deal", dealID,
-			map[string]any{"offerId": offer.ID, "amountCents": offer.AmountCents, "feeBps": terms.feeBps, "by": role}); err != nil {
+			map[string]any{"offerId": offer.ID, "amountCents": offer.AmountCents, "feeBps": terms.forListing(listing).feeBps, "by": role}); err != nil {
 			return err
 		}
 		if role == "buyer" {
+			key := emailtpl.CounterAccepted
+			if loi {
+				key = emailtpl.LOIOpened
+			}
 			return notifyCounter(ctx, tx, counterEvent{
-				key: emailtpl.CounterAccepted, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
+				key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
 				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents, dealID: dealID,
 			})
 		}
+		key := emailtpl.OfferAccepted
+		if loi {
+			key = emailtpl.LOIOpened
+		}
 		return notifyOffer(ctx, tx, offerEvent{
-			key: emailtpl.OfferAccepted, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
+			key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
 			sellerID: actorID, amountCents: offer.AmountCents, dealID: dealID,
 		})
 	})
@@ -246,7 +257,10 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 }
 
 // dealTerms are the platform settings snapshotted onto every new deal.
-type dealTerms struct{ feeBps, inspectionDays int }
+type dealTerms struct {
+	feeBps, inspectionDays int
+	loiThresholdCents      int64
+}
 
 func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
 	var t dealTerms
@@ -256,7 +270,18 @@ func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
 	if err := repos.GetSetting(ctx, db, "min_inspection_days", &t.inspectionDays); err != nil {
 		return t, fmt.Errorf("min_inspection_days: %w", err)
 	}
+	if err := repos.GetSetting(ctx, db, "loi_threshold_cents", &t.loiThresholdCents); err != nil {
+		return t, fmt.Errorf("loi_threshold_cents: %w", err)
+	}
 	return t, nil
+}
+
+// forListing applies the listing plan's success fee, so it is fixed on each deal.
+func (t dealTerms) forListing(l repos.ListingForOffer) dealTerms {
+	if l.PlanFeeBps != nil {
+		t.feeBps = *l.PlanFeeBps
+	}
+	return t
 }
 
 // dealOrigin is the accepted offer or winning bid a deal comes from.
@@ -275,6 +300,7 @@ type dealOrigin struct {
 // checklist are generated, open offers are declined and the listing goes
 // under offer. Shared by accepted offers and closed auctions.
 func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.ListingForOffer, o dealOrigin) (uuid.UUID, error) {
+	terms = terms.forListing(listing)
 	items, err := handoverTemplate(ctx, tx, listing.ProductID)
 	if err != nil {
 		return uuid.Nil, err
@@ -293,11 +319,19 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if listing.NonCompeteMonths != nil {
 		nonCompete = *listing.NonCompeteMonths
 	}
+	usesLOI := terms.usesLOI(listing, o.amountCents)
+	inclusions, err := repos.ListingInclusions(ctx, tx, listing.ID)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	dealID, err := repos.CreateDeal(ctx, tx, repos.NewDeal{
 		ListingID: listing.ID, OfferID: o.offerID, BidID: o.bidID, BuyerID: o.buyerID, SellerID: listing.SellerID,
 		AmountCents: o.amountCents, AskingPriceCents: listing.AskingPriceCents, Currency: listing.Currency,
 		FeeBps: terms.feeBps, InspectionDays: terms.inspectionDays, SupportDays: support,
 		NonCompeteMonths: nonCompete, ContractBody: HandoverContract(listing.ProductName, support, nonCompete),
+		UsesLOI: usesLOI, LOIAssets: strings.Join(inclusions, "\n"),
+		DDDays: defaultDDDays, ExclusivityDays: defaultDDDays,
+		TargetClose: time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 45), LOISupportDays: support,
 	}, items)
 	if errors.Is(err, repos.ErrConflict) {
 		return uuid.Nil, apierr.Conflict("This listing already has a deal in progress.")
@@ -309,8 +343,10 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if o.offerID != nil {
 		keep = *o.offerID
 	}
-	if err := repos.DeclineOtherOffers(ctx, tx, listing.ID, keep); err != nil {
-		return uuid.Nil, err
+	if !usesLOI {
+		if err := repos.DeclineOtherOffers(ctx, tx, listing.ID, keep); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	if err := repos.SetListingStatus(ctx, tx, listing.ID, models.ListingUnderOffer); err != nil {
 		return uuid.Nil, err
@@ -318,7 +354,7 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if err := notifyWatchers(ctx, tx, listing.ID, WatchUnderOffer, "", "under_offer:"+dealID.String()); err != nil {
 		return uuid.Nil, err
 	}
-	if o.sellerSignedName != "" {
+	if o.sellerSignedName != "" && !usesLOI {
 		ok, err := repos.SignAgreement(ctx, tx, dealID, models.AgreementNonCompeteSupport, false, o.sellerSignedName)
 		if err != nil {
 			return uuid.Nil, err
@@ -473,11 +509,15 @@ func notifyOffer(ctx context.Context, tx repos.DBTX, e offerEvent) error {
 		} else {
 			n.title = buyer.DisplayName + " withdrew an offer of " + amount
 		}
-	case emailtpl.OfferAccepted:
+	case emailtpl.OfferAccepted, emailtpl.LOIOpened:
 		n.userID, n.path = e.buyerID, dealPath(e.dealID)
 		n.title = seller.DisplayName + " accepted your offer of " + amount
 		n.body = "Review and sign the agreements to continue."
 		data["Seller"] = seller.DisplayName
+		if e.key == emailtpl.LOIOpened {
+			n.body = "Review and sign the letter of intent to start due diligence."
+			data["Next"] = "Review and sign the letter of intent."
+		}
 	case emailtpl.OfferDeclined:
 		n.userID, n.path = e.buyerID, listingPath(e.listingID)
 		n.title = "Your offer of " + amount + " was declined"

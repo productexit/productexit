@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { listingDetail, listingId } from '../test/mocks/fixtures'
+import { listingDetail, listingId, noTrack } from '../test/mocks/fixtures'
 import { signedIn, testSession, testUser } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
@@ -213,6 +213,8 @@ describe('profile', () => {
             identityVerified: true,
             memberSince: '2026-01-01T00:00:00Z',
             buyer: null,
+            track: noTrack,
+            reviews: [],
           },
         }),
       ),
@@ -239,6 +241,8 @@ describe('profile', () => {
               identityVerified: true,
               backgroundClear: true,
               avatarUrl: '',
+              ratingAverage: null,
+              ratingCount: 0,
             },
           }),
         }),

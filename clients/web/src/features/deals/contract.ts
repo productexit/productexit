@@ -15,7 +15,7 @@ export function handoverContract(product: string, supportDays: number, nonCompet
   }
   return `Non-compete and post-sale support
 
-This contract is part of the sale of ${name} on Sellbility. The handover terms below were set by the seller and are frozen when the offer is accepted. It is binding once the buyer and the seller have each signed by typing their name.
+This contract is part of the sale of ${name} on Product Exit. The handover terms below were set by the seller and are frozen when the offer is accepted. It is binding once the buyer and the seller have each signed by typing their name.
 
 Non-compete
 ${nonCompete}

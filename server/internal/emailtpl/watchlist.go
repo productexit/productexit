@@ -16,7 +16,7 @@ func init() {
 				{"Name", "The recipient's display name", "Alex Rivera"},
 				{"Changes", "A line per change, with the listing's link", "• Acme Analytics: price dropped from $60,000 to $55,000"},
 				{"Count", "How many changes", "2"},
-				{"URL", "Link to the watchlist", "https://sellbility.example/watchlist"},
+				{"URL", "Link to the watchlist", "https://productexit.example/watchlist"},
 			},
 			Subject: "{{.Count}} update(s) on listings you're watching",
 			Body: `Hi {{.Name}},
@@ -28,7 +28,7 @@ Here's what changed on the listings you're watching:
 Your watchlist:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -53,7 +53,7 @@ A new listing matches your saved search “{{.Search}}”:
 
 Change or turn off alerts in your saved searches.
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 		{
@@ -61,15 +61,15 @@ The Sellbility team
 			Description: "A daily or weekly summary of new listings matching saved searches, at 09:00 in the person's time zone. Skipped if they turned off watchlist emails.",
 			Variables: []Variable{
 				{"Name", "The recipient's display name", "Alex Rivera"},
-				{"Listings", "Up to ten listings: name, tagline, price, MRR and link", "Acme Analytics: Billing for freelancers\n$25,000 · MRR $1,200\nhttps://sellbility.example/listings/acme-12345678"},
+				{"Listings", "Up to ten listings: name, tagline, price, MRR and link", "Acme Analytics: Billing for freelancers\n$25,000 · MRR $1,200\nhttps://productexit.example/listings/acme-12345678"},
 				{"Count", "How many new listings", "3"},
 				{"More", "A line about listings beyond the first ten, or empty", "…and 2 more on the marketplace."},
-				{"URL", "Link to the saved searches", "https://sellbility.example/account/saved-searches"},
+				{"URL", "Link to the saved searches", "https://productexit.example/account/saved-searches"},
 			},
 			Subject: "{{.Count}} new listing(s) match your saved searches",
 			Body: `Hi {{.Name}},
 
-New on Sellbility since your last digest:
+New on Product Exit since your last digest:
 
 {{.Listings}}
 
@@ -78,7 +78,7 @@ New on Sellbility since your last digest:
 Your saved searches:
 {{.URL}}
 
-The Sellbility team
+The Product Exit team
 `,
 		},
 	}...)

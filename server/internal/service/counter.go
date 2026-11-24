@@ -11,10 +11,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -290,11 +290,17 @@ func notifyCounter(ctx context.Context, tx repos.DBTX, e counterEvent) error {
 		data["Expires"] = e.expires.UTC().Format("January 2, 2006")
 		n.title = from + " countered with " + amount
 		n.body = plainPreview(e.message, 140)
-	case emailtpl.CounterAccepted:
+	case emailtpl.CounterAccepted, emailtpl.LOIOpened:
 		data["Buyer"] = buyer.DisplayName
 		n.path = dealPath(e.dealID)
 		n.title = buyer.DisplayName + " accepted your counter-offer of " + amount
 		n.body = "A deal room is open. Sign the agreements to continue."
+		if e.key == emailtpl.LOIOpened {
+			n.title = buyer.DisplayName + " accepted your counter-offer of " + amount
+			n.body = "A deal room is open. Sign the letter of intent to start due diligence."
+			data["Next"] = "Sign the letter of intent."
+			data["Other"] = buyer.DisplayName
+		}
 	case emailtpl.CounterDeclined:
 		data["Buyer"] = buyer.DisplayName
 		n.title = buyer.DisplayName + " declined your counter-offer of " + amount

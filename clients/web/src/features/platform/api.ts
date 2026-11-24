@@ -1,12 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
+import type { components } from '../../lib/generated/openapi-types'
 import { apiFetch } from '../../lib/api'
 
 export const publicSettingsSchema = z.object({
   successFeeBps: z.number().int().nonnegative(),
   auctionDurationsDays: z.array(z.number().int().positive()),
+  loiThresholdCents: z.number().int().nonnegative(),
+  earlyAccessHours: z.number().int().nonnegative(),
+  freeSavedSearchLimit: z.number().int().nonnegative(),
+  freeWatchlistLimit: z.number().int().nonnegative(),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+type Api = components['schemas']
+export const contractMatches = {
+  settings: true satisfies Same<PublicSettings, Api['PublicSettings']>,
+}
 
 /** Runtime platform settings (fee rates, toggles) from platform_settings. */
 export function usePublicSettings() {

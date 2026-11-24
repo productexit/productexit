@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // WithDeals lets staff open and resolve deal disputes.
@@ -109,7 +109,7 @@ func (s *AdminService) AddDisputeNote(ctx context.Context, actorID, disputeID uu
 		}
 		return notifyDeal(ctx, tx, di.DealID, dealNote{
 			key: emailtpl.DealSupportMessage, to: []string{"buyer", "seller"}, suffix: ":" + strconv.FormatInt(id, 10),
-			title: "Sellbility support wrote on {Listing}", body: plainPreview(body, 140),
+			title: "Product Exit support wrote on {Listing}", body: plainPreview(body, 140),
 			extra: map[string]string{"Message": body},
 		})
 	})

@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { emptyFilters, hasActiveFilters, parseDollars, toggle, type MarketplaceFilters } from './filters'
+import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
 import { billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
 
 type Props = {
@@ -71,6 +71,40 @@ function PriceInput({
           }}
           className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
         />
+      </div>
+    </div>
+  )
+}
+
+/** A percentage that applies on blur or Enter, like the price inputs. */
+function PercentInput({ label, value, onCommit }: { label: string; value: number | null; onCommit: (value: number | null) => void }) {
+  const id = useId()
+  const [draft, setDraft] = useState(value === null ? '' : String(value))
+  const commit = () => {
+    const next = parsePercent(draft)
+    setDraft(next === null ? '' : String(next))
+    if (next !== value) onCommit(next)
+  }
+  return (
+    <div className="mt-2 first:mt-0">
+      <label htmlFor={id} className="text-xs text-slate-500">
+        {label}
+      </label>
+      <div className="relative mt-1">
+        <input
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="Any"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/[^\d.-]/g, ''))}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+          }}
+          className="w-full rounded-lg border border-slate-300 py-2.5 pr-8 pl-3 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+        />
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">%</span>
       </div>
     </div>
   )
@@ -157,7 +191,7 @@ export function FilterSidebar({ filters, onChange, techStacks }: Props) {
 
       <FilterGroup title="Verification">
         <Checkbox
-          label="Revenue verified"
+          label="Verified revenue only"
           checked={filters.revenueVerified}
           onChange={() => set({ revenueVerified: !filters.revenueVerified })}
         />
@@ -166,6 +200,14 @@ export function FilterSidebar({ filters, onChange, techStacks }: Props) {
           checked={filters.codeScanPassed}
           onChange={() => set({ codeScanPassed: !filters.codeScanPassed })}
         />
+      </FilterGroup>
+
+      <FilterGroup title="SaaS metrics">
+        <PercentInput key={`churn-${filters.maxChurn}`} label="Churn at most (monthly)" value={filters.maxChurn} onCommit={(maxChurn) => set({ maxChurn })} />
+        <PercentInput key={`nrr-${filters.minNrr}`} label="Net revenue retention at least" value={filters.minNrr} onCommit={(minNrr) => set({ minNrr })} />
+        <PercentInput key={`growth-${filters.minGrowth}`} label="MRR growth at least (monthly)" value={filters.minGrowth} onCommit={(minGrowth) => set({ minGrowth })} />
+        <PercentInput key={`margin-${filters.minMargin}`} label="Profit margin at least" value={filters.minMargin} onCommit={(minMargin) => set({ minMargin })} />
+        <p className="mt-2 text-xs text-slate-500">Listings that keep their financials behind an NDA are left out when you use these.</p>
       </FilterGroup>
 
       {stackOptions.length > 0 && (

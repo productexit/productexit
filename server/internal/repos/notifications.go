@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // Outbox statuses.
@@ -27,6 +27,7 @@ var preferenceColumn = map[string]string{
 	"messages":  "notify_messages",
 	"marketing": "notify_marketing",
 	"watchlist": "notify_watchlist",
+	"reports":   "notify_reports",
 }
 
 // UserWantsEmail reports whether the user's preference for category allows

@@ -1,12 +1,13 @@
 package httpserver
 
 import (
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // listListings serves GET /api/v1/listings. Public: no account needed.
@@ -16,7 +17,7 @@ func (h *handlers) listListings(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	page, err := h.deps.Listings.Search(r.Context(), f)
+	page, err := h.deps.Listings.Search(r.Context(), f, optionalUser(r))
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
@@ -26,7 +27,7 @@ func (h *handlers) listListings(w http.ResponseWriter, r *http.Request) {
 
 // listingFacets serves GET /api/v1/listings/facets.
 func (h *handlers) listingFacets(w http.ResponseWriter, r *http.Request) {
-	facets, err := h.deps.Listings.Facets(r.Context())
+	facets, err := h.deps.Listings.Facets(r.Context(), optionalUser(r))
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
@@ -61,6 +62,19 @@ func parseListingFilter(q url.Values) (repos.ListingFilter, error) {
 	if f.CodeScanPassed, err = boolParam(q, "codeScanPassed"); err != nil {
 		return f, err
 	}
+	// Percent parameters (maxChurn=3, minGrowth=-5) become basis points.
+	if f.MaxChurnBps, err = percentParam(q, "maxChurn"); err != nil {
+		return f, err
+	}
+	if f.MinNRRBps, err = percentParam(q, "minNrr"); err != nil {
+		return f, err
+	}
+	if f.MinGrowthBps, err = percentParam(q, "minGrowth"); err != nil {
+		return f, err
+	}
+	if f.MinMarginBps, err = percentParam(q, "minMargin"); err != nil {
+		return f, err
+	}
 	limit, err := int64Param(q, "limit")
 	if err != nil {
 		return f, err
@@ -83,6 +97,20 @@ func int64Param(q url.Values, name string) (int64, error) {
 		return 0, apierr.Validation(name + " must be a non-negative whole number.")
 	}
 	return n, nil
+}
+
+// percentParam reads a percentage such as "2.5" as basis points. Absent is nil.
+func percentParam(q url.Values, name string) (*int, error) {
+	s := q.Get(name)
+	if s == "" {
+		return nil, nil
+	}
+	p, err := strconv.ParseFloat(s, 64)
+	if err != nil || p != p || p < -1e6 || p > 1e6 {
+		return nil, apierr.Validation(name + " must be a percentage.")
+	}
+	bps := int(math.Round(p * 100))
+	return &bps, nil
 }
 
 func boolParam(q url.Values, name string) (bool, error) {

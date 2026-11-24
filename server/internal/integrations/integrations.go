@@ -9,6 +9,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -23,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/apierr"
 )
 
 // Def describes one setting the portal can edit.
@@ -41,10 +42,12 @@ type Def struct {
 
 // Groups in display order.
 var Groups = []struct{ ID, Label, Help string }{
-	{"stripe", "Stripe Identity", "ID document and selfie checks on Stripe's hosted page."},
+	{"stripe", "Stripe", "Identity checks on Stripe's hosted page, and billing (Checkout, subscriptions). One webhook at /api/v1/webhooks/stripe."},
 	{"checkr", "Checkr", "Background checks through Checkr's hosted invitation."},
-	{"escrow", "Escrow.com", "Buyers fund deals through Escrow.com, with Sellbility as broker. Point an Escrow.com webhook at /api/v1/webhooks/escrowcom/<webhook token>."},
+	{"github", "GitHub", "A GitHub App (not an OAuth app) with read-only permissions: metadata, contents and administration. Set its setup URL and callback URL to <site>/github/callback, enable \"Request user authorization during installation\", and point its webhook at /api/v1/webhooks/github with the secret below."},
+	{"escrow", "Escrow.com", "Buyers fund deals through Escrow.com, with Product Exit as broker. Point an Escrow.com webhook at /api/v1/webhooks/escrowcom/<webhook token>."},
 	{"email", "Email (SMTP)", "Outgoing email, such as suspension notices. Without it, emails are not sent."},
+	{"storage", "File storage", "Due-diligence files. Local disk is the default. Set the driver to s3 to use an S3-compatible bucket. Changing the driver does not move files already stored."},
 }
 
 // Defs is every editable setting. Only these keys can be stored.
@@ -52,12 +55,23 @@ var Defs = []Def{
 	{Key: "STRIPE_SECRET_KEY", Group: "stripe", Label: "Secret key", Help: "sk_live_… or sk_test_…", Secret: true},
 	{Key: "STRIPE_WEBHOOK_SECRET", Group: "stripe", Label: "Webhook signing secret", Help: "whsec_… for /api/v1/webhooks/stripe", Secret: true},
 	{Key: "STRIPE_API_BASE", Group: "stripe", Label: "API base URL", Help: "Leave empty for https://api.stripe.com/v1", URL: true},
+	{Key: "STRIPE_CONNECT_CLIENT_ID", Group: "stripe", Label: "Connect client ID", Help: "ca_… from Stripe Connect settings. Sellers link their own Stripe account read-only; the OAuth redirect URI is <site>/api/v1/oauth/stripe/callback"},
+	{Key: "STRIPE_CONNECT_WEBHOOK_SECRET", Group: "stripe", Label: "Connect webhook signing secret", Help: "whsec_… for the Connect endpoint /api/v1/webhooks/stripe/connect (event account.application.deauthorized)", Secret: true},
 
 	{Key: "CHECKR_API_KEY", Group: "checkr", Label: "API key", Secret: true},
 	{Key: "CHECKR_WEBHOOK_SECRET", Group: "checkr", Label: "Webhook secret", Help: "Partner app client secret, used to verify X-Checkr-Signature", Secret: true},
 	{Key: "CHECKR_PACKAGE", Group: "checkr", Label: "Package slug", Help: "From the Checkr dashboard. Defaults to tasker_standard"},
 	{Key: "CHECKR_NODE", Group: "checkr", Label: "Node", Help: "Optional Checkr node for the invitation"},
 	{Key: "CHECKR_API_BASE", Group: "checkr", Label: "API base URL", Help: "Leave empty for https://api.checkr.com/v1", URL: true},
+
+	{Key: "GITHUB_APP_ID", Group: "github", Label: "App ID"},
+	{Key: "GITHUB_APP_SLUG", Group: "github", Label: "App slug", Help: "The name in github.com/apps/<slug>"},
+	{Key: "GITHUB_APP_PRIVATE_KEY", Group: "github", Label: "Private key", Help: "The PEM file, pasted on one line with \\n for line breaks (or base64 of the file)", Secret: true},
+	{Key: "GITHUB_CLIENT_ID", Group: "github", Label: "Client ID", Help: "Proves which GitHub account a user owns"},
+	{Key: "GITHUB_CLIENT_SECRET", Group: "github", Label: "Client secret", Secret: true},
+	{Key: "GITHUB_WEBHOOK_SECRET", Group: "github", Label: "Webhook secret", Help: "Verifies X-Hub-Signature-256 on /api/v1/webhooks/github", Secret: true},
+	{Key: "GITHUB_API_BASE", Group: "github", Label: "API base URL", Help: "Leave empty for https://api.github.com", URL: true},
+	{Key: "GITHUB_WEB_BASE", Group: "github", Label: "Web base URL", Help: "Leave empty for https://github.com", URL: true},
 
 	{Key: "ESCROW_API_EMAIL", Group: "escrow", Label: "Account email", Help: "The email of your Escrow.com API account"},
 	{Key: "ESCROW_API_KEY", Group: "escrow", Label: "API key", Secret: true},
@@ -68,7 +82,15 @@ var Defs = []Def{
 	{Key: "SMTP_PORT", Group: "email", Label: "SMTP port", Help: "587 (STARTTLS) or 465 (TLS). Defaults to 587", Port: true},
 	{Key: "SMTP_USERNAME", Group: "email", Label: "Username"},
 	{Key: "SMTP_PASSWORD", Group: "email", Label: "Password", Secret: true},
-	{Key: "EMAIL_FROM", Group: "email", Label: "From address", Help: "e.g. Sellbility <no-reply@example.com>"},
+	{Key: "EMAIL_FROM", Group: "email", Label: "From address", Help: "e.g. Product Exit <no-reply@example.com>"},
+
+	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local, next to the avatar directory"},
+	{Key: "S3_ENDPOINT", Group: "storage", Label: "S3 endpoint", Help: "Leave empty for AWS. Set a full URL for MinIO or another S3-compatible service", URL: true},
+	{Key: "S3_REGION", Group: "storage", Label: "Region", Help: "Defaults to us-east-1"},
+	{Key: "S3_BUCKET", Group: "storage", Label: "Bucket"},
+	{Key: "S3_ACCESS_KEY_ID", Group: "storage", Label: "Access key", Secret: true},
+	{Key: "S3_SECRET_ACCESS_KEY", Group: "storage", Label: "Secret key", Secret: true},
+	{Key: "S3_PATH_STYLE", Group: "storage", Label: "Path-style URLs", Help: "true or false. Use true for MinIO. Defaults to true when an endpoint is set"},
 }
 
 // Lookup returns the definition for key.
@@ -118,7 +140,7 @@ func NewStore(pool *pgxpool.Pool, secret string, production bool) (*Store, error
 	if secret == "" {
 		return nil, errors.New("integrations: encryption secret is empty")
 	}
-	sum := sha256.Sum256([]byte("sellbility/integration-settings/v1:" + secret))
+	sum := sha256.Sum256([]byte("productexit/integration-settings/v1:" + secret))
 	block, err := aes.NewCipher(sum[:])
 	if err != nil {
 		return nil, err
@@ -196,6 +218,25 @@ func (s *Store) decrypt(enc []byte) (string, error) {
 	}
 	plain, err := s.aead.Open(nil, enc[:n], enc[n:], nil)
 	return string(plain), err
+}
+
+// Seal encrypts a value for storage in another table (a seller's access token,
+// say). The result is base64 and can be passed to Open.
+func (s *Store) Seal(plain string) (string, error) {
+	enc, err := s.encrypt(plain)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(enc), nil
+}
+
+// Open reverses Seal.
+func (s *Store) Open(sealed string) (string, error) {
+	enc, err := base64.StdEncoding.DecodeString(sealed)
+	if err != nil {
+		return "", err
+	}
+	return s.decrypt(enc)
 }
 
 // Entries lists every setting with its source. Secrets are masked.

@@ -4,6 +4,7 @@ import { emptyFilters } from '../features/marketplace/filters'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { categorySchema } from '../features/marketplace/schemas'
 import { NotFoundPage } from './not-found-page'
+import { FeaturedStrip } from '../features/promotions/featured-strip'
 
 /** /c/<category>: that category's live listings, with an intro paragraph marketing can edit. */
 export function CategoryPage() {
@@ -29,6 +30,8 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
       </nav>
       <h1 className="font-display mt-6 text-5xl">{label ? `${label} SaaS businesses for sale` : ' '}</h1>
       {page.data && <p className="mt-4 max-w-3xl text-lg leading-relaxed text-slate-600">{page.data.intro}</p>}
+
+      <FeaturedStrip category={category} className="mt-10" />
 
       <section className="mt-10" aria-label="Listings">
         {listings.isPending ? (

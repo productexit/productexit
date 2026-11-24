@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // ListingForOffer is the listing state an offer decision depends on.
@@ -31,6 +31,9 @@ type ListingForOffer struct {
 	// Buyer requirements, enforced before an offer or a bid.
 	RequireVerifiedIdentity bool
 	RequireProofOfFunds     bool
+	UseLOI                  bool
+	// PlanFeeBps replaces the platform success fee when the listing's plan sets one.
+	PlanFeeBps *int
 }
 
 // LockListing loads a listing with a row lock (use inside a tx).
@@ -40,13 +43,14 @@ func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, e
 		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents, l.currency,
 		       l.support_days, l.non_compete_months,
 		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id,
-		       l.require_verified_identity, l.require_proof_of_funds
+		       l.require_verified_identity, l.require_proof_of_funds, l.use_loi,
+		       CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 			&l.SupportDays, &l.NonCompeteMonths,
 			&l.ReservePriceCents, &l.EndsAt, &l.CurrentBidCents, &l.BidCount, &l.HighBidderID,
-			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds)
+			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PlanFeeBps)
 	l.Currency = strings.TrimSpace(l.Currency)
 	return l, translate(err)
 }
@@ -131,7 +135,7 @@ func ThreadRounds(ctx context.Context, db DBTX, threadID uuid.UUID) (int, error)
 func ExpireDueOffers(ctx context.Context, db DBTX, limit int) ([]OfferRow, error) {
 	rows, err := db.Query(ctx, `
 		UPDATE offers SET status = 'expired', decided_at = now()
-		WHERE id IN (SELECT id FROM offers WHERE status = 'pending' AND expires_at < now()
+		WHERE id IN (SELECT id FROM offers WHERE status = 'pending' AND paused_at IS NULL AND expires_at < now()
 		             ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)
 		RETURNING `+offerRowCols, limit)
 	if err != nil {
@@ -169,7 +173,8 @@ const latestInThread = `NOT EXISTS (SELECT 1 FROM offers c WHERE c.parent_offer_
 
 const offerSelect = `
 	SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
-	       o.created_at, o.decided_at, d.id, o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note
+	       o.created_at, o.decided_at, d.id, o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note,
+	       o.paused_at
 	FROM offers o
 	JOIN listings l ON l.id = o.listing_id
 	JOIN products p ON p.id = l.product_id
@@ -187,7 +192,7 @@ func scanOffers(ctx context.Context, db DBTX, sql string, args ...any) ([]models
 		var o models.Offer
 		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID,
-			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.SupportDays, &o.TermsNote); err != nil {
+			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.SupportDays, &o.TermsNote, &o.PausedAt); err != nil {
 			return nil, err
 		}
 		o.Currency = strings.TrimSpace(o.Currency)
@@ -268,7 +273,7 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
 		       o.created_at, o.decided_at, d.id, p.id, l.asking_price_cents, l.status,
 		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0), o.buyer_id,
-		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note
+		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note, o.paused_at, l.use_loi
 		FROM offers o
 		JOIN listings l ON l.id = o.listing_id
 		JOIN products p ON p.id = l.product_id
@@ -287,7 +292,10 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID, &o.ProductID, &o.AskingPriceCents,
 			&o.ListingStatus, &o.SupportDays, &o.NonCompeteMonths, &o.BuyerID,
-			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.Offer.InspectionDays, &o.Offer.SupportDays, &o.TermsNote); err != nil {
+			// SupportDays on the embedded offer is shadowed by ReceivedOffer.SupportDays
+			// (the listing's own days), so the offer's proposed days stay qualified.
+			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.Offer.SupportDays, &o.TermsNote,
+			&o.PausedAt, &o.UseLOI); err != nil {
 			return nil, err
 		}
 		o.Currency = strings.TrimSpace(o.Currency)

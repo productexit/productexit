@@ -30,14 +30,14 @@ Support the deal shapes used for SaaS acquisitions beyond "cash for assets at cl
 **Acceptance criteria**
 - The offer or LOI can split the price into `upfront_cents` and a `seller_note` with principal, interest rate (APR, basis points), term in months and payment frequency.
 - Only the upfront amount goes through Escrow.com at close. The note is documented in a `promissory_note` agreement signed by both parties.
-- Sellbility tracks the repayment schedule (`deal_installments (id, deal_id, due_on, amount_cents, paid_at, confirmed_by_seller_at)`) with reminders. **Sellbility doesn't collect the instalments.** Both parties confirm each payment.
+- Product Exit tracks the repayment schedule (`deal_installments (id, deal_id, due_on, amount_cents, paid_at, confirmed_by_seller_at)`) with reminders. **Product Exit doesn't collect the instalments.** Both parties confirm each payment.
 - The success fee is calculated on the full price, and the part on the note is billed to the seller through Stripe (epic 20) when the deal completes. This is configurable.
 
 ### 28.3 Earnouts
 
 **Acceptance criteria**
 - An LOI can include an earnout: a percentage of revenue, or a fixed amount if an MRR target is reached, over N months. The source is verified through the connector, which stays connected under the **buyer's** ownership after close.
-- Sellbility shows progress against the target from the connector data and notifies both parties at each measurement date. Payment happens off-platform, and each payment is confirmed by both parties as with instalments.
+- Product Exit shows progress against the target from the connector data and notifies both parties at each measurement date. Payment happens off-platform, and each payment is confirmed by both parties as with instalments.
 
 ### 28.4 Structured transition support
 

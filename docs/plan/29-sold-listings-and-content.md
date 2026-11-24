@@ -4,7 +4,7 @@
 
 ## Goal
 
-Public proof that deals close on Sellbility (a "Recently sold" feed with multiples). Content that ranks in search and educates first-time sellers. These pages are the SEO engine.
+Public proof that deals close on Product Exit (a "Recently sold" feed with multiples). Content that ranks in search and educates first-time sellers. These pages are the SEO engine.
 
 ## Stories
 
@@ -34,7 +34,7 @@ Public proof that deals close on Sellbility (a "Recently sold" feed with multipl
   - How to value a SaaS business
   - Preparing for due diligence
   - Asset sale vs. share sale
-  - How escrow works on Sellbility
+  - How escrow works on Product Exit
   - Transferring Stripe, domains and GitHub
   - Writing a listing that sells
 - Guides link to the valuation tool and "List your SaaS".

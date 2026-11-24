@@ -61,7 +61,7 @@ export function StudioDealsPage() {
       ) : (
         <>
           <dl className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Stat label="Agreements & funding" value={count('awaiting_signatures', 'awaiting_funding')} />
+            <Stat label="LOI, agreements & funding" value={count('loi', 'due_diligence', 'awaiting_signatures', 'awaiting_funding')} />
             <Stat label="Handover & inspection" value={count('handover_in_progress', 'inspection', 'disputed')} />
             <Stat label="Completed" value={completed.length} />
             <Stat label="Sold" value={money(soldCents)} />

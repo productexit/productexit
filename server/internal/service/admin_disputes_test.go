@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 type disputeFixture struct {
@@ -107,7 +107,7 @@ func TestDisputeQueueNotesAndResume(t *testing.T) {
 	}
 	support, leaked := 0, false
 	for _, a := range room.Activity {
-		if a.Kind == "support" && a.Body == "Please reply within 48 hours." && a.ActorName != nil && *a.ActorName == "Sellbility support" {
+		if a.Kind == "support" && a.Body == "Please reply within 48 hours." && a.ActorName != nil && *a.ActorName == "Product Exit support" {
 			support++
 		}
 		if a.Body == "Seller has history of this." {
@@ -228,7 +228,7 @@ func TestMessageReportReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := conv.Messages[len(conv.Messages)-1]
-	if last.Body != "Removed by Sellbility" || !last.Removed {
+	if last.Body != "Removed by Product Exit" || !last.Removed {
 		t.Fatalf("both parties see the notice: %+v", last)
 	}
 	var original string

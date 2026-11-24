@@ -25,7 +25,7 @@ describe('ExternalLink', () => {
     render(<ExternalLink url="https://github.com/acme">GitHub</ExternalLink>)
     await user.click(screen.getByRole('link', { name: 'GitHub' }))
 
-    expect(screen.getByRole('dialog', { name: /leaving sellbility/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /leaving product exit/i })).toBeInTheDocument()
     expect(open).not.toHaveBeenCalled()
 
     await wait(2)

@@ -6,8 +6,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 // getListing serves GET /api/v1/listings/{listingId}. Public; signed-in
@@ -18,12 +18,13 @@ func (h *handlers) getListing(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	d, err := h.deps.Listings.Detail(r.Context(), id, optionalUser(r))
+	d, err := h.deps.Listings.SharedDetail(r.Context(), id, optionalUser(r), r.URL.Query().Get("share"))
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"listing": d})
+	h.recordView(r, id)
 }
 
 func (h *handlers) makeOffer(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

@@ -12,12 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/migrations"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/migrations"
 )
 
 // Integration test: requires TEST_DATABASE_URL (set in CI and `make test`).

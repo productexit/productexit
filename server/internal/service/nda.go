@@ -14,10 +14,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const maxSignedNameRunes = 120
@@ -218,6 +218,15 @@ func (s *NDAService) Decide(ctx context.Context, ownerID, signatureID uuid.UUID,
 		}
 		if err != nil || before.Status == status {
 			return err
+		}
+		if approve {
+			exclusive, err := repos.ExclusiveBuyer(ctx, tx, before.ListingID)
+			if err != nil {
+				return err
+			}
+			if exclusive != uuid.Nil && exclusive != before.Signer.ID {
+				return apierr.Conflict("The seller is in exclusive talks, so new buyers can't be approved yet.")
+			}
 		}
 		if err := repos.SetNDASignatureStatus(ctx, tx, signatureID, status); err != nil {
 			return err

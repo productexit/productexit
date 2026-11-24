@@ -148,6 +148,12 @@ type ListingSummary struct {
 	// Status is the listing's state. Marketplace results are always published;
 	// a watchlist also holds sold and withdrawn ones.
 	Status string `json:"status"`
+	// EarlyAccess is true while the listing is shown to members only.
+	EarlyAccess bool `json:"earlyAccess"`
+	// Plan is the seller's paid plan, shown as a badge.
+	Plan string `json:"plan"`
+	// Featured is true only in the featured strip, where the card must say so.
+	Featured bool `json:"featured"`
 }
 
 // TechStackCount is a marketplace facet: how many published listings use a technology.

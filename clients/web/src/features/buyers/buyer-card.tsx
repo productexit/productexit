@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { IdentityBadge, VerifiedBadge } from '../../components/verified-badge'
 import { initials, money, percentFromBps } from '../../lib/format'
+import { RatingSummary } from '../reviews/rating'
 import { buyerTypeLabel, tierLabel } from './labels'
 import type { BuyerSummary } from './schemas'
 
@@ -17,7 +18,7 @@ export function BuyerCard({ buyer }: { buyer: BuyerSummary }) {
   const type = buyerTypeLabel(buyer.buyerType)
   const range = budget(buyer)
   const year = new Date(buyer.memberSince).getUTCFullYear()
-  const deals = `${buyer.acquisitions} completed ${buyer.acquisitions === 1 ? 'acquisition' : 'acquisitions'} on Sellbility`
+  const deals = `${buyer.acquisitions} completed ${buyer.acquisitions === 1 ? 'acquisition' : 'acquisitions'} on Product Exit`
   const response = buyer.responseRateBps === null ? 'No replies yet' : `${percentFromBps(buyer.responseRateBps)} response rate`
   const meta = [type, range, `member since ${year}`, deals, response].filter(Boolean).join(' · ')
 
@@ -38,8 +39,10 @@ export function BuyerCard({ buyer }: { buyer: BuyerSummary }) {
               {buyer.identityVerified && <IdentityBadge className="size-4" />}
               {buyer.backgroundClear && <VerifiedBadge className="size-4" />}
             </Link>
+            {buyer.proBuyer && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Pro buyer</span>}
           </div>
           <p className="mt-0.5 text-sm text-slate-500">{meta}</p>
+          <p className="mt-1 text-sm"><RatingSummary average={buyer.ratingAverage} count={buyer.ratingCount} /></p>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <span className={buyer.identityVerified ? 'text-emerald-700' : 'text-slate-500'}>
               {buyer.identityVerified ? '✓ Identity verified' : 'Identity not verified'}

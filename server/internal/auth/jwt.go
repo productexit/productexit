@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const issuer = "sellbility"
+const issuer = "productexit"
 
 // Claims are the access-token claims.
 type Claims struct {

@@ -173,7 +173,7 @@ function Notes({ d }: { d: AdminDisputeDetail }) {
             <input type="radio" name="visibility" checked={visibility === 'parties'} onChange={() => setVisibility('parties')} /> Send to both parties
           </label>
         </fieldset>
-        {visibility === 'parties' && <p className="text-sm text-slate-500">It appears in the deal room as “Sellbility support” and is emailed to the buyer and the seller.</p>}
+        {visibility === 'parties' && <p className="text-sm text-slate-500">It appears in the deal room as “Product Exit support” and is emailed to the buyer and the seller.</p>}
         <FormError error={addNote.error} />
         <button type="submit" disabled={addNote.isPending || body.trim() === ''} className="press rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
           {addNote.isPending ? 'Saving…' : 'Add note'}

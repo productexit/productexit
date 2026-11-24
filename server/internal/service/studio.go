@@ -12,9 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 // MaxPriceCents caps prices and offers ($100M) so fee math cannot overflow.
@@ -32,6 +33,8 @@ type StudioService struct {
 	pool      *pgxpool.Pool
 	lookupTXT TXTLookup // nil uses the system resolver
 	logoDir   string    // product logos; shares the profile photo directory
+	blobs     storage.Store
+	valuation *ValuationService // suggested price ranges; nil builds one per call
 }
 
 // NewStudioService creates a StudioService.
@@ -47,10 +50,22 @@ func (s *StudioService) WithLogoDir(dir string) *StudioService {
 	return s
 }
 
+// WithValuation shares a ValuationService (and its coefficient cache) with Studio.
+func (s *StudioService) WithValuation(v *ValuationService) *StudioService {
+	s.valuation = v
+	return s
+}
+
+// WithBlobs sets where data-room files live, so deleting a product removes them too.
+func (s *StudioService) WithBlobs(blobs storage.Store) *StudioService {
+	s.blobs = blobs
+	return s
+}
+
 func cardFrom(r repos.StudioRow) models.StudioProductCard {
 	c := r.Card
 	items := Readiness(r.Ready)
-	c.ReadyCount, c.ReadyTotal = readyCount(items), len(items)
+	c.ReadyCount, c.ReadyTotal = readyCount(items), requiredCount(items)
 	c.Column = studioColumn(c.Stage, c.ListingStatus)
 	c.DeleteBlockedReason = deleteBlockedReason(r.OfferTotal, r.BidTotal)
 	if c.Column == models.ColumnListed {
@@ -66,9 +81,17 @@ func (s *StudioService) Products(ctx context.Context, ownerID uuid.UUID) ([]mode
 	if err != nil {
 		return nil, err
 	}
+	traffic, err := ownerTraffic(ctx, s.pool, ownerID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]models.StudioProductCard, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, cardFrom(r))
+		c := cardFrom(r)
+		if t, ok := traffic[c.ID]; ok {
+			c.Traffic = &t
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -107,6 +130,13 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 		return p, err
 	}
 	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID); err != nil {
+		return p, err
+	}
+	val := s.valuation
+	if val == nil {
+		val = NewValuationService(s.pool, nil, "")
+	}
+	if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
 		return p, err
 	}
 	p.ContentEditable = card.ListingStatus == nil ||
@@ -179,9 +209,17 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 		return models.StudioProduct{}, err
 	}
 
-	id, err := repos.CreateProduct(ctx, s.pool, repos.NewProduct{
-		OwnerID: ownerID, Name: name, Tagline: tagline, Description: description, Category: in.Category, BillingModel: in.BillingModel,
-		Stage: in.Stage, TechStack: stack, WebsiteURL: website,
+	var id uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		id, err = repos.CreateProduct(ctx, tx, repos.NewProduct{
+			OwnerID: ownerID, Name: name, Tagline: tagline, Description: description, Category: in.Category, BillingModel: in.BillingModel,
+			Stage: in.Stage, TechStack: stack, WebsiteURL: website,
+		})
+		if err != nil {
+			return err
+		}
+		return repos.EnsureDataRoomFolders(ctx, tx, id)
 	})
 	if err != nil {
 		return models.StudioProduct{}, err
@@ -328,6 +366,8 @@ type UpdateListingInput struct {
 	// Buyer requirements follow lockOwnedEditable: they cannot change on a live listing.
 	RequireVerifiedIdentity *bool `json:"requireVerifiedIdentity"`
 	RequireProofOfFunds     *bool `json:"requireProofOfFunds"`
+	// UseLOI opts every accepted offer into a letter of intent, including ones under the platform threshold.
+	UseLOI *bool `json:"useLoi"`
 }
 
 // UpdateListing edits (creating if needed) the product's draft listing.
@@ -410,7 +450,7 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			if err != nil {
 				return err
 			}
-			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason}); err != nil {
+			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason, UseLOI: in.UseLOI}); err != nil {
 				return err
 			}
 			if in.Inclusions != nil {
@@ -426,6 +466,7 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			SaleReason: reason, SupportDays: in.SupportDays, NonCompeteMonths: in.NonCompeteMonths,
 			HandoverSignedName:      signedName,
 			RequireVerifiedIdentity: in.RequireVerifiedIdentity, RequireProofOfFunds: in.RequireProofOfFunds,
+			UseLOI: in.UseLOI,
 		}
 		changed := func(next *int64, cur int64) bool { return next != nil && *next != cur }
 		if changed(in.AskingPriceCents, listing.AskingPriceCents) {
@@ -532,7 +573,7 @@ func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uu
 			return err
 		}
 		return repos.AddAudit(ctx, tx, ownerID, "auction.high_bid_accepted", "deal", dealID,
-			map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.feeBps})
+			map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.forListing(listing).feeBps})
 	})
 	return dealID, err
 }
@@ -590,78 +631,110 @@ func lockEndedAuction(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 	return repos.LockListing(ctx, tx, current.ID)
 }
 
-// Publish lists the product for sale once every readiness item is done.
+// Publish lists the product for sale once every readiness item is done, with
+// the best plan already paid for.
 func (s *StudioService) Publish(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
-	if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
-		return models.StudioProduct{}, err
-	}
-	var requireKYC bool
-	if err := repos.GetSetting(ctx, s.pool, "publish_requires_kyc", &requireKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
-		return models.StudioProduct{}, err
-	}
+	return s.PublishWithPlan(ctx, ownerID, productID, "")
+}
 
+// PublishWithPlan is Publish with the seller's choice from the plan step. A
+// paid plan needs its entitlement first: Checkout grants it, and that grant
+// publishes the listing. An empty plan uses whatever has been paid for.
+func (s *StudioService) PublishWithPlan(ctx context.Context, ownerID, productID uuid.UUID, plan string) (models.StudioProduct, error) {
+	switch plan {
+	case "", models.PlanBasic, models.PlanPlus, models.PlanPremium:
+	default:
+		return models.StudioProduct{}, apierr.Validation("Choose the basic, plus or premium plan.")
+	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
-			return err
-		}
-		listing, err := repos.CurrentListing(ctx, tx, productID, true)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingDraft) {
-			return apierr.Conflict("Set an asking price before listing.")
-		}
-		if err != nil {
-			return err
-		}
-		rows, err := repos.StudioProducts(ctx, tx, ownerID, &productID)
-		if err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			return errProductNotFound
-		}
-		if rows[0].Ready.Stage == models.StageBuilding {
-			return apierr.Conflict("Move the product to pre-revenue or post-revenue before listing.")
-		}
-		items := Readiness(rows[0].Ready)
-		if left := len(items) - readyCount(items); left > 0 {
-			return apierr.Conflict(fmt.Sprintf("Finish the readiness checklist first (%d left).", left))
-		}
-		if requireKYC {
-			kyc, err := repos.GetUserKYC(ctx, tx, ownerID)
-			if err != nil {
-				return err
-			}
-			if kyc != models.KYCVerified {
-				return apierr.Forbidden("Verify your identity before listing.")
-			}
-		}
-		inReview, err := reviewRequired(ctx, tx, ownerID, listing.ID)
-		if err != nil {
-			return err
-		}
-		action := "listing.published"
-		if inReview {
-			err, action = repos.SubmitListingForReview(ctx, tx, listing.ID), "listing.submitted_for_review"
-		} else {
-			err = repos.PublishListing(ctx, tx, listing.ID)
-		}
-		if err != nil {
-			return err
-		}
-		if err := flagRiskyListing(ctx, tx, listing.ID); err != nil {
-			return err
-		}
-		if !inReview {
-			if err := listingWentLive(ctx, tx, listing.ID); err != nil {
-				return err
-			}
-		}
-		return repos.AddAudit(ctx, tx, ownerID, action, "listing", listing.ID,
-			map[string]any{"askingPriceCents": listing.AskingPriceCents})
+		return publishTx(ctx, tx, ownerID, productID, plan)
 	})
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+// publishableListing locks the product and returns its draft listing if the
+// seller may publish it now.
+func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) (models.StudioListing, error) {
+	var none models.StudioListing
+	if err := requireVerifiedEmail(ctx, tx, ownerID); err != nil {
+		return none, err
+	}
+	if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+		return none, err
+	}
+	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingDraft) {
+		return none, apierr.Conflict("Set an asking price before listing.")
+	}
+	if err != nil {
+		return none, err
+	}
+	rows, err := repos.StudioProducts(ctx, tx, ownerID, &productID)
+	if err != nil {
+		return none, err
+	}
+	if len(rows) == 0 {
+		return none, errProductNotFound
+	}
+	if rows[0].Ready.Stage == models.StageBuilding {
+		return none, apierr.Conflict("Move the product to pre-revenue or post-revenue before listing.")
+	}
+	items := Readiness(rows[0].Ready)
+	if left := requiredCount(items) - readyCount(items); left > 0 {
+		return none, apierr.Conflict(fmt.Sprintf("Finish the readiness checklist first (%d left).", left))
+	}
+	var requireKYC bool
+	if err := repos.GetSetting(ctx, tx, "publish_requires_kyc", &requireKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return none, err
+	}
+	if requireKYC {
+		kyc, err := repos.GetUserKYC(ctx, tx, ownerID)
+		if err != nil {
+			return none, err
+		}
+		if kyc != models.KYCVerified {
+			return none, apierr.Forbidden("Verify your identity before listing.")
+		}
+	}
+	return listing, nil
+}
+
+// publishTx publishes (or submits for review) the product's draft listing.
+func publishTx(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID, plan string) error {
+	listing, err := publishableListing(ctx, tx, ownerID, productID)
+	if err != nil {
+		return err
+	}
+	applied, err := choosePlan(ctx, tx, ownerID, productID, listing.ID, plan)
+	if err != nil {
+		return err
+	}
+	inReview, err := reviewRequired(ctx, tx, ownerID, listing.ID)
+	if err != nil {
+		return err
+	}
+	action := "listing.published"
+	if inReview {
+		err, action = repos.SubmitListingForReview(ctx, tx, listing.ID), "listing.submitted_for_review"
+	} else {
+		err = repos.PublishListing(ctx, tx, listing.ID)
+	}
+	if err != nil {
+		return err
+	}
+	if err := flagRiskyListing(ctx, tx, listing.ID); err != nil {
+		return err
+	}
+	if !inReview {
+		if err := listingWentLive(ctx, tx, listing.ID); err != nil {
+			return err
+		}
+	}
+	return repos.AddAudit(ctx, tx, ownerID, action, "listing", listing.ID,
+		map[string]any{"askingPriceCents": listing.AskingPriceCents, "plan": applied})
 }
 
 // lockOwnedEditable locks the product and rejects it unless the caller owns it
@@ -676,7 +749,7 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
 	if err == nil && listing.Status == models.ListingRemoved {
-		return apierr.Conflict("Sellbility removed this listing, so it can't be edited. See the reason on the listing page.")
+		return apierr.Conflict("Product Exit removed this listing, so it can't be edited. See the reason on the listing page.")
 	}
 	if err == nil && listing.Status != models.ListingDraft && listing.Status != models.ListingPendingReview &&
 		listing.Status != models.ListingWithdrawn && listing.Status != models.ListingSold {
@@ -715,7 +788,7 @@ func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 	case models.ListingEnded:
 		return false, apierr.Conflict("This auction has ended. Relist it before editing.")
 	case models.ListingRemoved:
-		return false, apierr.Conflict("Sellbility removed this listing, so it can't be edited. See the reason on the listing page.")
+		return false, apierr.Conflict("Product Exit removed this listing, so it can't be edited. See the reason on the listing page.")
 	default:
 		return false, nil
 	}
@@ -815,6 +888,7 @@ func deleteBlockedReason(offers, bids int) string {
 // listings. Refused with 409 if anyone has made an offer or bid on it.
 func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uuid.UUID) error {
 	var imgs []models.ProductImage
+	var keys []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		owner, _, err := repos.LockProductOwner(ctx, tx, productID)
 		if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
@@ -838,10 +912,19 @@ func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uu
 		if err != nil {
 			return err
 		}
+		keys, err = repos.DataRoomStorageKeys(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
 		return repos.DeleteProduct(ctx, tx, productID)
 	})
 	if err != nil {
 		return err
+	}
+	if s.blobs != nil {
+		for _, key := range keys {
+			_ = s.blobs.Delete(ctx, key)
+		}
 	}
 	removeImages(s.logoDir, logoBase(productID), "")
 	for _, i := range imgs {

@@ -10,10 +10,10 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/devseed"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/migrations"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/devseed"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/migrations"
 )
 
 func main() {

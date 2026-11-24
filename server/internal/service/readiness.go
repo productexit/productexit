@@ -3,8 +3,8 @@ package service
 import (
 	"fmt"
 
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // Readiness derives the "Ready to list?" checklist. Every item is computed
@@ -57,7 +57,7 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 
 	// Source repo, code scan, and the README/runbook are not listing requirements.
 	// Pre-revenue products also skip the traction step.
-	items := make([]models.ReadinessItem, 0, 6)
+	items := make([]models.ReadinessItem, 0, 7)
 	if in.Stage != models.StagePreRevenue {
 		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail})
 	}
@@ -68,13 +68,34 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		models.ReadinessItem{Key: models.ReadyPrice, Done: in.PriceConfirmed, Detail: "Fixed price or auction, set on the right, then confirm here"},
 		models.ReadinessItem{Key: models.ReadyHandoverTerms, Done: in.HasHandoverTerms && in.HandoverSigned, Detail: handoverDetail},
 	)
+	// Pre-revenue products aren't asked to verify revenue, but connecting a
+	// source is recommended: it makes the numbers buyers see verified.
+	if in.Stage == models.StagePreRevenue {
+		detail := "Recommended: connect Stripe so buyers see verified revenue"
+		if in.RevenueVerified {
+			detail = sourceName(deref(in.RevenueSource)) + " · read-only access"
+		}
+		items = append(items, models.ReadinessItem{Key: models.ReadyRevenueSource, Done: in.RevenueVerified, Detail: detail, Optional: true})
+	}
 	return items
 }
 
+// readyCount counts the finished required items. Optional ones never count.
 func readyCount(items []models.ReadinessItem) int {
 	n := 0
 	for _, it := range items {
-		if it.Done {
+		if it.Done && !it.Optional {
+			n++
+		}
+	}
+	return n
+}
+
+// requiredCount counts the items a listing needs before it can publish.
+func requiredCount(items []models.ReadinessItem) int {
+	n := 0
+	for _, it := range items {
+		if !it.Optional {
 			n++
 		}
 	}

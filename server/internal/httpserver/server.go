@@ -12,10 +12,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/ratelimit"
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/ratelimit"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 // Pinger is satisfied by *pgxpool.Pool.
@@ -34,6 +34,8 @@ type Deps struct {
 	Messages        *service.MessageService
 	Notifications   *service.NotificationService
 	Studio          *service.StudioService
+	Revenue         *service.RevenueService
+	Valuation       *service.ValuationService
 	Autofill        *service.AutofillService
 	Deals           *service.DealService
 	Escrow          *service.EscrowService
@@ -48,6 +50,13 @@ type Deps struct {
 	Legal           *service.LegalService
 	Watch           *service.WatchService
 	Buyers          *service.BuyerService
+	DataRoom        *service.DataRoomService
+	GitHub          *service.GitHubService
+	Billing         *service.BillingService
+	Entitlements    *service.EntitlementService
+	Promotions      *service.PromotionService
+	Analytics       *service.AnalyticsService
+	Reviews         *service.ReviewService
 	TrustedProxies  []netip.Prefix
 	Signer          *auth.Signer
 	PublicWebOrigin string
@@ -101,8 +110,10 @@ func NewHandler(d Deps) http.Handler {
 
 		// Public marketplace: browsing needs no account.
 		r.Get("/settings", h.publicSettings)
-		r.Get("/listings", h.listListings)
-		r.Get("/listings/facets", h.listingFacets)
+		h.billingPublicRoutes(r)
+		r.With(OptionalAuth(d.Signer)).Get("/listings", h.listListings)
+		r.With(OptionalAuth(d.Signer)).Get("/listings/facets", h.listingFacets)
+		r.Get("/listings/featured", h.featuredListings)
 		r.With(OptionalAuth(d.Signer)).Get("/listings/{listingId}", h.getListing)
 		r.Get("/seo/render", h.seoRender)
 		r.Get("/legal", h.listLegal)
@@ -120,7 +131,12 @@ func NewHandler(d Deps) http.Handler {
 		r.Post("/email/unsubscribe", h.unsubscribe)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
 		r.Post("/webhooks/stripe", h.stripeWebhook)
+		r.Post("/webhooks/stripe/connect", h.stripeConnectWebhook)
+		r.Get("/oauth/stripe/callback", h.stripeCallback)
+		r.With(h.limitIP("valuation_ip")).Post("/valuation", h.calculateValuation)
+		r.With(h.limitIP("valuation_report_ip")).Post("/valuation/report", h.valuationReport)
 		r.Post("/webhooks/escrowcom/{token}", h.escrowWebhook)
+		r.Post("/webhooks/github", h.githubWebhook)
 
 		// Authenticated routes.
 		r.Group(func(r chi.Router) {
@@ -160,12 +176,19 @@ func NewHandler(d Deps) http.Handler {
 			r.Post("/offers/{offerId}/decline", withUser(h.declineOffer))
 			r.Post("/offers/{offerId}/counter", withUser(h.counterOffer))
 			r.Post("/studio/products/{productId}/listing/counter-high-bid", withUser(h.counterHighBid))
+			r.Post("/studio/products/{productId}/listing/show-to-everyone", withUser(h.showToEveryone))
+			r.Get("/studio/products/{productId}/listing/share-link", withUser(h.shareLink))
+			r.Get("/listings/{listingId}/metrics.csv", withUser(h.exportMetrics))
 			r.With(h.limitUser("listing_report")).Post("/listings/{listingId}/report", withUser(h.reportListing))
 
 			h.messageRoutes(r)
 			h.studioRoutes(r)
 			h.ndaRoutes(r)
 			h.dealRoutes(r)
+			h.dataRoomRoutes(r)
+			h.githubRoutes(r)
+			h.billingRoutes(r)
+			h.reviewRoutes(r)
 
 			r.Route("/admin", func(r chi.Router) {
 				// Support staff can read the queues; only admins can act or change settings.
@@ -178,6 +201,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/disputes/{disputeId}", withUser(h.adminDispute))
 					r.Post("/disputes/{disputeId}/notes", withUser(h.adminDisputeNote))
 					r.Get("/message-reports", withUser(h.adminMessageReports))
+					r.Get("/review-reports", withUser(h.adminReviewReports))
 				})
 				r.Group(func(r chi.Router) {
 					r.Use(h.requireAdmin)
@@ -193,6 +217,13 @@ func NewHandler(d Deps) http.Handler {
 					r.Delete("/legal/{documentId}", withUser(h.adminDeleteLegalDraft))
 					r.Post("/disputes/{disputeId}/resolve", withUser(h.adminResolveDispute))
 					r.Post("/message-reports/{messageId}/resolve", withUser(h.adminResolveMessageReport))
+					r.Post("/reviews/{reviewId}/hide", withUser(h.adminHideReview))
+					r.Post("/reviews/{reviewId}/unhide", withUser(h.adminUnhideReview))
+					r.Post("/reviews/{reviewId}/dismiss-reports", withUser(h.adminDismissReviewReports))
+					h.billingAdminRoutes(r)
+					r.Get("/billing/report", withUser(h.adminBillingReport))
+					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
+					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/users", withUser(h.listAdminUsers))
 					r.Get("/users/{userId}", withUser(h.getAdminUser))
 					r.Patch("/users/{userId}", withUser(h.setUserRole))

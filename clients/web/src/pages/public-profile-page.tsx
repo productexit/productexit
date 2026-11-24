@@ -4,6 +4,7 @@ import { useAuth } from '../features/auth/auth-context'
 import { buyerTypeLabel, tierLabel } from '../features/buyers/labels'
 import { billingModelLabel, categoryLabel } from '../features/marketplace/labels'
 import { profileName, usePublicProfile } from '../features/profile/api'
+import { TrackRecordSection } from '../features/reviews/track-record'
 import { ApiError } from '../lib/api'
 import { initials, money } from '../lib/format'
 
@@ -60,6 +61,8 @@ export function PublicProfilePage() {
         <h2 className="text-lg font-bold">About me</h2>
         <p className="mt-2 whitespace-pre-wrap text-slate-700">{person.about || 'No bio yet.'}</p>
       </section>
+
+      <TrackRecordSection track={person.track} reviews={person.reviews} proofOfFunds={person.buyer?.proofOfFunds ?? false} mine={mine} />
 
       {person.buyer && (
         <section className="mt-8">

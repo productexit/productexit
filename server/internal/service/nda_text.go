@@ -19,18 +19,18 @@ const (
 	ndaDatePlaceholder      = "[Date you sign]"
 )
 
-// builtinNDA is Sellbility's standard one-way NDA. The seller discloses; the
-// buyer receives. Sellbility is a venue, not a party.
+// builtinNDA is Product Exit's standard one-way NDA. The seller discloses; the
+// buyer receives. Product Exit is a venue, not a party.
 const builtinNDA = `NON-DISCLOSURE AGREEMENT
 
 This Non-Disclosure Agreement (the "Agreement") is made on {{Date}} between:
 
-  Disclosing Party: {{Discloser}}, the seller of the business offered on Sellbility under listing {{ListingID}} ({{ListingURL}}) (the "Business"); and
+  Disclosing Party: {{Discloser}}, the seller of the business offered on Product Exit under listing {{ListingID}} ({{ListingURL}}) (the "Business"); and
   Receiving Party: {{Recipient}}, a prospective buyer.
 
 1. Purpose. The Receiving Party wants to evaluate a possible purchase of the Business (the "Purpose"). To allow this, the Disclosing Party may share Confidential Information.
 
-2. Confidential Information. "Confidential Information" means all non-public information about the Business that the Disclosing Party or Sellbility on its behalf makes available, in any form, including the Business's name, domain, brand, website, source code, technology, customers, revenue, costs, metrics, suppliers, and plans, and the fact that the Business is for sale. It does not include information that (a) is or becomes public through no fault of the Receiving Party, (b) the Receiving Party already lawfully knew without a duty of confidence, (c) the Receiving Party lawfully receives from a third party without a duty of confidence, or (d) the Receiving Party develops independently without using the Confidential Information.
+2. Confidential Information. "Confidential Information" means all non-public information about the Business that the Disclosing Party or Product Exit on its behalf makes available, in any form, including the Business's name, domain, brand, website, source code, technology, customers, revenue, costs, metrics, suppliers, and plans, and the fact that the Business is for sale. It does not include information that (a) is or becomes public through no fault of the Receiving Party, (b) the Receiving Party already lawfully knew without a duty of confidence, (c) the Receiving Party lawfully receives from a third party without a duty of confidence, or (d) the Receiving Party develops independently without using the Confidential Information.
 
 3. Obligations. The Receiving Party will:
    (a) use the Confidential Information only for the Purpose;
@@ -51,9 +51,9 @@ This Non-Disclosure Agreement (the "Agreement") is made on {{Date}} between:
 
 9. Remedies. Unauthorized use or disclosure may cause irreparable harm, so the Disclosing Party may seek injunctive relief in addition to any other remedy available to it.
 
-10. General. This Agreement is the parties' entire agreement on its subject and may be changed only in writing signed by both parties. If any provision is unenforceable, the rest remains in effect. It is governed by the laws of the place where the Disclosing Party resides. Sellbility is not a party to this Agreement and has no liability under it. Signing electronically has the same effect as signing on paper.
+10. General. This Agreement is the parties' entire agreement on its subject and may be changed only in writing signed by both parties. If any provision is unenforceable, the rest remains in effect. It is governed by the laws of the place where the Disclosing Party resides. Product Exit is not a party to this Agreement and has no liability under it. Signing electronically has the same effect as signing on paper.
 
-Signed electronically on Sellbility by the Receiving Party:
+Signed electronically on Product Exit by the Receiving Party:
 
   Name: {{Recipient}}
   Date: {{Date}}
@@ -80,12 +80,12 @@ func BuiltinNDAText(p NDAParties) string {
 func customNDARecord(p NDAParties, filename, sha256 string) string {
 	return "NON-DISCLOSURE AGREEMENT (seller's own document)\n\n" +
 		"The Receiving Party, " + p.Recipient + ", signed the non-disclosure agreement provided by " + p.Discloser +
-		" for the business offered on Sellbility under listing " + p.ListingID + " (" + p.ListingURL + ").\n\n" +
+		" for the business offered on Product Exit under listing " + p.ListingID + " (" + p.ListingURL + ").\n\n" +
 		"  Document: " + filename + "\n" +
 		"  SHA-256: " + sha256 + "\n\n" +
 		"The document's terms govern. Signing electronically has the same effect as signing on paper. " +
-		"Sellbility is not a party to the agreement.\n\n" +
-		"Signed electronically on Sellbility by the Receiving Party:\n\n" +
+		"Product Exit is not a party to the agreement.\n\n" +
+		"Signed electronically on Product Exit by the Receiving Party:\n\n" +
 		"  Name: " + p.Recipient + "\n" +
 		"  Date: " + p.Date + "\n"
 }

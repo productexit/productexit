@@ -79,6 +79,9 @@ export const buyerSummarySchema = z.object({
   memberSince: time,
   acquisitions: z.number().int(),
   responseRateBps: z.number().int().nullable(),
+  ratingAverage: z.number().nullable(),
+  ratingCount: z.number().int(),
+  proBuyer: z.boolean(),
 })
 export type BuyerSummary = z.infer<typeof buyerSummarySchema>
 

@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 	techStackFacetLimit    = 12
 )
 
-var listingSorts = []string{repos.SortNewest, repos.SortPriceAsc, repos.SortPriceDesc, repos.SortMRRDesc, repos.SortEndingSoon}
+var listingSorts = []string{repos.SortNewest, repos.SortPriceAsc, repos.SortPriceDesc, repos.SortMRRDesc, repos.SortEndingSoon, repos.SortProfitDesc, repos.SortGrowthDesc}
 
 // ListingPage is one page of marketplace search results.
 type ListingPage struct {
@@ -43,7 +43,15 @@ type ListingFacets struct {
 
 // ListingService serves the public marketplace.
 type ListingService struct {
-	pool *pgxpool.Pool
+	pool        *pgxpool.Pool
+	shareSecret []byte
+}
+
+// WithShareSecret sets the key that signs sellers' early-access share links.
+// Without it no share link is valid.
+func (s *ListingService) WithShareSecret(secret string) *ListingService {
+	s.shareSecret = []byte(secret)
+	return s
 }
 
 // NewListingService creates a ListingService.
@@ -51,10 +59,15 @@ func NewListingService(pool *pgxpool.Pool) *ListingService {
 	return &ListingService{pool: pool}
 }
 
-// Search returns published listings matching f. Browsing needs no account.
-func (s *ListingService) Search(ctx context.Context, f repos.ListingFilter) (ListingPage, error) {
+// Search returns published listings matching f. Browsing needs no account;
+// viewerID is set when the visitor is signed in, because only members see
+// listings still in early access.
+func (s *ListingService) Search(ctx context.Context, f repos.ListingFilter, viewerID *uuid.UUID) (ListingPage, error) {
 	f, err := NormalizeListingFilter(f)
 	if err != nil {
+		return ListingPage{}, err
+	}
+	if f.EarlyAccess, err = isMember(ctx, s.pool, viewerID); err != nil {
 		return ListingPage{}, err
 	}
 	listings, total, err := repos.SearchPublishedListings(ctx, s.pool, f)
@@ -65,8 +78,12 @@ func (s *ListingService) Search(ctx context.Context, f repos.ListingFilter) (Lis
 }
 
 // Facets returns the marketplace filter options.
-func (s *ListingService) Facets(ctx context.Context) (ListingFacets, error) {
-	stacks, err := repos.TopTechStacks(ctx, s.pool, techStackFacetLimit)
+func (s *ListingService) Facets(ctx context.Context, viewerID *uuid.UUID) (ListingFacets, error) {
+	member, err := isMember(ctx, s.pool, viewerID)
+	if err != nil {
+		return ListingFacets{}, err
+	}
+	stacks, err := repos.TopTechStacks(ctx, s.pool, member, techStackFacetLimit)
 	if err != nil {
 		return ListingFacets{}, err
 	}
@@ -91,8 +108,16 @@ func (s *ListingService) Resolve(ctx context.Context, ref string) (uuid.UUID, er
 }
 
 // Detail returns a public listing page. viewerID is set when the visitor is
-// signed in, to show their own offer or deal on the listing.
+// signed in, to show their own offer or deal on the listing. A listing still in
+// early access is a 404 unless the viewer may see it (see SharedDetail).
 func (s *ListingService) Detail(ctx context.Context, listingID uuid.UUID, viewerID *uuid.UUID) (models.ListingDetail, error) {
+	return s.SharedDetail(ctx, listingID, viewerID, "")
+}
+
+// SharedDetail is Detail for a visitor who may have followed a seller's share
+// link. Before its public date a listing is visible to members, the seller,
+// staff, anyone already dealing with it, and holders of the share token.
+func (s *ListingService) SharedDetail(ctx context.Context, listingID uuid.UUID, viewerID *uuid.UUID, shareToken string) (models.ListingDetail, error) {
 	d, sellerID, err := repos.GetPublicListing(ctx, s.pool, listingID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return d, apierr.NotFound("Listing not found.")
@@ -127,7 +152,29 @@ func (s *ListingService) Detail(ctx context.Context, listingID uuid.UUID, viewer
 			d.Viewer.ProductID = &productID
 		}
 	}
+	if d.ProViewer, err = isMember(ctx, s.pool, viewerID); err != nil {
+		return d, err
+	}
+	if d.EarlyAccessUntil != nil && !d.ProViewer && !s.validShareToken(listingID, shareToken) {
+		ok, err := s.maySeeEarly(ctx, d, viewerID)
+		if err != nil {
+			return models.ListingDetail{}, err
+		}
+		if !ok {
+			return models.ListingDetail{}, apierr.NotFound("Listing not found.")
+		}
+	}
+	// Pro buyers get every month; the NDA mask below still applies to it.
+	if d.ProViewer {
+		if d.MRRHistory, err = repos.MRRHistory(ctx, s.pool, d.ProductID, 0); err != nil {
+			return d, err
+		}
+	}
 	if err := ndaForViewer(ctx, s.pool, &d, viewerID); err != nil {
+		return d, err
+	}
+	d.UnderLOI, err = repos.ListingUnderLOI(ctx, s.pool, listingID)
+	if err != nil {
 		return d, err
 	}
 	return d, nil
@@ -176,6 +223,20 @@ func NormalizeListingFilter(f repos.ListingFilter) (repos.ListingFilter, error) 
 		return f, apierr.Validation(fmt.Sprintf("Filter by at most %d technologies.", maxTechStackFilters))
 	}
 	f.TechStack = stack
+
+	for _, c := range []struct {
+		label string
+		v     *int
+		min   int
+		max   int
+	}{
+		{"Maximum churn", f.MaxChurnBps, 0, 10000}, {"Minimum NRR", f.MinNRRBps, 0, 100000},
+		{"Minimum growth", f.MinGrowthBps, -10000, 1_000_000}, {"Minimum profit margin", f.MinMarginBps, -100000, 10000},
+	} {
+		if c.v != nil && (*c.v < c.min || *c.v > c.max) {
+			return f, apierr.Validation(c.label + " is out of range.")
+		}
+	}
 
 	if f.Sort == "" {
 		f.Sort = repos.SortNewest

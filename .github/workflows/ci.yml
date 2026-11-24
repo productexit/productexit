@@ -19,17 +19,17 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: sellbility
-          POSTGRES_PASSWORD: sellbility
-          POSTGRES_DB: sellbility
+          POSTGRES_USER: productexit
+          POSTGRES_PASSWORD: productexit
+          POSTGRES_DB: productexit
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U sellbility"
+          --health-cmd "pg_isready -U productexit"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
     env:
-      TEST_DATABASE_URL: postgres://sellbility:sellbility@localhost:5432/sellbility?sslmode=disable
+      TEST_DATABASE_URL: postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

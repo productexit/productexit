@@ -134,13 +134,17 @@ function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
             nonCompeteMonths={o.nonCompeteMonths}
             currency={o.currency}
             amountCents={o.amountCents}
+            useLoi={o.useLoi}
           />
         </div>
       )}
       {o.status === 'pending' && o.awaiting === 'buyer' && (
         <p className="mt-2 text-sm text-slate-500">You countered. It's the buyer's move.</p>
       )}
-      {o.status === 'pending' && o.awaiting === 'seller' && !decidable && (
+      {o.pausedAt && o.status === 'pending' && (
+        <p className="mt-2 text-sm text-slate-500">Paused: the seller is in exclusive talks.</p>
+      )}
+      {o.status === 'pending' && o.awaiting === 'seller' && !decidable && !o.pausedAt && (
         <p className="mt-2 text-sm text-slate-500">This listing isn't taking offers right now.</p>
       )}
       {o.dealId && (

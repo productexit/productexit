@@ -18,9 +18,11 @@ const (
 // kept so older responses still parse; Readiness no longer emits them.
 // verify_revenue is omitted for pre-revenue products.
 const (
-	ReadyRepo          = "connect_repo"
-	ReadyCodeScan      = "code_scan"
-	ReadyRevenue       = "verify_revenue"
+	ReadyRepo     = "connect_repo"
+	ReadyCodeScan = "code_scan"
+	ReadyRevenue  = "verify_revenue"
+	// ReadyRevenueSource is the recommended (optional) step for pre-revenue products.
+	ReadyRevenueSource = "connect_revenue_source"
 	ReadyDomain        = "verify_domain"
 	ReadyRunbook       = "runbook"
 	ReadyAccounts      = "accounts"
@@ -34,6 +36,8 @@ type ReadinessItem struct {
 	Key    string `json:"key"`
 	Done   bool   `json:"done"`
 	Detail string `json:"detail"`
+	// Optional items are recommended: they don't count towards publishing.
+	Optional bool `json:"optional"`
 }
 
 // StudioProductCard is a product in the Studio pipeline.
@@ -56,7 +60,9 @@ type StudioProductCard struct {
 	BidCount         int             `json:"bidCount"`
 	EndsAt           *time.Time      `json:"endsAt"`
 	PendingOffers    int             `json:"pendingOffers"`
-	ActiveDealID     *uuid.UUID      `json:"activeDealId"`
+	// Traffic is the last week of views and watchers; null until the product has a listing.
+	Traffic      *ListingTraffic `json:"traffic"`
+	ActiveDealID *uuid.UUID      `json:"activeDealId"`
 	// DeleteBlockedReason is empty when the product can be deleted, else why not.
 	DeleteBlockedReason string `json:"deleteBlockedReason"`
 }
@@ -77,6 +83,12 @@ type Source struct {
 	ExternalRef  string     `json:"externalRef"`
 	ConnectedAt  time.Time  `json:"connectedAt"`
 	LastSyncedAt *time.Time `json:"lastSyncedAt"`
+	// SyncStatus is idle | syncing | error for revenue connectors, "" otherwise.
+	SyncStatus     string     `json:"syncStatus"`
+	SyncNote       string     `json:"syncNote"`
+	DisconnectedAt *time.Time `json:"disconnectedAt"`
+	// PromptDisconnect asks the seller to disconnect a revenue source after the sale.
+	PromptDisconnect bool `json:"promptDisconnect"`
 }
 
 // StudioListing is the seller-editable part of a listing.
@@ -108,6 +120,18 @@ type StudioListing struct {
 	// Buyer requirements. Locked with the price: not editable once the listing is live.
 	RequireVerifiedIdentity bool `json:"requireVerifiedIdentity"`
 	RequireProofOfFunds     bool `json:"requireProofOfFunds"`
+	// UseLOI sends every accepted offer through a letter of intent, whatever the price.
+	UseLOI bool `json:"useLoi"`
+	// Plan is the listing's paid plan (basic when none, or after a refund).
+	// PlanFeeBps is the success fee it sets; nil means the platform's.
+	Plan       string `json:"plan"`
+	PlanFeeBps *int   `json:"planFeeBps"`
+	// PublicAt is when non-members can see the live listing; in the future while
+	// it is in early access. EarlyAccessOptOut skips early access.
+	PublicAt          *time.Time `json:"publicAt"`
+	EarlyAccessOptOut bool       `json:"earlyAccessOptOut"`
+	// UnderLOI is true while exclusivity on the listing's deal is still running.
+	UnderLOI bool `json:"underLoi"`
 }
 
 // StudioListingRow is one of the seller's listings, live or past, on the
@@ -141,6 +165,8 @@ type ReceivedOffer struct {
 	NonCompeteMonths int          `json:"nonCompeteMonths"`
 	BuyerID          uuid.UUID    `json:"-"`
 	Buyer            BuyerSummary `json:"buyer"`
+	// UseLOI is the listing's flag, so the seller knows accepting opens an LOI.
+	UseLOI bool `json:"useLoi"`
 }
 
 // ProductStats are the numbers in the stats boxes on a listing, as the seller
@@ -157,6 +183,20 @@ type ProductStats struct {
 	// RevenueFromConnector is true when a connected revenue source supplies
 	// the revenue numbers, so the seller's own entries are not what buyers see.
 	RevenueFromConnector bool `json:"revenueFromConnector"`
+	// Optional self-reported extras behind the expanded SaaS metrics.
+	ChurnedMRRCents     *int64 `json:"churnedMrrCents"`
+	NewCustomers        *int   `json:"newCustomers"`
+	MarketingSpendCents *int64 `json:"marketingSpendCents"`
+	// Discrepancy is set when the seller's own current MRR differs from the
+	// connector's by more than 10%; buyers see the connector's figure.
+	Discrepancy *RevenueDiscrepancy `json:"discrepancy"`
+}
+
+// RevenueDiscrepancy compares the seller's MRR with the connector's.
+type RevenueDiscrepancy struct {
+	SelfReportedMRRCents int64 `json:"selfReportedMrrCents"`
+	ConnectorMRRCents    int64 `json:"connectorMrrCents"`
+	DiffBps              int   `json:"diffBps"`
 }
 
 // StudioProduct is the Studio detail panel for one product.
@@ -191,13 +231,15 @@ type StudioProduct struct {
 	NoThirdPartyAccounts bool             `json:"noThirdPartyAccounts"`
 	Listing              *StudioListing   `json:"listing"`
 	SuggestedPriceCents  int64            `json:"suggestedPriceCents"`
-	Offers               []Offer          `json:"offers"`
-	ActiveDealID         *uuid.UUID       `json:"activeDealId"`
+	// SuggestedRange is the valuation model's range for the stored metrics; nil without revenue.
+	SuggestedRange *SuggestedRange `json:"suggestedRange"`
+	Offers         []Offer         `json:"offers"`
+	ActiveDealID   *uuid.UUID      `json:"activeDealId"`
 	// DeleteBlockedReason is empty when the product can be deleted, else why not.
 	DeleteBlockedReason string `json:"deleteBlockedReason"`
 }
 
-// AutofillDraft is what Sellbility could read from a product's website to
+// AutofillDraft is what Product Exit could read from a product's website to
 // pre-fill a new listing. Category and BillingModel are guesses and may be nil.
 type AutofillDraft struct {
 	WebsiteURL   string   `json:"websiteUrl"`
@@ -207,4 +249,32 @@ type AutofillDraft struct {
 	Category     *string  `json:"category"`
 	BillingModel *string  `json:"billingModel"`
 	TechStack    []string `json:"techStack"`
+}
+
+// SuggestedRange is a data-based price range for a product.
+type SuggestedRange struct {
+	LowCents  int64             `json:"lowCents"`
+	MidCents  int64             `json:"midCents"`
+	HighCents int64             `json:"highCents"`
+	Factors   []ValuationFactor `json:"factors"`
+	// Verified is true when the figures come from a connector.
+	Verified bool `json:"verified"`
+}
+
+// ValuationFactor is one adjustment to the valuation multiple.
+type ValuationFactor struct {
+	Label string  `json:"label"`
+	Delta float64 `json:"delta"`
+}
+
+// ValuationLead is someone who asked the public calculator for a report.
+// Admins only; it holds an email address.
+type ValuationLead struct {
+	ID               uuid.UUID  `json:"id"`
+	Email            string     `json:"email"`
+	Inputs           any        `json:"inputs"`
+	Result           any        `json:"result"`
+	ConsentMarketing bool       `json:"consentMarketing"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	ConvertedUserID  *uuid.UUID `json:"convertedUserId"`
 }

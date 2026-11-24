@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/escrowcom"
-	"github.com/sellbility/sellbility/server/internal/integrations"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 var verifyTokenRE = regexp.MustCompile(`/verify-email\?token=([A-Za-z0-9_-]+)`)
@@ -38,7 +38,7 @@ func newVerifyFixture(t *testing.T) verifyFixture {
 	smtp := mailertest.Start(t)
 	t.Setenv("SMTP_HOST", smtp.Host)
 	t.Setenv("SMTP_PORT", smtp.Port)
-	t.Setenv("EMAIL_FROM", "Sellbility <no-reply@example.com>")
+	t.Setenv("EMAIL_FROM", "Product Exit <no-reply@example.com>")
 	svc.WithMailer(mailer.New(store), "https://app.example/")
 
 	email := "verify-" + uuid.NewString() + "@example.com"
@@ -307,7 +307,7 @@ func TestUnverifiedUsersAreGated(t *testing.T) {
 	_, err = studio.AcceptHighBid(ctx, id, n, "Una Verified")
 	wantCode(t, err, CodeEmailNotVerified)
 
-	esc := NewEscrowService(pool, escrowcom.New("api@sellbility.test", "k", "http://127.0.0.1:1"), NewDealService(pool), EscrowOptions{})
+	esc := NewEscrowService(pool, escrowcom.New("api@productexit.test", "k", "http://127.0.0.1:1"), NewDealService(pool), EscrowOptions{})
 	_, err = esc.Start(ctx, id, n)
 	wantCode(t, err, CodeEmailNotVerified)
 
@@ -318,4 +318,24 @@ func TestUnverifiedUsersAreGated(t *testing.T) {
 		t.Fatal("expected not found")
 	}
 	wantCode(t, err, "NOT_FOUND")
+}
+
+func TestSkippedEmailVerification(t *testing.T) {
+	svc := newTestAuthService(t).WithoutEmailVerification()
+	ctx := context.Background()
+	sess, err := svc.Signup(ctx, "skip-"+uuid.NewString()+"@example.com", "a-long-password", "Skipper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupUsers(t, svc.pool, sess.User.ID)
+	if !sess.User.EmailVerified {
+		t.Fatal("signup should count as verified")
+	}
+	u, err := svc.ChangeEmail(ctx, sess.User.ID, "skip-"+uuid.NewString()+"@example.com", "a-long-password")
+	if err != nil || !u.EmailVerified || u.Email == sess.User.Email {
+		t.Fatalf("change email: %v %+v", err, u)
+	}
+	if err := requireVerifiedEmail(ctx, svc.pool, u.ID); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { useSignup } from '../features/auth/api'
 import { useLegalList } from '../features/legal/api'
@@ -7,6 +7,10 @@ import { useLegalList } from '../features/legal/api'
 export function SignupPage() {
   const signup = useSignup()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  // After signup, go where the visitor was headed: only a path on this site.
+  const next = params.get('next')
+  const after = next && next.startsWith('/') && !next.startsWith('//') ? next : '/profile'
   const legal = useLegalList()
   const [agreed, setAgreed] = useState(false)
   const terms = legal.data?.find((d) => d.kind === 'terms')
@@ -24,7 +28,7 @@ export function SignupPage() {
         acceptedTermsVersion: terms.version,
         acceptedPrivacyVersion: privacy.version,
       },
-      { onSuccess: () => navigate('/profile', { replace: true }) },
+      { onSuccess: () => navigate(after, { replace: true }) },
     )
   }
 

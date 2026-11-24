@@ -47,6 +47,38 @@ function DollarField({
   )
 }
 
+/** The valuation model's range for the stored metrics, and a nudge when the price is above it. */
+function SuggestedRangeBlock({ product, price }: { product: StudioProduct; price: number }) {
+  const range = product.suggestedRange
+  if (!range) return null
+  const above = price > range.highCents
+  return (
+    <div className="mt-4 rounded-xl bg-brand-50 p-4 text-[15px]" data-testid="suggested-range">
+      <p className="font-semibold text-brand-800">
+        Suggested range: {money(range.lowCents)}–{money(range.highCents)}
+      </p>
+      <p className="mt-0.5 text-sm text-slate-600">
+        From your {range.verified ? 'verified' : 'self-reported'} metrics. Around {money(range.midCents)} is the middle.
+      </p>
+      {range.factors.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-sm text-slate-700" aria-label="What moved the range">
+          {range.factors.map((f) => (
+            <li key={f.label}>
+              {f.label}: <span className="font-mono">{f.delta > 0 ? '+' : '−'}{Math.abs(f.delta)}×</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {above && (
+        <p role="note" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">
+          Your price is above this range. Listings priced above the range tend to take longer to sell, and buyers may counter lower.
+        </p>
+      )}
+      <p className="mt-2 text-xs text-slate-500">An estimate, not financial advice. <a href="/valuation" className="underline">How it works</a></p>
+    </div>
+  )
+}
+
 /** Price and format: a fixed price, or an auction (starting bid, minimum price, duration). */
 export function PriceCard({ product }: { product: StudioProduct }) {
   const update = useUpdateListing(product.id)
@@ -58,6 +90,7 @@ export function PriceCard({ product }: { product: StudioProduct }) {
   const [price, setPrice] = useState(saved)
   const sliderId = useId()
   const durationId = useId()
+  const loiId = useId()
   const editable = !listing || listing.status === 'draft' || listing.status === 'withdrawn'
   const annual = product.mrrCents && product.mrrCents > 0 ? product.mrrCents * 12 : null
   const durations = settings.data?.auctionDurationsDays ?? [3, 5, 7, 10, 14, 30]
@@ -103,6 +136,8 @@ export function PriceCard({ product }: { product: StudioProduct }) {
           ))}
         </div>
       )}
+
+      <SuggestedRangeBlock product={product} price={type === 'fixed_price' ? price : (listing?.reservePriceCents ?? listing?.askingPriceCents ?? price)} />
 
       {type === 'fixed_price' ? (
         <>
@@ -151,6 +186,25 @@ export function PriceCard({ product }: { product: StudioProduct }) {
       {update.error && <p role="alert" className="mt-3 text-sm text-red-700">{update.error.message}</p>}
       {editable && listing?.priceConfirmedAt && (
         <p className="mt-3 text-sm font-medium text-brand-700">Confirmed. Changing it needs a new confirmation.</p>
+      )}
+      {listing && product.contentEditable && (
+        <div className="mt-5 flex items-start gap-3 text-[15px] leading-relaxed">
+          <input
+            id={loiId}
+            type="checkbox"
+            className="mt-1 size-4 accent-brand-600"
+            checked={listing.useLoi}
+            disabled={update.isPending}
+            onChange={(e) => update.mutate({ useLoi: e.target.checked })}
+          />
+          <label htmlFor={loiId}>
+            <span className="font-medium">Use a letter of intent</span>
+            <span className="mt-1 block text-slate-600">
+              Offers of {settings.data ? money(settings.data.loiThresholdCents) : 'the platform threshold'} or more always open one.
+              Turn this on to use one for every offer. It is non-binding except for exclusivity and confidentiality.
+            </span>
+          </label>
+        </div>
       )}
       <p className="mt-5 text-[15px] leading-relaxed text-slate-700">
         {annual

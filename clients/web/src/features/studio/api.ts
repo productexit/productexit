@@ -16,6 +16,8 @@ import {
   type ProductStats,
   type StudioProduct,
 } from './schemas'
+import { promotionKey } from '../promotions/api'
+import type { ListingPlan } from '../promotions/schemas'
 
 export const studioKeys = {
   products: ['studio', 'products'] as const,
@@ -71,6 +73,7 @@ function useProductMutation<TInput>(productId: string, request: (input: TInput) 
     onSuccess: (product) => {
       qc.setQueryData(studioKeys.product(productId), product)
       invalidateStudioLists(qc)
+      void qc.invalidateQueries({ queryKey: promotionKey(productId) })
     },
   })
 }
@@ -89,7 +92,7 @@ export function useUpdateProduct(productId: string) {
 }
 
 /** What the seller can type into the stats boxes. Null clears a box. */
-export type StatsInput = Omit<ProductStats, 'revenueFromConnector' | 'startedOn'> & { startedOn: string }
+export type StatsInput = Omit<ProductStats, 'revenueFromConnector' | 'startedOn' | 'discrepancy'> & { startedOn: string }
 
 export function useUpdateStats(productId: string) {
   return useProductMutation(productId, (stats: StatsInput) =>
@@ -182,6 +185,7 @@ export type ListingPatch = {
   signedName?: string
   requireVerifiedIdentity?: boolean
   requireProofOfFunds?: boolean
+  useLoi?: boolean
 }
 
 export function useUpdateListing(productId: string) {
@@ -197,8 +201,11 @@ export function useConfirmPrice(productId: string) {
 }
 
 export function usePublish(productId: string) {
-  return useProductMutation(productId, () =>
-    apiFetch(`/api/v1/studio/products/${productId}/listing/publish`, productResponseSchema, { method: 'POST' }),
+  return useProductMutation(productId, (plan: ListingPlan | undefined) =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/publish`, productResponseSchema, {
+      method: 'POST',
+      body: plan ? { plan } : undefined,
+    }),
   )
 }
 
@@ -301,4 +308,41 @@ export function useEndedAuctionActions(productId: string) {
     apiFetch(`/api/v1/studio/products/${productId}/listing/relist`, productResponseSchema, { method: 'POST' }),
   )
   return { acceptHighBid, relist }
+}
+
+/** Where Stripe's read-only consent page for this product lives. */
+export function useConnectStripe(productId: string) {
+  return useMutation({
+    mutationFn: async () =>
+      (await apiFetch(`/api/v1/studio/products/${productId}/sources/stripe/connect`, z.object({ url: z.string() }), { method: 'POST' })).url,
+    // Stripe's page is on another origin, so this is a full navigation.
+    onSuccess: (url) => window.location.assign(url),
+  })
+}
+
+/** Revoke Stripe's access and stop syncing. Past months stay, marked as no longer verified. */
+export function useDisconnectStripe(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/stripe`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
+export type ApiKeySourceKind = 'paddle' | 'lemon_squeezy'
+
+/**
+ * Link Paddle or Lemon Squeezy with a read-only API key. The key goes to the
+ * server once, is checked against the provider and stored encrypted; it is never
+ * sent back, so there is nothing to cache or show afterwards.
+ */
+export function useConnectApiKeySource(productId: string, kind: ApiKeySourceKind) {
+  return useProductMutation(productId, (apiKey: string) =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/${kind}/api-key`, productResponseSchema, { method: 'POST', body: { apiKey } }),
+  )
+}
+
+/** Wipe the stored key and stop syncing. Past months stay, marked as no longer verified. */
+export function useDisconnectApiKeySource(productId: string, kind: ApiKeySourceKind) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/${kind}`, productResponseSchema, { method: 'DELETE' }),
+  )
 }

@@ -51,6 +51,9 @@ export const testListings = [
     revenueVerified: true,
     codeScanPassed: true,
     ndaRequired: false,
+    earlyAccess: false,
+    plan: 'basic',
+    featured: false,
     status: 'published',
   },
   {
@@ -79,6 +82,9 @@ export const testListings = [
     revenueVerified: false,
     codeScanPassed: true,
     ndaRequired: false,
+    earlyAccess: false,
+    plan: 'basic',
+    featured: false,
     status: 'published',
   },
 ]
@@ -94,7 +100,18 @@ export const legalDocuments = [
 export const handlers = [
   http.get('*/api/v1/legal', () => HttpResponse.json({ documents: legalDocuments })),
   http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),
-  http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30] })),
+  http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25 })),
+  http.get('*/api/v1/listings/featured', () => HttpResponse.json({ listings: [] })),
+  http.get('*/api/v1/studio/products/:id/promotion', () =>
+    HttpResponse.json({
+      plan: 'basic',
+      plans: [{ plan: 'basic', name: 'Basic', productKey: '', amountCents: 0, currency: 'usd', available: true, paid: true, feeBps: 500, homepageDays: 0, reviewCall: false }],
+      boosts: [],
+      featuredFrom: null,
+      featuredUntil: null,
+      homepageUntil: null,
+    }),
+  ),
   http.get('*/api/v1/listings/facets', () =>
     HttpResponse.json({ techStacks: [{ name: 'Next.js', count: 1 }, { name: 'Go', count: 1 }] }),
   ),
@@ -134,10 +151,20 @@ export const handlers = [
       notifyMessages: true,
       notifyMarketing: false,
       notifyWatchlist: true,
+      notifyReports: true,
       timezone: 'UTC',
     }),
   ),
   http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: listingDetail() })),
+  http.get('*/api/v1/listings/:id/data-room', () =>
+    HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Data room not found.' } }, { status: 404 }),
+  ),
+  http.get('*/api/v1/deals/:id/data-room', () =>
+    HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Data room not found.' } }, { status: 404 }),
+  ),
+  http.get('*/api/v1/studio/products/:id/data-room', () =>
+    HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Data room not found.' } }, { status: 404 }),
+  ),
   http.get('*/api/v1/studio/products', () => HttpResponse.json({ products: studioCards })),
   http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: studioProduct() })),
   http.get('*/api/v1/studio/listings', () => HttpResponse.json({ listings: studioListingRows })),
@@ -146,6 +173,9 @@ export const handlers = [
   http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal() })),
   http.get('*/api/v1/deals', () => HttpResponse.json({ deals: [] })),
   http.get('*/api/v1/me/offers', () => HttpResponse.json({ offers: [] })),
+  http.get('*/api/v1/studio/products/:id/github', () =>
+    HttpResponse.json({ configured: false, installations: [], available: [], repos: [], suggestedTechStack: [] })),
+  http.get('*/api/v1/me/github', () => HttpResponse.json({ configured: false, identity: null })),
   http.get('*/api/v1/me/notifications/unread-count', () => HttpResponse.json({ count: 0 })),
   http.get('*/api/v1/me/notifications', () => HttpResponse.json({ notifications: [], nextCursor: '' })),
   http.get('*/api/v1/me/conversations/unread', () => HttpResponse.json({ count: 0 })),

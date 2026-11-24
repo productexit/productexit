@@ -1,0 +1,280 @@
+import { useId, useState, type FormEvent } from 'react'
+import { dollarsToCents, longDate, money } from '../../lib/format'
+import { useNow } from '../../lib/use-now'
+import { useDealAction } from './api'
+import { SignatureName, signatureReady } from './signature-field'
+import type { Deal } from './schemas'
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** Opens a print dialog for the letter. Agreement PDFs are not generated. */
+function printLOI(title: string, text: string) {
+  const popup = window.open('', '_blank', 'noopener,noreferrer')
+  if (!popup) return
+  const safeTitle = escapeHtml(title)
+  popup.document.write(`<!DOCTYPE html><html><head><title>${safeTitle}</title><style>body{font:16px/1.5 Georgia,serif;max-width:40rem;margin:2rem auto;white-space:pre-wrap}</style></head><body><h1>${safeTitle}</h1><pre>${escapeHtml(text)}</pre></body></html>`)
+  popup.document.close()
+  popup.focus()
+  popup.print()
+}
+
+const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
+
+/** The letter of intent: a draft both parties can edit and sign, then the frozen text. */
+export function LOIPanel({ deal }: { deal: Deal }) {
+  const action = useDealAction(deal.id)
+  const now = useNow(30_000)
+  const loi = deal.loi
+  if (!loi) return null
+  const staff = deal.viewerRole === 'staff'
+  const buyer = deal.viewerRole === 'buyer'
+  const draft = deal.status === 'loi'
+  const diligence = deal.status === 'due_diligence'
+  const mine = buyer ? loi.buyerSignedAt : loi.sellerSignedAt
+  const theirs = buyer ? loi.sellerSignedAt : loi.buyerSignedAt
+  const other = buyer ? deal.seller.displayName : deal.buyer.displayName
+  const expired = deal.exclusivityEndsAt !== null && Date.parse(deal.exclusivityEndsAt) <= now.getTime()
+  const walkLabel = !buyer && diligence && expired ? 'Relist' : 'Walk away'
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight">Letter of intent</h2>
+          <p className="mt-2 max-w-prose text-[17px] leading-relaxed text-slate-700">
+            This letter is non-binding except for the exclusivity and confidentiality clauses, which are binding.
+            Payment is cash at close.
+          </p>
+        </div>
+        <button type="button" onClick={() => printLOI(`Letter of intent · ${deal.reference}`, loi.text)}
+          className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
+          Print
+        </button>
+      </div>
+
+      <dl className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
+        <div><dt className="text-slate-500">Price</dt><dd className="font-mono text-lg">{money(loi.amountCents, deal.currency)}</dd></div>
+        <div><dt className="text-slate-500">Due diligence</dt><dd>{loi.ddDays} days{deal.ddEndsAt ? ` · ends ${longDate(deal.ddEndsAt)}` : ''}</dd></div>
+        <div><dt className="text-slate-500">Exclusivity</dt><dd>{loi.exclusivityDays} days{deal.exclusivityEndsAt ? ` · ends ${longDate(deal.exclusivityEndsAt)}` : ''}</dd></div>
+        <div><dt className="text-slate-500">Target close</dt><dd>{loi.targetClose || 'Not set'}</dd></div>
+        <div><dt className="text-slate-500">Transition support</dt><dd>{loi.supportDays > 0 ? `${loi.supportDays} days` : 'None'}</dd></div>
+        <div><dt className="text-slate-500">Governing law</dt><dd>{loi.governingLaw || 'Not set'}</dd></div>
+      </dl>
+
+      <pre className="mt-6 max-h-96 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">{loi.text}</pre>
+
+      {draft && !staff && (
+        <>
+          <LOIEditor deal={deal} />
+          <div className="mt-6 border-t border-slate-200 pt-6">
+            {mine ? (
+              <p className="text-[15px] text-slate-600">You signed{theirs ? `, and so did ${other}` : `. Waiting on ${other}`}.</p>
+            ) : (
+              <SignButton
+                label="Sign letter of intent"
+                pending={action.isPending}
+                onSign={(signedName) => action.mutate({ type: 'loiSign', signedName })}
+              />
+            )}
+          </div>
+        </>
+      )}
+
+      {diligence && !staff && (
+        <div className="mt-6 space-y-6 border-t border-slate-200 pt-6">
+          {expired && (
+            <p className="rounded-xl bg-orange-50 p-4 text-[15px] text-orange-800">
+              Exclusivity has ended. The seller may relist without the buyer's consent.
+            </p>
+          )}
+          {buyer && !deal.proceedRequestedAt && (
+            <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'loiProceed' })}
+              className="rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+              Proceed to purchase agreement
+            </button>
+          )}
+          {buyer && deal.proceedRequestedAt && (
+            <p className="text-[15px] text-slate-600">You asked to proceed. Waiting on {deal.seller.displayName} to confirm.</p>
+          )}
+          {!buyer && deal.proceedRequestedAt && (
+            <div>
+              <p className="text-[15px] text-slate-700">The buyer wants to move these terms into the purchase agreements.</p>
+              <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'loiConfirm' })}
+                className="mt-3 rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                Confirm and open agreements
+              </button>
+            </div>
+          )}
+          <ExclusivityForm deal={deal} />
+        </div>
+      )}
+
+      {(draft || diligence) && !staff && <WalkAway dealId={deal.id} label={walkLabel} />}
+      {action.error && (draft || diligence) && <p role="alert" className="mt-3 text-sm text-red-700">{action.error.message}</p>}
+    </section>
+  )
+}
+
+function LOIEditor({ deal }: { deal: Deal }) {
+  const loi = deal.loi!
+  const action = useDealAction(deal.id)
+  const [price, setPrice] = useState(String(Math.round(loi.amountCents / 100)))
+  const [assets, setAssets] = useState(loi.assets)
+  const [ddDays, setDdDays] = useState(String(loi.ddDays))
+  const [exclusivityDays, setExclusivityDays] = useState(String(loi.exclusivityDays))
+  const [targetClose, setTargetClose] = useState(loi.targetClose)
+  const [supportDays, setSupportDays] = useState(String(loi.supportDays))
+  const [conditions, setConditions] = useState(loi.conditions)
+  const [governingLaw, setGoverningLaw] = useState(loi.governingLaw)
+  const id = useId()
+
+  function save(e: FormEvent) {
+    e.preventDefault()
+    const amountCents = dollarsToCents(price)
+    const dd = Number(ddDays)
+    const exclusivity = Number(exclusivityDays)
+    const support = Number(supportDays)
+    if (amountCents === null || !Number.isInteger(dd) || !Number.isInteger(exclusivity) || !Number.isInteger(support)) return
+    action.mutate({
+      type: 'loiEdit',
+      amountCents,
+      assets,
+      ddDays: dd,
+      exclusivityDays: exclusivity,
+      targetClose,
+      supportDays: support,
+      conditions,
+      governingLaw,
+    })
+  }
+
+  return (
+    <form onSubmit={save} className="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
+      <h3 className="sm:col-span-2 text-xl font-semibold">Edit the draft</h3>
+      <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Seller financing and earnouts are not available yet.</p>
+      <label className="text-sm font-medium">Price (USD)
+        <input className={fieldClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required />
+      </label>
+      <label className="text-sm font-medium">Target close
+        <input className={fieldClass} type="date" value={targetClose} onChange={(e) => setTargetClose(e.target.value)} required />
+      </label>
+      <label className="text-sm font-medium">Due diligence (days)
+        <input className={fieldClass} inputMode="numeric" min={7} max={60} value={ddDays} onChange={(e) => setDdDays(e.target.value)} required />
+      </label>
+      <label className="text-sm font-medium">Exclusivity (days)
+        <input className={fieldClass} inputMode="numeric" min={1} max={60} value={exclusivityDays} onChange={(e) => setExclusivityDays(e.target.value)} required />
+      </label>
+      <label className="text-sm font-medium">Transition support (days)
+        <input className={fieldClass} inputMode="numeric" min={0} max={365} value={supportDays} onChange={(e) => setSupportDays(e.target.value)} required />
+      </label>
+      <label className="text-sm font-medium" htmlFor={`${id}-law`}>Governing law
+        <input id={`${id}-law`} className={fieldClass} maxLength={200} value={governingLaw} onChange={(e) => setGoverningLaw(e.target.value)} />
+      </label>
+      <label className="sm:col-span-2 text-sm font-medium">Assets included
+        <textarea className={fieldClass} rows={4} maxLength={8000} value={assets} onChange={(e) => setAssets(e.target.value)} />
+      </label>
+      <label className="sm:col-span-2 text-sm font-medium">Conditions
+        <textarea className={fieldClass} rows={3} maxLength={2000} value={conditions} onChange={(e) => setConditions(e.target.value)} />
+      </label>
+      {action.error && <p role="alert" className="sm:col-span-2 text-sm text-red-700">{action.error.message}</p>}
+      <div>
+        <button type="submit" disabled={action.isPending} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+          Save draft
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function SignButton({ label, pending, onSign }: { label: string; pending: boolean; onSign: (signedName: string) => void }) {
+  const [signedName, setSignedName] = useState('')
+  return (
+    <div className="space-y-3">
+      <SignatureName value={signedName} onChange={setSignedName} />
+      <button type="button" disabled={pending || !signatureReady(signedName)} onClick={() => onSign(signedName.trim())}
+        className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+        {label}
+      </button>
+    </div>
+  )
+}
+
+function ExclusivityForm({ deal }: { deal: Deal }) {
+  const action = useDealAction(deal.id)
+  const open = deal.openAmendment
+  const mine = open?.proposedBy === deal.viewerRole
+  const [endsOn, setEndsOn] = useState('')
+  const [signedName, setSignedName] = useState('')
+
+  return (
+    <div>
+      <h3 className="text-xl font-semibold">Exclusivity</h3>
+      {open && (
+        <div className="mt-3 rounded-xl bg-slate-50 p-4">
+          <p className="text-[15px] text-slate-700">
+            {mine ? 'You proposed' : `${open.proposedBy === 'buyer' ? deal.buyer.displayName : deal.seller.displayName} proposed`} an end of {longDate(open.exclusivityEndsAt)}.
+          </p>
+          <pre className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{open.body}</pre>
+          {!mine && (
+            <div className="mt-3">
+              <SignButton label="Sign amendment" pending={action.isPending}
+                onSign={(name) => action.mutate({ type: 'exclusivitySign', signedName: name })} />
+            </div>
+          )}
+        </div>
+      )}
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!signatureReady(signedName)) return
+          action.mutate({ type: 'exclusivity', endsOn, signedName: signedName.trim() })
+        }}
+      >
+        <label className="block text-sm font-medium">New exclusivity end
+          <input className={fieldClass} type="date" required value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
+        </label>
+        <SignatureName value={signedName} onChange={setSignedName} />
+        <button type="submit" disabled={action.isPending || !signatureReady(signedName)}
+          className="rounded-xl border border-slate-300 px-5 py-3 font-semibold hover:bg-slate-50 disabled:opacity-60">
+          {open && mine ? 'Replace proposal' : 'Propose an extension'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function WalkAway({ dealId, label }: { dealId: string; label: string }) {
+  const action = useDealAction(dealId)
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const id = useId()
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-6 text-[15px] font-semibold text-slate-600 underline hover:text-ink">
+        {label}
+      </button>
+    )
+  }
+  return (
+    <form
+      className="mt-6 rounded-xl border border-slate-200 p-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        action.mutate({ type: 'loiWalkAway', reason })
+      }}
+    >
+      <label htmlFor={id} className="text-sm font-medium">Why are you ending the deal?</label>
+      <textarea id={id} required rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} className={fieldClass} />
+      {action.error && <p role="alert" className="mt-2 text-sm text-red-700">{action.error.message}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" disabled={action.isPending || !reason.trim()} className="rounded-lg bg-ink px-4 py-2 font-semibold text-white disabled:opacity-60">
+          {label}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="px-4 font-semibold text-slate-600">Cancel</button>
+      </div>
+    </form>
+  )
+}

@@ -3,8 +3,10 @@ import type { components } from '../../lib/generated/openapi-types'
 import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
 import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
 import { listingBuyerRequirementsSchema } from '../buyers/schemas'
+import { listingCodeSchema } from '../github/schemas'
 import { listingNdaSchema } from '../nda/schemas'
 import { auctionSummarySchema, billingModelSchema, categorySchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
+import { listingPlanSchema } from '../promotions/schemas'
 
 const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
@@ -43,6 +45,43 @@ export type Verification = z.infer<typeof verificationSchema>
 
 export const revenueSourceSchema = z.enum(['', 'self_reported', 'stripe', 'paddle', 'lemon_squeezy'])
 export type RevenueSource = z.infer<typeof revenueSourceSchema>
+
+export const saasMetricKeySchema = z.enum([
+  'growth_3m',
+  'growth_6m',
+  'growth_12m',
+  'gross_churn',
+  'nrr',
+  'logo_churn',
+  'arpu',
+  'ltv',
+  'cac',
+  'annual_profit',
+  'profit_margin',
+  'top_customer',
+  'top10_customers',
+])
+export type SaaSMetricKey = z.infer<typeof saasMetricKeySchema>
+export const saasMetricSchema = z.object({
+  key: saasMetricKeySchema,
+  unit: z.enum(['bps', 'cents']),
+  value: z.number().int(),
+  source: z.enum(['verified', 'self_reported', 'partial']),
+  na: z.boolean(),
+})
+export type SaaSMetric = z.infer<typeof saasMetricSchema>
+
+export const mrrPointSchema = z.object({
+  period: z.iso.date(),
+  mrrCents: cents,
+  verified: z.boolean().default(false),
+  revenueCents: cents.default(0),
+  newMrrCents: cents.nullable().default(null),
+  expansionMrrCents: cents.nullable().default(null),
+  contractionMrrCents: cents.nullable().default(null),
+  churnedMrrCents: cents.nullable().default(null),
+})
+export type MrrPoint = z.infer<typeof mrrPointSchema>
 
 export const auctionDetailSchema = auctionSummarySchema.extend({
   open: z.boolean(),
@@ -84,8 +123,10 @@ export const listingDetailSchema = z.object({
     monthlyCostsCents: cents.nullable(),
     revenueSource: revenueSourceSchema,
     revenueSyncedAt: time.nullable(),
+    revenueVerifiedUntil: time.nullable().default(null),
   }),
-  mrrHistory: z.array(z.object({ period: z.iso.date(), mrrCents: cents })),
+  mrrHistory: z.array(mrrPointSchema),
+  saasMetrics: z.array(saasMetricSchema).default([]),
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
   verifications: z.array(verificationSchema),
   inclusions: z.array(z.string()),
@@ -95,6 +136,7 @@ export const listingDetailSchema = z.object({
     codeScanPassed: z.boolean(),
     languages: z.array(z.object({ name: z.string(), shareBps: z.number().int() })),
     services: z.array(productServiceSchema),
+    code: listingCodeSchema.nullable().default(null),
   }),
   seller: z.object({
     id: z.uuid(),
@@ -105,6 +147,8 @@ export const listingDetailSchema = z.object({
     identityVerified: z.boolean(),
     backgroundClear: z.boolean(),
     avatarUrl: z.string(),
+    ratingAverage: z.number().nullable(),
+    ratingCount: z.number().int(),
   }),
   supportDays: z.number().int().nullable(),
   nonCompeteMonths: z.number().int().nullable(),
@@ -114,6 +158,10 @@ export const listingDetailSchema = z.object({
     .nullable(),
   nda: listingNdaSchema.nullable(),
   buyerRequirements: listingBuyerRequirementsSchema,
+  underLoi: z.boolean(),
+  earlyAccessUntil: z.iso.datetime({ offset: true }).nullable(),
+  plan: listingPlanSchema,
+  proViewer: z.boolean(),
 })
 export type ListingDetail = z.infer<typeof listingDetailSchema>
 

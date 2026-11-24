@@ -43,7 +43,7 @@ export const alertFrequencySchema = z.enum(['instant', 'daily', 'weekly', 'off']
 export type AlertFrequency = z.infer<typeof alertFrequencySchema>
 
 export const frequencyLabel: Record<AlertFrequency, string> = {
-  instant: 'Instantly',
+  instant: 'Instantly (Pro)',
   daily: 'Daily digest',
   weekly: 'Weekly digest',
   off: 'No alerts',
@@ -60,6 +60,10 @@ export const savedQuerySchema = z.object({
   maxPriceCents: z.number().int().optional(),
   revenueVerified: z.boolean().optional(),
   codeScanPassed: z.boolean().optional(),
+  maxChurnBps: z.number().int().optional(),
+  minNrrBps: z.number().int().optional(),
+  minGrowthBps: z.number().int().optional(),
+  minMarginBps: z.number().int().optional(),
 })
 export type SavedQuery = z.infer<typeof savedQuerySchema>
 
@@ -70,6 +74,7 @@ export const savedSearchSchema = z.object({
   alertFrequency: alertFrequencySchema,
   lastAlertedAt: z.iso.datetime({ offset: true }).nullable(),
   createdAt: z.iso.datetime({ offset: true }),
+  paused: z.boolean(),
 })
 export type SavedSearch = z.infer<typeof savedSearchSchema>
 

@@ -2,11 +2,12 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // ProductStats returns the numbers in a product's stats boxes as buyers see
@@ -36,8 +37,45 @@ func ProductStats(ctx context.Context, db DBTX, productID uuid.UUID) (models.Pro
 		costs = SumServiceCosts(services)
 	}
 	st.MonthlyCostsCents = costs
-	st.Traction, err = tractionSignals(ctx, db, productID)
-	return st, err
+	if st.Traction, err = tractionSignals(ctx, db, productID); err != nil {
+		return st, err
+	}
+	return st, loadSelfReportedExtras(ctx, db, productID, &st)
+}
+
+// discrepancyBps is the gap, in basis points of the connector's figure, that
+// makes the seller's own MRR a warning.
+const discrepancyBps = 1000
+
+// loadSelfReportedExtras fills the seller's optional extras and compares their
+// current-month MRR with a connector's.
+func loadSelfReportedExtras(ctx context.Context, db DBTX, productID uuid.UUID, st *models.ProductStats) error {
+	var selfMRR, connMRR *int64
+	err := db.QueryRow(ctx, `
+		SELECT churned_mrr_cents, customers_new, marketing_spend_cents, mrr_cents
+		FROM product_metrics
+		WHERE product_id = $1 AND source = 'self_reported' AND period = date_trunc('month', current_date)::date`, productID).
+		Scan(&st.ChurnedMRRCents, &st.NewCustomers, &st.MarketingSpendCents, &selfMRR)
+	if err := translate(err); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	err = db.QueryRow(ctx, `
+		SELECT mrr_cents FROM product_metrics
+		WHERE product_id = $1 AND source <> 'self_reported' AND source_disconnected_at IS NULL
+		ORDER BY period DESC LIMIT 1`, productID).Scan(&connMRR)
+	if err := translate(err); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if selfMRR != nil && connMRR != nil && *connMRR > 0 {
+		diff := *selfMRR - *connMRR
+		if diff < 0 {
+			diff = -diff
+		}
+		if bps := int(diff * 10000 / *connMRR); bps > discrepancyBps {
+			st.Discrepancy = &models.RevenueDiscrepancy{SelfReportedMRRCents: *selfMRR, ConnectorMRRCents: *connMRR, DiffBps: bps}
+		}
+	}
+	return nil
 }
 
 // StatsWrite is a full replacement of the seller-entered stats.
@@ -47,6 +85,9 @@ type StatsWrite struct {
 	PayingCustomers      *int
 	ChurnBps             *int
 	NRRBps               *int
+	ChurnedMRRCents      *int64
+	NewCustomers         *int
+	MarketingSpendCents  *int64
 	MonthlyCostsCents    *int64 // nil means "use the account inventory's total"
 	StartedOn            *time.Time
 	Traction             []models.TractionSignal
@@ -63,7 +104,7 @@ func SaveProductStats(ctx context.Context, db DBTX, productID uuid.UUID, w Stats
 	}
 
 	noRevenue := w.MRRCents == nil && w.TrailingRevenueCents == nil && w.PayingCustomers == nil &&
-		w.ChurnBps == nil && w.NRRBps == nil
+		w.ChurnBps == nil && w.NRRBps == nil && w.ChurnedMRRCents == nil && w.NewCustomers == nil && w.MarketingSpendCents == nil
 	if noRevenue {
 		if _, err := db.Exec(ctx, `DELETE FROM product_metrics
 			WHERE product_id = $1 AND source = 'self_reported' AND period = date_trunc('month', current_date)::date`,
@@ -73,13 +114,17 @@ func SaveProductStats(ctx context.Context, db DBTX, productID uuid.UUID, w Stats
 	} else {
 		if _, err := db.Exec(ctx, `
 			INSERT INTO product_metrics (product_id, period, mrr_cents, paying_customers, source,
-			                             churn_bps, nrr_bps, trailing_revenue_cents)
-			VALUES ($1, date_trunc('month', current_date)::date, COALESCE($2, 0), COALESCE($3, 0), 'self_reported', $4, $5, $6)
+			                             churn_bps, nrr_bps, trailing_revenue_cents,
+			                             churned_mrr_cents, customers_new, marketing_spend_cents)
+			VALUES ($1, date_trunc('month', current_date)::date, COALESCE($2, 0), COALESCE($3, 0), 'self_reported', $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (product_id, period, source) DO UPDATE SET
 			    mrr_cents = EXCLUDED.mrr_cents, paying_customers = EXCLUDED.paying_customers,
 			    churn_bps = EXCLUDED.churn_bps, nrr_bps = EXCLUDED.nrr_bps,
-			    trailing_revenue_cents = EXCLUDED.trailing_revenue_cents`,
-			productID, w.MRRCents, w.PayingCustomers, w.ChurnBps, w.NRRBps, w.TrailingRevenueCents); err != nil {
+			    trailing_revenue_cents = EXCLUDED.trailing_revenue_cents,
+			    churned_mrr_cents = EXCLUDED.churned_mrr_cents, customers_new = EXCLUDED.customers_new,
+			    marketing_spend_cents = EXCLUDED.marketing_spend_cents`,
+			productID, w.MRRCents, w.PayingCustomers, w.ChurnBps, w.NRRBps, w.TrailingRevenueCents,
+			w.ChurnedMRRCents, w.NewCustomers, w.MarketingSpendCents); err != nil {
 			return err
 		}
 	}
@@ -94,7 +139,7 @@ func SaveProductStats(ctx context.Context, db DBTX, productID uuid.UUID, w Stats
 			return err
 		}
 	}
-	return nil
+	return RefreshMetricSummary(ctx, db, productID)
 }
 
 // ProductLogo returns a product's stored logo file name (empty = none).

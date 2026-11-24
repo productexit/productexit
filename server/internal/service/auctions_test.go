@@ -10,8 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 func TestAuctionRules(t *testing.T) {
@@ -106,6 +106,7 @@ func publishAuction(t *testing.T, pool *pgxpool.Pool, seller uuid.UUID, startCen
 		time.Until(*p.Listing.EndsAt) < 6*24*time.Hour {
 		t.Fatalf("published auction = %+v", p.Listing)
 	}
+	endEarlyAccess(t, pool, p.Listing.ID)
 	return p
 }
 

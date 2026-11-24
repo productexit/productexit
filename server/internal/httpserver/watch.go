@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/service"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 func (h *handlers) watchListing(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

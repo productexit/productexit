@@ -1,12 +1,14 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { CheckIcon, ShieldCheckIcon } from '../components/icons'
 import { ProductLogo } from '../components/product-logo'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { ApiError } from '../lib/api'
-import { dollarsToCents, formatCount, initials, money, percentFromBps, timeAgo } from '../lib/format'
+import { CodeCard } from '../features/github/code-card'
+import { dollarsToCents, formatCount, initials, longDate, money, percentFromBps, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
+import { RatingSummary } from '../features/reviews/rating'
 import { useListing, useMakeOffer } from '../features/listing/api'
 import { BuyerAcknowledgement, ListingDisclaimer } from '../features/legal/acknowledge'
 import { BuyerOfferActions } from '../features/offers/buyer-actions'
@@ -16,10 +18,14 @@ import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
 import { ListingLinks } from '../features/links/listing-links'
 import { ListingGallery } from '../features/media/gallery'
 import { MrrChart } from '../features/listing/mrr-chart'
+import { MetricsPanel } from '../features/listing/metrics-panel'
+import { EarlyAccessNotice, MetricsExport } from '../features/membership/listing-perks'
 import { NdaPanel } from '../features/nda/nda-panel'
+import { ListingDataRoom } from '../features/dataroom/room'
 import type { ListingDetail, RevenueSource, Verification } from '../features/listing/schemas'
 import { billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
 import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
+import { PlanBadge } from '../features/promotions/badges'
 
 // Categorical order for the language bar, validated with the dataviz script.
 // More than three languages fold into "Other" (the fourth slot).
@@ -116,7 +122,7 @@ function verificationTitle(kind: Verification['kind']): string {
 function MetricsGrid({ listing }: { listing: ListingDetail }) {
   const m = listing.metrics
   const c = listing.currency
-  // Figures the seller typed in, rather than ones Sellbility has verified, say so.
+  // Figures the seller typed in, rather than ones Product Exit has verified, say so.
   const unverified = !listing.verifications.some((v) => v.kind === 'revenue' && v.status === 'passed')
   const metrics: { label: string; value: string; selfReported?: boolean }[] = []
   if (listing.stage === 'post_revenue') {
@@ -132,20 +138,36 @@ function MetricsGrid({ listing }: { listing: ListingDetail }) {
   if (m.nrrBps !== null) metrics.push({ label: 'Net revenue retention', value: percentFromBps(m.nrrBps), selfReported: unverified })
   metrics.push({ label: 'Age', value: `${listing.ageMonths} mo` })
 
+  const verifiedBy = revenueSourceLabel(m.revenueSource)
+  const verifiedBadge =
+    verifiedBy && !unverified && listing.stage === 'post_revenue' ? (
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-brand-700">
+        <ShieldCheckIcon className="size-4" /> Verified by {verifiedBy}
+        {m.revenueSyncedAt ? ` · last synced ${timeAgo(m.revenueSyncedAt)}` : ''}
+      </p>
+    ) : verifiedBy && m.revenueVerifiedUntil && listing.stage === 'post_revenue' ? (
+      <p className="mb-2 text-sm font-medium text-slate-600">
+        Verified by {verifiedBy} until {longDate(m.revenueVerifiedUntil)}
+      </p>
+    ) : null
+
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 sm:grid-cols-4" style={{ gap: 1 }}>
-      {metrics.map((metric) => (
-        <div key={metric.label} className="bg-white px-6 py-5">
-          <dt className="text-sm text-slate-500">{metric.label}</dt>
-          <dd className="mt-1.5 font-mono text-[28px] leading-tight font-medium">{metric.value}</dd>
-          {metric.selfReported && <p className="mt-1 text-xs font-medium text-amber-700">Self-reported</p>}
-        </div>
-      ))}
-      {/* Fill the last row so the grid reads as one block. */}
-      {Array.from({ length: (4 - (metrics.length % 4)) % 4 }, (_, i) => (
-        <div key={i} className="hidden bg-slate-100 sm:block" />
-      ))}
-    </dl>
+    <div>
+      {verifiedBadge}
+      <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 sm:grid-cols-4" style={{ gap: 1 }}>
+        {metrics.map((metric) => (
+          <div key={metric.label} className="bg-white px-6 py-5">
+            <dt className="text-sm text-slate-500">{metric.label}</dt>
+            <dd className="mt-1.5 font-mono text-[28px] leading-tight font-medium">{metric.value}</dd>
+            {metric.selfReported && <p className="mt-1 text-xs font-medium text-amber-700">Self-reported</p>}
+          </div>
+        ))}
+        {/* Fill the last row so the grid reads as one block. */}
+        {Array.from({ length: (4 - (metrics.length % 4)) % 4 }, (_, i) => (
+          <div key={i} className="hidden bg-slate-100 sm:block" />
+        ))}
+      </dl>
+    </div>
   )
 }
 
@@ -218,7 +240,11 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
     )
   }
   if (listing.status === 'under_offer') {
-    return <p className="mt-6 rounded-xl bg-orange-50 p-4 text-[15px] text-orange-800">Under offer. A deal is in progress.</p>
+    return (
+      <p className="mt-6 rounded-xl bg-orange-50 p-4 text-[15px] text-orange-800">
+        {listing.underLoi ? 'Under LOI. The seller is in exclusive talks.' : 'Under offer. A deal is in progress.'}
+      </p>
+    )
   }
   if (viewer?.pendingOffer) {
     const offer = viewer.pendingOffer
@@ -326,6 +352,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             <h1 className="font-display text-5xl">{listing.name}</h1>
             <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{stageLabel(listing.stage)}</span>
             {listing.auction && <span className="rounded-full bg-ink px-3 py-1 text-sm font-semibold text-white">Auction</span>}
+            <PlanBadge plan={listing.plan} />
             {!listing.viewer?.isSeller && <WatchButton listingId={listing.id} name={listing.name} />}
           </div>
           <p className="mt-3 text-lg text-slate-600">
@@ -344,9 +371,12 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_24rem]">
         <div className="min-w-0 space-y-6">
+          <EarlyAccessNotice listing={listing} />
           <NdaPanel listing={listing} />
+          <ListingDataRoom listingId={listing.id} isSeller={listing.viewer?.isSeller ?? false} />
           <ListingGallery name={listing.name} video={listing.video} images={listing.images} />
           <MetricsGrid listing={listing} />
+          <MetricsPanel metrics={listing.saasMetrics} currency={listing.currency} />
           <ListingDisclaimer />
 
           {listing.auction && (
@@ -360,15 +390,20 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-2xl font-bold tracking-tight">MRR, last {listing.mrrHistory.length} months</h2>
-                {source && m.revenueSyncedAt ? (
+                {source && m.revenueVerifiedUntil ? (
+                  <p className="text-sm font-medium text-slate-600">
+                    Verified by {source} until {longDate(m.revenueVerifiedUntil)}
+                  </p>
+                ) : source && m.revenueSyncedAt ? (
                   <p className="flex items-center gap-1.5 text-sm font-medium text-brand-700">
-                    <ShieldCheckIcon className="size-4" /> Verified via {source} · synced {timeAgo(m.revenueSyncedAt)}
+                    <ShieldCheckIcon className="size-4" /> Verified by {source} · synced {timeAgo(m.revenueSyncedAt)}
                   </p>
                 ) : (
                   <p className="text-sm text-slate-500">Self-reported</p>
                 )}
               </div>
-              <MrrChart points={listing.mrrHistory} currency={listing.currency} />
+              <MrrChart points={listing.mrrHistory} currency={listing.currency} monthlyCostsCents={m.monthlyCostsCents} />
+              <MetricsExport listing={listing} />
             </Card>
           )}
 
@@ -435,6 +470,8 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               )}
             </Card>
           )}
+
+          {tech.code && <CodeCard code={tech.code} />}
         </div>
 
         <aside className="space-y-6" aria-label="Buy this product">
@@ -536,6 +573,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
+                <p className="text-sm"><RatingSummary average={listing.seller.ratingAverage} count={listing.seller.ratingCount} /></p>
               </div>
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-4">
@@ -565,7 +603,8 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 
 export function ListingPage() {
   const { listingId = '' } = useParams()
-  const listing = useListing(listingId)
+  const [searchParams] = useSearchParams()
+  const listing = useListing(listingId, searchParams.get('share') ?? '')
   const navigate = useNavigate()
   const location = useLocation()
   const canonical = listing.data?.path

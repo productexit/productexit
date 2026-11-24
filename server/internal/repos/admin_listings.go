@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // AdminListingFilter narrows the staff listing table.
@@ -293,6 +293,10 @@ func SubmitListingForReview(ctx context.Context, db DBTX, id uuid.UUID) error {
 // ApproveListing publishes a listing in review. An auction's clock starts now.
 func ApproveListing(ctx context.Context, db DBTX, id uuid.UUID) error {
 	_, err := db.Exec(ctx, `UPDATE listings SET status = 'published', published_at = now(), updated_at = now(), review_note = '',
+		    public_at = `+publicAtSQL+`, public_matched_at = NULL,
+		    homepage_until = CASE WHEN plan_homepage_days > 0 THEN COALESCE(homepage_until,
+		        (`+publicAtSQL+`) + make_interval(days => plan_homepage_days)) END,
+		    requested_plan = '',
 		    ends_at = CASE WHEN listing_type = 'auction' THEN now() + make_interval(days => auction_days) END
 		WHERE id = $1 AND status = 'pending_review'`, id)
 	return err

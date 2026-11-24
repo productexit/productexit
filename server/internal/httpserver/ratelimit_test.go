@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sellbility/sellbility/server/internal/ratelimit"
+	"github.com/productexit/productexit/server/internal/ratelimit"
 )
 
 type memLimiter struct {

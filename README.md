@@ -1,4 +1,4 @@
-# Sellbility
+# Product Exit
 
 A marketplace where software engineers build products, grow them to pre-revenue or post-revenue, and **sell them**. Buyers review verified metrics, make offers, pay through escrow, and receive a guided handover of every asset.
 
@@ -13,7 +13,7 @@ make dev       # applies migrations and loads demo data automatically
 ```
 
 - Web: http://localhost:5173 (the marketplace is the home page; no account needed to browse)
-  - Log in as **priya@sellbility.invalid** for the Studio (`/studio`) and offer review, or **marcus@sellbility.invalid** for the ShipLog deal room (`/deals`). Password: `sellbility-demo` (override with `DEMO_PASSWORD`).
+  - Log in as **priya@productexit.invalid** for the Studio (`/studio`) and offer review, or **marcus@productexit.invalid** for the ShipLog deal room (`/deals`). Password: `productexit-demo` (override with `DEMO_PASSWORD`).
   - `make seed` re-applies the demo data on demand.
 - API: http://localhost:8080 (`/health`, `/api/openapi.yaml`, `/api/v1/listings`)
 

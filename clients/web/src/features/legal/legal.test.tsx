@@ -137,7 +137,7 @@ describe('admin legal editor', () => {
     const draft = { ...version(4, { publishedAt: null, requiresReacceptance: true, effectiveAt: '2026-12-20T00:00:00Z' }), kind: 'terms', title: 'Terms of Service', body: 'Draft text', renderedBody: 'Draft text', draft: true }
     server.use(
       http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole: 'admin' } })),
-      http.get('*/api/v1/admin/queues', () => HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0 })),
+      http.get('*/api/v1/admin/queues', () => HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0, openReviewReports: 0 })),
       http.get('*/api/v1/admin/legal', () => HttpResponse.json({ documents: [draft, base] })),
       http.put('*/api/v1/admin/legal', async ({ request }) => {
         calls.push(`save:${JSON.stringify(await request.json())}`.slice(0, 60))

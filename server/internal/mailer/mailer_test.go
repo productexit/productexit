@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
 )
 
 type fakeSettings map[string]string
@@ -17,7 +17,7 @@ func (f fakeSettings) Get(k string) string { return f[k] }
 
 func TestSendDeliversMessage(t *testing.T) {
 	srv := mailertest.Start(t)
-	m := mailer.New(fakeSettings{"SMTP_HOST": srv.Host, "SMTP_PORT": srv.Port, "EMAIL_FROM": "Sellbility <no-reply@example.com>"})
+	m := mailer.New(fakeSettings{"SMTP_HOST": srv.Host, "SMTP_PORT": srv.Port, "EMAIL_FROM": "Product Exit <no-reply@example.com>"})
 	if err := m.Send(context.Background(), "alex@example.com", "Hello\r\nBcc: evil@example.com", "line one\nline two"); err != nil {
 		t.Fatalf("send: %v", err)
 	}

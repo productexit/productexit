@@ -37,8 +37,18 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
       monthlyCostsCents: 5_900,
       revenueSource: 'stripe',
       revenueSyncedAt: '2026-11-23T10:00:00Z',
+      revenueVerifiedUntil: null,
     },
-    mrrHistory: months.map((period, i) => ({ period, mrrCents: mrr[i] })),
+    mrrHistory: months.map((period, i) => ({
+      period, mrrCents: mrr[i], verified: true, revenueCents: mrr[i],
+      newMrrCents: 20_000, expansionMrrCents: 5_000, contractionMrrCents: 2_000, churnedMrrCents: 6_000,
+    })),
+    saasMetrics: [
+      { key: 'gross_churn', unit: 'bps', value: 270, source: 'verified', na: false },
+      { key: 'nrr', unit: 'bps', value: 11_200, source: 'verified', na: false },
+      { key: 'arpu', unit: 'cents', value: 1_150, source: 'verified', na: false },
+      { key: 'ltv', unit: 'cents', value: 0, source: 'partial', na: true },
+    ],
     traction: [],
     verifications: [
       { kind: 'revenue', status: 'passed', detail: 'Read-only Stripe connection', verifiedAt: '2026-11-23T10:00:00Z' },
@@ -68,6 +78,8 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
       identityVerified: true,
       backgroundClear: false,
       avatarUrl: '',
+      ratingAverage: 4.8,
+      ratingCount: 5,
     },
     supportDays: 30,
     nonCompeteMonths: 12,
@@ -75,6 +87,10 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     viewer: viewer && typeof viewer === 'object' ? { watching: false, ...viewer } : viewer,
     nda: null,
     buyerRequirements: { requireIdentity: false, requireProofOfFunds: false, proofTier: '' },
+    underLoi: false,
+    earlyAccessUntil: null,
+    plan: 'basic',
+    proViewer: false,
     ...overrides,
   }
 }
@@ -99,24 +115,24 @@ export function auctionListing(viewer: unknown = null, auction: Record<string, u
 
 export const readiness = (doneKeys: string[]) =>
   ['connect_repo', 'code_scan', 'verify_revenue', 'verify_domain', 'runbook', 'accounts', 'listing_copy', 'asking_price', 'handover_terms'].map(
-    (key) => ({ key, done: doneKeys.includes(key), detail: `${key} detail` }),
+    (key) => ({ key, done: doneKeys.includes(key), detail: `${key} detail`, optional: false }),
   )
 
 export const studioCards = [
   {
     id: '10000000-0000-4000-8000-000000000011', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
     column: 'building', readyCount: 0, readyTotal: 6, commitCount: 212, mrrCents: null, payingCustomers: null, traction: null,
-    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
-    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
-    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
+    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
 ]
 
@@ -141,7 +157,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
     },
     suggestedPriceCents: 950_000,
     offers: [],
@@ -160,7 +176,7 @@ export function listedProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
     },
     offers: [{
       id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
@@ -204,6 +220,12 @@ export function deal(overrides: Record<string, unknown> = {}) {
     openIssue: null,
     escrow: null,
     escrowAvailable: false,
+    usesLoi: false,
+    loi: null,
+    ddEndsAt: null,
+    exclusivityEndsAt: null,
+    proceedRequestedAt: null,
+    openAmendment: null,
     ...overrides,
   }
 }
@@ -227,7 +249,7 @@ export function endedAuctionProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
-      requireVerifiedIdentity: false, requireProofOfFunds: false,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
     },
   })
 }
@@ -269,14 +291,17 @@ export function buyerSummary(displayName: string, overrides: Record<string, unkn
     proofTier: '50k_250k',
     memberSince: '2025-01-01T00:00:00Z',
     acquisitions: 1,
+    proBuyer: false,
     responseRateBps: 8000,
+    ratingAverage: null,
+    ratingCount: 0,
     ...overrides,
   }
 }
 
 /** The thread fields of an offer that is a buyer's first proposal, waiting on the seller. */
 export const thread = (id: string, amountCents: number, overrides: Record<string, unknown> = {}) => ({
-  threadId: id, proposedBy: 'buyer', awaiting: 'seller', expiresAt: '2099-01-01T00:00:00Z', proposedInspectionDays: null, proposedSupportDays: null,
+  threadId: id, proposedBy: 'buyer', awaiting: 'seller', expiresAt: '2099-01-01T00:00:00Z', proposedInspectionDays: null, proposedSupportDays: null, pausedAt: null,
   termsNote: '', round: 1,
   history: [{ id, proposedBy: 'buyer', amountCents, message: '', inspectionDays: null, supportDays: null, termsNote: '', status: 'pending', createdAt: '2026-11-21T00:00:00Z' }],
   ...overrides,
@@ -288,7 +313,7 @@ const receivedOffer = (n: number, overrides: Record<string, unknown>) => {
     id: `40000000-0000-4000-8000-00000000001${n}`, listingId: '20000000-0000-4000-8000-000000000002', productId: '10000000-0000-4000-8000-000000000002',
     productName: 'Formwell', buyerName, amountCents: 13_200_000, currency: 'USD', message: '', status: 'pending',
     createdAt: '2026-11-21T00:00:00Z', decidedAt: null, dealId: null, askingPriceCents: 15_000_000, listingStatus: 'published',
-    supportDays: 14, nonCompeteMonths: 12,
+    supportDays: 14, nonCompeteMonths: 12, useLoi: false,
     ...thread(`40000000-0000-4000-8000-00000000001${n}`, 13_200_000, overrides.status === 'pending' || overrides.status === undefined ? {} : { awaiting: '' }),
     ...overrides,
     buyer: overrides.buyer ?? buyerSummary(typeof overrides.buyerName === 'string' ? overrides.buyerName : buyerName),
@@ -304,3 +329,9 @@ export const receivedOffers = [
     decidedAt: '2026-06-05T00:00:00Z', dealId,
   }),
 ]
+
+/** A track record for a person with no completed deals. */
+export const noTrack = {
+  dealsAsBuyer: 0, dealsAsSeller: 0, volumeBand: '', ratingAverage: null, ratingCount: 0, accuracyAverage: null,
+  communicationAverage: null, handoverAverage: null, medianResponseSeconds: null, recentDeals: [],
+}

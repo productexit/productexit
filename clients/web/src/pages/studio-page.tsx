@@ -100,6 +100,19 @@ function ListingRow({ product }: { product: StudioProductCard }) {
       <td className="px-4 py-4 font-mono text-sm">{signal ?? '—'}</td>
       <td className="px-4 py-4 font-mono text-sm">{product.readyCount}/{product.readyTotal}</td>
       <td className="px-4 py-4 text-sm">
+        {product.traffic ? (
+          <Link to={`${href}?tab=analytics`} className="block whitespace-nowrap hover:text-brand-700">
+            <span className="font-mono">{formatCount(product.traffic.views7d)}</span> views
+            <span className="block text-slate-500">
+              <span className="font-mono">{formatCount(product.traffic.watchers)}</span> watching
+              {product.traffic.newWatchers7d > 0 && ` (+${product.traffic.newWatchers7d})`}
+            </span>
+          </Link>
+        ) : (
+          <span className="text-slate-400">—</span>
+        )}
+      </td>
+      <td className="px-4 py-4 text-sm">
         {product.activeDealId ? (
           <Link to={`/deals/${product.activeDealId}`} className="font-semibold text-brand-600 hover:text-brand-800">Deal in progress</Link>
         ) : product.pendingOffers > 0 ? (
@@ -167,6 +180,7 @@ export function StudioPage() {
                     <th scope="col" className="px-4 py-3 font-normal">Status</th>
                     <th scope="col" className="px-4 py-3 font-normal">Snapshot</th>
                     <th scope="col" className="px-4 py-3 font-normal">Ready</th>
+                    <th scope="col" className="px-4 py-3 font-normal">Last 7 days</th>
                     <th scope="col" className="px-4 py-3 font-normal">Activity</th>
                     <th scope="col" className="py-3 pr-7 pl-4 font-normal"><span className="sr-only">Actions</span></th>
                   </tr>

@@ -44,6 +44,13 @@ export type DealAction =
   | { type: 'issue'; reason: string }
   | { type: 'escrow' }
   | { type: 'escrowRefresh' }
+  | { type: 'loiEdit'; amountCents: number; assets: string; ddDays: number; exclusivityDays: number; targetClose: string; supportDays: number; conditions: string; governingLaw: string }
+  | { type: 'loiSign'; signedName: string }
+  | { type: 'loiProceed' }
+  | { type: 'loiConfirm' }
+  | { type: 'loiWalkAway'; reason: string }
+  | { type: 'exclusivity'; endsOn: string; signedName: string }
+  | { type: 'exclusivitySign'; signedName: string }
 
 function request(dealId: string, action: DealAction): { path: string; body?: unknown } {
   const base = `/api/v1/deals/${dealId}`
@@ -69,6 +76,32 @@ function request(dealId: string, action: DealAction): { path: string; body?: unk
       return { path: `${base}/escrow` }
     case 'escrowRefresh':
       return { path: `${base}/escrow/refresh` }
+    case 'loiEdit':
+      return {
+        path: `${base}/loi`,
+        body: {
+          amountCents: action.amountCents,
+          assets: action.assets,
+          ddDays: action.ddDays,
+          exclusivityDays: action.exclusivityDays,
+          targetClose: action.targetClose,
+          supportDays: action.supportDays,
+          conditions: action.conditions,
+          governingLaw: action.governingLaw,
+        },
+      }
+    case 'loiSign':
+      return { path: `${base}/loi/sign`, body: { signedName: action.signedName } }
+    case 'loiProceed':
+      return { path: `${base}/loi/proceed` }
+    case 'loiConfirm':
+      return { path: `${base}/loi/proceed/confirm` }
+    case 'loiWalkAway':
+      return { path: `${base}/loi/walk-away`, body: { reason: action.reason } }
+    case 'exclusivity':
+      return { path: `${base}/exclusivity`, body: { endsOn: action.endsOn, signedName: action.signedName } }
+    case 'exclusivitySign':
+      return { path: `${base}/exclusivity/sign`, body: { signedName: action.signedName } }
     default: {
       const exhaustive: never = action
       return exhaustive

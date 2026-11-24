@@ -6,10 +6,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/sellbility/sellbility/server/internal/db"
-	"github.com/sellbility/sellbility/server/internal/migrate"
-	"github.com/sellbility/sellbility/server/migrations"
-	"github.com/sellbility/sellbility/server/seeds"
+	"github.com/productexit/productexit/server/internal/db"
+	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/migrations"
+	"github.com/productexit/productexit/server/seeds"
 )
 
 // Runs the dev seed twice inside a transaction that is rolled back, so the
@@ -78,9 +78,13 @@ func TestDevSeedApplies(t *testing.T) {
 	}
 
 	assertCount("live auctions", `SELECT count(*) FROM listings WHERE listing_type = 'auction' AND status = 'published'
-		AND id::text LIKE '20000000-0000-4000-8000-0000000001%'`, 4)
+		AND id::text LIKE '200001%'`, 4)
+	assertCount("listing short ids collide", `SELECT count(*) FROM (
+		SELECT left(replace(id::text, '-', ''), 8) AS short_id FROM listings
+		WHERE id::text LIKE '2000%'
+		GROUP BY 1 HAVING count(*) > 1) d`, 0)
 	var bids, current int64
-	if err := tx.QueryRow(ctx, `SELECT bid_count, current_bid_cents FROM listings WHERE id = '20000000-0000-4000-8000-000000000105'`).
+	if err := tx.QueryRow(ctx, `SELECT bid_count, current_bid_cents FROM listings WHERE id = '20000105-0000-4000-8000-000000000105'`).
 		Scan(&bids, &current); err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +101,19 @@ func TestDevSeedApplies(t *testing.T) {
 	}
 	if mrr != 1_140_000 {
 		t.Errorf("Tallymatch latest MRR = %d", mrr)
+	}
+
+	var descLen, linkCount, inclusionCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT length(p.description),
+		       jsonb_array_length(p.socials) + jsonb_array_length(p.custom_links),
+		       (SELECT count(*) FROM listing_inclusions li WHERE li.listing_id = l.id)
+		FROM products p
+		JOIN listings l ON l.product_id = p.id
+		WHERE p.name = 'Queuebird'`).Scan(&descLen, &linkCount, &inclusionCount); err != nil {
+		t.Fatal(err)
+	}
+	if descLen < 80 || linkCount < 3 || inclusionCount < 3 {
+		t.Errorf("Queuebird detail = description %d chars, %d links, %d inclusions", descLen, linkCount, inclusionCount)
 	}
 }

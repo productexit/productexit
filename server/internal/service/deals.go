@@ -12,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/escrowcom"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const dealActivityLimit = 50
@@ -95,6 +95,9 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 		return d, err
 	}
 	if d.Agreements, err = repos.Agreements(ctx, s.pool, dealID); err != nil {
+		return d, err
+	}
+	if err = fillLOI(ctx, s.pool, &d); err != nil {
 		return d, err
 	}
 	if d.Activity, err = repos.DealActivity(ctx, s.pool, dealID, activityLimit); err != nil {
@@ -247,41 +250,52 @@ func (s *DealService) Confirm(ctx context.Context, userID, dealID, itemID uuid.U
 		if it.ConfirmedAt != nil {
 			return apierr.Conflict("You already confirmed this item.")
 		}
-		if err := repos.SetItemConfirmed(ctx, tx, itemID, true); err != nil {
-			return err
-		}
-		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventItemConfirmed, map[string]any{"title": it.Title}); err != nil {
-			return err
-		}
-		if err := notifyDeal(ctx, tx, dealID, dealNote{
-			key: emailtpl.DealHandoverItemConfirmed, to: []string{"seller"}, suffix: ":" + itemID.String() + eventSuffix(),
-			title: it.Title + " was confirmed for {Listing}", body: "The buyer confirmed they received it.",
-			extra: map[string]string{"Item": it.Title},
-		}); err != nil {
-			return err
-		}
-		left, err := repos.UnconfirmedItemCount(ctx, tx, dealID)
-		if err != nil || left > 0 {
-			return err
-		}
-		now := time.Now()
-		if err := repos.UpdateDeal(ctx, tx, dealID, repos.DealUpdate{Status: models.DealInspection, InspectionStartedAt: &now}); err != nil {
-			return err
-		}
-		ends := now.Add(time.Duration(d.InspectionDays) * 24 * time.Hour)
-		if err := repos.AddDealEvent(ctx, tx, dealID, nil, models.EventInspectionStarted,
-			map[string]any{"endsAt": ends, "days": d.InspectionDays}); err != nil {
-			return err
-		}
-		return notifyDeal(ctx, tx, dealID, dealNote{
-			key: emailtpl.DealInspectionStarted, to: []string{"buyer", "seller"}, suffix: eventSuffix(),
-			title: "Inspection started for {Listing}", body: fmt.Sprintf("The inspection period is %d days.", d.InspectionDays),
-			extra: map[string]string{"Days": strconv.Itoa(d.InspectionDays)},
-			byRole: map[string]map[string]string{
-				"buyer":  {"Next": "Check everything you received. Raise an issue before it ends if something is wrong."},
-				"seller": {"Next": "The buyer is checking the handover. Payment is released when they accept or the period ends."},
-			},
-		})
+		return s.confirmItem(ctx, tx, userID, dealID, d, it, models.EventItemConfirmed, nil)
+	})
+}
+
+// confirmItem marks an item confirmed, records the event, tells the seller,
+// and starts the inspection when it was the last one. The buyer confirming by
+// hand and a verified transfer both come through here.
+func (s *DealService) confirmItem(ctx context.Context, tx pgx.Tx, userID, dealID uuid.UUID, d models.Deal, it models.HandoverItem, kind string, extra map[string]any) error {
+	data := map[string]any{"title": it.Title}
+	for k, v := range extra {
+		data[k] = v
+	}
+	if err := repos.SetItemConfirmed(ctx, tx, it.ID, true); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, dealID, &userID, kind, data); err != nil {
+		return err
+	}
+	if err := notifyDeal(ctx, tx, dealID, dealNote{
+		key: emailtpl.DealHandoverItemConfirmed, to: []string{"seller"}, suffix: ":" + it.ID.String() + eventSuffix(),
+		title: it.Title + " was confirmed for {Listing}", body: "The buyer confirmed they received it.",
+		extra: map[string]string{"Item": it.Title},
+	}); err != nil {
+		return err
+	}
+	left, err := repos.UnconfirmedItemCount(ctx, tx, dealID)
+	if err != nil || left > 0 {
+		return err
+	}
+	now := time.Now()
+	if err := repos.UpdateDeal(ctx, tx, dealID, repos.DealUpdate{Status: models.DealInspection, InspectionStartedAt: &now}); err != nil {
+		return err
+	}
+	ends := now.Add(time.Duration(d.InspectionDays) * 24 * time.Hour)
+	if err := repos.AddDealEvent(ctx, tx, dealID, nil, models.EventInspectionStarted,
+		map[string]any{"endsAt": ends, "days": d.InspectionDays}); err != nil {
+		return err
+	}
+	return notifyDeal(ctx, tx, dealID, dealNote{
+		key: emailtpl.DealInspectionStarted, to: []string{"buyer", "seller"}, suffix: eventSuffix(),
+		title: "Inspection started for {Listing}", body: fmt.Sprintf("The inspection period is %d days.", d.InspectionDays),
+		extra: map[string]string{"Days": strconv.Itoa(d.InspectionDays)},
+		byRole: map[string]map[string]string{
+			"buyer":  {"Next": "Check everything you received. Raise an issue before it ends if something is wrong."},
+			"seller": {"Next": "The buyer is checking the handover. Payment is released when they accept or the period ends."},
+		},
 	})
 }
 
@@ -479,6 +493,9 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 				next = models.ListingEnded
 			}
 			if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
+				return err
+			}
+			if err := repos.ResumePausedOffers(ctx, tx, d.ListingID); err != nil {
 				return err
 			}
 			if next == models.ListingPublished {

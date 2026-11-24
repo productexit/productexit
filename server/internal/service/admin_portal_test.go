@@ -7,11 +7,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/integrations"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 type portalFixture struct {
@@ -34,7 +34,7 @@ func newPortalFixture(t *testing.T) portalFixture {
 	smtp := mailertest.Start(t)
 	t.Setenv("SMTP_HOST", smtp.Host)
 	t.Setenv("SMTP_PORT", smtp.Port)
-	t.Setenv("EMAIL_FROM", "Sellbility <no-reply@example.com>")
+	t.Setenv("EMAIL_FROM", "Product Exit <no-reply@example.com>")
 	adminSvc := NewAdminService(authSvc.pool).WithIntegrations(store, true).WithMailer(mailer.New(store))
 
 	a, err := authSvc.Signup(ctx, "admin-"+uuid.NewString()+"@example.com", "a-long-password", "Ada Admin")

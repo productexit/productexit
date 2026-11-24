@@ -16,6 +16,10 @@ export function toSavedQuery(f: MarketplaceFilters): SavedQuery {
   if (f.maxPrice) q.maxPriceCents = f.maxPrice * 100
   if (f.revenueVerified) q.revenueVerified = true
   if (f.codeScanPassed) q.codeScanPassed = true
+  if (f.maxChurn !== null) q.maxChurnBps = Math.round(f.maxChurn * 100)
+  if (f.minNrr !== null) q.minNrrBps = Math.round(f.minNrr * 100)
+  if (f.minGrowth !== null) q.minGrowthBps = Math.round(f.minGrowth * 100)
+  if (f.minMargin !== null) q.minMarginBps = Math.round(f.minMargin * 100)
   return q
 }
 
@@ -37,6 +41,10 @@ export function fromSavedQuery(q: SavedQuery): MarketplaceFilters {
     maxPrice: q.maxPriceCents ? Math.round(q.maxPriceCents / 100) : null,
     revenueVerified: q.revenueVerified ?? false,
     codeScanPassed: q.codeScanPassed ?? false,
+    maxChurn: q.maxChurnBps === undefined ? null : q.maxChurnBps / 100,
+    minNrr: q.minNrrBps === undefined ? null : q.minNrrBps / 100,
+    minGrowth: q.minGrowthBps === undefined ? null : q.minGrowthBps / 100,
+    minMargin: q.minMarginBps === undefined ? null : q.minMarginBps / 100,
     techStack: q.techStack ?? [],
   }
 }

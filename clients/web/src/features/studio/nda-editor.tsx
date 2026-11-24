@@ -89,7 +89,7 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
             <label className="flex items-start gap-3 text-[15px]">
               <input type="radio" name="nda-kind" checked={kind === 'builtin'} onChange={() => setKind('builtin')} className="mt-1 accent-brand-600" />
               <span>
-                Sellbility’s NDA
+                Product Exit’s NDA
                 <span className="block text-sm text-slate-500">
                   A standard one-way NDA: buyers keep your details confidential for two years and use them only to evaluate the
                   purchase.{' '}

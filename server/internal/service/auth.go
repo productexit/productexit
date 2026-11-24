@@ -17,12 +17,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/auth"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -83,6 +83,8 @@ type AuthService struct {
 	mailer    *mailer.Mailer
 	webOrigin string
 	mailWG    sync.WaitGroup // in-flight background emails (tests wait on it)
+
+	skipVerification bool // dev only: addresses count as confirmed
 }
 
 // WithMailer lets the service send password emails. webOrigin is the public
@@ -155,7 +157,11 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 		if err := acceptSignup(ctx, tx, user.ID, in); err != nil {
 			return err
 		}
-		if verifyToken, err = s.issueVerification(ctx, tx, user.ID, user.Email); err != nil {
+		if verifyToken, user, err = s.startVerification(ctx, tx, user); err != nil {
+			return err
+		}
+		// A visitor who used the valuation calculator and then signed up is a converted lead.
+		if err := repos.LinkValuationLeads(ctx, tx, user.ID, user.Email); err != nil {
 			return err
 		}
 		sess, err = s.issue(ctx, tx, user)
@@ -164,7 +170,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 	if err != nil {
 		return Session{}, err
 	}
-	s.sendVerification(ctx, sess.User, verifyToken)
+	if verifyToken != "" {
+		s.sendVerification(ctx, sess.User, verifyToken)
+	}
 	return sess, nil
 }
 

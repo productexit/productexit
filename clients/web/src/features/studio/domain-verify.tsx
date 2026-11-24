@@ -75,7 +75,7 @@ export function DomainVerify({
       <div className="mt-3 space-y-3 rounded-xl border border-brand-200 bg-brand-50 p-4" role="status">
         <p className="font-semibold">DNS lookup finished</p>
         <p className="text-sm text-slate-700">
-          Sellbility asked DNS for TXT records at <span className="font-mono">{lookup.host}</span> and found a match. {lookup.domain} is verified.
+          Product Exit asked DNS for TXT records at <span className="font-mono">{lookup.host}</span> and found a match. {lookup.domain} is verified.
         </p>
         <button type="button" onClick={onDone} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft">
           Close

@@ -6,8 +6,12 @@ import { activityTime, longDate, money, percentFromBps, shortDate } from '../lib
 import { useDeal, useDealAction } from '../features/deals/api'
 import { handoverContract } from '../features/deals/contract'
 import { activityText, agreementLabel, dealStatusLabel } from '../features/deals/labels'
+import { LOIPanel } from '../features/deals/loi-panel'
+import { DealDataRoom } from '../features/dataroom/room'
+import { ReviewPanel } from '../features/reviews/review-panel'
 import { SignatureName, signatureReady } from '../features/deals/signature-field'
-import type { AgreementKind, Deal, HandoverItem } from '../features/deals/schemas'
+import { RepoTransferCheck } from '../features/github/repo-transfer'
+import type { AgreementKind, Deal, DealStatus, HandoverItem } from '../features/deals/schemas'
 
 function Card({ children, className = '', dark = false }: { children: ReactNode; className?: string; dark?: boolean }) {
   return (
@@ -19,10 +23,50 @@ function Card({ children, className = '', dark = false }: { children: ReactNode;
 
 type Step = { label: string; detail: string; done: boolean }
 
+function afterLetter(status: DealStatus): boolean {
+  switch (status) {
+    case 'awaiting_signatures':
+    case 'awaiting_funding':
+    case 'handover_in_progress':
+    case 'inspection':
+    case 'completed':
+    case 'refunded':
+      return true
+    case 'loi':
+    case 'due_diligence':
+    case 'disputed':
+    case 'cancelled':
+      return false
+    default: {
+      const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
 function steps(d: Deal): Step[] {
   const handoverDone = d.inspectionStartedAt !== null || d.completedAt !== null
-  return [
+  const loiSigned = Boolean(d.loi?.buyerSignedAt && d.loi.sellerSignedAt)
+  const afterLOI = afterLetter(d.status)
+  const head: Step[] = [
     { label: 'Offer accepted', detail: shortDate(d.createdAt), done: true },
+  ]
+  if (d.usesLoi) {
+    head.push(
+      {
+        label: 'Letter of intent',
+        detail: loiSigned && d.loi ? 'Signed' : 'Draft',
+        done: Boolean(loiSigned),
+      },
+      {
+        label: 'Due diligence',
+        detail: d.ddEndsAt ? `Ends ${shortDate(d.ddEndsAt)}` : `${d.loi?.ddDays ?? ''} days`,
+        done: afterLOI,
+      },
+    )
+  }
+  return [
+    ...head,
     {
       label: 'Agreement signed',
       detail: d.agreementsSignedAt ? shortDate(d.agreementsSignedAt) : 'Awaiting signatures',
@@ -48,7 +92,7 @@ function Timeline({ deal }: { deal: Deal }) {
   const current = all.findIndex((s) => !s.done)
   return (
     <Card className="!p-0">
-      <ol className="grid gap-px sm:grid-cols-3 lg:grid-cols-6" aria-label="Deal progress">
+      <ol className={`grid gap-px ${all.length > 6 ? 'sm:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8' : 'sm:grid-cols-3 lg:grid-cols-6'}`} aria-label="Deal progress">
         {all.map((s, i) => {
           const state = s.done ? 'done' : i === current ? 'current' : 'upcoming'
           return (
@@ -97,10 +141,13 @@ function ItemRow({ deal, item }: { deal: Deal; item: HandoverItem }) {
       <>
         <span className="rounded-full bg-orange-50 px-3 py-1 text-[15px] font-semibold text-orange-700">{buyer ? 'Seller sent' : 'Sent'}</span>
         {buyer ? (
-          <button type="button" className={primary} disabled={!canHandover || action.isPending}
-            onClick={() => action.mutate({ type: 'confirm', itemId: item.id })}>
-            Confirm received
-          </button>
+          <>
+            {item.kind === 'github_repo' && <RepoTransferCheck dealId={deal.id} itemId={item.id} disabled={!canHandover} />}
+            <button type="button" className={primary} disabled={!canHandover || action.isPending}
+              onClick={() => action.mutate({ type: 'confirm', itemId: item.id })}>
+              Confirm received
+            </button>
+          </>
         ) : (
           canHandover && (
             <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'unsend', itemId: item.id })}
@@ -118,7 +165,11 @@ function ItemRow({ deal, item }: { deal: Deal; item: HandoverItem }) {
           {buyer ? 'Waiting on seller' : 'Not sent'}
         </span>
         {buyer ? (
-          <button type="button" className={primary} disabled>Confirm received</button>
+          item.kind === 'github_repo' ? (
+            <RepoTransferCheck dealId={deal.id} itemId={item.id} disabled={!canHandover} />
+          ) : (
+            <button type="button" className={primary} disabled>Confirm received</button>
+          )
         ) : (
           <button type="button" className={primary} disabled={!canHandover || action.isPending}
             onClick={() => action.mutate({ type: 'send', itemId: item.id })}>
@@ -313,7 +364,7 @@ function AgreementsCard({ deal }: { deal: Deal }) {
     <Card>
       <h2 className="text-2xl font-bold tracking-tight">Agreements</h2>
       <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
-        {deal.agreements.map((a) => (
+        {deal.agreements.filter((a) => a.kind !== 'loi').map((a) => (
           <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} buyerSignedAt={a.buyerSignedAt}
             sellerSignedAt={a.sellerSignedAt} buyerSignedName={a.buyerSignedName} sellerSignedName={a.sellerSignedName}
             pending={action.isPending}
@@ -412,7 +463,7 @@ function ActivityCard({ deal, inputRef }: { deal: Deal; inputRef: React.RefObjec
         {deal.activity.map((a) => (
           <li key={a.id}>
             <p className="text-sm text-slate-500">
-              <span className="font-semibold text-ink">{a.type === 'message' ? a.actorName : 'Sellbility'}</span> · {activityTime(a.createdAt)}
+              <span className="font-semibold text-ink">{a.type === 'message' ? a.actorName : 'Product Exit'}</span> · {activityTime(a.createdAt)}
             </p>
             <p className="mt-1 text-[17px] leading-relaxed whitespace-pre-line">{activityText(a, deal.currency, deal.supportDays)}</p>
           </li>
@@ -423,7 +474,7 @@ function ActivityCard({ deal, inputRef }: { deal: Deal; inputRef: React.RefObjec
         <label htmlFor={id} className="text-[15px] text-slate-600">Message {firstName}</label>
         <div className="mt-2 flex gap-2">
           <input ref={inputRef} id={id} value={body} maxLength={4000} onChange={(e) => setBody(e.target.value)}
-            placeholder="Ask about the handover…"
+            placeholder={deal.status === 'loi' || deal.status === 'due_diligence' ? 'Write a message…' : 'Ask about the handover…'}
             className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-3 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none" />
           <button type="submit" disabled={action.isPending || !body.trim()} className="rounded-xl bg-ink px-5 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
             Send
@@ -448,7 +499,7 @@ function IssueForm({ deal, onDone }: { deal: Deal; onDone: () => void }) {
       className="mt-6 animate-enter rounded-2xl border border-red-200 bg-red-50 p-5"
     >
       <label htmlFor={id} className="font-semibold text-red-900">What's wrong?</label>
-      <p className="text-sm text-red-800">Raising an issue pauses the deal and the escrow until the Sellbility team resolves it.</p>
+      <p className="text-sm text-red-800">Raising an issue pauses the deal and the escrow until the Product Exit team resolves it.</p>
       <textarea id={id} required rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)}
         className="mt-3 w-full rounded-lg border border-red-200 bg-white p-3 focus:ring-2 focus:ring-red-200 focus:outline-none" />
       {action.error && <p role="alert" className="mt-2 text-sm text-red-700">{action.error.message}</p>}
@@ -468,6 +519,7 @@ function DealRoom({ deal }: { deal: Deal }) {
   const buyer = deal.viewerRole === 'buyer'
   const other = buyer ? deal.seller : deal.buyer
   const closed = deal.status === 'completed' || deal.status === 'cancelled' || deal.status === 'refunded'
+  const letter = deal.status === 'loi' || deal.status === 'due_diligence'
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-10 lg:px-10">
@@ -477,7 +529,11 @@ function DealRoom({ deal }: { deal: Deal }) {
           <h1 className="font-display mt-2 text-5xl">Deal room: {deal.productName}</h1>
           <p className="mt-2 text-lg text-slate-600">
             You ({deal.viewerRole}) and {other.displayName} ({buyer ? 'seller' : 'buyer'}).{' '}
-            {buyer ? 'Confirm each asset as it arrives; escrow releases after inspection.' : 'Mark each asset as sent; the buyer confirms it.'}
+            {letter
+              ? 'The letter of intent is non-binding except for exclusivity and confidentiality.'
+              : buyer
+                ? 'Confirm each asset as it arrives; escrow releases after inspection.'
+                : 'Mark each asset as sent; the buyer confirms it.'}
           </p>
         </div>
         <div className="flex gap-3">
@@ -503,10 +559,15 @@ function DealRoom({ deal }: { deal: Deal }) {
       <div className="mt-6"><Timeline deal={deal} /></div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_28rem]">
-        <div className="min-w-0"><Checklist deal={deal} /></div>
+        <div className="min-w-0 space-y-6">
+          {deal.usesLoi && deal.loi && <LOIPanel deal={deal} />}
+          {!letter && <Checklist deal={deal} />}
+          {deal.status === 'completed' && <ReviewPanel dealId={deal.id} />}
+          <DealDataRoom dealId={deal.id} role={deal.viewerRole} />
+        </div>
         <div className="space-y-6">
-          <EscrowCard deal={deal} />
-          <AgreementsCard deal={deal} />
+          {!letter && <EscrowCard deal={deal} />}
+          {!letter && <AgreementsCard deal={deal} />}
           <ActivityCard deal={deal} inputRef={messageRef} />
         </div>
       </div>

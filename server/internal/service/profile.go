@@ -20,10 +20,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/checkr"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/checkr"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 const (
@@ -112,6 +112,9 @@ func (s *ProfileService) Public(ctx context.Context, id uuid.UUID) (models.Publi
 	if err := AttachPublicBuyer(ctx, s.pool, &p); err != nil {
 		return models.PublicProfile{}, err
 	}
+	if err := AttachTrackRecord(ctx, s.pool, &p); err != nil {
+		return models.PublicProfile{}, err
+	}
 	return p, nil
 }
 
@@ -141,7 +144,7 @@ func (s *ProfileService) SaveAvatar(ctx context.Context, userID uuid.UUID, data 
 }
 
 // defaultImageDir is where uploads go when no directory is configured.
-func defaultImageDir() string { return filepath.Join(os.TempDir(), "sellbility-avatars") }
+func defaultImageDir() string { return filepath.Join(os.TempDir(), "productexit-avatars") }
 
 // storeImage validates a JPEG, PNG, or WebP upload and writes it to
 // dir/<base>.<ext>, replacing any earlier file for base. It returns the file name.

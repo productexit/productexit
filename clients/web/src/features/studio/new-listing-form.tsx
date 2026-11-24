@@ -4,6 +4,9 @@ import type { BillingModel, Category } from '../marketplace/schemas'
 import { CategoryField } from './category-field'
 import { useAutofill, useCreateProduct } from './api'
 import { columnLabel } from './labels'
+import { clearPrefill, prefillStats, readPrefill } from '../valuation/prefill'
+import { apiFetch } from '../../lib/api'
+import { productResponseSchema } from './schemas'
 import type { AutofillDraft, ProductStage } from './schemas'
 
 const inputClass =
@@ -21,7 +24,7 @@ type Details = {
   techStack: string
 }
 
-const blank: Details = {
+const emptyDetails: Details = {
   websiteUrl: '',
   name: '',
   tagline: '',
@@ -30,6 +33,13 @@ const blank: Details = {
   billingModel: 'subscription',
   stage: 'pre_revenue',
   techStack: '',
+}
+
+/** A blank form, filled with what the visitor typed into the valuation calculator, if they did. */
+function blankDetails(): Details {
+  const prefill = readPrefill()
+  if (!prefill) return emptyDetails
+  return { ...emptyDetails, category: prefill.category, stage: prefill.mrrCents > 0 || prefill.ttmRevenueCents > 0 ? 'post_revenue' : emptyDetails.stage }
 }
 
 type FilledKey = 'name' | 'tagline' | 'description' | 'category' | 'billingModel' | 'techStack'
@@ -43,13 +53,13 @@ function fromDraft(d: AutofillDraft): { details: Details; filled: Set<FilledKey>
   }
   return {
     details: {
-      ...blank,
+      ...blankDetails(),
       websiteUrl: d.websiteUrl,
       name: mark('name', d.name, ''),
       tagline: mark('tagline', d.tagline, ''),
       description: mark('description', d.description, ''),
-      category: mark('category', d.category, blank.category),
-      billingModel: mark('billingModel', d.billingModel, blank.billingModel),
+      category: mark('category', d.category, blankDetails().category),
+      billingModel: mark('billingModel', d.billingModel, emptyDetails.billingModel),
       techStack: mark('techStack', d.techStack.length > 0 ? d.techStack.join(', ') : null, ''),
     },
     filled,
@@ -153,7 +163,21 @@ function DetailsStep({ initial, filled, onBack, onCreated, onCancel }: {
         techStack: d.techStack.split(',').map((t) => t.trim()).filter(Boolean),
         websiteUrl: d.websiteUrl.trim(),
       },
-      { onSuccess: (p) => onCreated(p.id) },
+      {
+        onSuccess: async (p) => {
+          // Carry the calculator's figures into the new listing's stats, once.
+          const prefill = readPrefill()
+          if (prefill) {
+            clearPrefill()
+            try {
+              await apiFetch(`/api/v1/studio/products/${p.id}/stats`, productResponseSchema, { method: 'PUT', body: prefillStats(prefill) })
+            } catch {
+              // The listing exists; the seller can enter the numbers by hand.
+            }
+          }
+          onCreated(p.id)
+        },
+      },
     )
   }
 
@@ -240,7 +264,7 @@ export function NewListingForm({ onCreated, onCancel }: { onCreated: (id: string
       {step.kind === 'source' ? (
         <SourceStep
           onDraft={(draft) => setStep({ kind: 'details', ...fromDraft(draft) })}
-          onManual={() => setStep({ kind: 'details', details: blank, filled: new Set() })}
+          onManual={() => setStep({ kind: 'details', details: blankDetails(), filled: new Set() })}
           onCancel={onCancel}
         />
       ) : (

@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+import { ApiError } from '../lib/api'
 import type { InputHTMLAttributes } from 'react'
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; name: string }
@@ -20,6 +22,12 @@ export function FormError({ error }: { error: Error | null }) {
   return (
     <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
       {error.message}
+      {error instanceof ApiError && error.code === 'MEMBERSHIP_REQUIRED' && (
+        <>
+          {' '}
+          <Link to="/pricing" className="font-semibold underline">See Pro</Link>
+        </>
+      )}
     </p>
   )
 }

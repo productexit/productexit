@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { userResponseSchema, userSchema, type User } from '../../lib/schemas'
 import { publicBuyerSchema } from '../buyers/schemas'
+import { reviewSchema, trackRecordSchema } from '../reviews/schemas'
 import { authKeys } from '../auth/api'
 import { useAuth } from '../auth/auth-context'
 
@@ -19,6 +20,8 @@ export const publicProfileSchema = z.object({
   identityVerified: z.boolean(),
   memberSince: z.iso.datetime({ offset: true }),
   buyer: publicBuyerSchema.nullable(),
+  track: trackRecordSchema,
+  reviews: z.array(reviewSchema),
 })
 export type PublicProfile = z.infer<typeof publicProfileSchema>
 

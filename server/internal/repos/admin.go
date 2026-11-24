@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 const adminUserColumns = `id, email, display_name, platform_role, kyc_status, suspended_at, suspension_reason, created_at`

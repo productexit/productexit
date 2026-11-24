@@ -1,3 +1,4 @@
+import { FeaturedLabel, PlanBadge } from '../promotions/badges'
 import { WatchButton } from '../watch/watch-button'
 import { Link } from 'react-router'
 import { ArrowRightIcon, LockIcon } from '../../components/icons'
@@ -88,8 +89,13 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
     <article className="group relative flex w-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-[0_6px_24px_-12px_rgba(91,47,224,0.35)] focus-within:ring-2 focus-within:ring-brand-600">
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 font-mono text-xs text-slate-500">
+          {listing.featured && <FeaturedLabel />}
           {categoryLabel(listing.category)}
+          <PlanBadge plan={listing.plan} />
           {listing.auction && <span className="rounded bg-ink px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">Auction</span>}
+          {listing.earlyAccess && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Early access</span>
+          )}
           {listing.ndaRequired && (
             <span title="Some details show after you sign an NDA" className="flex items-center gap-1 rounded bg-orange-50 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-orange-800">
               <LockIcon className="size-3" aria-hidden="true" /> NDA

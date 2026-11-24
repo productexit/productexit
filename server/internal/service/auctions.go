@@ -13,10 +13,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // AuctionRules come from platform_settings.auction_rules.
@@ -252,7 +252,7 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		return err
 	}
 	if err := repos.AddAudit(ctx, tx, top.BidderID, "auction.won", "deal", dealID,
-		map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.feeBps}); err != nil {
+		map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.forListing(l).feeBps}); err != nil {
 		return err
 	}
 	amount := formatUSD(top.AmountCents)

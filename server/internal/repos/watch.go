@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // Watch adds a listing to a user's watchlist. Idempotent.
@@ -156,6 +156,8 @@ type SavedSearchRow struct {
 	AlertFrequency string
 	LastAlertedAt  *time.Time
 	CreatedAt      time.Time
+	// Member is set by AlertingSearches: the owner is a Pro buyer.
+	Member bool
 }
 
 const savedCols = `id, user_id, name, query, alert_frequency, last_alerted_at, created_at`
@@ -217,19 +219,27 @@ func DeleteSavedSearch(ctx context.Context, db DBTX, userID, id uuid.UUID) error
 	return nil
 }
 
-// AlertingSearches lists every saved search with alerts on, whose owner can be emailed.
-func AlertingSearches(ctx context.Context, db DBTX) ([]SavedSearchRow, error) {
-	rows, err := db.Query(ctx, `SELECT s.id, s.user_id, s.name, s.query, s.alert_frequency, s.last_alerted_at, s.created_at
-		FROM saved_searches s JOIN users u ON u.id = s.user_id
-		WHERE s.alert_frequency <> 'off' AND u.suspended_at IS NULL ORDER BY s.created_at`)
+// AlertingSearches lists every saved search with alerts on, whose owner can be
+// emailed. Without the membership, only the owner's oldest freeLimit searches
+// run; the rest are paused.
+func AlertingSearches(ctx context.Context, db DBTX, freeLimit int, membership string) ([]SavedSearchRow, error) {
+	rows, err := db.Query(ctx, `
+		WITH ranked AS (
+			SELECT s.*, row_number() OVER (PARTITION BY s.user_id ORDER BY s.created_at, s.id) AS n,
+			       EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = s.user_id AND e.subject_type = 'user'
+			         AND e.subject_id = s.user_id AND `+grantsSQL("$2")+` AND `+activeEntitlementSQL+`) AS member
+			FROM saved_searches s JOIN users u ON u.id = s.user_id WHERE u.suspended_at IS NULL
+		)
+		SELECT `+savedCols+`, member FROM ranked
+		WHERE alert_frequency <> 'off' AND (member OR n <= $1) ORDER BY created_at`, freeLimit, membership)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []SavedSearchRow
 	for rows.Next() {
-		r, err := scanSaved(rows)
-		if err != nil {
+		var r SavedSearchRow
+		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.Query, &r.AlertFrequency, &r.LastAlertedAt, &r.CreatedAt, &r.Member); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -257,7 +267,7 @@ type PendingDigestHit struct {
 // UsersWithPendingHits lists users who have matches waiting for a digest.
 func UsersWithPendingHits(ctx context.Context, db DBTX) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT h.user_id FROM saved_search_hits h JOIN saved_searches s ON s.id = h.saved_search_id
-		WHERE h.alerted_at IS NULL AND s.alert_frequency IN ('daily', 'weekly')`)
+		WHERE h.alerted_at IS NULL AND s.alert_frequency IN ('instant', 'daily', 'weekly')`)
 	if err != nil {
 		return nil, err
 	}

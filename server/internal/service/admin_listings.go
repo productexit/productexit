@@ -9,10 +9,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sellbility/sellbility/server/internal/apierr"
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/models"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 var errAdminListingNotFound = apierr.NotFound("Listing not found.")
@@ -80,6 +80,8 @@ type QueueCounts struct {
 	OpenFlags     int `json:"openFlags"`
 	OpenDisputes  int `json:"openDisputes"`
 	OpenReports   int `json:"openReports"`
+	// OpenReviewReports counts reviews reported and not yet decided.
+	OpenReviewReports int `json:"openReviewReports"`
 }
 
 // Queues counts what staff have waiting.
@@ -98,7 +100,10 @@ func (s *AdminService) Queues(ctx context.Context, actorID uuid.UUID) (QueueCoun
 	if c.OpenDisputes, err = repos.OpenDisputeCount(ctx, s.pool); err != nil {
 		return c, err
 	}
-	c.OpenReports, err = repos.OpenMessageReportCount(ctx, s.pool)
+	if c.OpenReports, err = repos.OpenMessageReportCount(ctx, s.pool); err != nil {
+		return c, err
+	}
+	c.OpenReviewReports, err = repos.OpenReviewReportCount(ctx, s.pool)
 	return c, err
 }
 
@@ -107,6 +112,9 @@ type RemoveListingInput struct {
 	Reason       string `json:"reason"`
 	NotifySeller bool   `json:"notifySeller"`
 	Force        bool   `json:"force"`
+	// PlatformFault flags a paid listing plan for refund; plans are otherwise
+	// not refundable once published.
+	PlatformFault bool `json:"platformFault"`
 }
 
 func studioListingPath(productID uuid.UUID) string { return "/studio/listings/" + productID.String() }
@@ -142,7 +150,7 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 				return err
 			}
 			if err == nil {
-				if status != models.DealAwaitingSignatures {
+				if status != models.DealAwaitingSignatures && status != models.DealLOI && status != models.DealDueDiligence {
 					return apierr.Conflict("A deal on this listing is already past signing. Handle it through the dispute process instead.")
 				}
 				if err := repos.CancelDeal(ctx, tx, dealID); err != nil {
@@ -172,8 +180,14 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 		if cancelledDeal != uuid.Nil {
 			if err := notifyDeal(ctx, tx, cancelledDeal, dealNote{
 				key: emailtpl.DealCancelled, to: []string{"buyer", "seller"},
-				title: "{Listing}: the deal was cancelled", body: "Sellbility removed the listing.",
+				title: "{Listing}: the deal was cancelled", body: "Product Exit removed the listing.",
 			}); err != nil {
+				return err
+			}
+		}
+		refundDue := false
+		if in.PlatformFault {
+			if refundDue, err = repos.MarkPlanRefundDue(ctx, tx, listingID); err != nil {
 				return err
 			}
 		}
@@ -183,6 +197,7 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 		if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
 			"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
 			"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
+			"platformFault": in.PlatformFault, "planRefundDue": refundDue,
 		}); err != nil {
 			return err
 		}

@@ -80,6 +80,7 @@ export const staffQueuesSchema = z.object({
   openFlags: z.number().int(),
   openDisputes: z.number().int(),
   openReports: z.number().int(),
+  openReviewReports: z.number().int(),
 })
 
 export type AdminListingFilters = { status: string; query: string; flagged: boolean }
@@ -131,7 +132,7 @@ export function useListingModeration(listingId: string) {
     apiFetch(`/api/v1/admin/listings/${listingId}/${action}`, z.undefined(), { method: 'POST', body })
   return {
     remove: useMutation({
-      mutationFn: (input: { reason: string; notifySeller: boolean; force: boolean }) => post('remove', input),
+      mutationFn: (input: { reason: string; notifySeller: boolean; force: boolean; platformFault: boolean }) => post('remove', input),
       onSuccess: refresh,
     }),
     restore: useMutation({ mutationFn: () => post('restore'), onSuccess: refresh }),

@@ -198,11 +198,12 @@ function RemoveDialog({ l, onClose }: { l: AdminListingDetail; onClose: () => vo
   const [reason, setReason] = useState('')
   const [notify, setNotify] = useState(true)
   const [force, setForce] = useState(false)
+  const [platformFault, setPlatformFault] = useState(false)
   const needsForce = l.status === 'under_offer'
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    mod.remove.mutate({ reason: reason.trim(), notifySeller: notify, force }, { onSuccess: onClose })
+    mod.remove.mutate({ reason: reason.trim(), notifySeller: notify, force, platformFault }, { onSuccess: onClose })
   }
 
   return (
@@ -214,6 +215,10 @@ function RemoveDialog({ l, onClose }: { l: AdminListingDetail; onClose: () => vo
         </label>
         <label className="flex items-center gap-2 text-[15px]">
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Email the seller the reason
+        </label>
+        <label className="flex items-start gap-2 text-[15px]">
+          <input type="checkbox" className="mt-1" checked={platformFault} onChange={(e) => setPlatformFault(e.target.checked)} />
+          This is our fault. Flag any paid listing plan for a refund.
         </label>
         {needsForce && (
           <label className="flex items-start gap-2 text-[15px] text-red-900">

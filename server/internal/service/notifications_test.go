@@ -10,10 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sellbility/sellbility/server/internal/emailtpl"
-	"github.com/sellbility/sellbility/server/internal/mailer"
-	"github.com/sellbility/sellbility/server/internal/mailer/mailertest"
-	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 func TestPlainPreview(t *testing.T) {
@@ -80,7 +80,7 @@ func TestOfferNotifications(t *testing.T) {
 	ctx := context.Background()
 	smtp := mailertest.Start(t)
 	m := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
-	notes := NewNotificationService(pool, nil, m, "https://sellbility.test", "test-secret")
+	notes := NewNotificationService(pool, nil, m, "https://productexit.test", "test-secret")
 	offers := NewOfferService(pool)
 
 	seller, buyer, buyer2 := newUser(t, pool, "Priya Seller"), newUser(t, pool, "Alex Buyer"), newUser(t, pool, "Sam Buyer")
@@ -124,8 +124,8 @@ func TestOfferNotifications(t *testing.T) {
 	}
 	msg := smtp.Messages()[0]
 	for _, want := range []string{
-		"$5,000", "Alex Buyer", "https://sellbility.test/studio/offers", "move fast",
-		"List-Unsubscribe: <https://sellbility.test/api/v1/email/unsubscribe?token=",
+		"$5,000", "Alex Buyer", "https://productexit.test/studio/offers", "move fast",
+		"List-Unsubscribe: <https://productexit.test/api/v1/email/unsubscribe?token=",
 		"List-Unsubscribe-Post: List-Unsubscribe=One-Click", "Unsubscribe from offer emails:",
 	} {
 		if !strings.Contains(msg, want) {
@@ -206,7 +206,7 @@ func TestEmailRetriesThenFails(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	dead := mailer.New(mapSettings{"SMTP_HOST": "127.0.0.1", "SMTP_PORT": "1", "EMAIL_FROM": "no-reply@example.com"})
-	notes := NewNotificationService(pool, nil, dead, "https://sellbility.test", "test-secret")
+	notes := NewNotificationService(pool, nil, dead, "https://productexit.test", "test-secret")
 	user := newUser(t, pool, "Retry")
 	cleanupUsers(t, pool, user)
 
@@ -258,7 +258,7 @@ func TestEmailRetriesThenFails(t *testing.T) {
 func TestUnconfiguredMailLeavesQueueAlone(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
-	notes := NewNotificationService(pool, nil, mailer.New(mapSettings{}), "https://sellbility.test", "test-secret")
+	notes := NewNotificationService(pool, nil, mailer.New(mapSettings{}), "https://productexit.test", "test-secret")
 	user := newUser(t, pool, "Waiting")
 	cleanupUsers(t, pool, user)
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -286,7 +286,7 @@ func TestMessageEmailsAreBatched(t *testing.T) {
 	ctx := context.Background()
 	smtp := mailertest.Start(t)
 	m := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
-	notes := NewNotificationService(pool, nil, m, "https://sellbility.test", "test-secret")
+	notes := NewNotificationService(pool, nil, m, "https://productexit.test", "test-secret")
 	msgs := NewMessageService(pool)
 
 	seller, buyer := newUser(t, pool, "Priya Seller"), newUser(t, pool, "Alex Buyer")
@@ -372,7 +372,7 @@ func TestMessageEmailsAreBatched(t *testing.T) {
 func TestNotificationCentre(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
-	notes := NewNotificationService(pool, nil, nil, "https://sellbility.test", "test-secret")
+	notes := NewNotificationService(pool, nil, nil, "https://productexit.test", "test-secret")
 	user, other := newUser(t, pool, "Reader"), newUser(t, pool, "Other")
 	cleanupUsers(t, pool, user, other)
 

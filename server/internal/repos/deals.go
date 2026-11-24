@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // NewDeal holds the values for a deal created from an accepted offer.
@@ -28,6 +28,13 @@ type NewDeal struct {
 	SupportDays      int
 	NonCompeteMonths int
 	ContractBody     string
+	// UsesLOI opens the deal on a letter of intent instead of the binding agreements.
+	UsesLOI         bool
+	LOIAssets       string
+	DDDays          int
+	ExclusivityDays int
+	TargetClose     time.Time // zero leaves it unset
+	LOISupportDays  int
 }
 
 // NewHandoverItem is a checklist entry generated when a deal opens.
@@ -38,12 +45,28 @@ type NewHandoverItem struct {
 // CreateDeal inserts a deal with its agreements and handover checklist.
 func CreateDeal(ctx context.Context, db DBTX, d NewDeal, items []NewHandoverItem) (uuid.UUID, error) {
 	var id uuid.UUID
+	status := models.DealAwaitingSignatures
+	if d.UsesLOI {
+		status = models.DealLOI
+	}
+	if d.DDDays == 0 {
+		d.DDDays = 21
+	}
+	if d.ExclusivityDays == 0 {
+		d.ExclusivityDays = d.DDDays
+	}
+	var target *time.Time
+	if !d.TargetClose.IsZero() {
+		target = &d.TargetClose
+	}
 	if err := db.QueryRow(ctx, `
 		INSERT INTO deals (listing_id, offer_id, bid_id, buyer_id, seller_id, amount_cents, asking_price_cents, currency,
-		                   fee_bps, inspection_days, support_days, non_compete_months)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		                   fee_bps, inspection_days, support_days, non_compete_months, status, uses_loi, loi_assets,
+		                   dd_days, exclusivity_days, target_close, loi_support_days, payment_structure)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id`,
 		d.ListingID, d.OfferID, d.BidID, d.BuyerID, d.SellerID, d.AmountCents, d.AskingPriceCents, d.Currency,
-		d.FeeBps, d.InspectionDays, d.SupportDays, d.NonCompeteMonths).Scan(&id); err != nil {
+		d.FeeBps, d.InspectionDays, d.SupportDays, d.NonCompeteMonths, status, d.UsesLOI, d.LOIAssets,
+		d.DDDays, d.ExclusivityDays, target, d.LOISupportDays, models.PaymentCashAtClose).Scan(&id); err != nil {
 		return id, translate(err)
 	}
 	for _, kind := range models.AgreementKinds {
@@ -72,7 +95,10 @@ const dealSelect = `
 	       b.id, b.display_name, s.id, s.display_name,
 	       d.amount_cents, d.asking_price_cents, d.currency, d.fee_bps, d.inspection_days, d.support_days,
 	       d.non_compete_months,
-	       d.created_at, d.agreements_signed_at, d.funded_at, d.inspection_started_at, d.completed_at
+	       d.created_at, d.agreements_signed_at, d.funded_at, d.inspection_started_at, d.completed_at,
+	       d.uses_loi, d.loi_assets, d.dd_days, d.exclusivity_days, d.target_close, d.loi_conditions, d.governing_law,
+	       d.loi_support_days, d.payment_structure, d.loi_buyer_signed_at, d.loi_seller_signed_at,
+	       d.loi_buyer_signed_name, d.loi_seller_signed_name, d.dd_ends_at, d.exclusivity_ends_at, d.proceed_requested_at
 	FROM deals d
 	JOIN listings l ON l.id = d.listing_id
 	JOIN products p ON p.id = l.product_id
@@ -86,7 +112,10 @@ func scanDeal(row interface{ Scan(...any) error }) (models.Deal, error) {
 		&d.Buyer.ID, &d.Buyer.DisplayName, &d.Seller.ID, &d.Seller.DisplayName,
 		&d.AmountCents, &d.AskingPriceCents, &d.Currency, &d.FeeBps, &d.InspectionDays, &d.SupportDays,
 		&d.NonCompeteMonths,
-		&d.CreatedAt, &d.AgreementsSignedAt, &d.FundedAt, &d.InspectionStartedAt, &d.CompletedAt)
+		&d.CreatedAt, &d.AgreementsSignedAt, &d.FundedAt, &d.InspectionStartedAt, &d.CompletedAt,
+		&d.UsesLOI, &d.LOIAssets, &d.DDDays, &d.ExclusivityDays, &d.TargetClose, &d.LOIConditions, &d.GoverningLaw,
+		&d.LOISupportDays, &d.PaymentStructure, &d.LOIBuyerSignedAt, &d.LOISellerSignedAt,
+		&d.LOIBuyerSignedName, &d.LOISellerSignedName, &d.DDEndsAt, &d.ExclusivityEndsAt, &d.ProceedRequestedAt)
 	d.Reference = DealReference(number)
 	d.Currency = strings.TrimSpace(d.Currency)
 	d.BuyerID, d.SellerID = d.Buyer.ID, d.Seller.ID
@@ -198,7 +227,7 @@ func Agreements(ctx context.Context, db DBTX, dealID uuid.UUID) ([]models.Agreem
 	rows, err := db.Query(ctx, `
 		SELECT kind, body, buyer_signed_at, seller_signed_at, buyer_signed_name, seller_signed_name
 		FROM deal_agreements WHERE deal_id = $1
-		ORDER BY array_position($2::text[], kind)`, dealID, models.AgreementKinds)
+		ORDER BY array_position($2::text[], kind)`, dealID, models.AgreementOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +256,15 @@ func SignAgreement(ctx context.Context, db DBTX, dealID uuid.UUID, kind string, 
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// EitherPartySigned reports whether either party has signed this agreement.
+func EitherPartySigned(ctx context.Context, db DBTX, dealID uuid.UUID, kind string) (bool, error) {
+	var n int
+	err := db.QueryRow(ctx, `SELECT count(*)::int FROM deal_agreements
+		WHERE deal_id = $1 AND kind = $2 AND (buyer_signed_at IS NOT NULL OR seller_signed_at IS NOT NULL)`,
+		dealID, kind).Scan(&n)
+	return n > 0, err
 }
 
 // AllAgreementsSigned reports whether both parties signed every agreement.
@@ -323,7 +361,7 @@ func DealActivity(ctx context.Context, db DBTX, dealID uuid.UUID, limit int) ([]
 		    SELECT 'e-' || e.id, 'event', e.kind, u.display_name, '', e.data, e.created_at
 		    FROM deal_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.deal_id = $1
 		    UNION ALL
-		    SELECT 'n-' || n.id, 'message', 'support', 'Sellbility support', n.body, '{}'::jsonb, n.created_at
+		    SELECT 'n-' || n.id, 'message', 'support', 'Product Exit support', n.body, '{}'::jsonb, n.created_at
 		    FROM dispute_notes n WHERE n.deal_id = $1 AND n.visibility = 'parties'
 		) a ORDER BY 7 DESC, 1 DESC LIMIT $2`, dealID, limit)
 	if err != nil {

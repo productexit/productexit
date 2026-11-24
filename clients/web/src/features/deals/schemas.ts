@@ -5,6 +5,8 @@ const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
 
 export const dealStatusSchema = z.enum([
+  'loi',
+  'due_diligence',
   'awaiting_signatures',
   'awaiting_funding',
   'handover_in_progress',
@@ -16,7 +18,7 @@ export const dealStatusSchema = z.enum([
 ])
 export type DealStatus = z.infer<typeof dealStatusSchema>
 export const dealRoleSchema = z.enum(['buyer', 'seller', 'staff'])
-export const agreementKindSchema = z.enum(['asset_purchase', 'ip_assignment', 'transition_services', 'non_compete_support'])
+export const agreementKindSchema = z.enum(['asset_purchase', 'ip_assignment', 'transition_services', 'non_compete_support', 'loi'])
 export type AgreementKind = z.infer<typeof agreementKindSchema>
 export const activityKindSchema = z.enum([
   'message',
@@ -29,6 +31,7 @@ export const activityKindSchema = z.enum([
   'item_unsent',
   'item_confirmed',
   'item_unconfirmed',
+  'repo_transfer_verified',
   'inspection_started',
   'issue_raised',
   'escrow_started',
@@ -37,6 +40,15 @@ export const activityKindSchema = z.enum([
   'escrow_refunded',
   'support',
   'dispute_resolved',
+  'loi_edited',
+  'loi_signed',
+  'loi_executed',
+  'exclusivity_proposed',
+  'exclusivity_extended',
+  'exclusivity_reminder',
+  'proceed_requested',
+  'proceed_confirmed',
+  'deal_walked_away',
 ])
 export type ActivityKind = z.infer<typeof activityKindSchema>
 
@@ -82,6 +94,37 @@ export const handoverItemSchema = z.object({
   confirmedAt: time.nullable(),
 })
 export type HandoverItem = z.infer<typeof handoverItemSchema>
+
+export const loiSchema = z.object({
+  amountCents: cents,
+  paymentStructure: z.literal('cash_at_close'),
+  assets: z.string(),
+  ddDays: z.number().int(),
+  exclusivityDays: z.number().int(),
+  targetClose: z.string(),
+  supportDays: z.number().int(),
+  conditions: z.string(),
+  governingLaw: z.string(),
+  buyerSignedAt: time.nullable(),
+  sellerSignedAt: time.nullable(),
+  buyerSignedName: z.string(),
+  sellerSignedName: z.string(),
+  text: z.string(),
+  textVersion: z.number().int(),
+})
+export type LOI = z.infer<typeof loiSchema>
+
+export const loiAmendmentSchema = z.object({
+  id: z.uuid(),
+  exclusivityEndsAt: time,
+  body: z.string(),
+  proposedBy: z.enum(['buyer', 'seller']),
+  buyerSignedAt: time.nullable(),
+  sellerSignedAt: time.nullable(),
+  buyerSignedName: z.string(),
+  sellerSignedName: z.string(),
+})
+export type LOIAmendment = z.infer<typeof loiAmendmentSchema>
 
 export const activitySchema = z.object({
   id: z.string(),
@@ -134,6 +177,12 @@ export const dealSchema = z.object({
   openIssue: z.object({ reason: z.string(), openedByName: z.string(), openedAt: time }).nullable(),
   escrow: escrowSchema.nullable(),
   escrowAvailable: z.boolean(),
+  usesLoi: z.boolean(),
+  loi: loiSchema.nullable(),
+  ddEndsAt: time.nullable(),
+  exclusivityEndsAt: time.nullable(),
+  proceedRequestedAt: time.nullable(),
+  openAmendment: loiAmendmentSchema.nullable(),
 })
 export type Deal = z.infer<typeof dealSchema>
 

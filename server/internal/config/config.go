@@ -41,6 +41,10 @@ type Config struct {
 	StripeSecretKey     string
 	StripeAPIBase       string
 	StripeWebhookSecret string
+	// SettingsEncryptionKey encrypts credentials saved from the admin portal.
+	// Empty falls back to JWT_SECRET, which then can't be rotated without
+	// re-entering those credentials.
+	SettingsEncryptionKey string
 	// AvatarDir stores profile photos. Empty uses a directory under the temp dir.
 	AvatarDir string
 }
@@ -65,6 +69,8 @@ func Load() (Config, error) {
 		StripeAPIBase:       os.Getenv("STRIPE_API_BASE"),
 		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
 		AvatarDir:           os.Getenv("AVATAR_DIR"),
+
+		SettingsEncryptionKey: os.Getenv("SETTINGS_ENCRYPTION_KEY"),
 	}
 
 	var err error
@@ -89,6 +95,9 @@ func Load() (Config, error) {
 	}
 	if cfg.SeedDemoData && cfg.Env == "production" {
 		return Config{}, errors.New("SEED_DEMO_DATA must not be enabled when APP_ENV=production")
+	}
+	if cfg.SettingsEncryptionKey != "" && len(cfg.SettingsEncryptionKey) < 32 {
+		return Config{}, errors.New("SETTINGS_ENCRYPTION_KEY must be at least 32 characters")
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 characters")

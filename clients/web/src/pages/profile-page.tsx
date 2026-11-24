@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { CheckIcon } from '../components/icons'
@@ -17,6 +17,8 @@ import {
   useUploadAvatar,
   type ProfileInput,
 } from '../features/profile/api'
+import { loadStoredPhoto, saveStoredPhoto, defaultSettings, type PhotoSettings } from '../features/profile/photo-edit'
+import { PhotoEditor } from '../features/profile/photo-editor'
 import { usStates } from '../features/profile/states'
 import { initials } from '../lib/format'
 import type { BackgroundCheckStatus, KYCStatus, User } from '../lib/schemas'
@@ -81,6 +83,8 @@ function ProfileForm({ user }: { user: User }) {
   })
   const [qualification, setQualification] = useState('')
   const [photoError, setPhotoError] = useState<string | null>(null)
+  const [editing, setEditing] = useState<{ source: Blob; settings: PhotoSettings } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const name = profileName({ ...user, firstName: draft.firstName, lastName: draft.lastName })
   const clear = user.backgroundCheckStatus === 'clear'
   const identityVerified = user.kycStatus === 'verified'
@@ -89,6 +93,34 @@ function ProfileForm({ user }: { user: User }) {
     e.preventDefault()
     setSaved(false)
     update.mutate(draft, { onSuccess: () => setSaved(true) })
+  }
+
+  /** Reopens the editor on the original upload when this browser has it, else on the saved photo. */
+  async function editExisting() {
+    setPhotoError(null)
+    if (!user.avatarUrl) return fileInput.current?.click()
+    const stored = await loadStoredPhoto(user.id)
+    if (stored) return setEditing({ source: stored.original, settings: stored.settings })
+    try {
+      const res = await fetch(user.avatarUrl)
+      if (!res.ok) throw new Error()
+      setEditing({ source: await res.blob(), settings: defaultSettings })
+    } catch {
+      setPhotoError('Could not open your current photo. Choose a new one instead.')
+    }
+  }
+
+  function savePhoto(result: Blob, settings: PhotoSettings) {
+    if (!editing) return
+    const original = editing.source
+    const form = new FormData()
+    form.set('photo', result, 'photo.jpg')
+    upload.mutate(form, {
+      onSuccess: () => {
+        void saveStoredPhoto(user.id, { original, settings })
+        setEditing(null)
+      },
+    })
   }
 
   function addQualification() {
@@ -132,7 +164,7 @@ function ProfileForm({ user }: { user: User }) {
           <section id="profile-photo" className={sectionClass}>
             <h2 className="text-xl font-bold">Photo</h2>
             <div className="mt-4 flex items-center gap-4">
-              <Avatar user={user} name={name} />
+              <Avatar user={user} name={name} onEdit={editExisting} />
               <div>
                 <p className="flex items-center gap-2 text-lg font-semibold">
                   {name || 'Your name'}
@@ -142,35 +174,59 @@ function ProfileForm({ user }: { user: User }) {
                 <p className="text-sm text-slate-500">People trust a real photo of you. Use a clear picture of your face.</p>
               </div>
             </div>
-            <label className="mt-4 block text-sm font-medium text-slate-700">
-              Profile photo
-              <input
-                type="file"
-                name="photo"
-                accept="image/jpeg,image/png,image/webp"
-                className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold file:text-slate-800"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!file) return
-                  if (file.size > 2 * 1024 * 1024) {
-                    setPhotoError('Use a JPEG, PNG, or WebP photo under 2 MB.')
-                    return
-                  }
-                  setPhotoError(null)
-                  const form = new FormData()
-                  form.set('photo', file)
-                  upload.mutate(form)
-                }}
-              />
-            </label>
-            {upload.isPending && <p className="mt-2 text-sm text-slate-500">Uploading photo…</p>}
+            <input
+              ref={fileInput}
+              type="file"
+              name="photo"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              aria-label="Profile photo"
+              tabIndex={-1}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+                  setPhotoError('Use a JPEG, PNG, or WebP photo under 10 MB.')
+                  return
+                }
+                setPhotoError(null)
+                upload.reset()
+                setEditing({ source: file, settings: defaultSettings })
+              }}
+            />
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200"
+              >
+                {user.avatarUrl ? 'Upload a new photo' : 'Upload a photo'}
+              </button>
+              {user.avatarUrl && (
+                <button type="button" onClick={editExisting} className="rounded-md px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+                  Adjust crop and filters
+                </button>
+              )}
+            </div>
             {photoError && (
               <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
                 {photoError}
               </p>
             )}
-            <FormError error={upload.error} />
+            {editing && (
+              <PhotoEditor
+                source={editing.source}
+                initial={editing.settings}
+                saving={upload.isPending}
+                error={upload.error?.message}
+                onSave={savePhoto}
+                onClose={() => {
+                  upload.reset()
+                  setEditing(null)
+                }}
+              />
+            )}
           </section>
 
           <form onSubmit={onSubmit} className="space-y-6">
@@ -476,14 +532,23 @@ function ProfileChecklist({ user }: { user: User }) {
   )
 }
 
-function Avatar({ user, name }: { user: User; name: string }) {
-  if (user.avatarUrl) {
-    return <img src={user.avatarUrl} alt="" className="size-16 rounded-full object-cover" />
-  }
+function Avatar({ user, name, onEdit }: { user: User; name: string; onEdit: () => void }) {
   return (
-    <span className="flex size-16 items-center justify-center rounded-full bg-brand-50 text-lg font-semibold text-brand-700" aria-hidden="true">
-      {initials(name || user.email)}
-    </span>
+    <button
+      type="button"
+      onClick={onEdit}
+      aria-label={user.avatarUrl ? 'Edit your profile photo' : 'Add a profile photo'}
+      title={user.avatarUrl ? 'Adjust crop and filters' : 'Add a photo'}
+      className="shrink-0 rounded-full focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 focus:outline-none"
+    >
+      {user.avatarUrl ? (
+        <img src={user.avatarUrl} alt="" className="size-16 rounded-full object-cover" />
+      ) : (
+        <span className="flex size-16 items-center justify-center rounded-full bg-brand-50 text-lg font-semibold text-brand-700" aria-hidden="true">
+          {initials(name || user.email)}
+        </span>
+      )}
+    </button>
   )
 }
 

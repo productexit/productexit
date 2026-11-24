@@ -101,6 +101,13 @@ func (s *ListingService) Detail(ctx context.Context, listingID uuid.UUID, viewer
 			return d, err
 		}
 		d.Viewer = &models.ListingViewer{IsSeller: *viewerID == sellerID, PendingOffer: offer, DealID: dealID}
+		if d.Viewer.IsSeller {
+			productID := d.ProductID
+			d.Viewer.ProductID = &productID
+		}
+	}
+	if err := ndaForViewer(ctx, s.pool, &d, viewerID); err != nil {
+		return d, err
 	}
 	return d, nil
 }

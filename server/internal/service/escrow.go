@@ -1,0 +1,522 @@
+package service
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/escrowcom"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+// escrowSyncBatch caps how many transactions one sync pass fetches.
+const escrowSyncBatch = 50
+
+// EscrowOptions configures Escrow.com funding.
+type EscrowOptions struct {
+	// WebBase is where parties view a transaction. Empty uses production.
+	WebBase string
+	// WebhookToken is the secret path segment of the webhook URL. Escrow.com
+	// does not sign webhooks, so the token keeps strangers from triggering
+	// syncs. The body is never trusted: every webhook re-fetches the
+	// transaction from the API.
+	WebhookToken string
+	// Production picks the production API when no base URL is set; anywhere
+	// else the default is the sandbox, so a stray key can't move real money.
+	// It also refuses webhooks without a token.
+	Production bool
+}
+
+// EscrowService funds deals through Escrow.com. The buyer opens a transaction
+// from the deal room; the buyer and seller then agree and pay on Escrow.com.
+// Its state comes back by webhook, by a background sync, and when a party
+// reopens the deal room, and moves the deal: funded → handover, released →
+// completed, refunded → refunded.
+type EscrowService struct {
+	pool         *pgxpool.Pool
+	client       *escrowcom.Client
+	deals        *DealService
+	webBase      string
+	webhookToken string
+	production   bool
+	kick         chan struct{}
+	settings     Settings
+	clientCache  cachedClient[*escrowcom.Client]
+}
+
+// NewEscrowService creates an EscrowService. A nil client disables funding
+// unless WithSettings supplies credentials. It tells deals whether funding is
+// available.
+func NewEscrowService(pool *pgxpool.Pool, client *escrowcom.Client, deals *DealService, opts EscrowOptions) *EscrowService {
+	s := &EscrowService{
+		pool:         pool,
+		client:       client,
+		deals:        deals,
+		webBase:      opts.WebBase,
+		webhookToken: opts.WebhookToken,
+		production:   opts.Production,
+		kick:         make(chan struct{}, 1),
+	}
+	if s.webBase == "" {
+		s.webBase = escrowcom.ProductionWeb
+	}
+	if deals != nil {
+		deals.withEscrow(s.availability)
+	}
+	return s
+}
+
+// WithSettings makes the Escrow.com credentials follow live settings
+// (ESCROW_API_EMAIL, ESCROW_API_KEY, ESCROW_API_BASE, ESCROW_WEBHOOK_TOKEN),
+// so an admin's change applies without a restart.
+func (s *EscrowService) WithSettings(settings Settings) *EscrowService {
+	s.settings = settings
+	return s
+}
+
+// config returns the current client (nil when no API key is set), the site
+// transactions link to, and the webhook token.
+func (s *EscrowService) config() (client *escrowcom.Client, webBase, webhookToken string) {
+	if s.settings == nil {
+		return s.client, s.webBase, s.webhookToken
+	}
+	email, key := s.settings.Get("ESCROW_API_EMAIL"), s.settings.Get("ESCROW_API_KEY")
+	base := s.settings.Get("ESCROW_API_BASE")
+	if base == "" {
+		base = escrowcom.SandboxAPI
+		if s.production {
+			base = escrowcom.ProductionAPI
+		}
+	}
+	client = s.clientCache.get(email+"\x00"+key+"\x00"+base, email != "" && key != "", func() *escrowcom.Client {
+		return escrowcom.New(email, key, base)
+	})
+	return client, escrowcom.WebBaseFor(base), s.settings.Get("ESCROW_WEBHOOK_TOKEN")
+}
+
+func (s *EscrowService) availability() (bool, string) {
+	client, webBase, _ := s.config()
+	return client != nil, webBase
+}
+
+// Start opens the Escrow.com transaction for a deal awaiting funding. Only
+// the buyer can start it. Escrow.com then emails both parties.
+func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (models.Deal, error) {
+	client, _, _ := s.config()
+	if client == nil {
+		return models.Deal{}, apierr.Unavailable("Escrow funding is not configured. Add Escrow.com API credentials to enable it.")
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := repos.LockDeal(ctx, tx, dealID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errDealNotFound
+		}
+		if err != nil {
+			return err
+		}
+		role, ok := partyRole(d, userID)
+		if !ok {
+			return errDealNotFound
+		}
+		if role != "buyer" {
+			return apierr.Forbidden("Only the buyer can fund escrow.")
+		}
+		switch d.Status {
+		case models.DealAwaitingFunding:
+		case models.DealDisputed:
+			return errDealPaused
+		case models.DealAwaitingSignatures:
+			return apierr.Conflict("Escrow opens once both parties sign every agreement.")
+		default:
+			return apierr.Conflict("This deal is past funding.")
+		}
+		if _, err := repos.LiveEscrow(ctx, tx, dealID); err == nil {
+			return apierr.Conflict("An Escrow.com transaction is already open for this deal.")
+		} else if !errors.Is(err, repos.ErrNotFound) {
+			return err
+		}
+		if _, ok := escrowcom.Currency(d.Currency); !ok {
+			return apierr.Conflict(fmt.Sprintf("Escrow.com doesn't accept %s.", d.Currency))
+		}
+
+		attempts, err := repos.EscrowAttempts(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		reference := d.Reference
+		if attempts > 0 {
+			reference = fmt.Sprintf("%s-%d", d.Reference, attempts+1)
+		}
+		buyerEmail, sellerEmail, err := repos.DealPartyEmails(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		feePayer := escrowcom.FeePayerBuyer
+		if err := repos.GetSetting(ctx, tx, "escrow_fee_payer", &feePayer); err != nil && !errors.Is(err, repos.ErrNotFound) {
+			return fmt.Errorf("escrow_fee_payer: %w", err)
+		}
+		items, err := repos.HandoverItems(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		fee := feeCents(d.AmountCents, d.FeeBps)
+
+		// A transaction with this reference exists if an earlier attempt
+		// reached Escrow.com but failed to commit here. Adopt it.
+		t, err := client.GetByReference(ctx, reference)
+		switch {
+		case err == nil && !t.IsCancelled:
+		case err == nil, errors.Is(err, escrowcom.ErrNotFound):
+			t, err = client.Create(ctx, escrowcom.NewTransaction{
+				Reference:       reference,
+				Description:     fmt.Sprintf("%s: sale of %s on Sellbility", d.Reference, d.ProductName),
+				Currency:        d.Currency,
+				BuyerEmail:      buyerEmail,
+				SellerEmail:     sellerEmail,
+				ItemTitle:       d.ProductName,
+				ItemDescription: itemDescription(d, items),
+				AmountCents:     d.AmountCents,
+				BrokerFeeCents:  fee,
+				InspectionDays:  d.InspectionDays,
+				EscrowFeePayer:  feePayer,
+			})
+			if err != nil {
+				return escrowFailure(ctx, "create", err)
+			}
+		default:
+			return escrowFailure(ctx, "lookup", err)
+		}
+
+		st := t.State(buyerEmail, sellerEmail)
+		if !st.PartiesMatch || st.AmountCents != d.AmountCents {
+			slog.ErrorContext(ctx, "escrow.com transaction does not match the deal",
+				"deal", dealID, "transaction", t.ID, "partiesMatch", st.PartiesMatch, "amountMatch", st.AmountCents == d.AmountCents)
+			return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Escrow.com returned a transaction that doesn't match this deal.")
+		}
+		row := repos.EscrowTx{
+			DealID:       dealID,
+			Provider:     models.EscrowProviderEscrowCom,
+			ProviderRef:  t.IDString(),
+			Reference:    reference,
+			Status:       models.EscrowPending,
+			AmountCents:  d.AmountCents,
+			FeeCents:     fee,
+			Currency:     d.Currency,
+			BuyerAgreed:  st.BuyerAgreed,
+			SellerAgreed: st.SellerAgreed,
+		}
+		if err := repos.InsertEscrow(ctx, tx, row, userID); err != nil {
+			if errors.Is(err, repos.ErrConflict) {
+				return apierr.Conflict("An Escrow.com transaction is already open for this deal.")
+			}
+			return err
+		}
+		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventEscrowStarted,
+			map[string]any{"provider": models.EscrowProviderEscrowCom, "reference": reference}); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, userID, "deal.escrow_started", "deal", dealID, map[string]any{
+			"provider": models.EscrowProviderEscrowCom, "transaction": row.ProviderRef,
+			"amountCents": row.AmountCents, "feeCents": row.FeeCents, "currency": row.Currency,
+		}); err != nil {
+			return err
+		}
+		// An adopted transaction may already be further along.
+		saved, err := repos.LiveEscrow(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		return s.apply(ctx, tx, d, saved, st)
+	})
+	if err != nil {
+		return models.Deal{}, err
+	}
+	return s.deals.Get(ctx, userID, dealID)
+}
+
+// Refresh re-reads the deal's open transaction from Escrow.com. The deal room
+// calls it when a party comes back from Escrow.com, in case the webhook is
+// late. Escrow.com being unreachable is not an error: the stored state stands.
+func (s *EscrowService) Refresh(ctx context.Context, userID, dealID uuid.UUID) (models.Deal, error) {
+	if _, err := s.deals.Get(ctx, userID, dealID); err != nil {
+		return models.Deal{}, err // 404 for non-parties
+	}
+	if client, _, _ := s.config(); client != nil {
+		e, err := repos.LatestEscrow(ctx, s.pool, dealID)
+		switch {
+		case errors.Is(err, repos.ErrNotFound):
+		case err != nil:
+			return models.Deal{}, err
+		case e.Status == models.EscrowPending || e.Status == models.EscrowFunded:
+			if err := s.sync(ctx, client, e); err != nil {
+				logEscrowError(ctx, "refresh", err)
+			}
+		}
+	}
+	return s.deals.Get(ctx, userID, dealID)
+}
+
+// HandleWebhook syncs the transaction a webhook is about. The token in the
+// URL must match; the body only says which transaction to fetch. When the
+// transaction can't be told from the body, every open one is synced in the
+// background.
+func (s *EscrowService) HandleWebhook(ctx context.Context, token string, body []byte) error {
+	client, _, want := s.config()
+	if want == "" {
+		if s.production {
+			return apierr.Unauthorized("Escrow.com webhooks are not configured.")
+		}
+	} else if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
+		return apierr.Unauthorized("Invalid webhook token.")
+	}
+	if client == nil {
+		return nil
+	}
+	id, ok := escrowcom.WebhookTransactionID(body)
+	if !ok {
+		s.Kick()
+		return nil
+	}
+	e, err := repos.EscrowByProviderRef(ctx, s.pool, models.EscrowProviderEscrowCom, id)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil // not ours, or created before this server knew about it
+	}
+	if err != nil {
+		return err
+	}
+	if e.Status != models.EscrowPending && e.Status != models.EscrowFunded {
+		return nil
+	}
+	if err := s.sync(ctx, client, e); err != nil {
+		logEscrowError(ctx, "webhook", err)
+		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Couldn't read the transaction from Escrow.com.")
+	}
+	return nil
+}
+
+// Kick asks the background sync to run now.
+func (s *EscrowService) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// RunSyncer syncs open transactions every interval, and when kicked, until
+// ctx is cancelled. It runs in every API instance; transitions are
+// idempotent and made under the deal's row lock, so overlapping syncs agree.
+func (s *EscrowService) RunSyncer(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.SyncOpen(ctx, time.Now().Add(-every/2))
+		case <-s.kick:
+			s.SyncOpen(ctx, time.Now())
+		}
+	}
+}
+
+// SyncOpen syncs pending and funded transactions last synced before the given time.
+func (s *EscrowService) SyncOpen(ctx context.Context, before time.Time) {
+	client, _, _ := s.config()
+	if client == nil {
+		return
+	}
+	rows, err := repos.OpenEscrows(ctx, s.pool, before, escrowSyncBatch)
+	if err != nil {
+		slog.ErrorContext(ctx, "escrow sync: list open transactions", "err", err)
+		return
+	}
+	for _, e := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.sync(ctx, client, e); err != nil {
+			logEscrowError(ctx, "sync", err)
+		}
+	}
+}
+
+// sync fetches a transaction and applies it. The API call happens before the
+// row locks are taken.
+func (s *EscrowService) sync(ctx context.Context, client *escrowcom.Client, e repos.EscrowTx) error {
+	t, err := client.Get(ctx, e.ProviderRef)
+	if err != nil {
+		return err
+	}
+	buyerEmail, sellerEmail, err := repos.DealPartyEmails(ctx, s.pool, e.DealID)
+	if err != nil {
+		return err
+	}
+	st := t.State(buyerEmail, sellerEmail)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := repos.LockDeal(ctx, tx, e.DealID)
+		if err != nil {
+			return err
+		}
+		locked, err := repos.LockEscrow(ctx, tx, e.ID)
+		if err != nil {
+			return err
+		}
+		return s.apply(ctx, tx, d, locked, st)
+	})
+}
+
+// apply moves the escrow row and the deal to match Escrow.com. Funding and
+// release only count when the parties and amount still match the deal;
+// cancellation and refunds always count.
+func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx, st escrowcom.State) error {
+	switch e.Status {
+	case models.EscrowPending, models.EscrowFunded:
+	default:
+		return nil // terminal
+	}
+	trusted := st.PartiesMatch && st.AmountCents == e.AmountCents
+	if !trusted && (st.Funded || st.Released) {
+		slog.ErrorContext(ctx, "escrow.com transaction no longer matches the deal; not moving it",
+			"deal", d.ID, "transaction", e.ProviderRef, "partiesMatch", st.PartiesMatch,
+			"amountMatch", st.AmountCents == e.AmountCents)
+	}
+
+	status := e.Status
+	if status == models.EscrowPending {
+		switch {
+		case st.Refunded:
+			status = models.EscrowRefunded
+		case st.Funded && trusted:
+			status = models.EscrowFunded
+			if err := s.markFunded(ctx, tx, d, e); err != nil {
+				return err
+			}
+		case st.Cancelled && !st.Funded:
+			status = models.EscrowCancelled
+			if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowCancelled,
+				map[string]any{"reference": e.Reference}); err != nil {
+				return err
+			}
+			if err := repos.AddSystemAudit(ctx, tx, "deal.escrow_cancelled", "deal", d.ID,
+				map[string]any{"transaction": e.ProviderRef}); err != nil {
+				return err
+			}
+		}
+	}
+	if status == models.EscrowFunded {
+		switch {
+		case st.Refunded:
+			status = models.EscrowRefunded
+		case st.Released && trusted:
+			status = models.EscrowReleased
+			if err := s.markReleased(ctx, tx, d, e); err != nil {
+				return err
+			}
+		}
+	}
+	if status == models.EscrowRefunded {
+		if err := s.markRefunded(ctx, tx, d, e); err != nil {
+			return err
+		}
+	}
+	return repos.UpdateEscrow(ctx, tx, e.ID, status, st.BuyerAgreed, st.SellerAgreed)
+}
+
+func (s *EscrowService) markFunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
+	now := time.Now()
+	u := repos.DealUpdate{Status: d.Status, FundedAt: &now}
+	switch {
+	case d.Status == models.DealAwaitingFunding:
+		u.Status = models.DealHandover
+	case d.Status == models.DealDisputed && d.StatusBeforeDispute != nil && *d.StatusBeforeDispute == models.DealAwaitingFunding:
+		next := models.DealHandover // resumes in handover once the issue is resolved
+		u.StatusBeforeDispute = &next
+	}
+	if err := repos.UpdateDeal(ctx, tx, d.ID, u); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventFunded,
+		map[string]any{"amountCents": e.AmountCents, "provider": e.Provider}); err != nil {
+		return err
+	}
+	return repos.AddSystemAudit(ctx, tx, "deal.escrow_funded", "deal", d.ID, map[string]any{
+		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "currency": e.Currency, "from": d.Status,
+	})
+}
+
+// markReleased completes the deal: Escrow.com paid the seller, either because
+// the buyer accepted or because the inspection period ran out.
+func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
+	now := time.Now()
+	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCompleted, CompletedAt: &now}); err != nil {
+		return err
+	}
+	if err := repos.SetListingStatus(ctx, tx, d.ListingID, models.ListingSold); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowReleased,
+		map[string]any{"amountCents": e.AmountCents, "feeCents": e.FeeCents}); err != nil {
+		return err
+	}
+	return repos.AddSystemAudit(ctx, tx, "deal.escrow_released", "deal", d.ID, map[string]any{
+		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "feeCents": e.FeeCents, "from": d.Status,
+	})
+}
+
+// markRefunded closes the deal: Escrow.com returned the buyer's money. The
+// listing is left as it is for the seller or an admin to relist.
+func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
+	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealRefunded}); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowRefunded,
+		map[string]any{"amountCents": e.AmountCents}); err != nil {
+		return err
+	}
+	return repos.AddSystemAudit(ctx, tx, "deal.escrow_refunded", "deal", d.ID, map[string]any{
+		"transaction": e.ProviderRef, "amountCents": e.AmountCents, "from": d.Status,
+	})
+}
+
+// itemDescription lists the assets on the handover checklist.
+func itemDescription(d models.Deal, items []models.HandoverItem) string {
+	titles := make([]string, 0, len(items))
+	for _, it := range items {
+		titles = append(titles, it.Title)
+	}
+	desc := fmt.Sprintf("Sale of %s and its assets (Sellbility deal %s).", d.ProductName, d.Reference)
+	if len(titles) > 0 {
+		desc += " Includes: " + strings.Join(titles, ", ") + "."
+	}
+	return desc
+}
+
+func logEscrowError(ctx context.Context, op string, err error) {
+	var apiErr *escrowcom.APIError
+	if errors.As(err, &apiErr) {
+		body := apiErr.Body
+		if len(body) > 300 {
+			body = body[:300]
+		}
+		slog.ErrorContext(ctx, "escrow.com request failed", "op", op, "status", apiErr.Status, "body", body)
+		return
+	}
+	slog.ErrorContext(ctx, "escrow.com request failed", "op", op, "err", err)
+}
+
+func escrowFailure(ctx context.Context, op string, err error) error {
+	logEscrowError(ctx, op, err)
+	return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Escrow.com couldn't open the transaction. Try again shortly.")
+}

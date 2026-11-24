@@ -53,7 +53,7 @@ describe('asking a seller', () => {
     server.use(
       signedIn,
       http.get('*/api/v1/listings/:id', () =>
-        HttpResponse.json({ listing: listingDetail({ isSeller: true, dealId: null, pendingOffer: null }) }),
+        HttpResponse.json({ listing: listingDetail({ isSeller: true, productId: null, dealId: null, pendingOffer: null }) }),
       ),
     )
     renderApp(`/listings/${listingId}`)

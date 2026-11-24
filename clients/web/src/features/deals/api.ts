@@ -42,6 +42,8 @@ export type DealAction =
   | { type: 'unconfirm'; itemId: string }
   | { type: 'message'; body: string }
   | { type: 'issue'; reason: string }
+  | { type: 'escrow' }
+  | { type: 'escrowRefresh' }
 
 function request(dealId: string, action: DealAction): { path: string; body?: unknown } {
   const base = `/api/v1/deals/${dealId}`
@@ -63,6 +65,10 @@ function request(dealId: string, action: DealAction): { path: string; body?: unk
       return { path: `${base}/messages`, body: { body: action.body } }
     case 'issue':
       return { path: `${base}/issues`, body: { reason: action.reason } }
+    case 'escrow':
+      return { path: `${base}/escrow` }
+    case 'escrowRefresh':
+      return { path: `${base}/escrow/refresh` }
     default: {
       const exhaustive: never = action
       return exhaustive

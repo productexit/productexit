@@ -4,6 +4,7 @@ import { CheckIcon } from '../components/icons'
 import { money, timeLeft } from '../lib/format'
 import { useNow } from '../lib/use-now'
 import { useConfirmPrice, useEndedAuctionActions, usePublish, useStudioProduct } from '../features/studio/api'
+import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
 import { handoverContract } from '../features/deals/contract'
 import { SignatureName, signatureReady } from '../features/deals/signature-field'
@@ -421,6 +422,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
 }
 
 function ProductDetail({ id }: { id: string }) {
+  const navigate = useNavigate()
   const product = useStudioProduct(id)
   if (product.isPending) return <p className="text-slate-500 animate-loading">Loading…</p>
   if (product.isError) return <p role="alert" className="text-red-700">{product.error.message}</p>
@@ -440,6 +442,11 @@ function ProductDetail({ id }: { id: string }) {
           product={p}
         />
         <SourcesCard product={p} />
+        <Panel>
+          <h2 className="text-xl font-bold tracking-tight">Delete listing</h2>
+          <p className="mt-1 mb-3 text-[15px] text-slate-600">Permanently removes this product and its listing. This can't be undone.</p>
+          <DeleteListingButton productId={p.id} name={p.name} blockedReason={p.deleteBlockedReason} onDeleted={() => navigate('/studio')} />
+        </Panel>
       </div>
     </div>
   )

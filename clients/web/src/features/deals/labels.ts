@@ -91,6 +91,16 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
     }
     case 'issue_raised':
       return `${actor} raised an issue. The deal and escrow are paused`
+    case 'escrow_started':
+      return `${actor} opened the escrow transaction on Escrow.com`
+    case 'escrow_cancelled':
+      return 'The Escrow.com transaction was cancelled before it was paid'
+    case 'escrow_released':
+      return amount !== null
+        ? `Escrow.com released ${money(amount, currency)} to the seller. The deal is complete`
+        : 'Escrow.com released the funds to the seller. The deal is complete'
+    case 'escrow_refunded':
+      return amount !== null ? `Escrow.com refunded ${money(amount, currency)} to the buyer` : 'Escrow.com refunded the buyer'
     default: {
       const exhaustive: never = a.kind
       return exhaustive

@@ -1,8 +1,9 @@
 import type { ComponentType, SVGProps } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useUnreadCount } from '../features/messages/api'
+import { useSellerNdas } from '../features/nda/api'
 import { useStudioProducts } from '../features/studio/api'
-import { BoxIcon, CardIcon, ChatIcon, GearIcon, MessageIcon, TransferIcon } from './icons'
+import { BoxIcon, CardIcon, ChatIcon, GearIcon, LockIcon, MessageIcon, TransferIcon } from './icons'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
 import { UserMenu } from './user-menu'
@@ -40,10 +41,12 @@ export function StudioLayout() {
   const products = useStudioProducts()
   const unreadMessages = useUnreadCount().data ?? 0
   const pendingOffers = products.data?.reduce((n, p) => n + p.pendingOffers, 0) ?? 0
+  const pendingNdas = useSellerNdas().data?.filter((n) => n.status === 'pending').length ?? 0
 
   const nav: NavItem[] = [
     { label: 'Listings', icon: BoxIcon, to: '/studio' },
     { label: 'Offers', icon: ChatIcon, to: '/studio/offers', badge: pendingOffers },
+    { label: 'NDAs', icon: LockIcon, to: '/studio/ndas', badge: pendingNdas },
     { label: 'Messages', icon: MessageIcon, to: '/studio/messages', badge: unreadMessages },
     { label: 'Deals & handovers', icon: TransferIcon, to: '/studio/deals' },
     { label: 'Payouts', icon: CardIcon },

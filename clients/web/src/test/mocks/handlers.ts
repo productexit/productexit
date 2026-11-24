@@ -47,6 +47,7 @@ export const testListings = [
     traction: [],
     revenueVerified: true,
     codeScanPassed: true,
+    ndaRequired: false,
   },
   {
     id: '20000000-0000-4000-8000-000000000003',
@@ -71,6 +72,7 @@ export const testListings = [
     ],
     revenueVerified: false,
     codeScanPassed: true,
+    ndaRequired: false,
   },
 ]
 
@@ -114,6 +116,7 @@ export const handlers = [
   http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: studioProduct() })),
   http.get('*/api/v1/studio/listings', () => HttpResponse.json({ listings: studioListingRows })),
   http.get('*/api/v1/studio/offers', () => HttpResponse.json({ offers: receivedOffers })),
+  http.get('*/api/v1/studio/ndas', () => HttpResponse.json({ ndas: [] })),
   http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal() })),
   http.get('*/api/v1/deals', () => HttpResponse.json({ deals: [] })),
   http.get('*/api/v1/me/offers', () => HttpResponse.json({ offers: [] })),

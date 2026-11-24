@@ -79,6 +79,8 @@ type ListingViewer struct {
 	IsSeller     bool       `json:"isSeller"`
 	PendingOffer *OfferRef  `json:"pendingOffer"`
 	DealID       *uuid.UUID `json:"dealId"`
+	// ProductID is the Studio id, set only for the seller so they can open the editor.
+	ProductID *uuid.UUID `json:"productId"`
 }
 
 // OfferRef is a minimal reference to an offer.
@@ -115,10 +117,16 @@ type AuctionDetail struct {
 
 // ListingDetail is the public listing page.
 type ListingDetail struct {
+	// ProductID is internal; it only reaches the client through ListingViewer for the seller.
+	ProductID        uuid.UUID        `json:"-"`
 	ID               uuid.UUID        `json:"id"`
 	Status           string           `json:"status"`
 	Name             string           `json:"name"`
 	LogoURL          string           `json:"logoUrl"`
+	Images           []MediaImage     `json:"images"`
+	Video            *MediaVideo      `json:"video"`
+	Socials          []SocialLink     `json:"socials"`
+	Links            []LabeledLink    `json:"links"`
 	Tagline          string           `json:"tagline"`
 	Description      string           `json:"description"`
 	SaleReason       string           `json:"saleReason"`
@@ -143,8 +151,11 @@ type ListingDetail struct {
 	NonCompeteMonths *int             `json:"nonCompeteMonths"`
 	InspectionDays   int              `json:"inspectionDays"`
 	Viewer           *ListingViewer   `json:"viewer"`
+	// NDA is null when the listing needs no NDA.
+	NDA *ListingNDA `json:"nda"`
 
 	// Internal, for the auction panel.
-	ReservePriceCents *int64     `json:"-"`
-	HighBidderID      *uuid.UUID `json:"-"`
+	ReservePriceCents *int64      `json:"-"`
+	HighBidderID      *uuid.UUID  `json:"-"`
+	NDASettings       NDASettings `json:"-"`
 }

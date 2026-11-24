@@ -1,0 +1,178 @@
+package models
+
+import (
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// NDA modes.
+const (
+	NDANone    = "none"
+	NDABuiltin = "builtin"
+	NDACustom  = "custom"
+)
+
+// NDAModes lists every NDA mode.
+var NDAModes = []string{NDANone, NDABuiltin, NDACustom}
+
+// Sections a seller can keep confidential until a buyer's NDA is approved.
+const (
+	NDASectionIdentity    = "identity"    // name, logo, socials, links, domain
+	NDASectionDescription = "description" // description and reason for selling
+	NDASectionFinancials  = "financials"  // revenue, MRR history, costs, churn, NRR
+	NDASectionTraction    = "traction"    // pre-revenue traction numbers
+	NDASectionMedia       = "media"       // gallery images and video
+	NDASectionTech        = "tech"        // tech stack, languages, services, repo stats
+)
+
+// NDASections lists every section, in the order shown to sellers.
+var NDASections = []string{
+	NDASectionIdentity, NDASectionDescription, NDASectionFinancials,
+	NDASectionTraction, NDASectionMedia, NDASectionTech,
+}
+
+// NDA signature statuses. NDAStatusNone means the viewer hasn't signed.
+const (
+	NDAStatusNone     = "none"
+	NDAStatusPending  = "pending"
+	NDAStatusApproved = "approved"
+	NDAStatusDeclined = "declined"
+)
+
+// ConfidentialName replaces a product's name while its identity is hidden.
+const ConfidentialName = "Confidential listing"
+
+// MaxNDADocumentBytes caps an uploaded custom NDA.
+const MaxNDADocumentBytes = 10 << 20
+
+// NDASettings is how a product is gated. Hidden only applies when Mode is not none.
+type NDASettings struct {
+	Mode       string
+	Hidden     []string
+	DocumentID *uuid.UUID
+}
+
+// Required reports whether buyers must sign before hidden sections show.
+func (s NDASettings) Required() bool { return s.Mode != NDANone && s.Mode != "" && len(s.Hidden) > 0 }
+
+// Hides reports whether section is hidden from buyers who haven't been approved.
+func (s NDASettings) Hides(section string) bool {
+	return s.Required() && slices.Contains(s.Hidden, section)
+}
+
+// ListingNDA is the NDA state of a listing as the visitor sees it.
+type ListingNDA struct {
+	Kind   string   `json:"kind"`   // builtin | custom
+	Hidden []string `json:"hidden"` // the sections the seller keeps confidential
+	// Unlocked is true when the visitor sees everything: the seller, an
+	// approved signer, or a party to a deal on the listing.
+	Unlocked bool   `json:"unlocked"`
+	Status   string `json:"status"` // none | pending | approved | declined
+}
+
+// StudioNDA is a product's NDA settings in the Studio.
+type StudioNDA struct {
+	Mode         string   `json:"mode"`
+	Hidden       []string `json:"hidden"`
+	DocumentName string   `json:"documentName"` // the custom NDA's file name; empty when none is uploaded
+	PendingCount int      `json:"pendingCount"`
+}
+
+// NDAAgreement is the NDA a buyer is asked to sign.
+type NDAAgreement struct {
+	Kind string `json:"kind"`
+	// Text is the full built-in agreement, or a short note for a custom one
+	// (whose PDF is at /listings/{id}/nda/document).
+	Text         string `json:"text"`
+	DocumentName string `json:"documentName"`
+	SellerName   string `json:"sellerName"`
+}
+
+// NDASigner is the profile a seller reviews before approving an NDA.
+type NDASigner struct {
+	ID               uuid.UUID `json:"id"`
+	DisplayName      string    `json:"displayName"`
+	Headline         string    `json:"headline"`
+	About            string    `json:"about"`
+	Expertise        []string  `json:"expertise"`
+	AvatarURL        string    `json:"avatarUrl"`
+	MemberSince      time.Time `json:"memberSince"`
+	IdentityVerified bool      `json:"identityVerified"`
+	BackgroundClear  bool      `json:"backgroundClear"`
+	ProductsBought   int       `json:"productsBought"`
+}
+
+// NDASignature is a signed NDA as the seller sees it.
+type NDASignature struct {
+	ID            uuid.UUID  `json:"id"`
+	ProductID     uuid.UUID  `json:"productId"`
+	ProductName   string     `json:"productName"`
+	ListingID     uuid.UUID  `json:"listingId"`
+	Kind          string     `json:"kind"`
+	DocumentName  string     `json:"documentName"`
+	AgreementText string     `json:"agreementText"`
+	SignedName    string     `json:"signedName"`
+	Status        string     `json:"status"`
+	SignedAt      time.Time  `json:"signedAt"`
+	DecidedAt     *time.Time `json:"decidedAt"`
+	Signer        NDASigner  `json:"signer"`
+}
+
+// MaskDetail strips every section s hides from a listing page.
+func (s NDASettings) MaskDetail(d *ListingDetail) {
+	if s.Hides(NDASectionIdentity) {
+		d.Name = ConfidentialName
+		d.LogoURL = ""
+		d.Socials = []SocialLink{}
+		d.Links = []LabeledLink{}
+		for i := range d.Verifications {
+			if d.Verifications[i].Kind == VerificationDomain {
+				d.Verifications[i].Detail = "" // names the domain
+			}
+		}
+	}
+	if s.Hides(NDASectionDescription) {
+		d.Description = ""
+		d.SaleReason = ""
+	}
+	if s.Hides(NDASectionFinancials) {
+		d.Metrics = ListingMetrics{RevenueSource: d.Metrics.RevenueSource, RevenueSyncedAt: d.Metrics.RevenueSyncedAt}
+		d.MRRHistory = []MRRPoint{}
+		for i := range d.Tech.Services {
+			d.Tech.Services[i].MonthlyCostCents = nil
+			d.Tech.Services[i].CostNote = ""
+		}
+	}
+	if s.Hides(NDASectionTraction) {
+		d.Traction = []TractionSignal{}
+	}
+	if s.Hides(NDASectionMedia) {
+		d.Images = []MediaImage{}
+		d.Video = nil
+	}
+	if s.Hides(NDASectionTech) {
+		d.TechStack = []string{}
+		d.Tech = ListingTech{Languages: []Language{}, Services: []ProductService{}, CodeScanPassed: d.Tech.CodeScanPassed}
+	}
+}
+
+// MaskSummary strips every section s hides from a marketplace card.
+func (s NDASettings) MaskSummary(x *ListingSummary) {
+	x.NDARequired = s.Required()
+	if s.Hides(NDASectionIdentity) {
+		x.Name = ConfidentialName
+		x.LogoURL = ""
+	}
+	if s.Hides(NDASectionFinancials) {
+		x.MRRCents = nil
+		x.PayingCustomers = nil
+	}
+	if s.Hides(NDASectionTraction) {
+		x.Traction = []TractionSignal{}
+	}
+	if s.Hides(NDASectionTech) {
+		x.TechStack = []string{}
+	}
+}

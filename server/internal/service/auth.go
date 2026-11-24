@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/mail"
 	"strings"
 	"time"
@@ -29,6 +30,36 @@ const (
 
 var errInvalidCredentials = apierr.Unauthorized("Invalid email or password.")
 var errInvalidSession = apierr.Unauthorized("Your session has expired. Please log in again.")
+
+// CodeAccountSuspended is the error code for a suspended account. The web app
+// signs the person out when it sees it.
+const CodeAccountSuspended = "ACCOUNT_SUSPENDED"
+
+func suspendedError(u models.User) *apierr.Error {
+	msg := "Your account has been suspended."
+	if u.SuspensionReason != "" {
+		msg += " Reason: " + u.SuspensionReason
+	}
+	return apierr.New(http.StatusForbidden, CodeAccountSuspended, msg)
+}
+
+// EnsureActive fails when the account is missing or suspended. It runs on every
+// authenticated request, so a suspension ends a live access token at once.
+func (s *AuthService) EnsureActive(ctx context.Context, userID uuid.UUID) error {
+	var suspendedAt *time.Time
+	var reason string
+	err := s.pool.QueryRow(ctx, `SELECT suspended_at, suspension_reason FROM users WHERE id = $1`, userID).Scan(&suspendedAt, &reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errInvalidSession
+	}
+	if err != nil {
+		return err
+	}
+	if suspendedAt != nil {
+		return suspendedError(models.User{SuspensionReason: reason})
+	}
+	return nil
+}
 
 // Session is the result of a successful signup, login, or refresh.
 type Session struct {
@@ -110,6 +141,10 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (Sessio
 	if !ok {
 		return Session{}, errInvalidCredentials
 	}
+	// Only after the password checks out, so this doesn't reveal which emails exist.
+	if user.SuspendedAt != nil {
+		return Session{}, suspendedError(user)
+	}
 	return s.issue(ctx, s.pool, user)
 }
 
@@ -153,6 +188,15 @@ func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, er
 	user, err := repos.GetUserByID(ctx, tx, tok.UserID)
 	if err != nil {
 		return Session{}, err
+	}
+	if user.SuspendedAt != nil {
+		if err := repos.RevokeAllRefreshTokens(ctx, tx, user.ID); err != nil {
+			return Session{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return Session{}, err
+		}
+		return Session{}, suspendedError(user)
 	}
 	sess, err := s.issue(ctx, tx, user)
 	if err != nil {

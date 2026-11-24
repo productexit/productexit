@@ -9,7 +9,10 @@ import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
 import { useListing, useMakeOffer, useWithdrawOffer } from '../features/listing/api'
 import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
+import { ListingLinks } from '../features/links/listing-links'
+import { ListingGallery } from '../features/media/gallery'
 import { MrrChart } from '../features/listing/mrr-chart'
+import { NdaPanel } from '../features/nda/nda-panel'
 import type { ListingDetail, RevenueSource, Verification } from '../features/listing/schemas'
 import { billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
 
@@ -19,6 +22,57 @@ const languageColors = ['#5b2fe0', '#ea580c', '#0891b2', '#ca8a04'] as const
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-2xl border border-slate-200 bg-white p-7 ${className}`}>{children}</section>
+}
+
+const previewSentences = 6
+
+// Cuts text after the first `limit` sentences; returns null when it already fits.
+function truncateSentences(text: string, limit: number): string | null {
+  const re = /[.!?]+(?=\s|$)/g
+  let count = 0
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    count++
+    if (count === limit) {
+      const end = match.index + match[0].length
+      return text.slice(end).trim() ? text.slice(0, end) : null
+    }
+  }
+  return null
+}
+
+function ExpandableText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const id = useId()
+  const preview = truncateSentences(text, previewSentences)
+  const collapsed = preview !== null && !expanded
+  const minutes = Math.max(1, Math.round(text.split(/\s+/).length / 200))
+  return (
+    <div className="mt-4">
+      <p
+        id={id}
+        className="text-lg leading-relaxed whitespace-pre-line text-slate-700"
+        style={
+          collapsed ? { maskImage: 'linear-gradient(to bottom, black 35%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, black 35%, transparent)' } : undefined
+        }
+      >
+        {collapsed ? preview : text}
+      </p>
+      {preview !== null && (
+        <div className="mt-2 text-center">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={id}
+            onClick={() => setExpanded(!expanded)}
+            className="text-base font-medium text-brand-700 hover:underline"
+          >
+            {expanded ? 'Show less' : `Read all (${minutes} min)`}
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function revenueSourceLabel(source: RevenueSource): string | null {
@@ -264,7 +318,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 
       <header className="mt-8 flex gap-6">
         <ProductLogo name={listing.name} logoUrl={listing.logoUrl} className="hidden sm:flex" />
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-4">
             <h1 className="font-display text-5xl">{listing.name}</h1>
             <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{stageLabel(listing.stage)}</span>
@@ -274,10 +328,20 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             {listing.tagline} {billingModelLabel(listing.billingModel)} billing · listed {timeAgo(listing.publishedAt)}.
           </p>
         </div>
+        {listing.viewer?.isSeller && listing.viewer.productId && (
+          <Link
+            to={`/studio/listings/${listing.viewer.productId}`}
+            className="press h-fit shrink-0 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
+          >
+            Edit listing
+          </Link>
+        )}
       </header>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_24rem]">
         <div className="min-w-0 space-y-6">
+          <NdaPanel listing={listing} />
+          <ListingGallery name={listing.name} video={listing.video} images={listing.images} />
           <MetricsGrid listing={listing} />
 
           {listing.auction && (
@@ -306,7 +370,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
           {(listing.description || listing.saleReason) && (
             <Card>
               <h2 className="text-2xl font-bold tracking-tight">About the product</h2>
-              {listing.description && <p className="mt-4 text-lg leading-relaxed whitespace-pre-line text-slate-700">{listing.description}</p>}
+              {listing.description && <ExpandableText text={listing.description} />}
               {listing.saleReason && (
                 <>
                   <h3 className="mt-6 font-semibold">Why the seller is selling</h3>
@@ -315,6 +379,8 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               )}
             </Card>
           )}
+
+          {(listing.socials.length > 0 || listing.links.length > 0) && <ListingLinks socials={listing.socials} links={listing.links} />}
 
           {listing.inclusions.length > 0 && (
             <Card>

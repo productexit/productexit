@@ -13,7 +13,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     id: listingId,
     status: 'published',
     name: 'ShipLog',
-    logoUrl: '',
+    logoUrl: '', images: [], video: null, socials: [], links: [],
     tagline: 'Embeddable changelog and release-notes SaaS for product teams.',
     description: 'ShipLog lets product teams publish release notes once.',
     saleReason: "It's outgrown the evenings I can give it.",
@@ -72,6 +72,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     nonCompeteMonths: 12,
     inspectionDays: 7,
     viewer,
+    nda: null,
     ...overrides,
   }
 }
@@ -103,23 +104,24 @@ export const studioCards = [
   {
     id: '10000000-0000-4000-8000-000000000011', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
     column: 'building', readyCount: 0, readyTotal: 6, commitCount: 212, mrrCents: null, payingCustomers: null, traction: null,
-    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null,
+    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
-    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null,
+    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
-    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, activeDealId: null,
+    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
 ]
 
 export function studioProduct(overrides: Record<string, unknown> = {}) {
   return {
-    id: productId, name: 'Snapcron', logoUrl: '', contentEditable: true,
+    id: productId, name: 'Snapcron', logoUrl: '', images: [], video: null, socials: [], links: [], contentEditable: true,
+    nda: { mode: 'none', hidden: [], documentName: '', pendingCount: 0 },
     stats: {
       mrrCents: 31_000, trailingRevenueCents: null, payingCustomers: 38, churnBps: null, nrrBps: null, monthlyCostsCents: null,
       startedOn: '2025-01-15', traction: [], revenueFromConnector: false,
@@ -141,6 +143,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
     suggestedPriceCents: 950_000,
     offers: [],
     activeDealId: null,
+    deleteBlockedReason: '',
     ...overrides,
   }
 }
@@ -195,6 +198,18 @@ export function deal(overrides: Record<string, unknown> = {}) {
       { id: 'e-1', type: 'event', kind: 'funded', actorName: null, body: '', data: { amountCents: 6_000_000 }, createdAt: '2026-11-15T09:00:00Z' },
     ],
     openIssue: null,
+    escrow: null,
+    escrowAvailable: false,
+    ...overrides,
+  }
+}
+
+/** A pending Escrow.com transaction: the buyer agreed, the seller hasn't. */
+export function pendingEscrow(overrides: Record<string, unknown> = {}) {
+  return {
+    provider: 'escrow_com', transactionId: '190202', reference: 'SLB-2041', status: 'pending',
+    buyerAgreed: true, sellerAgreed: false, url: 'https://my.escrow-sandbox.com/transaction.asp?TID=190202',
+    syncedAt: '2026-11-16T00:00:00Z', createdAt: '2026-11-15T00:00:00Z',
     ...overrides,
   }
 }

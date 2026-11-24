@@ -161,6 +161,80 @@ func TestEditLiveListing(t *testing.T) {
 		t.Fatalf("files left: %v", m)
 	}
 
+	// Gallery: add, reorder, serve, publish to the listing page, delete.
+	got, err = studio.AddImage(ctx, seller, p.ID, logoPNG)
+	if err != nil || len(got.Images) != 1 {
+		t.Fatalf("add image: %v %+v", err, got.Images)
+	}
+	if got, err = studio.AddImage(ctx, seller, p.ID, logoPNG); err != nil || len(got.Images) != 2 {
+		t.Fatalf("add second image: %v", err)
+	}
+	first, second := got.Images[0].ID, got.Images[1].ID
+	if got, err = studio.ReorderImages(ctx, seller, p.ID, []uuid.UUID{second, first}); err != nil || got.Images[0].ID != second {
+		t.Fatalf("reorder: %v %+v", err, got.Images)
+	}
+	if _, err := studio.ReorderImages(ctx, seller, p.ID, []uuid.UUID{first}); err == nil {
+		t.Fatal("partial order accepted")
+	}
+	if _, err := studio.AddImage(ctx, seller, p.ID, []byte("GIF89a....")); err == nil {
+		t.Fatal("gif added to gallery")
+	}
+	imgFile, ct, err := studio.OpenImage(ctx, first)
+	if err != nil || ct != "image/png" {
+		t.Fatalf("open image: %v %q", err, ct)
+	}
+	_ = imgFile.Close()
+	if d, _, _ = repos.GetPublicListing(ctx, pool, listingID); len(d.Images) != 2 || d.Images[0].ID != second {
+		t.Fatalf("public gallery = %+v", d.Images)
+	}
+	if got, err = studio.DeleteImage(ctx, seller, p.ID, first); err != nil || len(got.Images) != 1 {
+		t.Fatalf("delete image: %v", err)
+	}
+	if _, _, err := studio.OpenImage(ctx, first); err == nil {
+		t.Fatal("deleted image still served")
+	}
+	if _, err := studio.DeleteImage(ctx, other, p.ID, second); err == nil {
+		t.Fatal("other seller deleted image")
+	}
+
+	// Featured video.
+	got, err = studio.SetVideo(ctx, seller, p.ID, "https://youtu.be/dQw4w9WgXcQ")
+	if err != nil || got.Video == nil || got.Video.Provider != "youtube" {
+		t.Fatalf("set video: %v %+v", err, got.Video)
+	}
+	if d, _, _ = repos.GetPublicListing(ctx, pool, listingID); d.Video == nil || d.Video.EmbedURL == "" {
+		t.Fatalf("public video = %+v", d.Video)
+	}
+	if _, err := studio.SetVideo(ctx, seller, p.ID, "https://evil.example/x.mp4"); err == nil {
+		t.Fatal("unknown video host accepted")
+	}
+	if got, err = studio.SetVideo(ctx, seller, p.ID, ""); err != nil || got.Video != nil {
+		t.Fatalf("clear video: %v %+v", err, got.Video)
+	}
+	// Socials and labeled links.
+	got, err = studio.SetLinks(ctx, seller, p.ID, map[string]string{"github": "github.com/acme", "x": ""}, []models.LabeledLink{{Label: "Docs", URL: "https://docs.example.com"}})
+	if err != nil || len(got.Socials) != 1 || got.Socials[0].URL != "https://github.com/acme" || len(got.Links) != 1 {
+		t.Fatalf("set links: %v %+v %+v", err, got.Socials, got.Links)
+	}
+	if d, _, _ = repos.GetPublicListing(ctx, pool, listingID); len(d.Socials) != 1 || len(d.Links) != 1 {
+		t.Fatalf("public links = %+v %+v", d.Socials, d.Links)
+	}
+	if _, err := studio.SetLinks(ctx, seller, p.ID, map[string]string{"github": "https://evil.example/acme"}, nil); err == nil {
+		t.Fatal("wrong-host social accepted")
+	}
+	if _, err := studio.SetLinks(ctx, other, p.ID, nil, nil); err == nil {
+		t.Fatal("other seller set links")
+	}
+	if got, err = studio.SetLinks(ctx, seller, p.ID, nil, nil); err != nil || len(got.Socials) != 0 || len(got.Links) != 0 {
+		t.Fatalf("clear links: %v", err)
+	}
+	if _, err := studio.DeleteImage(ctx, seller, p.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(studio.logoDir, "img-*")); len(m) != 0 {
+		t.Fatalf("image files left: %v", m)
+	}
+
 	// Other sellers can't touch it.
 	if _, err := studio.UpdateStats(ctx, other, p.ID, UpdateStatsInput{}); err == nil {
 		t.Fatal("other seller edited stats")

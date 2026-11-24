@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { auctionListing, deal, dealId, endedAuctionProduct, listedProduct, listingDetail, listingId, productId, readiness, studioProduct } from '../test/mocks/fixtures'
+import { auctionListing, deal, dealId, endedAuctionProduct, listedProduct, listingDetail, listingId, pendingEscrow, productId, readiness, studioProduct } from '../test/mocks/fixtures'
 import { signedIn } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
@@ -65,7 +65,7 @@ describe('listing page', () => {
       signedIn,
       http.get('*/api/v1/listings/:id', () =>
         HttpResponse.json({
-          listing: listingDetail({ isSeller: false, dealId: null, pendingOffer: { id: '40000000-0000-4000-8000-000000000009', amountCents: 5_500_000, createdAt: '2026-11-23T00:00:00Z' } }),
+          listing: listingDetail({ isSeller: false, productId: null, dealId: null, pendingOffer: { id: '40000000-0000-4000-8000-000000000009', amountCents: 5_500_000, createdAt: '2026-11-23T00:00:00Z' } }),
         }),
       ),
     )
@@ -300,6 +300,24 @@ describe('studio listings', () => {
     const nav = screen.getByRole('navigation', { name: 'Studio' })
     expect(within(nav).getByRole('link', { name: 'Listings' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).queryByRole('link', { name: 'Products' })).not.toBeInTheDocument()
+  })
+
+  it('greys out delete with a note when a listing has offers, and deletes otherwise', async () => {
+    server.use(signedIn)
+    const deleted: string[] = []
+    server.use(http.delete('*/api/v1/studio/products/:id', ({ params }) => {
+      deleted.push(String(params.id))
+      return new HttpResponse(null, { status: 204 })
+    }))
+    const user = userEvent.setup()
+    renderApp('/studio')
+    expect(await screen.findByText("This listing has offers, so it can't be deleted.")).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button', { name: 'Delete' })
+    expect(buttons.filter((b) => (b as HTMLButtonElement).disabled)).toHaveLength(1)
+
+    await user.click(buttons.find((b) => !(b as HTMLButtonElement).disabled)!)
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    await waitFor(() => expect(deleted).toHaveLength(1))
   })
 
   it('redirects the old listings address to the Studio home', async () => {
@@ -556,6 +574,42 @@ describe('deal room', () => {
     expect(screen.getByText(/You \(seller\) and Marcus R\. \(buyer\)/)).toBeInTheDocument()
   })
 
+  it('lets the buyer open Escrow.com funding', async () => {
+    const awaiting = { status: 'awaiting_funding', fundedAt: null, escrowHeldCents: 0, escrowAvailable: true }
+    server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal(awaiting) })))
+    const starts = captureBody('post', '*/api/v1/deals/:id/escrow', () =>
+      HttpResponse.json({ deal: deal({ ...awaiting, escrow: pendingEscrow() }) }),
+    )
+    captureBody('post', '*/api/v1/deals/:id/escrow/refresh', () =>
+      HttpResponse.json({ deal: deal({ ...awaiting, escrow: pendingEscrow() }) }),
+    )
+    renderApp(`/deals/${dealId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Fund escrow with Escrow.com' }))
+    await waitFor(() => expect(starts).toHaveLength(1))
+    const link = await screen.findByRole('link', { name: /Open on Escrow.com/ })
+    expect(link).toHaveAttribute('href', 'https://my.escrow-sandbox.com/transaction.asp?TID=190202')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText(/Seller needs to agree to the terms/)).toBeInTheDocument()
+  })
+
+  it('tells the seller the buyer funds escrow, and says when it is unavailable', async () => {
+    const awaiting = { status: 'awaiting_funding', fundedAt: null, escrowHeldCents: 0, viewerRole: 'seller' }
+    server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: deal(awaiting) })))
+    renderApp(`/deals/${dealId}`)
+    expect(await screen.findByText(/Online escrow funding isn't available yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Fund escrow with Escrow.com' })).not.toBeInTheDocument()
+  })
+
+  it('refreshes an open Escrow.com transaction when the deal room opens', async () => {
+    const funded = deal({ escrowAvailable: true, escrow: pendingEscrow({ status: 'funded', sellerAgreed: true }) })
+    server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({ deal: funded })))
+    const refreshes = captureBody('post', '*/api/v1/deals/:id/escrow/refresh', () => HttpResponse.json({ deal: funded }))
+    renderApp(`/deals/${dealId}`)
+    expect(await screen.findByText(/Escrow.com holds your payment/)).toBeInTheDocument()
+    await waitFor(() => expect(refreshes).toHaveLength(1))
+  })
+
   it('raises an issue', async () => {
     server.use(signedIn)
     const issues = captureBody('post', '*/api/v1/deals/:id/issues', () =>
@@ -616,9 +670,9 @@ describe('auctions', () => {
   })
 
   it('places the minimum bid when the field is left empty', async () => {
-    server.use(signedIn, http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: auctionListing({ isSeller: false, pendingOffer: null, dealId: null }) })))
+    server.use(signedIn, http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: auctionListing({ isSeller: false, productId: null, pendingOffer: null, dealId: null }) })))
     const bids = captureBody('post', '*/api/v1/listings/:id/bids', () =>
-      HttpResponse.json({ listing: auctionListing({ isSeller: false, pendingOffer: null, dealId: null }, { currentBidCents: 6_222_000, bidCount: 4, viewerStatus: 'leading', minNextBidCents: 6_347_000 }) }, { status: 201 }),
+      HttpResponse.json({ listing: auctionListing({ isSeller: false, productId: null, pendingOffer: null, dealId: null }, { currentBidCents: 6_222_000, bidCount: 4, viewerStatus: 'leading', minNextBidCents: 6_347_000 }) }, { status: 201 }),
     )
     renderApp(`/listings/${listingId}`)
     const user = userEvent.setup()
@@ -630,7 +684,7 @@ describe('auctions', () => {
   it('shows a too-low bid error from the server', async () => {
     server.use(
       signedIn,
-      http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: auctionListing({ isSeller: false, pendingOffer: null, dealId: null }) })),
+      http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: auctionListing({ isSeller: false, productId: null, pendingOffer: null, dealId: null }) })),
       http.post('*/api/v1/listings/:id/bids', () => HttpResponse.json({ error: { code: 'BID_TOO_LOW', message: 'Bids must be at least $62,220.' } }, { status: 400 })),
     )
     renderApp(`/listings/${listingId}`)

@@ -1,0 +1,341 @@
+// Package integrations holds third-party credentials that an admin can set at
+// runtime. A stored value (encrypted at rest) overrides the environment
+// variable of the same name, so existing deployments keep working.
+package integrations
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+)
+
+// Def describes one setting the portal can edit.
+type Def struct {
+	Key    string
+	Group  string
+	Label  string
+	Help   string
+	Secret bool
+	// URL marks a base URL, which must be https in production.
+	URL bool
+	// Port marks a TCP port number.
+	Port bool
+}
+
+// Groups in display order.
+var Groups = []struct{ ID, Label, Help string }{
+	{"stripe", "Stripe Identity", "ID document and selfie checks on Stripe's hosted page."},
+	{"checkr", "Checkr", "Background checks through Checkr's hosted invitation."},
+	{"escrow", "Escrow.com", "Buyers fund deals through Escrow.com, with Sellbility as broker. Point an Escrow.com webhook at /api/v1/webhooks/escrowcom/<webhook token>."},
+	{"email", "Email (SMTP)", "Outgoing email, such as suspension notices. Without it, emails are not sent."},
+}
+
+// Defs is every editable setting. Only these keys can be stored.
+var Defs = []Def{
+	{Key: "STRIPE_SECRET_KEY", Group: "stripe", Label: "Secret key", Help: "sk_live_… or sk_test_…", Secret: true},
+	{Key: "STRIPE_WEBHOOK_SECRET", Group: "stripe", Label: "Webhook signing secret", Help: "whsec_… for /api/v1/webhooks/stripe", Secret: true},
+	{Key: "STRIPE_API_BASE", Group: "stripe", Label: "API base URL", Help: "Leave empty for https://api.stripe.com/v1", URL: true},
+
+	{Key: "CHECKR_API_KEY", Group: "checkr", Label: "API key", Secret: true},
+	{Key: "CHECKR_WEBHOOK_SECRET", Group: "checkr", Label: "Webhook secret", Help: "Partner app client secret, used to verify X-Checkr-Signature", Secret: true},
+	{Key: "CHECKR_PACKAGE", Group: "checkr", Label: "Package slug", Help: "From the Checkr dashboard. Defaults to tasker_standard"},
+	{Key: "CHECKR_NODE", Group: "checkr", Label: "Node", Help: "Optional Checkr node for the invitation"},
+	{Key: "CHECKR_API_BASE", Group: "checkr", Label: "API base URL", Help: "Leave empty for https://api.checkr.com/v1", URL: true},
+
+	{Key: "ESCROW_API_EMAIL", Group: "escrow", Label: "Account email", Help: "The email of your Escrow.com API account"},
+	{Key: "ESCROW_API_KEY", Group: "escrow", Label: "API key", Secret: true},
+	{Key: "ESCROW_API_BASE", Group: "escrow", Label: "API base URL", Help: "Leave empty for the sandbox (https://api.escrow-sandbox.com/2017-09-01), or production in production", URL: true},
+	{Key: "ESCROW_WEBHOOK_TOKEN", Group: "escrow", Label: "Webhook token", Help: "A long random string; the last part of the webhook URL. Required in production", Secret: true},
+
+	{Key: "SMTP_HOST", Group: "email", Label: "SMTP host"},
+	{Key: "SMTP_PORT", Group: "email", Label: "SMTP port", Help: "587 (STARTTLS) or 465 (TLS). Defaults to 587", Port: true},
+	{Key: "SMTP_USERNAME", Group: "email", Label: "Username"},
+	{Key: "SMTP_PASSWORD", Group: "email", Label: "Password", Secret: true},
+	{Key: "EMAIL_FROM", Group: "email", Label: "From address", Help: "e.g. Sellbility <no-reply@example.com>"},
+}
+
+// Lookup returns the definition for key.
+func Lookup(key string) (Def, bool) {
+	for _, d := range Defs {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return Def{}, false
+}
+
+// Source says where a value comes from.
+const (
+	SourceDatabase    = "database"
+	SourceEnvironment = "environment"
+	SourceUnset       = "unset"
+)
+
+// Entry is one setting as the portal shows it. Secret values never appear:
+// Hint is the last four characters at most.
+type Entry struct {
+	Def
+	Source string
+	Set    bool
+	Value  string // empty for secrets
+	Hint   string // masked tail of a secret
+}
+
+const refreshAfter = 10 * time.Second
+
+// Store reads and writes settings. Safe for concurrent use.
+type Store struct {
+	pool       *pgxpool.Pool
+	aead       cipher.AEAD
+	production bool
+	env        func(string) string
+
+	mu       sync.Mutex
+	cache    map[string]string
+	loadedAt time.Time
+}
+
+// NewStore creates a Store. secret derives the encryption key; use a dedicated
+// value so rotating the JWT secret does not orphan stored credentials.
+func NewStore(pool *pgxpool.Pool, secret string, production bool) (*Store, error) {
+	if secret == "" {
+		return nil, errors.New("integrations: encryption secret is empty")
+	}
+	sum := sha256.Sum256([]byte("sellbility/integration-settings/v1:" + secret))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{pool: pool, aead: aead, production: production, env: os.Getenv}, nil
+}
+
+// Get returns the stored value for key, else the environment variable, else "".
+// Stored values are re-read every few seconds, so a change made on one API
+// instance reaches the others without a restart.
+func (s *Store) Get(key string) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	if s.cache == nil || time.Since(s.loadedAt) > refreshAfter {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := s.loadLocked(ctx); err != nil && s.cache == nil {
+			s.cache = map[string]string{} // fall back to the environment until the next try
+			s.loadedAt = time.Now().Add(-refreshAfter + time.Second)
+		}
+		cancel()
+	}
+	v, ok := s.cache[key]
+	s.mu.Unlock()
+	if ok {
+		return v
+	}
+	return strings.TrimSpace(s.env(key))
+}
+
+func (s *Store) loadLocked(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT key, value_enc FROM integration_settings`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	next := map[string]string{}
+	for rows.Next() {
+		var key string
+		var enc []byte
+		if err := rows.Scan(&key, &enc); err != nil {
+			return err
+		}
+		plain, err := s.decrypt(enc)
+		if err != nil {
+			continue // wrong key or damaged row: ignore it and use the environment
+		}
+		next[key] = plain
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	s.cache = next
+	s.loadedAt = time.Now()
+	return nil
+}
+
+func (s *Store) encrypt(plain string) ([]byte, error) {
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return s.aead.Seal(nonce, nonce, []byte(plain), nil), nil
+}
+
+func (s *Store) decrypt(enc []byte) (string, error) {
+	n := s.aead.NonceSize()
+	if len(enc) < n {
+		return "", errors.New("short ciphertext")
+	}
+	plain, err := s.aead.Open(nil, enc[:n], enc[n:], nil)
+	return string(plain), err
+}
+
+// Entries lists every setting with its source. Secrets are masked.
+func (s *Store) Entries(ctx context.Context) ([]Entry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT key, value_enc FROM integration_settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	stored := map[string]string{}
+	for rows.Next() {
+		var key string
+		var enc []byte
+		if err := rows.Scan(&key, &enc); err != nil {
+			return nil, err
+		}
+		if plain, err := s.decrypt(enc); err == nil {
+			stored[key] = plain
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(Defs))
+	for _, d := range Defs {
+		e := Entry{Def: d, Source: SourceUnset}
+		value, fromDB := stored[d.Key]
+		switch {
+		case fromDB:
+			e.Source = SourceDatabase
+		default:
+			if v := strings.TrimSpace(s.env(d.Key)); v != "" {
+				value, e.Source = v, SourceEnvironment
+			}
+		}
+		if value != "" {
+			e.Set = true
+			if d.Secret {
+				e.Hint = mask(value)
+			} else {
+				e.Value = value
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func mask(v string) string {
+	if len(v) <= 8 {
+		return "••••"
+	}
+	return "••••" + v[len(v)-4:]
+}
+
+// Validate checks one new value. Empty is always valid: it clears the override.
+func (s *Store) Validate(key, value string) error {
+	d, ok := Lookup(key)
+	if !ok {
+		return apierr.Validation(fmt.Sprintf("%s is not an editable setting.", key))
+	}
+	if value == "" {
+		return nil
+	}
+	if len(value) > 2000 {
+		return apierr.Validation(fmt.Sprintf("%s is too long.", d.Label))
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) {
+			return apierr.Validation(fmt.Sprintf("%s can't contain line breaks or control characters.", d.Label))
+		}
+	}
+	if d.Port {
+		if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 65535 {
+			return apierr.Validation(fmt.Sprintf("%s must be a port number.", d.Label))
+		}
+	}
+	if d.URL {
+		u, err := url.Parse(value)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return apierr.Validation(fmt.Sprintf("%s must be a full URL such as https://api.example.com/v1.", d.Label))
+		}
+		if s.production && u.Scheme != "https" {
+			return apierr.Validation(fmt.Sprintf("%s must use https in production.", d.Label))
+		}
+		if u.User != nil {
+			return apierr.Validation(fmt.Sprintf("%s can't contain credentials.", d.Label))
+		}
+	}
+	return nil
+}
+
+// Change is one applied edit, for the audit log. Values are never included.
+type Change struct {
+	Key     string
+	Cleared bool
+}
+
+// Apply stores new values in one transaction. An empty value removes the
+// override so the environment variable applies again. It returns what changed.
+func (s *Store) Apply(ctx context.Context, actor uuid.UUID, updates map[string]string) ([]Change, error) {
+	for k, v := range updates {
+		if err := s.Validate(k, strings.TrimSpace(v)); err != nil {
+			return nil, err
+		}
+	}
+	var changes []Change
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for k, v := range updates {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				tag, err := tx.Exec(ctx, `DELETE FROM integration_settings WHERE key = $1`, k)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() > 0 {
+					changes = append(changes, Change{Key: k, Cleared: true})
+				}
+				continue
+			}
+			enc, err := s.encrypt(v)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO integration_settings (key, value_enc, updated_by, updated_at)
+				VALUES ($1, $2, $3, now())
+				ON CONFLICT (key) DO UPDATE SET value_enc = $2, updated_by = $3, updated_at = now()`,
+				k, enc, actor); err != nil {
+				return err
+			}
+			changes = append(changes, Change{Key: k})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.cache = nil // re-read on the next Get
+	s.mu.Unlock()
+	return changes, nil
+}

@@ -5,7 +5,10 @@ import { billingModelLabel, billingModels } from '../marketplace/labels'
 import type { BillingModel, Category } from '../marketplace/schemas'
 import { CategoryField } from './category-field'
 import { useRemoveLogo, useUpdateProduct, useUpdateStats, useUploadLogo } from './api'
-import { EditorShell, inputClass, Labeled, ListingCopyEditor } from './editors'
+import { EditorShell, inputClass, Labeled, ListingCopyEditor, ServicesEditor } from './editors'
+import { LinksEditor } from './links-editor'
+import { MediaEditor } from './media-editor'
+import { NdaEditor } from './nda-editor'
 import type { StudioProduct } from './schemas'
 
 type Props = { product: StudioProduct; onDone: () => void }
@@ -281,7 +284,27 @@ function StatsEditor({ product, onDone }: Props) {
   )
 }
 
-type SectionKey = 'logo' | 'details' | 'stats' | 'copy'
+type SectionKey = 'logo' | 'media' | 'links' | 'details' | 'infra' | 'stats' | 'copy' | 'nda'
+
+function linksDetail(p: StudioProduct): string {
+  const n = p.socials.length + p.links.length
+  return n > 0 ? `${n} link${n === 1 ? '' : 's'} on your listing.` : 'Add your GitHub, X, Instagram, Facebook, TikTok or YouTube, plus any labeled links.'
+}
+
+/** One-line summary for the listing editor's NDA row. */
+function ndaDetail(p: StudioProduct): string {
+  const { mode, hidden, pendingCount } = p.nda
+  if (mode === 'none') return 'Off. Everything on your listing is public.'
+  const which = mode === 'builtin' ? 'Sellbility’s NDA' : 'your own NDA'
+  const pending = pendingCount > 0 ? ` ${pendingCount} waiting for your review.` : ''
+  return `Buyers sign ${which} to see ${hidden.length} hidden section${hidden.length === 1 ? '' : 's'}.${pending}`
+}
+
+function mediaDetail(p: StudioProduct): string {
+  const parts = [p.video ? 'Featured video' : '', p.images.length > 0 ? `${p.images.length} photo${p.images.length === 1 ? '' : 's'}` : '']
+  const have = parts.filter(Boolean).join(' and ')
+  return have ? `${have} on your listing.` : 'Add a featured video and photos. Listings with visuals stand out.'
+}
 
 /**
  * Edit everything buyers see about a product: logo, name and details, the stat
@@ -294,9 +317,13 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
 
   const rows: { key: SectionKey; title: string; detail: string; editor: ReactNode }[] = [
     { key: 'logo', title: 'Logo', detail: product.logoUrl ? 'Shown on the marketplace and your listing.' : 'No logo yet. Buyers see your product’s initial.', editor: <LogoEditor product={product} onDone={close} /> },
+    { key: 'media', title: 'Photos and video', detail: mediaDetail(product), editor: <MediaEditor product={product} onDone={close} /> },
+    { key: 'links', title: 'Socials and links', detail: linksDetail(product), editor: <LinksEditor product={product} onDone={close} /> },
     { key: 'details', title: 'Name and details', detail: 'Name, tagline, website, category, billing model and tech stack.', editor: <DetailsEditor product={product} onDone={close} /> },
+    { key: 'infra', title: 'Tech & infrastructure', detail: 'The accounts and services that transfer with the sale, and what each costs per month.', editor: <ServicesEditor product={product} onDone={close} /> },
     { key: 'stats', title: 'Stats', detail: 'The numbers at the top of your listing, and its age.', editor: <StatsEditor product={product} onDone={close} /> },
     { key: 'copy', title: 'About and what’s included', detail: 'The description, why you’re selling, and what comes with the sale.', editor: <ListingCopyEditor product={product} onDone={close} /> },
+    { key: 'nda', title: 'NDA', detail: ndaDetail(product), editor: <NdaEditor product={product} onDone={close} /> },
   ]
 
   return (

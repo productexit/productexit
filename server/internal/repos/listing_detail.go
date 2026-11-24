@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/videolink"
 )
 
 // GetPublicListing loads a published or under-offer listing with everything
@@ -28,7 +29,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		       l.currency, l.published_at,
 		       (EXTRACT(YEAR FROM age(current_date, p.started_on)) * 12
 		        + EXTRACT(MONTH FROM age(current_date, p.started_on)))::int,
-		       l.support_days, l.non_compete_months,
+		       l.support_days, l.non_compete_months, p.nda_mode, p.nda_hidden,
 		       u.id, u.display_name, u.headline, u.created_at, u.kyc_status, u.background_check_status,
 		       u.avatar_file, u.updated_at,
 		       (SELECT count(*)::int FROM listings sl JOIN products sp ON sp.id = sl.product_id
@@ -41,6 +42,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		&d.Stage, &d.TechStack, &d.ListingType, &d.AskingPriceCents,
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
 		&currency, &d.PublishedAt, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
+		&d.NDASettings.Mode, &d.NDASettings.Hidden,
 		&d.Seller.ID, &d.Seller.DisplayName, &d.Seller.Headline, &d.Seller.MemberSince, &kyc, &background,
 		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold)
 	if err != nil {
@@ -87,6 +89,15 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if costsOverride == nil {
 		d.Metrics.MonthlyCostsCents = SumServiceCosts(d.Tech.Services)
 	}
+	var videoLink string
+	if d.Images, videoLink, err = MediaFor(ctx, db, productID); err != nil {
+		return d, d.Seller.ID, err
+	}
+	d.Video = videoFromLink(videoLink)
+	if d.Socials, d.Links, err = LinksFor(ctx, db, productID); err != nil {
+		return d, d.Seller.ID, err
+	}
+	d.ProductID = productID
 	d.LogoURL = models.LogoURL(productID, logoFile, productUpdated)
 	return d, d.Seller.ID, nil
 }
@@ -290,4 +301,14 @@ func ViewerRelation(ctx context.Context, db DBTX, listingID, userID uuid.UUID) (
 		return nil, nil, err
 	}
 	return offer, &dealID, nil
+}
+
+// videoFromLink rebuilds the embed from a stored link; one that no longer
+// parses is treated as no video.
+func videoFromLink(link string) *models.MediaVideo {
+	v, err := videolink.Parse(link)
+	if err != nil {
+		return nil
+	}
+	return v
 }

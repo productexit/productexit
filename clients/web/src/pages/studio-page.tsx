@@ -4,6 +4,7 @@ import { formatCount, money } from '../lib/format'
 import { useNow } from '../lib/use-now'
 import { useStudioListings, useStudioProducts } from '../features/studio/api'
 import { columnLabel, listingStatusLabel, listingStatusTone } from '../features/studio/labels'
+import { DeleteListingButton } from '../features/studio/delete-listing'
 import { ListingStats, PastListings } from '../features/studio/listing-history'
 import type { ListingStatus, StudioColumn, StudioProductCard } from '../features/studio/schemas'
 
@@ -96,7 +97,7 @@ function ListingRow({ product }: { product: StudioProductCard }) {
       </td>
       <td className="px-4 py-4 font-mono text-sm">{signal ?? '—'}</td>
       <td className="px-4 py-4 font-mono text-sm">{product.readyCount}/{product.readyTotal}</td>
-      <td className="py-4 pr-7 pl-4 text-sm">
+      <td className="px-4 py-4 text-sm">
         {product.activeDealId ? (
           <Link to={`/deals/${product.activeDealId}`} className="font-semibold text-brand-600 hover:text-brand-800">Deal in progress</Link>
         ) : product.pendingOffers > 0 ? (
@@ -104,6 +105,9 @@ function ListingRow({ product }: { product: StudioProductCard }) {
         ) : (
           <span className="text-slate-400">—</span>
         )}
+      </td>
+      <td className="py-4 pr-7 pl-4">
+        <DeleteListingButton productId={product.id} name={product.name} blockedReason={product.deleteBlockedReason} compact />
       </td>
     </tr>
   )
@@ -161,7 +165,8 @@ export function StudioPage() {
                     <th scope="col" className="px-4 py-3 font-normal">Status</th>
                     <th scope="col" className="px-4 py-3 font-normal">Snapshot</th>
                     <th scope="col" className="px-4 py-3 font-normal">Ready</th>
-                    <th scope="col" className="py-3 pr-7 pl-4 font-normal">Activity</th>
+                    <th scope="col" className="px-4 py-3 font-normal">Activity</th>
+                    <th scope="col" className="py-3 pr-7 pl-4 font-normal"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>

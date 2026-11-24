@@ -102,7 +102,15 @@ async function authedFetch(path: string, options: ApiFetchOptions): Promise<Resp
     if (session) res = await send()
   }
 
-  if (!res.ok) throw await toApiError(res)
+  if (!res.ok) {
+    const error = await toApiError(res)
+    // An admin suspended this account mid-session: drop the session so the app returns to sign-in.
+    if (error.code === 'ACCOUNT_SUSPENDED' && accessToken) {
+      setAccessToken(null)
+      emitSession(null)
+    }
+    throw error
+  }
   return res
 }
 

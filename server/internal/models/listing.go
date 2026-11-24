@@ -141,6 +141,8 @@ type ListingSummary struct {
 	Traction         []TractionSignal `json:"traction"`
 	RevenueVerified  bool             `json:"revenueVerified"`
 	CodeScanPassed   bool             `json:"codeScanPassed"`
+	// NDARequired is true when some details show only after a signed NDA.
+	NDARequired bool `json:"ndaRequired"`
 }
 
 // TechStackCount is a marketplace facet: how many published listings use a technology.

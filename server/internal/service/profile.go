@@ -52,6 +52,8 @@ type ProfileService struct {
 	node                  string
 	webhookSecret         string
 	allowUnsignedWebhooks bool
+	settings              Settings
+	checkrCache           cachedClient[*checkr.Client]
 }
 
 // NewProfileService creates a ProfileService. A nil Checkr client disables
@@ -74,6 +76,28 @@ func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOp
 		webhookSecret:         opts.WebhookSecret,
 		allowUnsignedWebhooks: opts.AllowUnsignedWebhooks,
 	}
+}
+
+// WithSettings makes the Checkr key, package, node and webhook secret follow
+// live settings, so an admin's change applies without a restart.
+func (s *ProfileService) WithSettings(settings Settings) *ProfileService {
+	s.settings = settings
+	return s
+}
+
+// checkrConfig returns the current client (nil when no API key is set), package,
+// node and webhook secret.
+func (s *ProfileService) checkrConfig() (client *checkr.Client, pkg, node, secret string) {
+	if s.settings == nil {
+		return s.checkr, s.pkg, s.node, s.webhookSecret
+	}
+	pkg = s.settings.Get("CHECKR_PACKAGE")
+	if pkg == "" {
+		pkg = "tasker_standard"
+	}
+	key, base := s.settings.Get("CHECKR_API_KEY"), s.settings.Get("CHECKR_API_BASE")
+	client = s.checkrCache.get(key+"\x00"+base, key != "", func() *checkr.Client { return checkr.New(key, base) })
+	return client, pkg, s.settings.Get("CHECKR_NODE"), s.settings.Get("CHECKR_WEBHOOK_SECRET")
 }
 
 // Public returns the profile other people can see.
@@ -188,7 +212,8 @@ func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) (*os.
 // StartBackgroundCheck opens a Checkr invitation. A clear result, delivered
 // later by webhook, is what adds the green check.
 func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.UUID, workState, workCity string) (models.User, string, error) {
-	if s.checkr == nil {
+	checkrClient, pkg, node, _ := s.checkrConfig()
+	if checkrClient == nil {
 		return models.User{}, "", apierr.Unavailable("Background checks are not configured. Add a Checkr API key to enable them.")
 	}
 	state, city, err := cleanWorkLocation(workState, workCity)
@@ -224,11 +249,11 @@ func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.U
 
 		candidateID := u.CheckrCandidateID
 		if candidateID == "" {
-			candidateID, err = s.checkr.CreateCandidate(ctx, u.FirstName, u.LastName, u.Email, u.ID.String())
+			candidateID, err = checkrClient.CreateCandidate(ctx, u.FirstName, u.LastName, u.Email, u.ID.String())
 			if err != nil {
 				return checkrFailure(ctx, err)
 			}
-		} else if err := s.checkr.UpdateCandidate(ctx, candidateID, u.Email); err != nil {
+		} else if err := checkrClient.UpdateCandidate(ctx, candidateID, u.Email); err != nil {
 			// The apply link still works if Checkr refuses the email sync.
 			var apiErr *checkr.APIError
 			if errors.As(err, &apiErr) {
@@ -237,7 +262,7 @@ func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.U
 				slog.ErrorContext(ctx, "checkr candidate email update failed", "err", err)
 			}
 		}
-		inv, err := s.checkr.CreateInvitation(ctx, candidateID, s.pkg, s.node, state, city)
+		inv, err := checkrClient.CreateInvitation(ctx, candidateID, pkg, node, state, city)
 		if err != nil {
 			return checkrFailure(ctx, err)
 		}
@@ -260,11 +285,12 @@ func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.U
 // HandleCheckrWebhook applies a signed Checkr event. A clear report result is
 // the only outcome that marks the profile verified. The body is not stored.
 func (s *ProfileService) HandleCheckrWebhook(ctx context.Context, body []byte, signature string) error {
-	if s.webhookSecret == "" {
+	_, _, _, webhookSecret := s.checkrConfig()
+	if webhookSecret == "" {
 		if !s.allowUnsignedWebhooks {
 			return apierr.Unauthorized("Webhook signature is not configured.")
 		}
-	} else if !checkr.ValidSignature(s.webhookSecret, signature, body) {
+	} else if !checkr.ValidSignature(webhookSecret, signature, body) {
 		return apierr.Unauthorized("Invalid Checkr signature.")
 	}
 	ev, err := checkr.ParseEvent(body)

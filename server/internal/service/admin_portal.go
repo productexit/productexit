@@ -1,0 +1,430 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/emailtpl"
+	"github.com/sellbility/sellbility/server/internal/integrations"
+	"github.com/sellbility/sellbility/server/internal/mailer"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+)
+
+const maxSuspensionReasonLen = 1000
+
+// WithIntegrations lets the portal read and edit stored credentials.
+// dedicatedKey says whether they are encrypted with their own secret.
+func (s *AdminService) WithIntegrations(store *integrations.Store, dedicatedKey bool) *AdminService {
+	s.store = store
+	s.dedicatedKey = dedicatedKey
+	return s
+}
+
+// WithMailer lets the portal send email.
+func (s *AdminService) WithMailer(m *mailer.Mailer) *AdminService {
+	s.mailer = m
+	return s
+}
+
+// SearchUsers finds accounts by name, email or account id, optionally by role
+// and suspension state.
+func (s *AdminService) SearchUsers(ctx context.Context, actorID uuid.UUID, f repos.AdminUserFilter, limit, offset int) (models.AdminUserList, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.AdminUserList{}, err
+	}
+	f.Query = strings.TrimSpace(f.Query)
+	if utf8.RuneCountInString(f.Query) > maxAdminQueryLen {
+		return models.AdminUserList{}, apierr.Validation("Search must be 100 characters or fewer.")
+	}
+	if f.Role != "" && !models.ValidPlatformRole(f.Role) {
+		return models.AdminUserList{}, apierr.Validation("Role must be user, support, or admin.")
+	}
+	if f.Status != "" && f.Status != "active" && f.Status != "suspended" {
+		return models.AdminUserList{}, apierr.Validation("Status must be active or suspended.")
+	}
+	if limit <= 0 {
+		limit = adminPageSize
+	}
+	if limit > adminPageMax {
+		limit = adminPageMax
+	}
+	if offset < 0 {
+		return models.AdminUserList{}, apierr.Validation("offset must be a non-negative whole number.")
+	}
+	return repos.ListAdminUsers(ctx, s.pool, f, limit, offset)
+}
+
+// UserDetail returns the lookup view of one account.
+func (s *AdminService) UserDetail(ctx context.Context, actorID, targetID uuid.UUID) (models.AdminUserDetail, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	d, err := repos.GetAdminUserDetail(ctx, s.pool, targetID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.AdminUserDetail{}, apierr.NotFound("No account with that id.")
+	}
+	return d, err
+}
+
+// Suspend blocks an account and emails the person the reason. The suspension
+// is saved even when the email can't be sent; the result says which happened.
+func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID, reason string) (models.SuspensionResult, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.SuspensionResult{}, err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return models.SuspensionResult{}, apierr.Validation("Give a reason. The person will see it.")
+	}
+	if utf8.RuneCountInString(reason) > maxSuspensionReasonLen {
+		return models.SuspensionResult{}, apierr.Validation(fmt.Sprintf("The reason must be %d characters or fewer.", maxSuspensionReasonLen))
+	}
+	if actorID == targetID {
+		return models.SuspensionResult{}, apierr.Validation("You can't suspend your own account.")
+	}
+
+	var out models.AdminUser
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		target, err := s.lockActorAndTarget(ctx, tx, actorID, targetID)
+		if err != nil {
+			return err
+		}
+		if target.PlatformRole == models.RoleAdmin {
+			return apierr.Conflict("Remove this person's admin role before suspending them.")
+		}
+		if target.SuspendedAt != nil {
+			return apierr.Conflict("This account is already suspended.")
+		}
+		out, err = repos.SetSuspension(ctx, tx, targetID, true, reason)
+		if err != nil {
+			return err
+		}
+		// Sign them out everywhere. Their access token stops working on the next request.
+		if err := repos.RevokeAllRefreshTokens(ctx, tx, targetID); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "user.suspended", "user", targetID, map[string]any{"reason": reason})
+	})
+	if err != nil {
+		return models.SuspensionResult{}, err
+	}
+	return s.notify(ctx, actorID, out, emailtpl.AccountSuspended, "user.suspension_email", map[string]string{
+		"Name": out.DisplayName, "Email": out.Email, "Reason": reason,
+	}), nil
+}
+
+// Reinstate lifts a suspension and tells the person.
+func (s *AdminService) Reinstate(ctx context.Context, actorID, targetID uuid.UUID) (models.SuspensionResult, error) {
+	var out models.AdminUser
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		target, err := s.lockActorAndTarget(ctx, tx, actorID, targetID)
+		if err != nil {
+			return err
+		}
+		if target.SuspendedAt == nil {
+			return apierr.Conflict("This account isn't suspended.")
+		}
+		out, err = repos.SetSuspension(ctx, tx, targetID, false, "")
+		if err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "user.reinstated", "user", targetID, map[string]any{
+			"previousReason": target.SuspensionReason,
+		})
+	})
+	if err != nil {
+		return models.SuspensionResult{}, err
+	}
+	return s.notify(ctx, actorID, out, emailtpl.AccountReinstated, "user.reinstatement_email", map[string]string{
+		"Name": out.DisplayName, "Email": out.Email,
+	}), nil
+}
+
+// lockActorAndTarget checks the actor is an admin and returns the locked target.
+func (s *AdminService) lockActorAndTarget(ctx context.Context, tx pgx.Tx, actorID, targetID uuid.UUID) (models.User, error) {
+	actor, err := repos.LockUser(ctx, tx, actorID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.User{}, apierr.Unauthorized("Your session has expired. Please log in again.")
+	}
+	if err != nil {
+		return models.User{}, err
+	}
+	if actor.PlatformRole != models.RoleAdmin {
+		return models.User{}, apierr.Forbidden("You need the admin role to do that.")
+	}
+	target, err := repos.LockUser(ctx, tx, targetID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.User{}, apierr.NotFound("No account with that id.")
+	}
+	return target, err
+}
+
+// notify sends a templated email after the state change has committed and
+// records whether it went out.
+func (s *AdminService) notify(ctx context.Context, actorID uuid.UUID, user models.AdminUser, key, auditAction string, data map[string]string) models.SuspensionResult {
+	res := models.SuspensionResult{User: user}
+	sendErr := s.sendTemplate(ctx, user.Email, key, data)
+	if sendErr == nil {
+		res.EmailSent = true
+	} else {
+		slog.WarnContext(ctx, "admin email failed", "template", key, "err", sendErr)
+		res.EmailError = emailFailureMessage(sendErr)
+	}
+	audit := map[string]any{"sent": res.EmailSent}
+	if res.EmailError != "" {
+		audit["error"] = res.EmailError
+	}
+	if err := repos.AddAudit(ctx, s.pool, actorID, auditAction, "user", user.ID, audit); err != nil {
+		slog.ErrorContext(ctx, "audit email result failed", "err", err)
+	}
+	return res
+}
+
+func emailFailureMessage(err error) string {
+	if errors.Is(err, mailer.ErrNotConfigured) {
+		return "Email isn't set up, so no message was sent. Add SMTP details under Integrations."
+	}
+	return "The email could not be sent: " + err.Error()
+}
+
+// sendTemplate renders the current version of a template and sends it.
+func (s *AdminService) sendTemplate(ctx context.Context, to, key string, data map[string]string) error {
+	if s.mailer == nil {
+		return mailer.ErrNotConfigured
+	}
+	subject, body, err := s.renderTemplate(ctx, key, data)
+	if err != nil {
+		return err
+	}
+	return s.mailer.Send(ctx, to, subject, body)
+}
+
+// renderTemplate uses the stored override when there is one, else the default.
+func (s *AdminService) renderTemplate(ctx context.Context, key string, data map[string]string) (string, string, error) {
+	return renderEmail(ctx, s.pool, key, data)
+}
+
+// renderEmail renders the stored override of a template when there is one,
+// else the default. A stored override that no longer renders falls back to the
+// default so a bad edit can't stop a notice from going out.
+func renderEmail(ctx context.Context, db repos.DBTX, key string, data map[string]string) (string, string, error) {
+	def, ok := emailtpl.Lookup(key)
+	if !ok {
+		return "", "", fmt.Errorf("unknown email template %q", key)
+	}
+	stored, err := repos.GetEmailTemplate(ctx, db, key)
+	if err == nil {
+		if subject, body, rerr := emailtpl.Render(stored.Subject, stored.Body, data); rerr == nil {
+			return subject, body, nil
+		}
+		slog.WarnContext(ctx, "stored email template failed to render; using default", "template", key)
+	} else if !errors.Is(err, repos.ErrNotFound) {
+		return "", "", err
+	}
+	return emailtpl.Render(def.Subject, def.Body, data)
+}
+
+// Integrations lists every editable setting. Secret values are masked.
+func (s *AdminService) Integrations(ctx context.Context, actorID uuid.UUID) (models.IntegrationList, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.IntegrationList{}, err
+	}
+	if s.store == nil {
+		return models.IntegrationList{}, apierr.Unavailable("Integration settings are not available.")
+	}
+	entries, err := s.store.Entries(ctx)
+	if err != nil {
+		return models.IntegrationList{}, err
+	}
+	out := models.IntegrationList{Groups: []models.IntegrationGroup{}, StorageKeyDedicated: s.dedicatedKey}
+	for _, g := range integrations.Groups {
+		group := models.IntegrationGroup{ID: g.ID, Label: g.Label, Help: g.Help, Settings: []models.IntegrationSetting{}}
+		for _, e := range entries {
+			if e.Group != g.ID {
+				continue
+			}
+			group.Settings = append(group.Settings, models.IntegrationSetting{
+				Key: e.Key, Label: e.Label, Help: e.Help, Secret: e.Secret,
+				Source: e.Source, Set: e.Set, Value: e.Value, Hint: e.Hint,
+			})
+		}
+		out.Groups = append(out.Groups, group)
+	}
+	return out, nil
+}
+
+// UpdateIntegrations saves new values. A key left out is unchanged; an empty
+// value removes the stored override so the environment variable applies again.
+func (s *AdminService) UpdateIntegrations(ctx context.Context, actorID uuid.UUID, values map[string]string) (models.IntegrationList, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.IntegrationList{}, err
+	}
+	if s.store == nil {
+		return models.IntegrationList{}, apierr.Unavailable("Integration settings are not available.")
+	}
+	if len(values) == 0 {
+		return models.IntegrationList{}, apierr.Validation("Nothing to save.")
+	}
+	changes, err := s.store.Apply(ctx, actorID, values)
+	if err != nil {
+		return models.IntegrationList{}, err
+	}
+	if len(changes) > 0 {
+		keys := make([]string, 0, len(changes))
+		cleared := []string{}
+		for _, c := range changes {
+			keys = append(keys, c.Key)
+			if c.Cleared {
+				cleared = append(cleared, c.Key)
+			}
+		}
+		// Keys only. Values never reach the log.
+		if err := repos.AddAudit(ctx, s.pool, actorID, "integrations.updated", "integrations", actorID,
+			map[string]any{"keys": keys, "cleared": cleared}); err != nil {
+			slog.ErrorContext(ctx, "audit integrations update failed", "err", err)
+		}
+	}
+	return s.Integrations(ctx, actorID)
+}
+
+// EmailTemplates lists every email with its current text.
+func (s *AdminService) EmailTemplates(ctx context.Context, actorID uuid.UUID) (models.EmailTemplateList, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.EmailTemplateList{}, err
+	}
+	stored, err := repos.ListEmailTemplates(ctx, s.pool)
+	if err != nil {
+		return models.EmailTemplateList{}, err
+	}
+	out := models.EmailTemplateList{Templates: []models.EmailTemplateView{}, EmailConfigured: s.mailer.Configured()}
+	for _, d := range emailtpl.All() {
+		out.Templates = append(out.Templates, templateView(d, stored[d.Key]))
+	}
+	return out, nil
+}
+
+func templateView(d emailtpl.Def, stored repos.EmailTemplate) models.EmailTemplateView {
+	v := models.EmailTemplateView{
+		Key: d.Key, Name: d.Name, Description: d.Description,
+		Variables:      make([]models.EmailVariable, 0, len(d.Variables)),
+		Subject:        d.Subject,
+		Body:           d.Body,
+		DefaultSubject: d.Subject,
+		DefaultBody:    d.Body,
+	}
+	for _, p := range d.Variables {
+		v.Variables = append(v.Variables, models.EmailVariable{Name: p.Name, Help: p.Help})
+	}
+	if stored.Key != "" {
+		v.Subject, v.Body, v.Customized = stored.Subject, stored.Body, true
+		t := stored.UpdatedAt
+		v.UpdatedAt = &t
+	}
+	return v
+}
+
+func (s *AdminService) templateDef(key string) (emailtpl.Def, error) {
+	def, ok := emailtpl.Lookup(key)
+	if !ok {
+		return emailtpl.Def{}, apierr.NotFound("No email template with that name.")
+	}
+	return def, nil
+}
+
+// SaveEmailTemplate stores an edited subject and body.
+func (s *AdminService) SaveEmailTemplate(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.EmailTemplateView, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	def, err := s.templateDef(key)
+	if err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)+"\n"
+	if err := def.Validate(subject, body); err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := repos.SaveEmailTemplate(ctx, tx, actorID, key, subject, body); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "email_template.updated", "email_template", actorID, map[string]any{"key": key})
+	})
+	if err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	stored, err := repos.GetEmailTemplate(ctx, s.pool, key)
+	if err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	return templateView(def, stored), nil
+}
+
+// ResetEmailTemplate drops the edit so the built-in text applies again.
+func (s *AdminService) ResetEmailTemplate(ctx context.Context, actorID uuid.UUID, key string) (models.EmailTemplateView, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	def, err := s.templateDef(key)
+	if err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := repos.DeleteEmailTemplate(ctx, tx, key); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "email_template.reset", "email_template", actorID, map[string]any{"key": key})
+	})
+	if err != nil {
+		return models.EmailTemplateView{}, err
+	}
+	return templateView(def, repos.EmailTemplate{}), nil
+}
+
+// PreviewEmailTemplate renders unsaved text with sample data.
+func (s *AdminService) PreviewEmailTemplate(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.EmailPreview, error) {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return models.EmailPreview{}, err
+	}
+	def, err := s.templateDef(key)
+	if err != nil {
+		return models.EmailPreview{}, err
+	}
+	if err := def.Validate(subject, body); err != nil {
+		return models.EmailPreview{}, err
+	}
+	rs, rb, err := emailtpl.Render(subject, body, def.Samples())
+	if err != nil {
+		return models.EmailPreview{}, apierr.Validation("The template could not be rendered.")
+	}
+	return models.EmailPreview{Subject: rs, Body: rb}, nil
+}
+
+// SendTestEmail sends unsaved text, filled with sample data, to the admin.
+func (s *AdminService) SendTestEmail(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.TestEmailResult, error) {
+	preview, err := s.PreviewEmailTemplate(ctx, actorID, key, subject, body)
+	if err != nil {
+		return models.TestEmailResult{}, err
+	}
+	actor, err := repos.GetUserByID(ctx, s.pool, actorID)
+	if err != nil {
+		return models.TestEmailResult{}, err
+	}
+	if s.mailer == nil || !s.mailer.Configured() {
+		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(mailer.ErrNotConfigured))
+	}
+	if err := s.mailer.Send(ctx, actor.Email, "[Test] "+preview.Subject, preview.Body); err != nil {
+		slog.WarnContext(ctx, "test email failed", "err", err)
+		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(err))
+	}
+	return models.TestEmailResult{SentTo: actor.Email}, nil
+}

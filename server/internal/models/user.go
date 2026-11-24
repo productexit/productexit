@@ -70,25 +70,34 @@ type User struct {
 	// IdentityError explains a failed Stripe Identity check, or is empty.
 	IdentityError      string     `json:"identityError"`
 	IdentityVerifiedAt *time.Time `json:"identityVerifiedAt"`
+	// SuspendedAt is set while an admin has the account suspended.
+	SuspendedAt      *time.Time `json:"-"`
+	SuspensionReason string     `json:"-"`
 }
 
 // AdminUser is an account as the admin portal shows it. No secrets.
 type AdminUser struct {
-	ID           uuid.UUID `json:"id"`
-	Email        string    `json:"email"`
-	DisplayName  string    `json:"displayName"`
-	PlatformRole string    `json:"platformRole"`
-	CreatedAt    time.Time `json:"createdAt"`
+	ID               uuid.UUID  `json:"id"`
+	Email            string     `json:"email"`
+	DisplayName      string     `json:"displayName"`
+	PlatformRole     string     `json:"platformRole"`
+	KYCStatus        string     `json:"kycStatus"`
+	SuspendedAt      *time.Time `json:"suspendedAt"`
+	SuspensionReason string     `json:"suspensionReason"`
+	CreatedAt        time.Time  `json:"createdAt"`
 }
 
 // AdminUserFrom copies the fields the admin portal is allowed to show.
 func AdminUserFrom(u User) AdminUser {
 	return AdminUser{
-		ID:           u.ID,
-		Email:        u.Email,
-		DisplayName:  u.DisplayName,
-		PlatformRole: u.PlatformRole,
-		CreatedAt:    u.CreatedAt,
+		ID:               u.ID,
+		Email:            u.Email,
+		DisplayName:      u.DisplayName,
+		PlatformRole:     u.PlatformRole,
+		KYCStatus:        u.KYCStatus,
+		SuspendedAt:      u.SuspendedAt,
+		SuspensionReason: u.SuspensionReason,
+		CreatedAt:        u.CreatedAt,
 	}
 }
 
@@ -96,6 +105,30 @@ func AdminUserFrom(u User) AdminUser {
 type AdminUserList struct {
 	Users []AdminUser `json:"users"`
 	Total int         `json:"total"`
+}
+
+// AdminAuditEntry is one audit-log line about an account.
+type AdminAuditEntry struct {
+	ID        int64          `json:"id"`
+	Action    string         `json:"action"`
+	ActorName string         `json:"actorName"`
+	Data      map[string]any `json:"data"`
+	CreatedAt time.Time      `json:"createdAt"`
+}
+
+// AdminUserDetail is the lookup view of one account.
+type AdminUserDetail struct {
+	AdminUser
+	FirstName             string            `json:"firstName"`
+	LastName              string            `json:"lastName"`
+	BackgroundCheckStatus string            `json:"backgroundCheckStatus"`
+	IdentityVerifiedAt    *time.Time        `json:"identityVerifiedAt"`
+	LastSignInAt          *time.Time        `json:"lastSignInAt"`
+	ListingCount          int               `json:"listingCount"`
+	OffersMade            int               `json:"offersMade"`
+	DealsAsBuyer          int               `json:"dealsAsBuyer"`
+	DealsAsSeller         int               `json:"dealsAsSeller"`
+	Activity              []AdminAuditEntry `json:"activity"`
 }
 
 // PublicProfile is what other people see. It never includes email or Checkr ids.

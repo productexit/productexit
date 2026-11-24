@@ -27,6 +27,7 @@ func cleanupUsers(t *testing.T, pool *pgxpool.Pool, users ...uuid.UUID) {
 	t.Cleanup(func() {
 		ctx := context.Background()
 		for _, q := range []string{
+			`DELETE FROM escrow_transactions WHERE deal_id IN (SELECT id FROM deals WHERE buyer_id = ANY($1) OR seller_id = ANY($1))`,
 			`DELETE FROM deals WHERE buyer_id = ANY($1) OR seller_id = ANY($1)`,
 			`DELETE FROM offers WHERE buyer_id = ANY($1)`,
 			`DELETE FROM bids WHERE bidder_id = ANY($1)`,

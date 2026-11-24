@@ -52,6 +52,7 @@ func cardFrom(r repos.StudioRow) models.StudioProductCard {
 	items := Readiness(r.Ready)
 	c.ReadyCount, c.ReadyTotal = readyCount(items), len(items)
 	c.Column = studioColumn(c.Stage, c.ListingStatus)
+	c.DeleteBlockedReason = deleteBlockedReason(r.OfferTotal, r.BidTotal)
 	if c.Column == models.ColumnListed {
 		// Publishing required a complete checklist.
 		c.ReadyCount = c.ReadyTotal
@@ -100,6 +101,7 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
 		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts,
 		SuggestedPriceCents:  suggestedPrice(card.MRRCents), Offers: []models.Offer{}, ActiveDealID: card.ActiveDealID,
+		DeleteBlockedReason: card.DeleteBlockedReason,
 	}
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
 		return p, err
@@ -113,6 +115,12 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 		return p, err
 	}
 	if p.Services, err = repos.ProductServices(ctx, s.pool, productID); err != nil {
+		return p, err
+	}
+	if err := s.attachMedia(ctx, productID, &p); err != nil {
+		return p, err
+	}
+	if p.NDA, err = studioNDA(ctx, s.pool, productID); err != nil {
 		return p, err
 	}
 	listing, err := repos.CurrentListing(ctx, s.pool, productID, false)
@@ -749,4 +757,57 @@ func cleanTechStack(stack []string) ([]string, error) {
 		return nil, apierr.Validation(fmt.Sprintf("List at most %d technologies.", maxTechStackFilters))
 	}
 	return out, nil
+}
+
+// deleteBlockedReason explains why a product can't be deleted, or "" if it can.
+// Any offer or bid, even a withdrawn one, is a record the buyer relies on.
+func deleteBlockedReason(offers, bids int) string {
+	switch {
+	case offers > 0 && bids > 0:
+		return "This listing has offers and bids, so it can't be deleted."
+	case offers > 0:
+		return "This listing has offers, so it can't be deleted."
+	case bids > 0:
+		return "This listing has bids, so it can't be deleted."
+	}
+	return ""
+}
+
+// DeleteProduct permanently deletes one of the owner's products and its
+// listings. Refused with 409 if anyone has made an offer or bid on it.
+func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uuid.UUID) error {
+	var imgs []models.ProductImage
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		owner, _, err := repos.LockProductOwner(ctx, tx, productID)
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
+			return errProductNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Lock the listing rows so an offer can't slip in between the check and the delete.
+		if _, err := tx.Exec(ctx, `SELECT id FROM listings WHERE product_id = $1 FOR UPDATE`, productID); err != nil {
+			return err
+		}
+		offers, bids, err := repos.ProductActivity(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		if reason := deleteBlockedReason(offers, bids); reason != "" {
+			return apierr.Conflict(reason)
+		}
+		imgs, err = repos.ProductImages(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		return repos.DeleteProduct(ctx, tx, productID)
+	})
+	if err != nil {
+		return err
+	}
+	removeImages(s.logoDir, logoBase(productID), "")
+	for _, i := range imgs {
+		removeImages(s.logoDir, imageBase(i.ID), "")
+	}
+	return nil
 }

@@ -48,7 +48,7 @@ sellbility/
 │   │   ├── models/           # Domain types and constants
 │   │   ├── auth/             # JWT, Argon2id passwords, refresh tokens
 │   │   ├── apierr/           # JSON error envelope
-│   │   ├── payments/         # Escrow / payment-provider abstraction (Stripe Connect first)
+│   │   ├── escrowcom/        # Escrow.com API client (deal funding; Sellbility is the broker)
 │   │   ├── integrations/     # Revenue/analytics verification connectors (planned)
 │   │   └── jobs/             # Postgres-backed job queue + workers (planned)
 │   ├── Dockerfile
@@ -76,7 +76,7 @@ sellbility/
 | **API** | Go **1.26**, [chi v5](https://github.com/go-chi/chi), [pgx v5](https://github.com/jackc/pgx), `log/slog` (JSON logs) |
 | **Auth** | Short-lived JWT access tokens (`golang-jwt/jwt/v5`), rotating refresh tokens in an httpOnly cookie, Argon2id passwords; TOTP/WebAuthn MFA before money moves |
 | **DB** | PostgreSQL **16** |
-| **Payments / escrow** | **Stripe Connect** (Express accounts for sellers, manual payouts for escrow-style holds) behind a `payments.Provider` interface; Escrow.com as a later alternative for large deals |
+| **Payments / escrow** | **Escrow.com** (Sellbility as broker; the success fee is a `broker_fee` item). Parties agree, pay and accept on Escrow.com; Sellbility mirrors the state by webhook, sync and refresh. Stripe Connect may follow for small deals. |
 | **Identity / KYC** | Stripe Identity (or the Connect onboarding KYC) required before listing or funding a deal |
 | **Metric verification** | Read-only OAuth connectors: Stripe, Paddle, Lemon Squeezy (revenue); Plausible / Google Analytics (traffic) |
 | **File storage** | S3-compatible (MinIO locally, S3/R2 in prod) for data-room documents |
@@ -119,7 +119,7 @@ The core aggregates, roughly in the order they appear in a deal:
 | **ndas** / **data_room_access** | listing_id, buyer_id, signed_at, granted_at | Data-room access is gated on a signed NDA plus seller approval. |
 | **offers** | listing_id, buyer_id, amount_cents, terms, inspection_days, status, parent_offer_id | Counter-offers link through `parent_offer_id`. |
 | **deals** | listing_id, offer_id, buyer_id, seller_id, amount_cents, fee_cents, status | A state machine (see below). Every transition is written to `deal_events`. |
-| **escrow_transactions** | deal_id, provider, provider_ref, kind (`fund` / `release` / `refund`), amount_cents, status | Idempotent and keyed by provider reference. |
+| **escrow_transactions** | deal_id, provider, provider_ref, reference, status (`pending` / `funded` / `released` / `refunded` / `cancelled`), amount_cents, fee_cents, buyer_agreed, seller_agreed | One Escrow.com transaction per funding attempt; at most one that isn't cancelled per deal. Mirrors the provider and is never the source of truth for funds. |
 | **handover_items** | deal_id, kind (`github_repo`, `domain`, `hosting`, `stripe_account`, `email_list`, `social`, `docs`, `other`), seller_marked_at, buyer_confirmed_at | Generated from a template plus custom items. |
 | **messages** | deal_id or listing_id, sender_id, body | Buyer/seller conversation, kept for dispute evidence. |
 | **audit_log** | actor_id, action, entity, entity_id, data | Append-only. Required for anything that touches money. |
@@ -144,7 +144,7 @@ Rules:
 - Transitions happen **only** in `service/deals`, inside a transaction, guarded by `SELECT … FOR UPDATE` on the deal row. Each one is written to `deal_events`; money-relevant ones also go to `audit_log`.
 - **Listing formats.** *Fixed price* takes offers (and "buy at asking price", which is an offer at the asking price). *Auction* takes bids only. Each bid must beat the current one by the larger of $100 or 2% (`platform_settings.auction_rules`). A bid in the last 10 minutes extends the end by 10 minutes. When time is up, a background loop in the API (every 30 s, `FOR UPDATE SKIP LOCKED`, one transaction per auction) opens a deal with the highest bidder if the minimum price was met. Otherwise the listing becomes `ended` and the seller can accept the high bid or relist. Buyers only see whether the minimum was met, never its amount.
 - **Handover contract.** Support days and non-compete months are a contract. The seller signs it in Studio (typed name) before the listing can publish. Accepting an offer, or an ended auction's high bid, freezes that text onto the deal and records the seller's signature. The buyer signs it in the deal room. An auction the closer settles on its own leaves the seller to sign there too. Escrow stays blocked until both have signed every agreement.
-- **Built so far:** offers, acceptance, signatures, handover, inspection start and disputes. **Not built yet:** escrow funding and release (`payments.Provider`), dispute resolution, and the inspection-expiry job. Until payments exist, deals stop at `awaiting_funding`.
+- **Built so far:** offers, acceptance, signatures, Escrow.com funding and release, handover, inspection start and disputes. **Not built yet:** dispute resolution (Escrow.com runs its own dispute process for the money) and pushing handover progress to Escrow.com (ship/receive need Escrow.com partner approval and the `As-Customer` header, so parties click them on Escrow.com). Release comes from Escrow.com: the buyer accepts there, or its inspection period lapses.
 - Money amounts are **integer minor units** (`BIGINT` cents) plus an ISO currency code. Never use floats.
 - Payment-provider webhooks are verified, stored raw, and processed **idempotently** through the job queue.
 

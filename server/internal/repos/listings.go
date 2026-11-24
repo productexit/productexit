@@ -52,9 +52,11 @@ func (f ListingFilter) where() (string, []any) {
 
 	if f.Query != "" {
 		p := arg("%" + escapeLike(f.Query) + "%")
+		// Confidential fields must not match, or a search would confirm them.
 		conds = append(conds, fmt.Sprintf(
-			`(p.name ILIKE %[1]s OR p.tagline ILIKE %[1]s OR replace(p.category, '_', ' ') ILIKE %[1]s
-			  OR array_to_string(p.tech_stack, ' ') ILIKE %[1]s)`, p))
+			`((p.name ILIKE %[1]s AND NOT %[2]s) OR p.tagline ILIKE %[1]s OR replace(p.category, '_', ' ') ILIKE %[1]s
+			  OR (array_to_string(p.tech_stack, ' ') ILIKE %[1]s AND NOT %[3]s))`,
+			p, ndaHidesSQL(models.NDASectionIdentity), ndaHidesSQL(models.NDASectionTech)))
 	}
 	if len(f.Categories) > 0 {
 		conds = append(conds, "p.category = ANY("+arg(f.Categories)+")")
@@ -81,7 +83,7 @@ func (f ListingFilter) where() (string, []any) {
 		conds = append(conds, verifiedSQL(models.VerificationCodeScan))
 	}
 	if len(f.TechStack) > 0 {
-		conds = append(conds, "p.tech_stack && "+arg(f.TechStack)+"::text[]")
+		conds = append(conds, "p.tech_stack && "+arg(f.TechStack)+"::text[] AND NOT "+ndaHidesSQL(models.NDASectionTech))
 	}
 	return strings.Join(conds, " AND "), args
 }
@@ -139,13 +141,14 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object('label', t.label, 'value', t.value) ORDER BY t.position, t.id)
 		                 FROM traction_signals t WHERE t.product_id = p.id), '[]'::jsonb),
 		       `+verifiedSQL(models.VerificationRevenue)+`,
-		       `+verifiedSQL(models.VerificationCodeScan)+`
+		       `+verifiedSQL(models.VerificationCodeScan)+`,
+		       p.nda_mode, p.nda_hidden
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		LEFT JOIN LATERAL (
 		    SELECT pm.mrr_cents, pm.paying_customers
 		    FROM product_metrics pm
-		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue'
+		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue' AND NOT `+ndaHidesSQL(models.NDASectionFinancials)+`
 		    ORDER BY pm.period DESC, (pm.source = 'self_reported'), pm.id DESC
 		    LIMIT 1
 		) m ON true
@@ -165,10 +168,12 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 		var productUpdated time.Time
 		var productID uuid.UUID
 		var a models.AuctionSummary
+		var nda models.NDASettings
 		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
-			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed); err != nil {
+			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,
+			&nda.Mode, &nda.Hidden); err != nil {
 			return nil, 0, err
 		}
 		s.Currency = strings.TrimSpace(currency)
@@ -180,6 +185,7 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 		if s.TechStack == nil {
 			s.TechStack = []string{}
 		}
+		nda.MaskSummary(&s)
 		listings = append(listings, s)
 	}
 	return listings, total, rows.Err()
@@ -192,7 +198,7 @@ func TopTechStacks(ctx context.Context, db DBTX, limit int) ([]models.TechStackC
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		CROSS JOIN LATERAL unnest(p.tech_stack) AS tech
-		WHERE l.status = 'published'
+		WHERE l.status = 'published' AND NOT `+ndaHidesSQL(models.NDASectionTech)+`
 		GROUP BY tech
 		ORDER BY count(*) DESC, lower(tech)
 		LIMIT $1`, limit)

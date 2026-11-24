@@ -36,6 +36,8 @@ type IdentityService struct {
 	webhookSecret         string
 	allowUnsignedWebhooks bool
 	now                   func() time.Time
+	settings              Settings
+	stripeCache           cachedClient[*stripeidentity.Client]
 }
 
 // NewIdentityService creates an IdentityService. A nil client disables
@@ -51,12 +53,31 @@ func NewIdentityService(pool *pgxpool.Pool, client *stripeidentity.Client, opts 
 	}
 }
 
+// WithSettings makes the Stripe key and webhook secret follow live settings,
+// so an admin's change applies without a restart.
+func (s *IdentityService) WithSettings(settings Settings) *IdentityService {
+	s.settings = settings
+	return s
+}
+
+// stripeConfig returns the current client (nil when no secret key is set) and
+// webhook secret.
+func (s *IdentityService) stripeConfig() (*stripeidentity.Client, string) {
+	if s.settings == nil {
+		return s.stripe, s.webhookSecret
+	}
+	key, base := s.settings.Get("STRIPE_SECRET_KEY"), s.settings.Get("STRIPE_API_BASE")
+	client := s.stripeCache.get(key+"\x00"+base, key != "", func() *stripeidentity.Client { return stripeidentity.New(key, base) })
+	return client, s.settings.Get("STRIPE_WEBHOOK_SECRET")
+}
+
 // Start returns a Stripe-hosted link to verify the user's ID. It resumes the
 // current session when Stripe allows that, so retries don't start over. The
 // link is empty when there is nothing left for the user to do (Stripe is
 // already processing or has verified them); the returned user says which.
 func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.User, string, error) {
-	if s.stripe == nil {
+	stripe, _ := s.stripeConfig()
+	if stripe == nil {
 		return models.User{}, "", apierr.Unavailable("Identity verification is not configured. Add a Stripe secret key to enable it.")
 	}
 	var user models.User
@@ -75,7 +96,7 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 		user = u
 
 		if u.StripeIdentitySessionID != "" {
-			sess, err := s.stripe.GetSession(ctx, u.StripeIdentitySessionID)
+			sess, err := stripe.GetSession(ctx, u.StripeIdentitySessionID)
 			var apiErr *stripeidentity.APIError
 			switch {
 			case errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound:
@@ -102,7 +123,7 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 			}
 		}
 
-		sess, err := s.stripe.CreateSession(ctx, u.ID.String(), s.returnURL,
+		sess, err := stripe.CreateSession(ctx, u.ID.String(), s.returnURL,
 			"identity-"+u.ID.String()+"-"+u.StripeIdentitySessionID)
 		if err != nil {
 			return stripeFailure(ctx, err)
@@ -127,10 +148,11 @@ func (s *IdentityService) Refresh(ctx context.Context, userID uuid.UUID) (models
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.User{}, apierr.Unauthorized("Account not found.")
 	}
-	if err != nil || s.stripe == nil || u.StripeIdentitySessionID == "" || u.KYCStatus == models.KYCVerified {
+	stripe, _ := s.stripeConfig()
+	if err != nil || stripe == nil || u.StripeIdentitySessionID == "" || u.KYCStatus == models.KYCVerified {
 		return u, err
 	}
-	sess, err := s.stripe.GetSession(ctx, u.StripeIdentitySessionID)
+	sess, err := stripe.GetSession(ctx, u.StripeIdentitySessionID)
 	if err != nil {
 		// The stored status is still correct as of the last webhook.
 		var apiErr *stripeidentity.APIError
@@ -152,11 +174,12 @@ func (s *IdentityService) Refresh(ctx context.Context, userID uuid.UUID) (models
 // known verification session are acknowledged and ignored. The body is not
 // stored.
 func (s *IdentityService) HandleWebhook(ctx context.Context, body []byte, signature string) error {
-	if s.webhookSecret == "" {
+	_, webhookSecret := s.stripeConfig()
+	if webhookSecret == "" {
 		if !s.allowUnsignedWebhooks {
 			return apierr.Unauthorized("Webhook signature is not configured.")
 		}
-	} else if !stripeidentity.ValidSignature(s.webhookSecret, signature, body, s.now()) {
+	} else if !stripeidentity.ValidSignature(webhookSecret, signature, body, s.now()) {
 		return apierr.Unauthorized("Invalid Stripe signature.")
 	}
 	ev, err := stripeidentity.ParseEvent(body)

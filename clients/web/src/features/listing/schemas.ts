@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
+import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
+import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
+import { listingNdaSchema } from '../nda/schemas'
 import { auctionSummarySchema, billingModelSchema, categorySchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
 
 const cents = z.number().int()
@@ -40,6 +43,10 @@ export const listingDetailSchema = z.object({
   status: z.enum(['published', 'under_offer', 'ended']),
   name: z.string(),
   logoUrl: z.string(),
+  images: z.array(mediaImageSchema),
+  video: mediaVideoSchema.nullable(),
+  socials: z.array(socialLinkSchema),
+  links: z.array(labeledLinkSchema),
   tagline: z.string(),
   description: z.string(),
   saleReason: z.string(),
@@ -88,8 +95,9 @@ export const listingDetailSchema = z.object({
   nonCompeteMonths: z.number().int().nullable(),
   inspectionDays: z.number().int(),
   viewer: z
-    .object({ isSeller: z.boolean(), pendingOffer: offerRefSchema.nullable(), dealId: z.uuid().nullable() })
+    .object({ isSeller: z.boolean(), productId: z.uuid().nullable(), pendingOffer: offerRefSchema.nullable(), dealId: z.uuid().nullable() })
     .nullable(),
+  nda: listingNdaSchema.nullable(),
 })
 export type ListingDetail = z.infer<typeof listingDetailSchema>
 

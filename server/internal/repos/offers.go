@@ -120,7 +120,9 @@ func scanOffers(ctx context.Context, db DBTX, sql string, args ...any) ([]models
 
 // OffersByBuyer lists a buyer's offers, newest first.
 func OffersByBuyer(ctx context.Context, db DBTX, buyerID uuid.UUID) ([]models.Offer, error) {
-	return scanOffers(ctx, db, offerSelect+` WHERE o.buyer_id = $1 ORDER BY o.created_at DESC LIMIT 100`, buyerID)
+	// The buyer sees the listing's name only once its NDA lets them.
+	sql := strings.Replace(offerSelect, "p.name", listingNameSQL("$1"), 1)
+	return scanOffers(ctx, db, sql+` WHERE o.buyer_id = $1 ORDER BY o.created_at DESC LIMIT 100`, buyerID)
 }
 
 // OffersForSeller lists offers on the seller's listings: open ones first,

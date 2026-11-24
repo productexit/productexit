@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { ArrowRightIcon } from '../../components/icons'
+import { ArrowRightIcon, LockIcon } from '../../components/icons'
 import { ProductLogo } from '../../components/product-logo'
 import { timeLeft } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
@@ -89,6 +89,11 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
         <p className="flex items-center gap-2 font-mono text-xs text-slate-500">
           {categoryLabel(listing.category)}
           {listing.auction && <span className="rounded bg-ink px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">Auction</span>}
+          {listing.ndaRequired && (
+            <span title="Some details show after you sign an NDA" className="flex items-center gap-1 rounded bg-orange-50 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-orange-800">
+              <LockIcon className="size-3" aria-hidden="true" /> NDA
+            </span>
+          )}
         </p>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stageBadgeClass(listing.stage)}`}>
           {stageLabel(listing.stage)}

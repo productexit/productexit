@@ -408,6 +408,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings/{listingId}/nda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The NDA a buyer is asked to sign on a listing */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The agreement */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            agreement: components["schemas"]["NDAAgreement"];
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/nda/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a listing's custom NDA before signing */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The PDF, inline */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listingId}/nda/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a listing's NDA
+         * @description Records the typed name, the date and the exact agreement, and emails the buyer a copy (a custom NDA is attached). The seller is notified and decides; the hidden details show only after they approve.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The buyer's full legal name */
+                        signedName: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The refreshed listing */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            listing: components["schemas"]["ListingDetail"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/listings/{listingId}/offers": {
         parameters: {
             query?: never;
@@ -874,7 +1008,32 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Permanently delete one of your products and its listings
+         * @description Refused with 409 if any offer or bid has ever been made on it. The response to GET carries deleteBlockedReason so clients can disable the action.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
         options?: never;
         head?: never;
         /**
@@ -1000,6 +1159,448 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["parameters"]["ProductId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an image to the product's gallery
+         * @description JPEG, PNG or WebP under 2 MB, as multipart field `image`. Up to 12 images. Allowed on a live listing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        image: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/images/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the gallery order
+         * @description `ids` must list every current gallery image exactly once; the first is shown first.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/images/{imageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a gallery image */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    imageId: components["parameters"]["ImageId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or clear the featured video
+         * @description A YouTube, Vimeo or Loom link. An empty `url` removes the video. Allowed on a live listing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the listing's social profiles and labeled links
+         * @description `socials` maps a platform (github, x, instagram, facebook, tiktok, youtube) to a link on that platform's own domain; blank values are dropped. `links` holds up to 10 labeled web links. Both lists are replaced, so empty values clear them. Allowed on a live listing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        socials: {
+                            [key: string]: string;
+                        };
+                        links: components["schemas"]["LabeledLink"][];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/nda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Require an NDA and choose what it hides
+         * @description `mode` none turns the NDA off (the hidden sections are kept for next time). builtin uses Sellbility's NDA; custom uses the uploaded PDF, so upload it first. At least one section must be hidden when the NDA is on. Allowed on a live listing; it applies at once.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        mode: components["schemas"]["NDAMode"];
+                        hidden: components["schemas"]["NDASection"][];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/nda/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload the seller's own NDA
+         * @description A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/ndas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * NDAs signed on the seller's listings
+         * @description Pending first, then newest. Each carries the signer's profile so the seller can decide.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Signed NDAs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ndas: components["schemas"]["NDASignature"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/ndas/{signatureId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a signed NDA and unveil the confidential details to that buyer
+         * @description Emails the buyer. Also re-approves a declined NDA.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    signatureId: components["parameters"]["SignatureId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["NDASignature"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/ndas/{signatureId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a signed NDA, or take back access already given */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    signatureId: components["parameters"]["SignatureId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["NDASignature"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/ndas/{signatureId}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a signed NDA
+         * @description The custom PDF the buyer signed, or the built-in agreement as signed, as plain text.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    signatureId: components["parameters"]["SignatureId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The signed agreement */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                        "text/plain": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1367,6 +1968,78 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/escrow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buyer opens the Escrow.com transaction for a deal awaiting funding
+         * @description Sellbility is the broker; its success fee is a broker_fee item paid by the seller. Escrow.com emails both parties to agree, and the buyer pays on Escrow.com. The buyer's and seller's account emails are sent to Escrow.com. 503 when Escrow.com is not configured, 502 when it rejects the request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["Deal"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                502: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/escrow/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-read the deal's open Escrow.com transaction
+         * @description For when a party returns from Escrow.com before the webhook arrives. If Escrow.com can't be reached, the stored state is returned.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["Deal"];
+                404: components["responses"]["Error"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2492,6 +3165,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nda/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The built-in NDA, with placeholders
+         * @description Public, so sellers can read it before choosing it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The template */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            text: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-images/{imageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gallery image
+         * @description Public, like logos; the image id is not guessable.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    imageId: components["parameters"]["ImageId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description JPEG, PNG, or WebP */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": string;
+                        "image/png": string;
+                        "image/webp": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/checkr": {
         parameters: {
             query?: never;
@@ -2581,6 +3339,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/escrowcom/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Escrow.com webhook
+         * @description Escrow.com doesn't sign webhooks, so the path token must equal ESCROW_WEBHOOK_TOKEN (required in production). The body is only a hint naming the transaction; its state is always re-fetched from the API. With no transaction id in the body, every open transaction is synced in the background.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                502: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -2595,8 +3398,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Matches display name or email */
+                    /** @description Matches display name */
                     q?: string;
+                    role?: components["schemas"]["PlatformRole"];
+                    status?: "active" | "suspended";
                     limit?: number;
                     offset?: number;
                 };
@@ -2635,7 +3440,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Look up one account (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The account with counts and recent admin activity */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            user: components["schemas"]["AdminUserDetail"];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
         put?: never;
         post?: never;
         delete?: never;
@@ -2678,6 +3510,383 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        trace?: never;
+    };
+    "/api/v1/admin/users/{userId}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend an account and email the person the reason (admin only)
+         * @description Signs the person out everywhere and blocks sign-in. The suspension is saved even if the email can't be sent; emailSent says which happened. Admins can't be suspended (remove the role first), and you can't suspend yourself.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Suspended */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SuspensionResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{userId}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift a suspension and email the person (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Reinstated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SuspensionResult"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Third-party credentials, with secrets masked (admin only)
+         * @description A saved value overrides the environment variable of the same name.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Settings by provider */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntegrationList"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Save credentials (admin only)
+         * @description Only the keys sent change. An empty string removes the saved value, so the environment variable applies again. Secret values are never returned.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        values: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IntegrationList"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every email with its current text (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Templates */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailTemplateList"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-templates/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit an email's subject and body (admin only)
+         * @description Placeholders look like {{.Name}}. Unknown placeholders are rejected.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: components["parameters"]["TemplateKey"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailTemplateEdit"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailTemplate"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Restore an email's built-in text (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: components["parameters"]["TemplateKey"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Reset */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailTemplate"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-templates/{key}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render unsaved text with sample data (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: components["parameters"]["TemplateKey"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailTemplateEdit"];
+                };
+            };
+            responses: {
+                /** @description Rendered */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailPreview"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-templates/{key}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email unsaved text, filled with sample data, to the signed-in admin */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: components["parameters"]["TemplateKey"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailTemplateEdit"];
+                };
+            };
+            responses: {
+                /** @description Sent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: email */
+                            sentTo: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -2806,8 +4015,94 @@ export interface components {
             email: string;
             displayName: string;
             platformRole: components["schemas"]["PlatformRole"];
+            /** @enum {string} */
+            kycStatus: "unverified" | "pending" | "verified" | "rejected";
+            /** Format: date-time */
+            suspendedAt: string | null;
+            suspensionReason: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        AdminAuditEntry: {
+            id: number;
+            action: string;
+            actorName: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AdminUserDetail: components["schemas"]["AdminUser"] & {
+            firstName: string;
+            lastName: string;
+            backgroundCheckStatus: components["schemas"]["BackgroundCheckStatus"];
+            /** Format: date-time */
+            identityVerifiedAt: string | null;
+            /** Format: date-time */
+            lastSignInAt: string | null;
+            listingCount: number;
+            offersMade: number;
+            dealsAsBuyer: number;
+            dealsAsSeller: number;
+            activity: components["schemas"]["AdminAuditEntry"][];
+        };
+        SuspensionResult: {
+            user: components["schemas"]["AdminUser"];
+            emailSent: boolean;
+            /** @description Why the notice wasn't sent; empty when it was. */
+            emailError: string;
+        };
+        IntegrationSetting: {
+            key: string;
+            label: string;
+            help: string;
+            secret: boolean;
+            /** @enum {string} */
+            source: "database" | "environment" | "unset";
+            set: boolean;
+            /** @description Current value of a non-secret setting; empty for secrets. */
+            value: string;
+            /** @description Masked tail of a secret. */
+            hint: string;
+        };
+        IntegrationGroup: {
+            id: string;
+            label: string;
+            help: string;
+            settings: components["schemas"]["IntegrationSetting"][];
+        };
+        IntegrationList: {
+            groups: components["schemas"]["IntegrationGroup"][];
+            storageKeyDedicated: boolean;
+        };
+        EmailTemplate: {
+            key: string;
+            name: string;
+            description: string;
+            variables: {
+                name: string;
+                help: string;
+            }[];
+            subject: string;
+            body: string;
+            defaultSubject: string;
+            defaultBody: string;
+            customized: boolean;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        EmailTemplateList: {
+            templates: components["schemas"]["EmailTemplate"][];
+            emailConfigured: boolean;
+        };
+        EmailTemplateEdit: {
+            subject: string;
+            body: string;
+        };
+        EmailPreview: {
+            subject: string;
+            body: string;
         };
         AdminUserList: {
             users: components["schemas"]["AdminUser"][];
@@ -2958,6 +4253,8 @@ export interface components {
             traction: components["schemas"]["TractionSignal"][];
             revenueVerified: boolean;
             codeScanPassed: boolean;
+            /** @description Some details show only after a signed NDA. Cards always hide them: name, logo, revenue, traction and tech stack as the seller chose. */
+            ndaRequired: boolean;
         };
         ListingPage: {
             listings: components["schemas"]["ListingSummary"][];
@@ -3050,12 +4347,42 @@ export interface components {
         };
         ListingViewer: {
             isSeller: boolean;
+            /**
+             * Format: uuid
+             * @description Studio product id; only set for the seller
+             */
+            productId: string | null;
             pendingOffer: components["schemas"]["OfferRef"] | null;
             /**
              * Format: uuid
              * @description Your active deal on this listing
              */
             dealId: string | null;
+        };
+        MediaImage: {
+            /** Format: uuid */
+            id: string;
+            /** @description Public path to the image */
+            url: string;
+        };
+        MediaVideo: {
+            /** @enum {string} */
+            provider: "youtube" | "vimeo" | "loom";
+            /** @description The canonical watch link */
+            url: string;
+            /** @description Rebuilt server-side from the video id; safe for an iframe */
+            embedUrl: string;
+        };
+        SocialLink: {
+            /** @enum {string} */
+            platform: "github" | "x" | "instagram" | "facebook" | "tiktok" | "youtube";
+            /** @description Absolute https URL on the platform's own domain */
+            url: string;
+        };
+        LabeledLink: {
+            label: string;
+            /** @description Absolute http(s) URL */
+            url: string;
         };
         ListingDetail: {
             /** Format: uuid */
@@ -3065,6 +4392,14 @@ export interface components {
             name: string;
             /** @description Path to the product's logo; empty when it has none */
             logoUrl: string;
+            /** @description Gallery images in display order */
+            images: components["schemas"]["MediaImage"][];
+            /** @description The featured video */
+            video: components["schemas"]["MediaVideo"] | null;
+            /** @description Social profiles in display order */
+            socials: components["schemas"]["SocialLink"][];
+            /** @description Seller-labeled links */
+            links: components["schemas"]["LabeledLink"][];
             tagline: string;
             description: string;
             saleReason: string;
@@ -3097,6 +4432,80 @@ export interface components {
             inspectionDays: number;
             /** @description Null for anonymous visitors */
             viewer: components["schemas"]["ListingViewer"] | null;
+            /** @description Null when the listing needs no NDA. Until the visitor is unlocked, the hidden sections are removed from this response: the name reads "Confidential listing" and the other fields are empty or null. */
+            nda: components["schemas"]["ListingNDA"] | null;
+        };
+        /** @enum {string} */
+        NDAMode: "none" | "builtin" | "custom";
+        /**
+         * @description identity = name, logo, socials, links and the verified domain; description = description and reason for selling; financials = revenue, MRR history and costs; traction = pre-revenue traction; media = photos and video; tech = tech stack, languages, services and repository stats.
+         * @enum {string}
+         */
+        NDASection: "identity" | "description" | "financials" | "traction" | "media" | "tech";
+        /** @enum {string} */
+        NDAStatus: "none" | "pending" | "approved" | "declined";
+        ListingNDA: {
+            /** @enum {string} */
+            kind: "builtin" | "custom";
+            hidden: components["schemas"]["NDASection"][];
+            /** @description The visitor sees everything: the seller, an approved signer, or a deal party. */
+            unlocked: boolean;
+            status: components["schemas"]["NDAStatus"];
+        };
+        StudioNDA: {
+            mode: components["schemas"]["NDAMode"];
+            /** @description Kept when the NDA is off; applies only when mode is not none */
+            hidden: components["schemas"]["NDASection"][];
+            /** @description The uploaded custom NDA's file name; empty when none */
+            documentName: string;
+            /** @description Signatures waiting for the seller's decision */
+            pendingCount: number;
+        };
+        NDAAgreement: {
+            /** @enum {string} */
+            kind: "builtin" | "custom";
+            /** @description The built-in agreement with the buyer's name and date left as placeholders, or a note for a custom NDA */
+            text: string;
+            /** @description The custom NDA's file name; empty for the built-in one */
+            documentName: string;
+            sellerName: string;
+        };
+        NDASigner: {
+            /** Format: uuid */
+            id: string;
+            displayName: string;
+            headline: string;
+            about: string;
+            expertise: string[];
+            avatarUrl: string;
+            /** Format: date-time */
+            memberSince: string;
+            identityVerified: boolean;
+            backgroundClear: boolean;
+            /** @description Completed purchases on Sellbility */
+            productsBought: number;
+        };
+        NDASignature: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: uuid */
+            listingId: string;
+            /** @enum {string} */
+            kind: "builtin" | "custom";
+            /** @description The custom NDA the buyer signed; empty for the built-in one */
+            documentName: string;
+            /** @description The agreement exactly as signed (built-in) */
+            agreementText: string;
+            signedName: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "declined";
+            /** Format: date-time */
+            signedAt: string;
+            decidedAt: components["schemas"]["NullableTime"];
+            signer: components["schemas"]["NDASigner"];
         };
         MakeOfferRequest: {
             /** Format: int64 */
@@ -3195,6 +4604,8 @@ export interface components {
             pendingOffers: number;
             /** Format: uuid */
             activeDealId: string | null;
+            /** @description Empty when the product can be deleted; otherwise why it can't */
+            deleteBlockedReason: string;
         };
         /** @enum {string} */
         ReadinessKey: "connect_repo" | "code_scan" | "verify_revenue" | "verify_domain" | "runbook" | "accounts" | "listing_copy" | "asking_price" | "handover_terms";
@@ -3260,6 +4671,15 @@ export interface components {
             name: string;
             /** @description Path to the product's logo; empty when it has none */
             logoUrl: string;
+            /** @description Gallery images in display order */
+            images: components["schemas"]["MediaImage"][];
+            /** @description The featured video */
+            video: components["schemas"]["MediaVideo"] | null;
+            /** @description Social profiles in display order */
+            socials: components["schemas"]["SocialLink"][];
+            /** @description Seller-labeled links */
+            links: components["schemas"]["LabeledLink"][];
+            nda: components["schemas"]["StudioNDA"];
             stats: components["schemas"]["ProductStats"];
             /** @description False while a deal is in progress or after an auction has ended; text */
             contentEditable: boolean;
@@ -3291,6 +4711,8 @@ export interface components {
             offers: components["schemas"]["Offer"][];
             /** Format: uuid */
             activeDealId: string | null;
+            /** @description Empty when the product can be deleted; otherwise why it can't */
+            deleteBlockedReason: string;
         };
         CreateProductRequest: {
             name: string;
@@ -3445,7 +4867,7 @@ export interface components {
             sellerSignedName: string;
         };
         /** @enum {string} */
-        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "inspection_started" | "issue_raised";
+        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded";
         Activity: {
             id: string;
             /** @enum {string} */
@@ -3467,6 +4889,28 @@ export interface components {
             openedByName: string;
             /** Format: date-time */
             openedAt: string;
+        };
+        /** @enum {string} */
+        EscrowStatus: "pending" | "funded" | "released" | "refunded" | "cancelled";
+        /** @description The deal's latest escrow transaction, mirrored from Escrow.com. */
+        Escrow: {
+            /** @enum {string} */
+            provider: "escrow_com";
+            /** @description Escrow.com transaction id */
+            transactionId: string;
+            /** @description Our reference on Escrow.com: the deal reference, with -2, -3 after a cancelled attempt */
+            reference: string;
+            status: components["schemas"]["EscrowStatus"];
+            buyerAgreed: boolean;
+            sellerAgreed: boolean;
+            /**
+             * Format: uri
+             * @description The transaction on Escrow.com's site
+             */
+            url: string;
+            syncedAt: components["schemas"]["NullableTime"];
+            /** Format: date-time */
+            createdAt: string;
         };
         Deal: {
             /** Format: uuid */
@@ -3513,6 +4957,10 @@ export interface components {
             /** @description Newest first */
             activity: components["schemas"]["Activity"][];
             openIssue: components["schemas"]["Issue"] | null;
+            /** @description Null until the buyer opens escrow */
+            escrow: components["schemas"]["Escrow"] | null;
+            /** @description Whether Escrow.com funding is configured on this server */
+            escrowAvailable: boolean;
         };
         SessionResponse: {
             user: components["schemas"]["User"];
@@ -3530,6 +4978,17 @@ export interface components {
             content: {
                 "application/json": {
                     product: components["schemas"]["StudioProduct"];
+                };
+            };
+        };
+        /** @description The signed NDA after the decision */
+        NDASignature: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    nda: components["schemas"]["NDASignature"];
                 };
             };
         };
@@ -3555,6 +5014,7 @@ export interface components {
         };
     };
     parameters: {
+        TemplateKey: string;
         ListingId: string;
         OfferId: string;
         ProductId: string;
@@ -3563,7 +5023,9 @@ export interface components {
         UserId: string;
         ConversationId: string;
         MessageId: string;
+        ImageId: string;
         AttachmentId: string;
+        SignatureId: string;
     };
     requestBodies: never;
     headers: never;

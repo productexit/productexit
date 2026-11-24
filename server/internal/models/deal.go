@@ -45,7 +45,36 @@ const (
 	EventInspectionStarted  = "inspection_started"
 	EventIssueRaised        = "issue_raised"
 	EventAuctionWon         = "auction_won"
+	EventEscrowStarted      = "escrow_started"
+	EventEscrowCancelled    = "escrow_cancelled"
+	EventEscrowReleased     = "escrow_released"
+	EventEscrowRefunded     = "escrow_refunded"
 )
+
+// Escrow transaction statuses (escrow_transactions.status).
+const (
+	EscrowPending   = "pending"
+	EscrowFunded    = "funded"
+	EscrowReleased  = "released"
+	EscrowRefunded  = "refunded"
+	EscrowCancelled = "cancelled"
+)
+
+// EscrowProviderEscrowCom is Escrow.com.
+const EscrowProviderEscrowCom = "escrow_com"
+
+// Escrow is the deal's latest escrow transaction, mirrored from the provider.
+type Escrow struct {
+	Provider      string     `json:"provider"`
+	TransactionID string     `json:"transactionId"`
+	Reference     string     `json:"reference"`
+	Status        string     `json:"status"`
+	BuyerAgreed   bool       `json:"buyerAgreed"`
+	SellerAgreed  bool       `json:"sellerAgreed"`
+	URL           string     `json:"url"`
+	SyncedAt      *time.Time `json:"syncedAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
+}
 
 // Deal sources.
 const (
@@ -159,6 +188,10 @@ type Deal struct {
 	Agreements          []Agreement    `json:"agreements"`
 	Activity            []Activity     `json:"activity"`
 	OpenIssue           *Issue         `json:"openIssue"`
+	// Escrow is null until funding starts. EscrowAvailable says whether
+	// online funding is configured on this server.
+	Escrow          *Escrow `json:"escrow"`
+	EscrowAvailable bool    `json:"escrowAvailable"`
 
 	// Internal: used by the service, not serialized.
 	BuyerID             uuid.UUID `json:"-"`

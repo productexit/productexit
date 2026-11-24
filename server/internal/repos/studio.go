@@ -40,6 +40,8 @@ type StudioRow struct {
 	Ready ReadinessInput
 	// Listing fields (nil when the product has never had a listing).
 	ListingID *uuid.UUID
+	// Offers and bids ever made on any of the product's listings.
+	OfferTotal, BidTotal int
 }
 
 // The product's current listing: the live one, else the most recent.
@@ -70,7 +72,9 @@ const studioSelect = `
 	         WHERE t.product_id = p.id ORDER BY t.position, t.id LIMIT 1),
 	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, COALESCE(l.bid_count, 0), l.ends_at,
 	       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
-	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1)
+	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1),
+	       (SELECT count(*)::int FROM offers o JOIN listings al ON al.id = o.listing_id WHERE al.product_id = p.id),
+	       (SELECT count(*)::int FROM bids b JOIN listings al ON al.id = b.listing_id WHERE al.product_id = p.id)
 	FROM products p` + currentListingJoin + `
 	LEFT JOIN product_sources gh ON gh.product_id = p.id AND gh.kind = 'github'
 	LEFT JOIN product_sources pl ON pl.product_id = p.id AND pl.kind = 'plausible'
@@ -108,7 +112,7 @@ func StudioProducts(ctx context.Context, db DBTX, ownerID uuid.UUID, productID *
 			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
 			&c.MRRCents, &c.PayingCustomers, &c.Traction,
 			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.BidCount, &c.EndsAt,
-			&c.PendingOffers, &c.ActiveDealID); err != nil {
+			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal); err != nil {
 			return nil, err
 		}
 		in.Stage = c.Stage
@@ -380,4 +384,24 @@ func GetUserKYC(ctx context.Context, db DBTX, userID uuid.UUID) (string, error) 
 	var s string
 	err := db.QueryRow(ctx, `SELECT kyc_status FROM users WHERE id = $1`, userID).Scan(&s)
 	return s, translate(err)
+}
+
+// ProductActivity counts the offers and bids ever made on a product's listings.
+func ProductActivity(ctx context.Context, db DBTX, productID uuid.UUID) (offers, bids int, err error) {
+	err = db.QueryRow(ctx, `
+		SELECT (SELECT count(*)::int FROM offers o JOIN listings l ON l.id = o.listing_id WHERE l.product_id = $1),
+		       (SELECT count(*)::int FROM bids b JOIN listings l ON l.id = b.listing_id WHERE l.product_id = $1)`,
+		productID).Scan(&offers, &bids)
+	return offers, bids, err
+}
+
+// DeleteProduct removes a product and its listings. Rows that hang off them
+// (inclusions, conversations, sources, metrics) cascade; offers, bids and deals
+// are RESTRICT, so the caller must have confirmed there are none.
+func DeleteProduct(ctx context.Context, db DBTX, productID uuid.UUID) error {
+	if _, err := db.Exec(ctx, `DELETE FROM listings WHERE product_id = $1`, productID); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `DELETE FROM products WHERE id = $1`, productID)
+	return err
 }

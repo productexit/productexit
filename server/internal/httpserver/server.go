@@ -33,9 +33,11 @@ type Deps struct {
 	Studio          *service.StudioService
 	Autofill        *service.AutofillService
 	Deals           *service.DealService
+	Escrow          *service.EscrowService
 	Auctions        *service.AuctionService
 	Profiles        *service.ProfileService
 	Identity        *service.IdentityService
+	NDAs            *service.NDAService
 	Admin           *service.AdminService
 	Signer          *auth.Signer
 	PublicWebOrigin string
@@ -87,12 +89,16 @@ func NewHandler(d Deps) http.Handler {
 		r.Get("/profiles/{userId}", h.publicProfile)
 		r.Get("/avatars/{userId}", h.avatar)
 		r.Get("/logos/{productId}", h.logo)
+		r.Get("/product-images/{imageId}", h.productImage)
+		r.Get("/nda/template", h.ndaTemplate)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
 		r.Post("/webhooks/stripe", h.stripeWebhook)
+		r.Post("/webhooks/escrowcom/{token}", h.escrowWebhook)
 
 		// Authenticated routes.
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth(d.Signer))
+			r.Use(h.requireActive)
 			r.Get("/me", h.me)
 			r.Patch("/me", withUser(h.updateProfile))
 			r.Get("/me/settings", withUser(h.getAccountSettings))
@@ -112,12 +118,23 @@ func NewHandler(d Deps) http.Handler {
 
 			h.messageRoutes(r)
 			h.studioRoutes(r)
+			h.ndaRoutes(r)
 			h.dealRoutes(r)
 
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(h.requireAdmin)
 				r.Get("/users", withUser(h.listAdminUsers))
+				r.Get("/users/{userId}", withUser(h.getAdminUser))
 				r.Patch("/users/{userId}", withUser(h.setUserRole))
+				r.Post("/users/{userId}/suspend", withUser(h.suspendUser))
+				r.Post("/users/{userId}/reinstate", withUser(h.reinstateUser))
+				r.Get("/integrations", withUser(h.listIntegrations))
+				r.Put("/integrations", withUser(h.updateIntegrations))
+				r.Get("/email-templates", withUser(h.listEmailTemplates))
+				r.Put("/email-templates/{key}", withUser(h.saveEmailTemplate))
+				r.Delete("/email-templates/{key}", withUser(h.resetEmailTemplate))
+				r.Post("/email-templates/{key}/preview", withUser(h.previewEmailTemplate))
+				r.Post("/email-templates/{key}/test", withUser(h.testEmailTemplate))
 			})
 		})
 	})

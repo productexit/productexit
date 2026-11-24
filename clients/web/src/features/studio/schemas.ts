@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import type { components } from '../../lib/generated/openapi-types'
+import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
+import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
+import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
 
@@ -62,6 +65,7 @@ export const studioProductCardSchema = z.object({
   endsAt: time.nullable(),
   pendingOffers: z.number().int(),
   activeDealId: z.uuid().nullable(),
+  deleteBlockedReason: z.string(),
 })
 export type StudioProductCard = z.infer<typeof studioProductCardSchema>
 
@@ -112,6 +116,11 @@ export const studioProductSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   logoUrl: z.string(),
+  images: z.array(mediaImageSchema),
+  video: mediaVideoSchema.nullable(),
+  socials: z.array(socialLinkSchema),
+  links: z.array(labeledLinkSchema),
+  nda: studioNdaSchema,
   stats: productStatsSchema,
   contentEditable: z.boolean(),
   tagline: z.string(),
@@ -136,6 +145,7 @@ export const studioProductSchema = z.object({
   suggestedPriceCents: cents,
   offers: z.array(offerSchema),
   activeDealId: z.uuid().nullable(),
+  deleteBlockedReason: z.string(),
 })
 export type StudioProduct = z.infer<typeof studioProductSchema>
 

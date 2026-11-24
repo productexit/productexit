@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import type { ProductService } from '../listing/schemas'
+import type { LabeledLink } from '../links/schemas'
 import type { BillingModel, Category, ListingType } from '../marketplace/schemas'
+import type { NDAMode, NDASection } from '../nda/schemas'
 import {
   acceptOfferResponseSchema,
   autofillResponseSchema,
@@ -109,6 +111,56 @@ export function useRemoveLogo(productId: string) {
   )
 }
 
+export function useAddImage(productId: string) {
+  return useProductMutation(productId, (file: File) => {
+    const form = new FormData()
+    form.append('image', file)
+    return apiFetch(`/api/v1/studio/products/${productId}/images`, productResponseSchema, { method: 'POST', form })
+  })
+}
+
+export function useDeleteImage(productId: string) {
+  return useProductMutation(productId, (imageId: string) =>
+    apiFetch(`/api/v1/studio/products/${productId}/images/${imageId}`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
+export function useReorderImages(productId: string) {
+  return useProductMutation(productId, (ids: string[]) =>
+    apiFetch(`/api/v1/studio/products/${productId}/images/order`, productResponseSchema, { method: 'PUT', body: { ids } }),
+  )
+}
+
+/** An empty url removes the featured video. */
+export function useSetVideo(productId: string) {
+  return useProductMutation(productId, (url: string) =>
+    apiFetch(`/api/v1/studio/products/${productId}/video`, productResponseSchema, { method: 'PUT', body: { url } }),
+  )
+}
+
+/** Turn the NDA on or off and choose what it hides. */
+export function useSetNda(productId: string) {
+  return useProductMutation(productId, (body: { mode: NDAMode; hidden: NDASection[] }) =>
+    apiFetch(`/api/v1/studio/products/${productId}/nda`, productResponseSchema, { method: 'PUT', body }),
+  )
+}
+
+/** Upload the seller's own NDA (a PDF). */
+export function useUploadNdaDocument(productId: string) {
+  return useProductMutation(productId, (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return apiFetch(`/api/v1/studio/products/${productId}/nda/document`, productResponseSchema, { method: 'POST', form })
+  })
+}
+
+/** Replaces both lists; blank socials and rows are dropped by the server. */
+export function useSetLinks(productId: string) {
+  return useProductMutation(productId, (body: { socials: Record<string, string>; links: LabeledLink[] }) =>
+    apiFetch(`/api/v1/studio/products/${productId}/links`, productResponseSchema, { method: 'PUT', body }),
+  )
+}
+
 export function useReplaceServices(productId: string) {
   return useProductMutation(productId, (body: { services: ProductService[]; none?: boolean }) =>
     apiFetch(`/api/v1/studio/products/${productId}/services`, productResponseSchema, {
@@ -188,6 +240,18 @@ export function useCreateProduct() {
       (await apiFetch('/api/v1/studio/products', productResponseSchema, { method: 'POST', body: input })).product,
     onSuccess: (product) => {
       qc.setQueryData(studioKeys.product(product.id), product)
+      invalidateStudioLists(qc)
+    },
+  })
+}
+
+/** Permanently delete a product and its listings. The server refuses (409) once any offer or bid exists. */
+export function useDeleteProduct(productId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch(`/api/v1/studio/products/${productId}`, z.undefined(), { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: studioKeys.product(productId) })
       invalidateStudioLists(qc)
     },
   })

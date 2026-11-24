@@ -146,6 +146,62 @@ paths:
                 required: [listing]
                 properties: { listing: { $ref: "#/components/schemas/ListingDetail" } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/listings/{listingId}/nda:
+    get:
+      summary: The NDA a buyer is asked to sign on a listing
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      responses:
+        "200":
+          description: The agreement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agreement]
+                properties: { agreement: { $ref: "#/components/schemas/NDAAgreement" } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/listings/{listingId}/nda/document:
+    get:
+      summary: Read a listing's custom NDA before signing
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      responses:
+        "200":
+          description: The PDF, inline
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/listings/{listingId}/nda/sign:
+    post:
+      summary: Sign a listing's NDA
+      description: >
+        Records the typed name, the date and the exact agreement, and emails the buyer a copy (a custom NDA is attached).
+        The seller is notified and decides; the hidden details show only after they approve.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signedName]
+              properties:
+                signedName: { type: string, minLength: 2, maxLength: 120, description: The buyer's full legal name }
+      responses:
+        "201":
+          description: The refreshed listing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listing]
+                properties: { listing: { $ref: "#/components/schemas/ListingDetail" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/listings/{listingId}/offers:
     post:
       summary: Make an offer on a published listing
@@ -351,6 +407,16 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Permanently delete one of your products and its listings
+      description: >
+        Refused with 409 if any offer or bid has ever been made on it. The response
+        to GET carries deleteBlockedReason so clients can disable the action.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/stats:
     put:
       summary: Replace the numbers in the listing's stats boxes
@@ -398,6 +464,192 @@ paths:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/images:
+    parameters: [{ $ref: "#/components/parameters/ProductId" }]
+    post:
+      summary: Add an image to the product's gallery
+      description: JPEG, PNG or WebP under 2 MB, as multipart field `image`. Up to 12 images. Allowed on a live listing.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/images/order:
+    put:
+      summary: Set the gallery order
+      description: '`ids` must list every current gallery image exactly once; the first is shown first.'
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, maxItems: 12, items: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/images/{imageId}:
+    delete:
+      summary: Remove a gallery image
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ProductId" }
+        - { $ref: "#/components/parameters/ImageId" }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/video:
+    put:
+      summary: Set or clear the featured video
+      description: A YouTube, Vimeo or Loom link. An empty `url` removes the video. Allowed on a live listing.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, maxLength: 300 }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/links:
+    put:
+      summary: Replace the listing's social profiles and labeled links
+      description: >
+        `socials` maps a platform (github, x, instagram, facebook, tiktok, youtube) to a link on that platform's own domain;
+        blank values are dropped. `links` holds up to 10 labeled web links. Both lists are replaced, so empty values clear them.
+        Allowed on a live listing.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [socials, links]
+              properties:
+                socials:
+                  type: object
+                  additionalProperties: { type: string, maxLength: 300 }
+                links: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/LabeledLink" } }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/nda:
+    put:
+      summary: Require an NDA and choose what it hides
+      description: >
+        `mode` none turns the NDA off (the hidden sections are kept for next time). builtin uses Sellbility's NDA;
+        custom uses the uploaded PDF, so upload it first. At least one section must be hidden when the NDA is on.
+        Allowed on a live listing; it applies at once.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, hidden]
+              properties:
+                mode: { $ref: "#/components/schemas/NDAMode" }
+                hidden: { type: array, items: { $ref: "#/components/schemas/NDASection" } }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/nda/document:
+    post:
+      summary: Upload the seller's own NDA
+      description: A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/ndas:
+    get:
+      summary: NDAs signed on the seller's listings
+      description: Pending first, then newest. Each carries the signer's profile so the seller can decide.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Signed NDAs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ndas]
+                properties:
+                  ndas: { type: array, items: { $ref: "#/components/schemas/NDASignature" } }
+  /api/v1/studio/ndas/{signatureId}/approve:
+    post:
+      summary: Approve a signed NDA and unveil the confidential details to that buyer
+      description: Emails the buyer. Also re-approves a declined NDA.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/SignatureId" }]
+      responses:
+        "200": { $ref: "#/components/responses/NDASignature" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/ndas/{signatureId}/decline:
+    post:
+      summary: Decline a signed NDA, or take back access already given
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/SignatureId" }]
+      responses:
+        "200": { $ref: "#/components/responses/NDASignature" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/ndas/{signatureId}/document:
+    get:
+      summary: Download a signed NDA
+      description: The custom PDF the buyer signed, or the built-in agreement as signed, as plain text.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/SignatureId" }]
+      responses:
+        "200":
+          description: The signed agreement
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            text/plain: { schema: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/services:
     put:
       summary: Replace the third-party account inventory
@@ -537,6 +789,35 @@ paths:
   /api/v1/deals/{dealId}:
     get:
       summary: The deal room (buyer and seller only; others get 404)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/DealId" }]
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/escrow:
+    post:
+      summary: Buyer opens the Escrow.com transaction for a deal awaiting funding
+      description: >
+        Sellbility is the broker; its success fee is a broker_fee item paid by
+        the seller. Escrow.com emails both parties to agree, and the buyer pays
+        on Escrow.com. The buyer's and seller's account emails are sent to
+        Escrow.com. 503 when Escrow.com is not configured, 502 when it rejects
+        the request.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/DealId" }]
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/escrow/refresh:
+    post:
+      summary: Re-read the deal's open Escrow.com transaction
+      description: >
+        For when a party returns from Escrow.com before the webhook arrives.
+        If Escrow.com can't be reached, the stored state is returned.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DealId" }]
       responses:
@@ -964,6 +1245,32 @@ paths:
             image/png: { schema: { type: string, format: binary } }
             image/webp: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/nda/template:
+    get:
+      summary: The built-in NDA, with placeholders
+      description: Public, so sellers can read it before choosing it.
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties: { text: { type: string } }
+  /api/v1/product-images/{imageId}:
+    get:
+      summary: Gallery image
+      description: Public, like logos; the image id is not guessable.
+      parameters: [{ $ref: "#/components/parameters/ImageId" }]
+      responses:
+        "200":
+          description: JPEG, PNG, or WebP
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/checkr:
     post:
       summary: Checkr webhook
@@ -1003,6 +1310,26 @@ paths:
         "200": { description: Accepted }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/webhooks/escrowcom/{token}:
+    post:
+      summary: Escrow.com webhook
+      description: >
+        Escrow.com doesn't sign webhooks, so the path token must equal
+        ESCROW_WEBHOOK_TOKEN (required in production). The body is only a hint
+        naming the transaction; its state is always re-fetched from the API.
+        With no transaction id in the body, every open transaction is synced
+        in the background.
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: Accepted }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/v1/admin/users:
     get:
       summary: List accounts (admin only)
@@ -1011,7 +1338,9 @@ paths:
         until an admin grants support or admin.
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Matches display name or email }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Matches display name, email, or an exact account id }
+        - { name: role, in: query, schema: { $ref: "#/components/schemas/PlatformRole" } }
+        - { name: status, in: query, schema: { type: string, enum: [active, suspended] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000, default: 0 } }
       responses:
@@ -1024,6 +1353,23 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/users/{userId}:
+    get:
+      summary: Look up one account (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "200":
+          description: The account with counts and recent admin activity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: "#/components/schemas/AdminUserDetail" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
     patch:
       summary: Grant or change an account's platform role
       description: >
@@ -1051,8 +1397,181 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{userId}/suspend:
+    post:
+      summary: Suspend an account and email the person the reason (admin only)
+      description: >
+        Signs the person out everywhere and blocks sign-in. The suspension is
+        saved even if the email can't be sent; emailSent says which happened.
+        Admins can't be suspended (remove the role first), and you can't suspend yourself.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        "200":
+          description: Suspended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SuspensionResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{userId}/reinstate:
+    post:
+      summary: Lift a suspension and email the person (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "200":
+          description: Reinstated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SuspensionResult" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/integrations:
+    get:
+      summary: Third-party credentials, with secrets masked (admin only)
+      description: A saved value overrides the environment variable of the same name.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Settings by provider
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Save credentials (admin only)
+      description: >
+        Only the keys sent change. An empty string removes the saved value, so the
+        environment variable applies again. Secret values are never returned.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: { type: object, additionalProperties: { type: string, maxLength: 2000 } }
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-templates:
+    get:
+      summary: Every email with its current text (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTemplateList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-templates/{key}:
+    put:
+      summary: Edit an email's subject and body (admin only)
+      description: Placeholders look like {{.Name}}. Unknown placeholders are rejected.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/TemplateKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTemplateEdit" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTemplate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Restore an email's built-in text (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/TemplateKey" }]
+      responses:
+        "200":
+          description: Reset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTemplate" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-templates/{key}/preview:
+    post:
+      summary: Render unsaved text with sample data (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/TemplateKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTemplateEdit" }
+      responses:
+        "200":
+          description: Rendered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailPreview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-templates/{key}/test:
+    post:
+      summary: Email unsaved text, filled with sample data, to the signed-in admin
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/TemplateKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTemplateEdit" }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sentTo]
+                properties:
+                  sentTo: { type: string, format: email }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 components:
   parameters:
+    TemplateKey: { name: key, in: path, required: true, schema: { type: string } }
     ListingId: { name: listingId, in: path, required: true, schema: { type: string, format: uuid } }
     OfferId: { name: offerId, in: path, required: true, schema: { type: string, format: uuid } }
     ProductId: { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1061,7 +1580,9 @@ components:
     UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
     ConversationId: { name: conversationId, in: path, required: true, schema: { type: string, format: uuid } }
     MessageId: { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+    ImageId: { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
     AttachmentId: { name: attachmentId, in: path, required: true, schema: { type: string, format: uuid } }
+    SignatureId: { name: signatureId, in: path, required: true, schema: { type: string, format: uuid } }
   securitySchemes:
     bearerAuth:
       type: http
@@ -1076,6 +1597,14 @@ components:
             type: object
             required: [product]
             properties: { product: { $ref: "#/components/schemas/StudioProduct" } }
+    NDASignature:
+      description: The signed NDA after the decision
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [nda]
+            properties: { nda: { $ref: "#/components/schemas/NDASignature" } }
     Deal:
       description: The refreshed deal room
       content:
@@ -1216,13 +1745,109 @@ components:
       enum: [user, support, admin]
     AdminUser:
       type: object
-      required: [id, email, displayName, platformRole, createdAt]
+      required: [id, email, displayName, platformRole, kycStatus, suspendedAt, suspensionReason, createdAt]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
         displayName: { type: string }
         platformRole: { $ref: "#/components/schemas/PlatformRole" }
+        kycStatus: { type: string, enum: [unverified, pending, verified, rejected] }
+        suspendedAt: { type: [string, "null"], format: date-time }
+        suspensionReason: { type: string }
         createdAt: { type: string, format: date-time }
+    AdminAuditEntry:
+      type: object
+      required: [id, action, actorName, data, createdAt]
+      properties:
+        id: { type: integer }
+        action: { type: string }
+        actorName: { type: string }
+        data: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+    AdminUserDetail:
+      allOf:
+        - { $ref: "#/components/schemas/AdminUser" }
+        - type: object
+          required: [firstName, lastName, backgroundCheckStatus, identityVerifiedAt, lastSignInAt, listingCount, offersMade, dealsAsBuyer, dealsAsSeller, activity]
+          properties:
+            firstName: { type: string }
+            lastName: { type: string }
+            backgroundCheckStatus: { $ref: "#/components/schemas/BackgroundCheckStatus" }
+            identityVerifiedAt: { type: [string, "null"], format: date-time }
+            lastSignInAt: { type: [string, "null"], format: date-time }
+            listingCount: { type: integer }
+            offersMade: { type: integer }
+            dealsAsBuyer: { type: integer }
+            dealsAsSeller: { type: integer }
+            activity: { type: array, items: { $ref: "#/components/schemas/AdminAuditEntry" } }
+    SuspensionResult:
+      type: object
+      required: [user, emailSent, emailError]
+      properties:
+        user: { $ref: "#/components/schemas/AdminUser" }
+        emailSent: { type: boolean }
+        emailError: { type: string, description: Why the notice wasn't sent; empty when it was. }
+    IntegrationSetting:
+      type: object
+      required: [key, label, help, secret, source, set, value, hint]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        help: { type: string }
+        secret: { type: boolean }
+        source: { type: string, enum: [database, environment, unset] }
+        set: { type: boolean }
+        value: { type: string, description: Current value of a non-secret setting; empty for secrets. }
+        hint: { type: string, description: Masked tail of a secret. }
+    IntegrationGroup:
+      type: object
+      required: [id, label, help, settings]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        help: { type: string }
+        settings: { type: array, items: { $ref: "#/components/schemas/IntegrationSetting" } }
+    IntegrationList:
+      type: object
+      required: [groups, storageKeyDedicated]
+      properties:
+        groups: { type: array, items: { $ref: "#/components/schemas/IntegrationGroup" } }
+        storageKeyDedicated: { type: boolean }
+    EmailTemplate:
+      type: object
+      required: [key, name, description, variables, subject, body, defaultSubject, defaultBody, customized, updatedAt]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        variables:
+          type: array
+          items:
+            type: object
+            required: [name, help]
+            properties: { name: { type: string }, help: { type: string } }
+        subject: { type: string }
+        body: { type: string }
+        defaultSubject: { type: string }
+        defaultBody: { type: string }
+        customized: { type: boolean }
+        updatedAt: { type: [string, "null"], format: date-time }
+    EmailTemplateList:
+      type: object
+      required: [templates, emailConfigured]
+      properties:
+        templates: { type: array, items: { $ref: "#/components/schemas/EmailTemplate" } }
+        emailConfigured: { type: boolean }
+    EmailTemplateEdit:
+      type: object
+      required: [subject, body]
+      properties:
+        subject: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 10000 }
+    EmailPreview:
+      type: object
+      required: [subject, body]
+      properties: { subject: { type: string }, body: { type: string } }
     AdminUserList:
       type: object
       required: [users, total]
@@ -1389,7 +2014,7 @@ components:
     ListingSummary:
       type: object
       required: [id, name, logoUrl, tagline, category, billingModel, stage, techStack, listingType, askingPriceCents, auction, currency,
-                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed]
+                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, ndaRequired]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1410,6 +2035,7 @@ components:
         traction: { type: array, items: { $ref: "#/components/schemas/TractionSignal" }, description: Pre-revenue traction }
         revenueVerified: { type: boolean }
         codeScanPassed: { type: boolean }
+        ndaRequired: { type: boolean, description: "Some details show only after a signed NDA. Cards always hide them: name, logo, revenue, traction and tech stack as the seller chose." }
     ListingPage:
       type: object
       required: [listings, total, limit, offset]
@@ -1506,21 +2132,51 @@ components:
         createdAt: { type: string, format: date-time }
     ListingViewer:
       type: object
-      required: [isSeller, pendingOffer, dealId]
+      required: [isSeller, pendingOffer, dealId, productId]
       properties:
         isSeller: { type: boolean }
+        productId: { type: [string, "null"], format: uuid, description: Studio product id; only set for the seller }
         pendingOffer: { oneOf: [{ $ref: "#/components/schemas/OfferRef" }, { type: "null" }] }
         dealId: { type: [string, "null"], format: uuid, description: Your active deal on this listing }
+    MediaImage:
+      type: object
+      required: [id, url]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, description: Public path to the image }
+    MediaVideo:
+      type: object
+      required: [provider, url, embedUrl]
+      properties:
+        provider: { type: string, enum: [youtube, vimeo, loom] }
+        url: { type: string, description: The canonical watch link }
+        embedUrl: { type: string, description: Rebuilt server-side from the video id; safe for an iframe }
+    SocialLink:
+      type: object
+      required: [platform, url]
+      properties:
+        platform: { type: string, enum: [github, x, instagram, facebook, tiktok, youtube] }
+        url: { type: string, description: Absolute https URL on the platform's own domain }
+    LabeledLink:
+      type: object
+      required: [label, url]
+      properties:
+        label: { type: string, maxLength: 40 }
+        url: { type: string, maxLength: 300, description: Absolute http(s) URL }
     ListingDetail:
       type: object
-      required: [id, status, name, logoUrl, tagline, description, saleReason, category, billingModel, stage, techStack,
+      required: [id, status, name, logoUrl, images, video, socials, links, tagline, description, saleReason, category, billingModel, stage, techStack,
                  listingType, askingPriceCents, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, traction, verifications,
-                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer]
+                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda]
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [published, under_offer, ended] }
         name: { type: string }
         logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
+        images: { type: array, items: { $ref: "#/components/schemas/MediaImage" }, description: Gallery images in display order }
+        video: { oneOf: [{ $ref: "#/components/schemas/MediaVideo" }, { type: "null" }], description: The featured video, or null }
+        socials: { type: array, items: { $ref: "#/components/schemas/SocialLink" }, description: Social profiles in display order }
+        links: { type: array, items: { $ref: "#/components/schemas/LabeledLink" }, description: Seller-labeled links }
         tagline: { type: string }
         description: { type: string }
         saleReason: { type: string }
@@ -1545,6 +2201,78 @@ components:
         nonCompeteMonths: { type: [integer, "null"], description: "Months the seller agrees not to compete. Null until handover terms are chosen." }
         inspectionDays: { type: integer }
         viewer: { oneOf: [{ $ref: "#/components/schemas/ListingViewer" }, { type: "null" }], description: Null for anonymous visitors }
+        nda:
+          oneOf: [{ $ref: "#/components/schemas/ListingNDA" }, { type: "null" }]
+          description: >
+            Null when the listing needs no NDA. Until the visitor is unlocked, the hidden sections are removed from this
+            response: the name reads "Confidential listing" and the other fields are empty or null.
+    NDAMode:
+      type: string
+      enum: [none, builtin, custom]
+    NDASection:
+      type: string
+      description: >
+        identity = name, logo, socials, links and the verified domain; description = description and reason for selling;
+        financials = revenue, MRR history and costs; traction = pre-revenue traction; media = photos and video;
+        tech = tech stack, languages, services and repository stats.
+      enum: [identity, description, financials, traction, media, tech]
+    NDAStatus:
+      type: string
+      enum: [none, pending, approved, declined]
+    ListingNDA:
+      type: object
+      required: [kind, hidden, unlocked, status]
+      properties:
+        kind: { type: string, enum: [builtin, custom] }
+        hidden: { type: array, items: { $ref: "#/components/schemas/NDASection" } }
+        unlocked: { type: boolean, description: "The visitor sees everything: the seller, an approved signer, or a deal party." }
+        status: { $ref: "#/components/schemas/NDAStatus" }
+    StudioNDA:
+      type: object
+      required: [mode, hidden, documentName, pendingCount]
+      properties:
+        mode: { $ref: "#/components/schemas/NDAMode" }
+        hidden: { type: array, items: { $ref: "#/components/schemas/NDASection" }, description: Kept when the NDA is off; applies only when mode is not none }
+        documentName: { type: string, description: The uploaded custom NDA's file name; empty when none }
+        pendingCount: { type: integer, description: Signatures waiting for the seller's decision }
+    NDAAgreement:
+      type: object
+      required: [kind, text, documentName, sellerName]
+      properties:
+        kind: { type: string, enum: [builtin, custom] }
+        text: { type: string, description: "The built-in agreement with the buyer's name and date left as placeholders, or a note for a custom NDA" }
+        documentName: { type: string, description: The custom NDA's file name; empty for the built-in one }
+        sellerName: { type: string }
+    NDASigner:
+      type: object
+      required: [id, displayName, headline, about, expertise, avatarUrl, memberSince, identityVerified, backgroundClear, productsBought]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        headline: { type: string }
+        about: { type: string }
+        expertise: { type: array, items: { type: string } }
+        avatarUrl: { type: string }
+        memberSince: { type: string, format: date-time }
+        identityVerified: { type: boolean }
+        backgroundClear: { type: boolean }
+        productsBought: { type: integer, description: Completed purchases on Sellbility }
+    NDASignature:
+      type: object
+      required: [id, productId, productName, listingId, kind, documentName, agreementText, signedName, status, signedAt, decidedAt, signer]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productName: { type: string }
+        listingId: { type: string, format: uuid }
+        kind: { type: string, enum: [builtin, custom] }
+        documentName: { type: string, description: The custom NDA the buyer signed; empty for the built-in one }
+        agreementText: { type: string, description: The agreement exactly as signed (built-in), or the signature record (custom) }
+        signedName: { type: string }
+        status: { type: string, enum: [pending, approved, declined] }
+        signedAt: { type: string, format: date-time }
+        decidedAt: { $ref: "#/components/schemas/NullableTime" }
+        signer: { $ref: "#/components/schemas/NDASigner" }
     MakeOfferRequest:
       type: object
       required: [amountCents]
@@ -1612,7 +2340,7 @@ components:
     StudioProductCard:
       type: object
       required: [id, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
-                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, bidCount, endsAt, pendingOffers, activeDealId]
+                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, bidCount, endsAt, pendingOffers, activeDealId, deleteBlockedReason]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1633,6 +2361,7 @@ components:
         endsAt: { $ref: "#/components/schemas/NullableTime" }
         pendingOffers: { type: integer }
         activeDealId: { type: [string, "null"], format: uuid }
+        deleteBlockedReason: { type: string, description: Empty when the product can be deleted; otherwise why it can't }
     ReadinessKey:
       type: string
       enum: [connect_repo, code_scan, verify_revenue, verify_domain, runbook, accounts, listing_copy, asking_price, handover_terms]
@@ -1688,12 +2417,17 @@ components:
         handoverSignedName: { type: string, description: Name the seller typed to sign the handover contract. Empty until they sign. }
     StudioProduct:
       type: object
-      required: [id, name, logoUrl, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
-                 mrrCents, revenueVerified, readiness, sources, domainChallenge, services, noThirdPartyAccounts, listing, suggestedPriceCents, offers, activeDealId]
+      required: [id, name, logoUrl, images, video, socials, links, nda, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
+                 mrrCents, revenueVerified, readiness, sources, domainChallenge, services, noThirdPartyAccounts, listing, suggestedPriceCents, offers, activeDealId, deleteBlockedReason]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
+        images: { type: array, items: { $ref: "#/components/schemas/MediaImage" }, description: Gallery images in display order }
+        video: { oneOf: [{ $ref: "#/components/schemas/MediaVideo" }, { type: "null" }], description: The featured video, or null }
+        socials: { type: array, items: { $ref: "#/components/schemas/SocialLink" }, description: Social profiles in display order }
+        links: { type: array, items: { $ref: "#/components/schemas/LabeledLink" }, description: Seller-labeled links }
+        nda: { $ref: "#/components/schemas/StudioNDA" }
         stats: { $ref: "#/components/schemas/ProductStats" }
         contentEditable: { type: boolean, description: False while a deal is in progress or after an auction has ended; text, stats and logo are frozen then }
         tagline: { type: string }
@@ -1716,6 +2450,7 @@ components:
         suggestedPriceCents: { type: integer, format: int64, description: "2.5x annualized MRR, or $5,000 without revenue" }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" }, description: Pending offers on the listing }
         activeDealId: { type: [string, "null"], format: uuid }
+        deleteBlockedReason: { type: string, description: Empty when the product can be deleted; otherwise why it can't }
     CreateProductRequest:
       type: object
       required: [name, category, billingModel, stage]
@@ -1849,7 +2584,8 @@ components:
     ActivityKind:
       type: string
       enum: [message, deal_opened, auction_won, agreement_signed, agreements_complete, funded, item_sent, item_unsent,
-             item_confirmed, item_unconfirmed, inspection_started, issue_raised]
+             item_confirmed, item_unconfirmed, inspection_started, issue_raised, escrow_started, escrow_cancelled,
+             escrow_released, escrow_refunded]
     Activity:
       type: object
       required: [id, type, kind, actorName, body, data, createdAt]
@@ -1868,11 +2604,29 @@ components:
         reason: { type: string }
         openedByName: { type: string }
         openedAt: { type: string, format: date-time }
+    EscrowStatus:
+      type: string
+      enum: [pending, funded, released, refunded, cancelled]
+    Escrow:
+      type: object
+      description: The deal's latest escrow transaction, mirrored from Escrow.com.
+      required: [provider, transactionId, reference, status, buyerAgreed, sellerAgreed, url, syncedAt, createdAt]
+      properties:
+        provider: { type: string, enum: [escrow_com] }
+        transactionId: { type: string, description: Escrow.com transaction id }
+        reference: { type: string, description: "Our reference on Escrow.com: the deal reference, with -2, -3 after a cancelled attempt" }
+        status: { $ref: "#/components/schemas/EscrowStatus" }
+        buyerAgreed: { type: boolean }
+        sellerAgreed: { type: boolean }
+        url: { type: string, format: uri, description: The transaction on Escrow.com's site }
+        syncedAt: { $ref: "#/components/schemas/NullableTime" }
+        createdAt: { type: string, format: date-time }
     Deal:
       type: object
       required: [id, reference, status, source, viewerRole, listingId, productName, buyer, seller, amountCents, askingPriceCents,
                  currency, feeBps, feeCents, escrowHeldCents, inspectionDays, supportDays, nonCompeteMonths, createdAt, agreementsSignedAt,
-                 fundedAt, inspectionStartedAt, inspectionEndsAt, completedAt, items, agreements, activity, openIssue]
+                 fundedAt, inspectionStartedAt, inspectionEndsAt, completedAt, items, agreements, activity, openIssue, escrow,
+                 escrowAvailable]
       properties:
         id: { type: string, format: uuid }
         reference: { type: string }
@@ -1902,6 +2656,8 @@ components:
         agreements: { type: array, items: { $ref: "#/components/schemas/Agreement" } }
         activity: { type: array, items: { $ref: "#/components/schemas/Activity" }, description: Newest first }
         openIssue: { oneOf: [{ $ref: "#/components/schemas/Issue" }, { type: "null" }] }
+        escrow: { oneOf: [{ $ref: "#/components/schemas/Escrow" }, { type: "null" }], description: Null until the buyer opens escrow }
+        escrowAvailable: { type: boolean, description: Whether Escrow.com funding is configured on this server }
     SessionResponse:
       type: object
       required: [user, accessToken, accessTokenExpiresAt]

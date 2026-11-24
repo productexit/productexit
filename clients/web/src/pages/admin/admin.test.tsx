@@ -1,0 +1,181 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { signedIn, testSession, testUser } from '../../test/mocks/handlers'
+import { server } from '../../test/mocks/server'
+import { renderApp } from '../../test/render'
+
+const buyerId = '6f1c1d3e-0000-4000-8000-000000000002'
+
+const buyer = {
+  id: buyerId,
+  email: 'buyer@example.com',
+  displayName: 'Buyer',
+  platformRole: 'user' as const,
+  kycStatus: 'unverified' as const,
+  suspendedAt: null as string | null,
+  suspensionReason: '',
+  createdAt: '2026-02-01T00:00:00Z',
+}
+const admin = { ...buyer, id: testUser.id, email: testUser.email, displayName: 'Test Seller', platformRole: 'admin' as const }
+
+const adminSession = { ...testSession, user: { ...testUser, platformRole: 'admin' as const } }
+const asAdmin = http.post('*/api/v1/auth/refresh', () => HttpResponse.json(adminSession))
+
+const detail = (u: typeof buyer) => ({
+  ...u,
+  firstName: '',
+  lastName: '',
+  backgroundCheckStatus: 'none',
+  identityVerifiedAt: null,
+  lastSignInAt: null,
+  listingCount: 2,
+  offersMade: 1,
+  dealsAsBuyer: 0,
+  dealsAsSeller: 0,
+  activity: [],
+})
+
+describe('admin portal', () => {
+  it('hides the portal from a user', async () => {
+    server.use(signedIn)
+    renderApp('/')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Test Seller/ }))
+    expect(screen.queryByRole('menuitem', { name: 'Admin portal' })).not.toBeInTheDocument()
+  })
+
+  it('tells a signed-in user the portal is closed', async () => {
+    server.use(signedIn)
+    renderApp('/admin')
+    expect(await screen.findByRole('heading', { name: 'Admin' })).toBeInTheDocument()
+    expect(screen.getByText(/doesn't have the admin role/)).toBeInTheDocument()
+  })
+
+  it('searches people with filters and opens one', async () => {
+    const urls: string[] = []
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users', ({ request }) => {
+        urls.push(request.url)
+        return HttpResponse.json({ users: [admin, buyer], total: 2 })
+      }),
+      http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: detail(buyer) })),
+    )
+    renderApp('/admin')
+    const user = userEvent.setup()
+    expect(await screen.findByText('buyer@example.com')).toBeInTheDocument()
+    expect(screen.getByText('2 accounts')).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Status'), 'suspended')
+    await user.type(screen.getByLabelText('Search by name, email, or account id'), 'buyer{Enter}')
+    await waitFor(() => expect(urls.some((u) => u.includes('q=buyer') && u.includes('status=suspended'))).toBe(true))
+
+    await user.click(await screen.findByRole('link', { name: 'Buyer' }))
+    expect(await screen.findByRole('heading', { name: 'Buyer' })).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument() // listings
+  })
+
+  it('suspends with a reason and warns when the email did not go out', async () => {
+    const bodies: unknown[] = []
+    let current = buyer
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: detail(current) })),
+      http.post('*/api/v1/admin/users/:id/suspend', async ({ request }) => {
+        bodies.push(await request.json())
+        current = { ...buyer, suspendedAt: '2026-03-01T00:00:00Z', suspensionReason: 'Spam listings' }
+        return HttpResponse.json({ user: current, emailSent: false, emailError: "Email isn't set up, so no message was sent." })
+      }),
+    )
+    renderApp(`/admin/users/${buyerId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Suspend account…' }))
+    const submit = screen.getByRole('button', { name: 'Suspend and email' })
+    expect(submit).toBeDisabled()
+    await user.type(screen.getByLabelText(/Reason/), 'Spam listings')
+    await user.click(submit)
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: 'Spam listings' }]))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/was not emailed/)
+    expect(await screen.findByRole('button', { name: 'Reinstate account' })).toBeInTheDocument()
+  })
+
+  it('never shows a stored secret and saves only what was typed', async () => {
+    const bodies: unknown[] = []
+    const list = {
+      storageKeyDedicated: false,
+      groups: [
+        {
+          id: 'checkr',
+          label: 'Checkr',
+          help: 'Background checks',
+          settings: [
+            { key: 'CHECKR_API_KEY', label: 'API key', help: '', secret: true, source: 'database', set: true, value: '', hint: '••••9876' },
+            { key: 'CHECKR_PACKAGE', label: 'Package slug', help: '', secret: false, source: 'unset', set: false, value: '', hint: '' },
+          ],
+        },
+      ],
+    }
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/integrations', () => HttpResponse.json(list)),
+      http.put('*/api/v1/admin/integrations', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json(list)
+      }),
+    )
+    renderApp('/admin/integrations')
+    const user = userEvent.setup()
+    const key = await screen.findByLabelText(/API key/)
+    expect(key).toHaveValue('')
+    expect(screen.getByText(/••••9876/)).toBeInTheDocument()
+    expect(screen.getByText(/JWT_SECRET/)).toBeInTheDocument()
+
+    const save = screen.getByRole('button', { name: 'Save Checkr' })
+    expect(save).toBeDisabled()
+    await user.type(screen.getByLabelText(/Package slug/), 'driver_pro')
+    await user.click(save)
+    await waitFor(() => expect(bodies).toEqual([{ values: { CHECKR_PACKAGE: 'driver_pro' } }]))
+  })
+
+  it('edits, previews and restores an email template', async () => {
+    const puts: unknown[] = []
+    const template = {
+      key: 'account_suspended',
+      name: 'Account suspended',
+      description: 'Sent on suspension.',
+      variables: [{ name: 'Reason', help: 'why' }],
+      subject: 'Suspended',
+      body: 'Because {{.Reason}}',
+      defaultSubject: 'Suspended',
+      defaultBody: 'Because {{.Reason}}',
+      customized: false,
+      updatedAt: null,
+    }
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/email-templates', () => HttpResponse.json({ templates: [template], emailConfigured: false })),
+      http.put('*/api/v1/admin/email-templates/:key', async ({ request }) => {
+        puts.push(await request.json())
+        return HttpResponse.json(template)
+      }),
+      http.post('*/api/v1/admin/email-templates/:key/preview', () =>
+        HttpResponse.json({ subject: 'Hello Alex', body: 'Because spam' }),
+      ),
+    )
+    renderApp('/admin/emails')
+    const user = userEvent.setup()
+    expect(await screen.findByText(/Email isn't set up yet/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Account suspended/ }))
+    const subject = screen.getByLabelText('Subject')
+    await user.clear(subject)
+    await user.type(subject, 'On hold')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(puts).toEqual([{ subject: 'On hold', body: 'Because {{.Reason}}' }]))
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(await screen.findByText('Because spam')).toBeInTheDocument()
+  })
+})

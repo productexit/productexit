@@ -73,6 +73,7 @@ export const listingSummarySchema = z.object({
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
   revenueVerified: z.boolean(),
   codeScanPassed: z.boolean(),
+  ndaRequired: z.boolean(),
 })
 export type ListingSummary = z.infer<typeof listingSummarySchema>
 

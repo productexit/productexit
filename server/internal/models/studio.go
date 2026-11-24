@@ -57,6 +57,8 @@ type StudioProductCard struct {
 	EndsAt           *time.Time      `json:"endsAt"`
 	PendingOffers    int             `json:"pendingOffers"`
 	ActiveDealID     *uuid.UUID      `json:"activeDealId"`
+	// DeleteBlockedReason is empty when the product can be deleted, else why not.
+	DeleteBlockedReason string `json:"deleteBlockedReason"`
 }
 
 // DomainChallenge is the TXT record a seller publishes to prove they control
@@ -148,10 +150,15 @@ type ProductStats struct {
 
 // StudioProduct is the Studio detail panel for one product.
 type StudioProduct struct {
-	ID      uuid.UUID    `json:"id"`
-	Name    string       `json:"name"`
-	LogoURL string       `json:"logoUrl"`
-	Stats   ProductStats `json:"stats"`
+	ID      uuid.UUID     `json:"id"`
+	Name    string        `json:"name"`
+	LogoURL string        `json:"logoUrl"`
+	Stats   ProductStats  `json:"stats"`
+	Images  []MediaImage  `json:"images"`
+	Video   *MediaVideo   `json:"video"`
+	Socials []SocialLink  `json:"socials"`
+	Links   []LabeledLink `json:"links"`
+	NDA     StudioNDA     `json:"nda"`
 	// ContentEditable is false while a deal is in progress or an auction has
 	// ended, when the listing text and stats are frozen.
 	ContentEditable      bool             `json:"contentEditable"`
@@ -175,6 +182,8 @@ type StudioProduct struct {
 	SuggestedPriceCents  int64            `json:"suggestedPriceCents"`
 	Offers               []Offer          `json:"offers"`
 	ActiveDealID         *uuid.UUID       `json:"activeDealId"`
+	// DeleteBlockedReason is empty when the product can be deleted, else why not.
+	DeleteBlockedReason string `json:"deleteBlockedReason"`
 }
 
 // AutofillDraft is what Sellbility could read from a product's website to

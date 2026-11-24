@@ -93,6 +93,17 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.Get("/studio/products/{productId}", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.Product(r.Context(), u, p)
 	}))
+	r.Delete("/studio/products/{productId}", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
+		productID, err := uuidParam(r, "productId")
+		if err != nil {
+			return err
+		}
+		if err := h.deps.Studio.DeleteProduct(r.Context(), u, productID); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}))
 	r.Patch("/studio/products/{productId}", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		var in service.UpdateProductInput
 		if err := decodeJSON(w, r, &in); err != nil {
@@ -110,6 +121,42 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.Post("/studio/products/{productId}/logo", h.productAction(h.uploadLogo))
 	r.Delete("/studio/products/{productId}/logo", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.RemoveLogo(r.Context(), u, p)
+	}))
+	r.Post("/studio/products/{productId}/images", h.productAction(h.uploadImage))
+	r.Put("/studio/products/{productId}/images/order", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			IDs []uuid.UUID `json:"ids"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.ReorderImages(r.Context(), u, p, in.IDs)
+	}))
+	r.Delete("/studio/products/{productId}/images/{imageId}", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		imageID, err := uuidParam(r, "imageId")
+		if err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.DeleteImage(r.Context(), u, p, imageID)
+	}))
+	r.Put("/studio/products/{productId}/video", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			URL string `json:"url"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.SetVideo(r.Context(), u, p, in.URL)
+	}))
+	r.Put("/studio/products/{productId}/links", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			Socials map[string]string    `json:"socials"`
+			Links   []models.LabeledLink `json:"links"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.SetLinks(r.Context(), u, p, in.Socials, in.Links)
 	}))
 	r.Post("/studio/products/{productId}/domain", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		var in struct {
@@ -206,6 +253,47 @@ func (h *handlers) logo(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", mod, file)
+}
+
+func (h *handlers) uploadImage(r *http.Request, w http.ResponseWriter, userID, productID uuid.UUID) (models.StudioProduct, error) {
+	const maxImage = 2 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxImage+512)
+	if err := r.ParseMultipartForm(maxImage); err != nil {
+		return models.StudioProduct{}, apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
+	}
+	file, _, err := r.FormFile("image")
+	if err != nil {
+		return models.StudioProduct{}, apierr.Validation("Choose an image to upload.")
+	}
+	defer func() { _ = file.Close() }()
+	data, err := service.ReadAvatar(file)
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return h.deps.Studio.AddImage(r.Context(), userID, productID, data)
+}
+
+// productImage serves a gallery image. Public, like logos.
+func (h *handlers) productImage(w http.ResponseWriter, r *http.Request) {
+	id, err := uuidParam(r, "imageId")
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	file, contentType, err := h.deps.Studio.OpenImage(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	mod := time.Time{}
+	if info, err := file.Stat(); err == nil {
+		mod = info.ModTime()
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", mod, file)
 }

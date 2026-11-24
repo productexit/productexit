@@ -19,6 +19,8 @@ import (
 	"github.com/sellbility/sellbility/server/internal/db"
 	"github.com/sellbility/sellbility/server/internal/devseed"
 	"github.com/sellbility/sellbility/server/internal/httpserver"
+	"github.com/sellbility/sellbility/server/internal/integrations"
+	"github.com/sellbility/sellbility/server/internal/mailer"
 	"github.com/sellbility/sellbility/server/internal/migrate"
 	"github.com/sellbility/sellbility/server/internal/service"
 	"github.com/sellbility/sellbility/server/internal/siteinfo"
@@ -65,7 +67,22 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		logger.Info("demo data ready", attrs...)
 	}
 
-	adminSvc := service.NewAdminService(pool)
+	// Credentials an admin saves in the portal override these env vars.
+	encKey, dedicatedKey := cfg.SettingsEncryptionKey, true
+	if encKey == "" {
+		encKey, dedicatedKey = cfg.JWTSecret, false
+	}
+	integrationStore, err := integrations.NewStore(pool, encKey, cfg.Env == "production")
+	if err != nil {
+		return fmt.Errorf("integration settings: %w", err)
+	}
+	if !dedicatedKey {
+		logger.Warn("SETTINGS_ENCRYPTION_KEY is not set: portal-saved credentials are encrypted with JWT_SECRET")
+	}
+	appMailer := mailer.New(integrationStore)
+	adminSvc := service.NewAdminService(pool).
+		WithIntegrations(integrationStore, dedicatedKey).
+		WithMailer(appMailer)
 	if promoted, err := adminSvc.EnsureFirstAdmin(ctx, cfg.BootstrapAdminEmail); err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)
 	} else if cfg.BootstrapAdminEmail != "" {
@@ -92,7 +109,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		Node:                  cfg.CheckrNode,
 		WebhookSecret:         cfg.CheckrWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
-	})
+	}).WithSettings(integrationStore)
 
 	var stripeClient *stripeidentity.Client
 	if cfg.StripeSecretKey != "" {
@@ -102,14 +119,21 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		ReturnURL:             strings.TrimRight(cfg.PublicWebOrigin, "/") + "/profile?identity=returned#profile-identity",
 		WebhookSecret:         cfg.StripeWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
-	})
+	}).WithSettings(integrationStore)
 
 	// Close auctions whose time is up. Runs in every instance; row locks with
 	// SKIP LOCKED keep them from closing the same auction twice.
-	auctions := service.NewAuctionService(pool, logger)
+	auctions := service.NewAuctionService(pool, logger).WithMailer(appMailer, cfg.PublicWebOrigin)
 	closerCtx, stopCloser := context.WithCancel(ctx)
 	defer stopCloser()
 	go auctions.RunCloser(closerCtx, 30*time.Second)
+
+	// Escrow.com funds deals. Credentials come from the admin portal or the
+	// environment; the syncer catches transactions whose webhook was missed.
+	deals := service.NewDealService(pool)
+	escrow := service.NewEscrowService(pool, nil, deals, service.EscrowOptions{Production: cfg.Env == "production"}).
+		WithSettings(integrationStore)
+	go escrow.RunSyncer(closerCtx, 5*time.Minute)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
@@ -121,9 +145,11 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Settings:        service.NewSettingsService(pool),
 			Offers:          service.NewOfferService(pool),
 			Messages:        service.NewMessageService(pool),
+			NDAs:            service.NewNDAService(pool, logger).WithMailer(appMailer, cfg.PublicWebOrigin),
 			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir),
 			Autofill:        service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
-			Deals:           service.NewDealService(pool),
+			Deals:           deals,
+			Escrow:          escrow,
 			Auctions:        auctions,
 			Profiles:        profiles,
 			Identity:        identity,

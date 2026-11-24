@@ -1,0 +1,90 @@
+package models
+
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func sampleDetail() ListingDetail {
+	mrr := int64(100_00)
+	cost := int64(20_00)
+	commits := 500
+	return ListingDetail{
+		Name: "Acme", LogoURL: "/api/v1/logos/x", Description: "Secret sauce", SaleReason: "Tired",
+		Socials:       []SocialLink{{Platform: "x", URL: "https://x.com/acme"}},
+		Links:         []LabeledLink{{Label: "Docs", URL: "https://acme.dev"}},
+		Images:        []MediaImage{{ID: uuid.New(), URL: "/img"}},
+		Video:         &MediaVideo{Provider: "youtube"},
+		TechStack:     []string{"Go"},
+		Metrics:       ListingMetrics{MRRCents: &mrr, MonthlyCostsCents: &cost, RevenueSource: "stripe"},
+		MRRHistory:    []MRRPoint{{Period: "2026-01-01", MRRCents: mrr}},
+		Traction:      []TractionSignal{{Label: "Waitlist", Value: 10}},
+		Verifications: []Verification{{Kind: VerificationDomain, Status: "passed", Detail: "acme.dev"}},
+		Tech: ListingTech{
+			CommitCount: &commits, CodeScanPassed: true, Languages: []Language{{Name: "Go", ShareBps: 10000}},
+			Services: []ProductService{{Service: "AWS", MonthlyCostCents: &cost, CostNote: "approx"}},
+		},
+	}
+}
+
+func TestMaskDetailHidesOnlyChosenSections(t *testing.T) {
+	d := sampleDetail()
+	NDASettings{Mode: NDABuiltin, Hidden: []string{NDASectionIdentity, NDASectionFinancials}}.MaskDetail(&d)
+
+	if d.Name != ConfidentialName || d.LogoURL != "" || len(d.Socials) != 0 || len(d.Links) != 0 {
+		t.Fatalf("identity not hidden: %+v", d)
+	}
+	if d.Verifications[0].Detail != "" || d.Verifications[0].Status != "passed" {
+		t.Fatalf("domain verification = %+v, want badge kept and domain dropped", d.Verifications[0])
+	}
+	if d.Metrics.MRRCents != nil || d.Metrics.MonthlyCostsCents != nil || len(d.MRRHistory) != 0 {
+		t.Fatalf("financials not hidden: %+v", d.Metrics)
+	}
+	if d.Metrics.RevenueSource != "stripe" {
+		t.Fatal("revenue source is a verification, not a figure; it should stay")
+	}
+	if d.Tech.Services[0].MonthlyCostCents != nil || d.Tech.Services[0].CostNote != "" || d.Tech.Services[0].Service != "AWS" {
+		t.Fatalf("service costs leak financials: %+v", d.Tech.Services[0])
+	}
+	// Sections that were not chosen stay.
+	if d.Description == "" || len(d.Images) != 1 || len(d.TechStack) != 1 || len(d.Traction) != 1 || d.Tech.CommitCount == nil {
+		t.Fatalf("unchosen sections were hidden: %+v", d)
+	}
+}
+
+func TestMaskDetailEverySection(t *testing.T) {
+	d := sampleDetail()
+	NDASettings{Mode: NDACustom, Hidden: NDASections}.MaskDetail(&d)
+	if d.Description != "" || d.SaleReason != "" || len(d.Images) != 0 || d.Video != nil || len(d.TechStack) != 0 ||
+		len(d.Traction) != 0 || len(d.Tech.Languages) != 0 || len(d.Tech.Services) != 0 || d.Tech.CommitCount != nil {
+		t.Fatalf("not everything hidden: %+v", d)
+	}
+	if !d.Tech.CodeScanPassed {
+		t.Fatal("code scan badge should stay")
+	}
+}
+
+func TestMaskDetailOffWhenModeNone(t *testing.T) {
+	d := sampleDetail()
+	s := NDASettings{Mode: NDANone, Hidden: NDASections}
+	if s.Required() {
+		t.Fatal("Required() with mode none")
+	}
+	s.MaskDetail(&d)
+	if d.Name != "Acme" || d.Description == "" {
+		t.Fatal("mode none must not hide anything")
+	}
+}
+
+func TestMaskSummary(t *testing.T) {
+	mrr := int64(5)
+	x := ListingSummary{Name: "Acme", LogoURL: "/l", MRRCents: &mrr, TechStack: []string{"Go"}, Traction: []TractionSignal{{}}}
+	NDASettings{Mode: NDABuiltin, Hidden: []string{NDASectionIdentity, NDASectionTech}}.MaskSummary(&x)
+	if !x.NDARequired || x.Name != ConfidentialName || x.LogoURL != "" || len(x.TechStack) != 0 {
+		t.Fatalf("summary = %+v", x)
+	}
+	if x.MRRCents == nil || len(x.Traction) != 1 {
+		t.Fatal("unchosen sections were hidden")
+	}
+}

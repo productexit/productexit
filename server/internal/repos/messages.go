@@ -102,8 +102,9 @@ func MarkConversationRead(ctx context.Context, db DBTX, conv ConversationRow, us
 	return err
 }
 
-const summarySelect = `
-	SELECT c.id, c.listing_id, p.name,
+// $1 is the viewer. The listing's name stays confidential until its NDA lets them see it.
+var summarySelect = `
+	SELECT c.id, c.listing_id, ` + listingNameSQL("$1") + `,
 	       CASE WHEN c.buyer_id = $1 THEN 'buyer' ELSE 'seller' END,
 	       o.id, o.display_name, o.avatar_file, o.updated_at,
 	       COALESCE((SELECT m.body FROM conversation_messages m WHERE m.conversation_id = c.id

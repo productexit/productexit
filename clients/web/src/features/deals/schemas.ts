@@ -31,8 +31,28 @@ export const activityKindSchema = z.enum([
   'item_unconfirmed',
   'inspection_started',
   'issue_raised',
+  'escrow_started',
+  'escrow_cancelled',
+  'escrow_released',
+  'escrow_refunded',
 ])
 export type ActivityKind = z.infer<typeof activityKindSchema>
+
+export const escrowStatusSchema = z.enum(['pending', 'funded', 'released', 'refunded', 'cancelled'])
+export type EscrowStatus = z.infer<typeof escrowStatusSchema>
+
+export const escrowSchema = z.object({
+  provider: z.enum(['escrow_com']),
+  transactionId: z.string(),
+  reference: z.string(),
+  status: escrowStatusSchema,
+  buyerAgreed: z.boolean(),
+  sellerAgreed: z.boolean(),
+  url: z.url({ protocol: /^https$/ }),
+  syncedAt: time.nullable(),
+  createdAt: time,
+})
+export type Escrow = z.infer<typeof escrowSchema>
 
 const partySchema = z.object({ id: z.uuid(), displayName: z.string() })
 
@@ -110,6 +130,8 @@ export const dealSchema = z.object({
   ),
   activity: z.array(activitySchema),
   openIssue: z.object({ reason: z.string(), openedByName: z.string(), openedAt: time }).nullable(),
+  escrow: escrowSchema.nullable(),
+  escrowAvailable: z.boolean(),
 })
 export type Deal = z.infer<typeof dealSchema>
 
@@ -124,4 +146,5 @@ export const contractMatches = {
   item: true satisfies Same<HandoverItem, Api['HandoverItem']>,
   status: true satisfies Same<DealStatus, Api['DealStatus']>,
   activityKind: true satisfies Same<ActivityKind, Api['ActivityKind']>,
+  escrow: true satisfies Same<Escrow, Api['Escrow']>,
 }

@@ -1,12 +1,15 @@
 package httpserver
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/service"
 )
 
 func (h *handlers) listDeals(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
@@ -57,6 +60,20 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		}
 		return h.deps.Deals.SignAgreement(r.Context(), u, id[0], chi.URLParam(r, "kind"), in.SignedName)
 	}))
+	r.Post("/deals/{dealId}/escrow", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		escrow, err := h.escrowService()
+		if err != nil {
+			return models.Deal{}, err
+		}
+		return escrow.Start(r.Context(), u, id[0])
+	}))
+	r.Post("/deals/{dealId}/escrow/refresh", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		escrow, err := h.escrowService()
+		if err != nil {
+			return h.deps.Deals.Get(r.Context(), u, id[0])
+		}
+		return escrow.Refresh(r.Context(), u, id[0])
+	}))
 	r.Post("/deals/{dealId}/items/{itemId}/send", h.dealAction(item, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
 		var in struct {
 			Note string `json:"note"`
@@ -93,4 +110,31 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		}
 		return h.deps.Deals.RaiseIssue(r.Context(), u, id[0], in.Reason)
 	}))
+}
+
+func (h *handlers) escrowService() (*service.EscrowService, error) {
+	if h.deps.Escrow == nil {
+		return nil, apierr.Unavailable("Escrow funding is not configured.")
+	}
+	return h.deps.Escrow, nil
+}
+
+// escrowWebhook takes Escrow.com's notifications. The secret token in the
+// path authenticates them; the body only names the transaction to re-fetch.
+func (h *handlers) escrowWebhook(w http.ResponseWriter, r *http.Request) {
+	escrow, err := h.escrowService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		apierr.Write(w, r, apierr.BadRequest("Invalid webhook body."))
+		return
+	}
+	if err := escrow.HandleWebhook(r.Context(), chi.URLParam(r, "token"), body); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }

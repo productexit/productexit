@@ -1,0 +1,37 @@
+package service
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
+	"github.com/sellbility/sellbility/server/internal/weblinks"
+)
+
+// SetLinks replaces the product's social profiles and labeled links. Blank
+// entries are dropped, so sending empty values clears them. Allowed on a live
+// listing.
+func (s *StudioService) SetLinks(ctx context.Context, ownerID, productID uuid.UUID, socials map[string]string, links []models.LabeledLink) (models.StudioProduct, error) {
+	cleanSocials, msg := weblinks.Socials(socials)
+	if msg != "" {
+		return models.StudioProduct{}, apierr.Validation(msg)
+	}
+	cleanLinks, msg := weblinks.Links(links)
+	if msg != "" {
+		return models.StudioProduct{}, apierr.Validation(msg)
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		return repos.SetProductLinks(ctx, tx, productID, cleanSocials, cleanLinks)
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}

@@ -244,6 +244,8 @@ type DealUpdate struct {
 	AgreementsSignedAt     *time.Time
 	InspectionStartedAt    *time.Time
 	ClearInspectionStarted bool
+	FundedAt               *time.Time
+	CompletedAt            *time.Time
 }
 
 // UpdateDeal applies a status transition.
@@ -254,9 +256,11 @@ func UpdateDeal(ctx context.Context, db DBTX, id uuid.UUID, u DealUpdate) error 
 		    status_before_dispute = COALESCE($3, status_before_dispute),
 		    agreements_signed_at = COALESCE($4, agreements_signed_at),
 		    inspection_started_at = CASE WHEN $6 THEN NULL ELSE COALESCE($5, inspection_started_at) END,
+		    funded_at = COALESCE($7, funded_at),
+		    completed_at = COALESCE($8, completed_at),
 		    updated_at = now()
 		WHERE id = $1`, id, u.Status, u.StatusBeforeDispute, u.AgreementsSignedAt, u.InspectionStartedAt,
-		u.ClearInspectionStarted)
+		u.ClearInspectionStarted, u.FundedAt, u.CompletedAt)
 	return err
 }
 
@@ -285,6 +289,21 @@ func AddAudit(ctx context.Context, db DBTX, actorID uuid.UUID, action, entity st
 	}
 	_, err = db.Exec(ctx, `INSERT INTO audit_log (actor_id, action, entity, entity_id, data) VALUES ($1, $2, $3, $4, $5)`,
 		actorID, action, entity, entityID.String(), raw)
+	return err
+}
+
+// AddSystemAudit appends an audit entry with no acting user, for changes that
+// come from a provider (webhooks and syncs).
+func AddSystemAudit(ctx context.Context, db DBTX, action, entity string, entityID uuid.UUID, data map[string]any) error {
+	if data == nil {
+		data = map[string]any{}
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO audit_log (actor_id, action, entity, entity_id, data) VALUES (NULL, $1, $2, $3, $4)`,
+		action, entity, entityID.String(), raw)
 	return err
 }
 

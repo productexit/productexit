@@ -3,11 +3,29 @@ package httpserver
 import (
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
 	"github.com/sellbility/sellbility/server/internal/models"
+	"github.com/sellbility/sellbility/server/internal/repos"
 )
+
+// requireActive rejects an account that has been suspended, even when its
+// access token is still valid.
+func (h *handlers) requireActive(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID, err := currentUser(r)
+		if err == nil {
+			err = h.deps.Auth.EnsureActive(r.Context(), userID)
+		}
+		if err != nil {
+			apierr.Write(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // requireAdmin rejects anyone who is not an admin. Role is read from the
 // database, so a demotion takes effect before the access token expires.
@@ -35,7 +53,11 @@ func (h *handlers) listAdminUsers(w http.ResponseWriter, r *http.Request, userID
 	if err != nil {
 		return err
 	}
-	page, err := h.deps.Admin.ListUsers(r.Context(), userID, q.Get("q"), int(limit), int(offset))
+	page, err := h.deps.Admin.SearchUsers(r.Context(), userID, repos.AdminUserFilter{
+		Query:  q.Get("q"),
+		Role:   q.Get("role"),
+		Status: q.Get("status"),
+	}, int(limit), int(offset))
 	if err != nil {
 		return err
 	}
@@ -61,5 +83,138 @@ func (h *handlers) setUserRole(w http.ResponseWriter, r *http.Request, actorID u
 	writeJSON(w, http.StatusOK, struct {
 		User models.AdminUser `json:"user"`
 	}{User: user})
+	return nil
+}
+
+func (h *handlers) getAdminUser(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	detail, err := h.deps.Admin.UserDetail(r.Context(), actorID, targetID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User models.AdminUserDetail `json:"user"`
+	}{User: detail})
+	return nil
+}
+
+func (h *handlers) suspendUser(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	res, err := h.deps.Admin.Suspend(r.Context(), actorID, targetID, req.Reason)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (h *handlers) reinstateUser(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	res, err := h.deps.Admin.Reinstate(r.Context(), actorID, targetID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (h *handlers) listIntegrations(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	list, err := h.deps.Admin.Integrations(r.Context(), actorID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (h *handlers) updateIntegrations(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	list, err := h.deps.Admin.UpdateIntegrations(r.Context(), actorID, req.Values)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (h *handlers) listEmailTemplates(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	list, err := h.deps.Admin.EmailTemplates(r.Context(), actorID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+type emailTemplateBody struct {
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+func (h *handlers) saveEmailTemplate(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailTemplateBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	t, err := h.deps.Admin.SaveEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, t)
+	return nil
+}
+
+func (h *handlers) resetEmailTemplate(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	t, err := h.deps.Admin.ResetEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, t)
+	return nil
+}
+
+func (h *handlers) previewEmailTemplate(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailTemplateBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	p, err := h.deps.Admin.PreviewEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, p)
+	return nil
+}
+
+func (h *handlers) testEmailTemplate(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailTemplateBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	res, err := h.deps.Admin.SendTestEmail(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }

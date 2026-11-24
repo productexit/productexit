@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sellbility/sellbility/server/internal/apierr"
+	"github.com/sellbility/sellbility/server/internal/escrowcom"
 	"github.com/sellbility/sellbility/server/internal/models"
 	"github.com/sellbility/sellbility/server/internal/repos"
 )
@@ -27,10 +28,17 @@ var (
 // transaction holding a row lock on the deal, and is written to deal_events.
 type DealService struct {
 	pool *pgxpool.Pool
+	// escrow reports whether Escrow.com funding is configured and the site
+	// that transaction links point to. NewEscrowService sets it.
+	escrow func() (available bool, webBase string)
 }
 
 // NewDealService creates a DealService.
-func NewDealService(pool *pgxpool.Pool) *DealService { return &DealService{pool: pool} }
+func NewDealService(pool *pgxpool.Pool) *DealService {
+	return &DealService{pool: pool, escrow: func() (bool, string) { return false, escrowcom.ProductionWeb }}
+}
+
+func (s *DealService) withEscrow(fn func() (bool, string)) { s.escrow = fn }
 
 // List returns the user's deals as buyer or seller.
 func (s *DealService) List(ctx context.Context, userID uuid.UUID) ([]models.DealSummary, error) {
@@ -68,8 +76,30 @@ func (s *DealService) Get(ctx context.Context, userID, dealID uuid.UUID) (models
 	if d.Activity, err = repos.DealActivity(ctx, s.pool, dealID, dealActivityLimit); err != nil {
 		return d, err
 	}
-	d.OpenIssue, err = repos.OpenIssue(ctx, s.pool, dealID)
-	return d, err
+	if d.OpenIssue, err = repos.OpenIssue(ctx, s.pool, dealID); err != nil {
+		return d, err
+	}
+	available, webBase := s.escrow()
+	d.EscrowAvailable = available
+	e, err := repos.LatestEscrow(ctx, s.pool, dealID)
+	switch {
+	case errors.Is(err, repos.ErrNotFound):
+		return d, nil
+	case err != nil:
+		return d, err
+	}
+	d.Escrow = &models.Escrow{
+		Provider:      e.Provider,
+		TransactionID: e.ProviderRef,
+		Reference:     e.Reference,
+		Status:        e.Status,
+		BuyerAgreed:   e.BuyerAgreed,
+		SellerAgreed:  e.SellerAgreed,
+		URL:           escrowcom.TransactionURL(webBase, e.ProviderRef),
+		SyncedAt:      e.SyncedAt,
+		CreatedAt:     e.CreatedAt,
+	}
+	return d, nil
 }
 
 // SignAgreement records the caller's signature; when every agreement is

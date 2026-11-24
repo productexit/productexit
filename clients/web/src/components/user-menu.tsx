@@ -35,7 +35,7 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-slate-100"
+        className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-slate-100"
       >
         <span className="relative">
           {auth.user.avatarUrl ? (
@@ -79,7 +79,7 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
               setOpen(false)
               void auth.logout()
             }}
-            className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 active:scale-100"
+            className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 active:scale-100"
           >
             Log out
           </button>

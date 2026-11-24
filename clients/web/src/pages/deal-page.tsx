@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { CheckIcon, FileIcon } from '../components/icons'
 import { ApiError } from '../lib/api'
@@ -187,12 +187,7 @@ function EscrowCard({ deal }: { deal: Deal }) {
       <h2 className="text-2xl font-bold tracking-tight">Escrow</h2>
       <p className="mt-6 text-[15px] text-slate-300">{deal.fundedAt ? 'Held for this deal' : 'Not funded yet'}</p>
       <p className="font-display mt-1 text-6xl">{money(deal.fundedAt ? deal.escrowHeldCents : deal.amountCents, c)}</p>
-      {deal.status === 'awaiting_funding' && (
-        <p className="mt-3 rounded-lg bg-white/10 p-3 text-sm text-slate-200">
-          {deal.viewerRole === 'buyer' ? 'You fund escrow next.' : 'The buyer funds escrow next.'} Online escrow
-          funding isn't available yet.
-        </p>
-      )}
+      <EscrowFunding deal={deal} />
       <dl className="mt-6 space-y-3">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4 text-[17px]">
@@ -203,6 +198,113 @@ function EscrowCard({ deal }: { deal: Deal }) {
       </dl>
     </Card>
   )
+}
+
+const escrowNote = 'mt-3 rounded-lg bg-white/10 p-3 text-sm leading-relaxed text-slate-200'
+
+/** Escrow.com funding: open the transaction, then follow it on Escrow.com. */
+function EscrowFunding({ deal }: { deal: Deal }) {
+  const action = useDealAction(deal.id)
+  const { mutate } = action
+  const escrow = deal.escrow
+  const live = escrow !== null && (escrow.status === 'pending' || escrow.status === 'funded')
+  const buyer = deal.viewerRole === 'buyer'
+
+  // Coming back from Escrow.com: pick up its state without waiting for the webhook.
+  const refreshed = useRef<string | null>(null)
+  useEffect(() => {
+    if (live && refreshed.current !== deal.id) {
+      refreshed.current = deal.id
+      mutate({ type: 'escrowRefresh' })
+    }
+  }, [live, deal.id, mutate])
+
+  const error = action.error && <p role="alert" className="mt-2 text-sm text-red-300">{action.error.message}</p>
+  const openLink = escrow && (
+    <a href={escrow.url} target="_blank" rel="noopener noreferrer"
+      className="mt-3 inline-block rounded-xl bg-white px-4 py-2.5 font-semibold text-ink hover:bg-slate-100">
+      Open on Escrow.com ↗
+    </a>
+  )
+
+  if (deal.status === 'awaiting_funding' && (!escrow || escrow.status === 'cancelled')) {
+    const restart = escrow?.status === 'cancelled' ? 'The last Escrow.com transaction was cancelled before it was paid. ' : ''
+    if (!deal.escrowAvailable) {
+      return <p className={escrowNote}>{restart}{buyer ? 'You fund escrow next.' : 'The buyer funds escrow next.'} Online escrow funding isn't available yet.</p>
+    }
+    if (!buyer) {
+      return <p className={escrowNote}>{restart}The buyer funds escrow next, through Escrow.com. You'll get an email from Escrow.com to agree to the terms.</p>
+    }
+    return (
+      <div className={escrowNote}>
+        <p>
+          {restart}Pay through Escrow.com, a licensed escrow service. It holds the money until you accept the handover.
+          Opening the transaction shares your email and the seller's with Escrow.com.
+        </p>
+        <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'escrow' })}
+          className="mt-3 rounded-xl bg-white px-4 py-2.5 font-semibold text-ink hover:bg-slate-100 disabled:opacity-60">
+          {action.isPending ? 'Opening…' : 'Fund escrow with Escrow.com'}
+        </button>
+        {error}
+      </div>
+    )
+  }
+  if (!escrow) return null
+
+  switch (escrow.status) {
+    case 'pending': {
+      const agreed = (who: string, done: boolean) => (
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true">{done ? '✓' : '○'}</span>
+          {who} {done ? 'agreed to the terms' : 'needs to agree to the terms'}
+        </li>
+      )
+      return (
+        <div className={escrowNote}>
+          <p>
+            {buyer
+              ? 'Agree to the terms on Escrow.com, then pay there. The handover starts once Escrow.com has the money.'
+              : "Agree to the terms on Escrow.com and choose how you'll be paid. The handover starts once the buyer's payment is secured."}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {agreed('Buyer', escrow.buyerAgreed)}
+            {agreed('Seller', escrow.sellerAgreed)}
+          </ul>
+          <div className="flex flex-wrap items-center gap-3">
+            {openLink}
+            <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'escrowRefresh' })}
+              className="mt-3 rounded-xl border border-white/30 px-4 py-2.5 font-semibold hover:bg-white/10 disabled:opacity-60">
+              {action.isPending ? 'Checking…' : 'Check status'}
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Escrow.com reference {escrow.reference} · transaction {escrow.transactionId}</p>
+          {error}
+        </div>
+      )
+    }
+    case 'funded':
+      return (
+        <div className={escrowNote}>
+          <p>
+            {buyer
+              ? "Escrow.com holds your payment. When every asset is confirmed, mark the transaction received and accept it on Escrow.com to release the money. If you don't, it releases when Escrow.com's inspection period ends."
+              : 'Escrow.com holds the payment. Mark the transaction shipped on Escrow.com when the assets are sent. Escrow.com pays you, less the platform fee, once the buyer accepts.'}
+          </p>
+          {openLink}
+          {error}
+        </div>
+      )
+    case 'released':
+      return <p className={escrowNote}>Escrow.com released the funds to the seller.</p>
+    case 'refunded':
+      return <p className={escrowNote}>Escrow.com refunded the buyer.</p>
+    case 'cancelled':
+      return null
+    default: {
+      const exhaustive: never = escrow.status
+      return exhaustive
+    }
+  }
 }
 
 function AgreementsCard({ deal }: { deal: Deal }) {

@@ -163,28 +163,30 @@ type ListingDetail struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	// Plan is the seller's paid plan, shown as a badge.
-	Plan             string         `json:"plan"`
-	Name             string         `json:"name"`
-	LogoURL          string         `json:"logoUrl"`
-	Images           []MediaImage   `json:"images"`
-	Video            *MediaVideo    `json:"video"`
-	Socials          []SocialLink   `json:"socials"`
-	Links            []LabeledLink  `json:"links"`
-	Tagline          string         `json:"tagline"`
-	Description      string         `json:"description"`
-	SaleReason       string         `json:"saleReason"`
-	Category         string         `json:"category"`
-	BillingModel     string         `json:"billingModel"`
-	Stage            string         `json:"stage"`
-	TechStack        []string       `json:"techStack"`
-	ListingType      string         `json:"listingType"`
-	AskingPriceCents int64          `json:"askingPriceCents"`
-	Auction          *AuctionDetail `json:"auction"`
-	Currency         string         `json:"currency"`
-	PublishedAt      time.Time      `json:"publishedAt"`
-	AgeMonths        int            `json:"ageMonths"`
-	Metrics          ListingMetrics `json:"metrics"`
-	MRRHistory       []MRRPoint     `json:"mrrHistory"`
+	Plan             string        `json:"plan"`
+	Name             string        `json:"name"`
+	LogoURL          string        `json:"logoUrl"`
+	Images           []MediaImage  `json:"images"`
+	Video            *MediaVideo   `json:"video"`
+	Socials          []SocialLink  `json:"socials"`
+	Links            []LabeledLink `json:"links"`
+	Tagline          string        `json:"tagline"`
+	Description      string        `json:"description"`
+	SaleReason       string        `json:"saleReason"`
+	Category         string        `json:"category"`
+	BillingModel     string        `json:"billingModel"`
+	Stage            string        `json:"stage"`
+	TechStack        []string      `json:"techStack"`
+	ListingType      string        `json:"listingType"`
+	AskingPriceCents int64         `json:"askingPriceCents"`
+	// SaleTypesAccepted are the sale types the seller takes: asset, share or both (epic 28.1).
+	SaleTypesAccepted []string       `json:"saleTypesAccepted"`
+	Auction           *AuctionDetail `json:"auction"`
+	Currency          string         `json:"currency"`
+	PublishedAt       time.Time      `json:"publishedAt"`
+	AgeMonths         int            `json:"ageMonths"`
+	Metrics           ListingMetrics `json:"metrics"`
+	MRRHistory        []MRRPoint     `json:"mrrHistory"`
 	// EarlyAccessUntil is set while only members (and the seller) can see the listing.
 	EarlyAccessUntil *time.Time `json:"earlyAccessUntil"`
 	// ProViewer is true when the visitor is a Pro buyer, who gets the full

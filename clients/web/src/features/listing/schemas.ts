@@ -110,6 +110,7 @@ export const listingDetailSchema = z.object({
   techStack: z.array(z.string()),
   listingType: listingTypeSchema,
   askingPriceCents: cents,
+  saleTypesAccepted: z.array(z.enum(['asset', 'share'])),
   auction: auctionDetailSchema.nullable(),
   currency: z.string(),
   publishedAt: time,

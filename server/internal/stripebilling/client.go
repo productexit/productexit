@@ -236,6 +236,50 @@ func (c *Client) GetSubscription(ctx context.Context, id string) (Subscription, 
 	return out, nil
 }
 
+// CreateInvoice makes a draft invoice that the customer pays from an emailed
+// link. Items are added with CreateInvoiceItem, then it is finalised and sent.
+// Stripe returns the same invoice for a repeated idempotency key.
+func (c *Client) CreateInvoice(ctx context.Context, customerID, currency string, daysUntilDue int, metadata map[string]string, idempotencyKey string) (string, error) {
+	form := url.Values{}
+	form.Set("customer", customerID)
+	form.Set("currency", currency)
+	form.Set("collection_method", "send_invoice")
+	form.Set("days_until_due", strconv.Itoa(daysUntilDue))
+	form.Set("auto_advance", "false")
+	for k, v := range metadata {
+		form.Set("metadata["+k+"]", v)
+	}
+	var out idResponse
+	if err := c.do(ctx, http.MethodPost, "/invoices", form, idempotencyKey, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("stripe invoice response has no id")
+	}
+	return out.ID, nil
+}
+
+// CreateInvoiceItem adds a one-off charge to a draft invoice. Amounts are in the smallest currency unit.
+func (c *Client) CreateInvoiceItem(ctx context.Context, customerID, invoiceID string, amount int64, currency, description, idempotencyKey string) error {
+	form := url.Values{}
+	form.Set("customer", customerID)
+	form.Set("invoice", invoiceID)
+	form.Set("amount", strconv.FormatInt(amount, 10))
+	form.Set("currency", currency)
+	form.Set("description", description)
+	return c.do(ctx, http.MethodPost, "/invoiceitems", form, idempotencyKey, nil)
+}
+
+// FinalizeInvoice locks a draft invoice so it can be sent.
+func (c *Client) FinalizeInvoice(ctx context.Context, invoiceID, idempotencyKey string) error {
+	return c.do(ctx, http.MethodPost, "/invoices/"+url.PathEscape(invoiceID)+"/finalize", nil, idempotencyKey, nil)
+}
+
+// SendInvoice emails the finalised invoice to the customer.
+func (c *Client) SendInvoice(ctx context.Context, invoiceID, idempotencyKey string) error {
+	return c.do(ctx, http.MethodPost, "/invoices/"+url.PathEscape(invoiceID)+"/send", nil, idempotencyKey, nil)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, form url.Values, idempotencyKey string, out any) error {
 	var body io.Reader
 	if form != nil {

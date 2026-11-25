@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
@@ -40,6 +41,8 @@ type SEOService struct {
 	listings   *ListingService
 	profiles   *ProfileService
 	categories *CategoryService
+	sold       *SoldService
+	guides     *GuideService
 	opts       SEOOptions
 	client     *http.Client
 
@@ -50,13 +53,14 @@ type SEOService struct {
 }
 
 // NewSEOService creates an SEOService.
-func NewSEOService(pool *pgxpool.Pool, listings *ListingService, profiles *ProfileService, categories *CategoryService, opts SEOOptions) *SEOService {
+func NewSEOService(pool *pgxpool.Pool, listings *ListingService, profiles *ProfileService, categories *CategoryService,
+	sold *SoldService, guides *GuideService, opts SEOOptions) *SEOService {
 	opts.Origin = strings.TrimRight(opts.Origin, "/")
 	if opts.MediaDir == "" {
 		opts.MediaDir = defaultImageDir()
 	}
 	return &SEOService{
-		pool: pool, listings: listings, profiles: profiles, categories: categories, opts: opts,
+		pool: pool, listings: listings, profiles: profiles, categories: categories, sold: sold, guides: guides, opts: opts,
 		client: &http.Client{Timeout: 3 * time.Second},
 	}
 }
@@ -171,6 +175,16 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 		return s.categoryMeta(ctx, strings.TrimPrefix(path, "/c/"))
 	case strings.HasPrefix(path, "/legal/"):
 		return legalMeta(path), "", nil
+	case path == "/sold":
+		return soldIndexMeta(), "", nil
+	case strings.HasPrefix(path, "/sold/stories/"):
+		return s.storyMeta(ctx, strings.TrimPrefix(path, "/sold/stories/"), path)
+	case strings.HasPrefix(path, "/sold/"):
+		return s.saleMeta(ctx, strings.TrimPrefix(path, "/sold/"), path)
+	case path == "/guides":
+		return guidesIndexMeta(s.guides.List()), "", nil
+	case strings.HasPrefix(path, "/guides/"):
+		return s.guideMeta(strings.TrimPrefix(path, "/guides/"), path)
 	}
 	home.Path = path
 	return home, "", nil
@@ -300,6 +314,137 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 	}, "", nil
 }
 
+func soldIndexMeta() pageMeta {
+	title := "Recently sold SaaS businesses · Product Exit"
+	desc := "What software businesses sold for on Product Exit: multiples of annual revenue, time to sell and category medians."
+	return pageMeta{
+		Status: http.StatusOK, Title: title, Description: desc, Path: "/sold",
+		Noscript: "<h1>Recently sold SaaS businesses</h1><p>" + html.EscapeString(desc) + "</p>",
+	}
+}
+
+// saleMeta is the page for one completed sale. A hidden sale is noindex.
+func (s *SEOService) saleMeta(ctx context.Context, ref, path string) (pageMeta, string, error) {
+	id, err := uuid.Parse(ref)
+	if err != nil {
+		return notFoundMeta(path), "", nil
+	}
+	sale, err := s.sold.Sale(ctx, id)
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	category := models.CategoryLabel(sale.Category)
+	subject := category + " SaaS business"
+	if sale.Name != nil {
+		subject = *sale.Name
+	}
+	priceText := "Sold in the " + sale.PriceBand + " range"
+	if sale.PriceCents != nil {
+		priceText = "Sold for " + moneyText(*sale.PriceCents, sale.Currency)
+	}
+	parts := []string{priceText + "."}
+	if sale.MultipleX100 != nil {
+		parts = append(parts, fmt.Sprintf("%.2fx annual revenue.", float64(*sale.MultipleX100)/100))
+	}
+	if sale.DaysToSell != nil {
+		parts = append(parts, fmt.Sprintf("Sold in %d days.", *sale.DaysToSell))
+	}
+	desc := clip(strings.Join(parts, " "), 200)
+	title := fmt.Sprintf("%s sold · %s · Product Exit", subject, category)
+	return pageMeta{
+		Status: http.StatusOK, Title: title, Description: desc, Path: path,
+		JSONLD: []any{map[string]any{
+			"@context": "https://schema.org", "@type": "BreadcrumbList",
+			"itemListElement": []any{
+				map[string]any{"@type": "ListItem", "position": 1, "name": "Recently sold", "item": s.opts.Origin + "/sold"},
+				map[string]any{"@type": "ListItem", "position": 2, "name": subject, "item": s.opts.Origin + path},
+			},
+		}},
+		Noscript: "<h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+	}, "", nil
+}
+
+// storyMeta is a published success story. Unpublished or withdrawn stories are not found.
+func (s *SEOService) storyMeta(ctx context.Context, ref, path string) (pageMeta, string, error) {
+	id, err := uuid.Parse(ref)
+	if err != nil {
+		return notFoundMeta(path), "", nil
+	}
+	cs, err := s.sold.CaseStudy(ctx, id)
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	desc := cs.Summary
+	if desc == "" {
+		desc = cs.Headline
+	}
+	desc = clip(desc, 200)
+	url := s.opts.Origin + path
+	return pageMeta{
+		Status: http.StatusOK, Title: cs.Headline + " · Product Exit", Description: desc, Path: path,
+		JSONLD:   []any{articleLD(cs.Headline, desc, cs.PublishedAt, "Product Exit", url, nil)},
+		Noscript: "<h1>" + html.EscapeString(cs.Headline) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+	}, "", nil
+}
+
+func guidesIndexMeta(list []guides.Guide) pageMeta {
+	title := "Guides to buying and selling SaaS · Product Exit"
+	desc := "Practical guides on valuing, preparing, structuring and handing over a software business."
+	var items strings.Builder
+	for _, g := range list {
+		items.WriteString("<li>" + html.EscapeString(g.Title) + "</li>")
+	}
+	return pageMeta{
+		Status: http.StatusOK, Title: title, Description: desc, Path: "/guides",
+		Noscript: "<h1>Guides to buying and selling SaaS</h1><p>" + html.EscapeString(desc) + "</p><ul>" + items.String() + "</ul>",
+	}
+}
+
+func (s *SEOService) guideMeta(slug, path string) (pageMeta, string, error) {
+	g, err := s.guides.Get(slug)
+	if err != nil {
+		var ae *apierr.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+			return notFoundMeta(path), "", nil
+		}
+		return pageMeta{}, "", err
+	}
+	desc := clip(g.Description, 200)
+	d := g.Date
+	url := s.opts.Origin + path
+	return pageMeta{
+		Status: http.StatusOK, Title: g.Title + " · Product Exit", Description: desc, Path: path,
+		JSONLD:   []any{articleLD(g.Title, desc, &d, g.Author, url, g.Tags)},
+		Noscript: "<h1>" + html.EscapeString(g.Title) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+	}, "", nil
+}
+
+// articleLD is schema.org Article markup for guides and success stories.
+func articleLD(headline, desc string, published *time.Time, author, url string, tags []string) map[string]any {
+	ld := map[string]any{
+		"@context": "https://schema.org", "@type": "Article",
+		"headline": headline, "description": desc, "url": url,
+		"author":           map[string]any{"@type": "Organization", "name": author},
+		"publisher":        map[string]any{"@type": "Organization", "name": "Product Exit"},
+		"mainEntityOfPage": url,
+	}
+	if published != nil {
+		ld["datePublished"] = published.Format("2006-01-02")
+	}
+	if len(tags) > 0 {
+		ld["keywords"] = strings.Join(tags, ", ")
+	}
+	return ld
+}
+
 var legalTitles = map[string]string{
 	"terms": "Terms of Service", "privacy": "Privacy Policy", "fees": "Fees", "acceptable-use": "Acceptable Use Policy", "cookies": "Cookie Policy",
 }
@@ -408,7 +553,7 @@ func (s *SEOService) SitemapIndex() string {
 	var b strings.Builder
 	b.WriteString(xml.Header)
 	b.WriteString(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
-	for _, name := range []string{"listings", "categories", "static"} {
+	for _, name := range []string{"listings", "categories", "static", "sold"} {
 		out, _ := xml.Marshal(struct {
 			XMLName xml.Name `xml:"sitemap"`
 			sitemapURL
@@ -443,9 +588,37 @@ func (s *SEOService) Sitemap(ctx context.Context, name string) (string, error) {
 		}
 		return renderURLSet(urls), nil
 	case "static":
-		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}}
+		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
 		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
+		}
+		for _, g := range s.guides.List() {
+			d := g.Date.UTC().Format("2006-01-02")
+			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/guides/" + g.Slug, LastMod: d})
+		}
+		return renderURLSet(urls), nil
+	case "sold":
+		sales, err := repos.PublicSaleIDs(ctx, s.pool, 50_000)
+		if err != nil {
+			return "", err
+		}
+		stories, err := repos.PublicCaseStudies(ctx, s.pool, 50_000)
+		if err != nil {
+			return "", err
+		}
+		urls := make([]sitemapURL, 0, len(sales)+len(stories))
+		for _, sale := range sales {
+			urls = append(urls, sitemapURL{
+				Loc:     s.opts.Origin + "/sold/" + sale.ID.String(),
+				LastMod: sale.CompletedAt.UTC().Format("2006-01-02"),
+			})
+		}
+		for _, cs := range stories {
+			u := sitemapURL{Loc: s.opts.Origin + "/sold/stories/" + cs.ID.String()}
+			if cs.PublishedAt != nil {
+				u.LastMod = cs.PublishedAt.UTC().Format("2006-01-02")
+			}
+			urls = append(urls, u)
 		}
 		return renderURLSet(urls), nil
 	}

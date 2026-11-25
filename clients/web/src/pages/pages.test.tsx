@@ -862,7 +862,7 @@ describe('auctions', () => {
           revenueVerified: false,
           suggestedPriceCents: 100_000,
           listing: {
-            id: '20000000-0000-4000-8000-000000000013', status: 'draft', listingType: 'fixed_price', askingPriceCents: 100_000, currency: 'USD',
+            id: '20000000-0000-4000-8000-000000000013', status: 'draft', listingType: 'fixed_price', askingPriceCents: 100_000, currency: 'USD', saleTypesAccepted: ['asset'],
             priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
             handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
             reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,

@@ -6,6 +6,12 @@ import { RequireStaff } from './features/auth/require-staff'
 import { useAuth } from './features/auth/auth-context'
 import { RequireAuth } from './features/auth/require-auth'
 import { GitHubCallbackPage } from './pages/github-callback-page'
+import { SoldPage } from './pages/sold-page'
+import { SoldSalePage } from './pages/sold-sale-page'
+import { CaseStudyPage } from './pages/case-study-page'
+import { GuidesPage } from './pages/guides-page'
+import { GuidePage } from './pages/guide-page'
+import { AdminCaseStudiesPage } from './pages/admin-case-studies-page'
 import { AdminLayout } from './components/admin-layout'
 import { AdminBillingPage } from './pages/admin/billing-page'
 import { AdminBillingReportPage } from './pages/admin/billing-report-page'
@@ -41,6 +47,14 @@ import { MarketplacePage } from './pages/marketplace-page'
 import { MessagesPage } from './pages/messages-page'
 import { NotFoundPage } from './pages/not-found-page'
 import { BuyerProfilePage } from './pages/buyer-profile-page'
+import { SecurityPage } from './pages/security-page'
+import { AccountDataPage } from './pages/account-data-page'
+import { AccountReferralsPage } from './pages/account-referrals-page'
+import { AdminReferralsPage } from './pages/admin-referrals-page'
+import { AdminLeadsPage } from './pages/admin-leads-page'
+import { AdminManagedPage } from './pages/admin-managed-page'
+import { AdminReviewsPage } from './pages/admin-reviews-page'
+import { ValuationReportPage } from './pages/valuation-report-page'
 import { ProfilePage } from './pages/profile-page'
 import { PublicProfilePage } from './pages/public-profile-page'
 import { SignupPage } from './pages/signup-page'
@@ -104,9 +118,19 @@ export function App() {
           <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
           <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
           <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
+          <Route path="referrals" element={<RequireAdmin><AdminReferralsPage /></RequireAdmin>} />
+          <Route path="leads" element={<RequireAdmin><AdminLeadsPage /></RequireAdmin>} />
+          <Route path="managed/:listingId" element={<AdminManagedPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
+          <Route path="case-studies" element={<RequireAdmin><AdminCaseStudiesPage /></RequireAdmin>} />
         </Route>
         <Route path="c/:category" element={<CategoryPage />} />
+        <Route path="sold" element={<SoldPage />} />
+        <Route path="sold/stories/:storyId" element={<CaseStudyPage />} />
+        <Route path="sold/:saleId" element={<SoldSalePage />} />
+        <Route path="guides" element={<GuidesPage />} />
+        <Route path="guides/:slug" element={<GuidePage />} />
         <Route path="legal/:kind" element={<LegalPage />} />
         <Route path="legal/:kind/v/:version" element={<LegalPage />} />
         <Route path="terms" element={<Redirect to="/legal/terms" />} />
@@ -116,6 +140,9 @@ export function App() {
         <Route path="watchlist" element={<RequireAuth><WatchlistPage /></RequireAuth>} />
         <Route path="account/saved-searches" element={<RequireAuth><SavedSearchesPage /></RequireAuth>} />
         <Route path="account/billing" element={<RequireAuth><AccountBillingPage /></RequireAuth>} />
+        <Route path="account/security" element={<RequireAuth><SecurityPage /></RequireAuth>} />
+        <Route path="account/data" element={<RequireAuth><AccountDataPage /></RequireAuth>} />
+        <Route path="account/referrals" element={<RequireAuth><AccountReferralsPage /></RequireAuth>} />
         <Route path="billing/return" element={<RequireAuth><BillingReturnPage /></RequireAuth>} />
         <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
         <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
@@ -130,6 +157,7 @@ export function App() {
         <Route path="studio/listings" element={<Redirect to="/studio" />} />
         <Route path="studio/listings/new" element={<StudioNewListingPage />} />
         <Route path="studio/listings/:productId" element={<StudioListingPage />} />
+        <Route path="studio/listings/:productId/valuation-report" element={<ValuationReportPage />} />
         <Route path="studio/messages" element={<MessagesPage base="/studio/messages" />} />
         <Route path="studio/messages/:conversationId" element={<MessagesPage base="/studio/messages" />} />
         <Route path="studio/offers" element={<StudioOffersPage />} />

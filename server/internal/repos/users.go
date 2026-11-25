@@ -12,7 +12,8 @@ import (
 const userColumns = `id, email, password_hash, display_name, platform_role, kyc_status, created_at, updated_at,
 	first_name, last_name, about, expertise, avatar_file, background_check_status,
 	checkr_candidate_id, checkr_invitation_id, checkr_invitation_url, checkr_invitation_expires_at, checkr_report_id,
-	stripe_identity_session_id, identity_error_code, identity_verified_at, suspended_at, suspension_reason, email_verified_at`
+	stripe_identity_session_id, identity_error_code, identity_verified_at, suspended_at, suspension_reason, email_verified_at,
+	deletion_scheduled_for, deleted_at`
 
 func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 	var u models.User
@@ -22,6 +23,7 @@ func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 		&u.FirstName, &u.LastName, &u.About, &u.Expertise, &u.AvatarFile, &u.BackgroundCheckStatus,
 		&candidateID, &invitationID, &u.CheckrInvitationURL, &u.CheckrInvitationExpiresAt, &reportID,
 		&identitySessionID, &u.IdentityErrorCode, &u.IdentityVerifiedAt, &u.SuspendedAt, &u.SuspensionReason, &u.EmailVerifiedAt,
+		&u.DeletionScheduledFor, &u.DeletedAt,
 	)
 	if err != nil {
 		return models.User{}, translate(err)

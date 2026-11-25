@@ -21,6 +21,10 @@ import { OfferHistory } from '../features/offers/history'
 import { OfferDecision } from '../features/studio/offer-decision'
 import { BuyerRequirementsCard } from '../features/buyers/requirements-card'
 import { PriceCard } from '../features/studio/price-card'
+import { ManagedSaleForm } from '../features/addons/managed-sale-form'
+import { ValuationReportCard } from '../features/addons/valuation-card'
+import { ReviewerActivityCard } from '../features/addons/reviewer-activity-card'
+import { SaleTypesCard } from '../features/deal-structure/sale-types'
 import { EarlyAccessCard } from '../features/membership/early-access-card'
 import { BoostCard } from '../features/promotions/boost-card'
 import { PlanStep } from '../features/promotions/plan-step'
@@ -537,6 +541,10 @@ function ProductDetail({ id }: { id: string }) {
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
           product={p}
         />
+        {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} />}
+        <ValuationReportCard productId={p.id} />
+        {listed && <ReviewerActivityCard productId={p.id} />}
+        {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} />}
         <EarlyAccessCard product={p} />
         <BoostCard product={p} />
         <BuyerRequirementsCard product={p} />

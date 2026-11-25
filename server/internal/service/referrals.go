@@ -1,0 +1,376 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/filetype"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
+)
+
+const (
+	// ReferralCookieMaxAge is how long a referral link stays in the browser.
+	ReferralCookieMaxAge = 90 * 24 * time.Hour
+	referralWindow       = 24 * time.Hour
+	maxW9Bytes           = 2 << 20
+
+	CodeTaxFormRequired  = "TAX_FORM_REQUIRED"
+	CodeRewardNotPayable = "REWARD_NOT_PAYABLE"
+)
+
+var referralCodeRE = regexp.MustCompile(`^[A-Za-z0-9]{8}$`)
+
+// publicMailDomains are shared providers: two people on the same one are not
+// evidence of anything, so the domain check skips them.
+var publicMailDomains = map[string]bool{
+	"gmail.com": true, "googlemail.com": true, "outlook.com": true, "hotmail.com": true,
+	"live.com": true, "yahoo.com": true, "icloud.com": true, "me.com": true, "mac.com": true,
+	"aol.com": true, "proton.me": true, "protonmail.com": true, "gmx.com": true, "fastmail.com": true,
+}
+
+// ValidReferralCode reports whether a value has the shape of a referral code.
+func ValidReferralCode(code string) bool { return referralCodeRE.MatchString(code) }
+
+// hashSignal keeps a signup signal (address or browser) as a hash, so the
+// database never holds the raw value.
+func hashSignal(kind, value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("referral/" + kind + "/v1:" + strings.TrimSpace(value)))
+	return hex.EncodeToString(sum[:])
+}
+
+// attributeSignup records the signup's fingerprint and, when the visitor came
+// through a referral link, the referral. It runs inside the signup transaction.
+func attributeSignup(ctx context.Context, tx pgx.Tx, userID uuid.UUID, in SignupInput) error {
+	ipHash, deviceHash := hashSignal("ip", in.IP), hashSignal("device", in.UserAgent)
+	if err := repos.SetSignupFingerprint(ctx, tx, userID, ipHash, deviceHash); err != nil {
+		return err
+	}
+	if in.Referral == "" || !ValidReferralCode(in.Referral) {
+		return nil
+	}
+	referrerID, found, err := repos.ReferrerByCode(ctx, tx, in.Referral)
+	if err != nil || !found || referrerID == userID {
+		return err
+	}
+	referrer, err := repos.GetSignupFingerprint(ctx, tx, referrerID)
+	if err != nil {
+		return err
+	}
+	newcomer, err := repos.GetSignupFingerprint(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	flags := referralFlags(referrer, newcomer, ipHash, deviceHash)
+	status := "active"
+	if len(flags) > 0 {
+		status = "flagged"
+	}
+	if err := repos.InsertReferral(ctx, tx, referrerID, userID, status, flags); err != nil {
+		return err
+	}
+	if err := repos.SetReferredBy(ctx, tx, userID, referrerID); err != nil {
+		return err
+	}
+	if status == "flagged" {
+		return repos.AddAudit(ctx, tx, userID, "referral.flagged", "user", userID, map[string]any{"flags": flags})
+	}
+	return nil
+}
+
+// referralFlags lists the reasons a referral needs an admin's look: the same
+// company email domain, the same address within a day, or the same browser.
+func referralFlags(referrer, newcomer repos.SignupFingerprint, ipHash, deviceHash string) []string {
+	var flags []string
+	if d1, d2 := emailDomain(referrer.Email), emailDomain(newcomer.Email); d1 != "" && d1 == d2 && !publicMailDomains[d1] {
+		flags = append(flags, "same_email_domain")
+	}
+	if referrer.IPHash != "" && referrer.IPHash == ipHash && withinWindow(referrer.CreatedAt, time.Now()) {
+		flags = append(flags, "same_ip_24h")
+	}
+	if referrer.DeviceHash != "" && referrer.DeviceHash == deviceHash {
+		flags = append(flags, "same_device")
+	}
+	return flags
+}
+
+func withinWindow(a, b time.Time) bool {
+	d := b.Sub(a)
+	if d < 0 {
+		d = -d
+	}
+	return d <= referralWindow
+}
+
+func emailDomain(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return ""
+	}
+	return strings.ToLower(email[at+1:])
+}
+
+// grantReferralPerk gives a referred seller one free featured week on their
+// first live listing. It runs in the transaction that makes the listing live.
+func grantReferralPerk(ctx context.Context, tx repos.DBTX, listingID uuid.UUID, now time.Time) error {
+	// Check the catalog first: without the featured product the perk stays unused
+	// for a later listing, rather than being spent on nothing.
+	product, err := repos.GetBillingProduct(ctx, tx, "featured_7d")
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sellerID, productID, due, err := repos.GrantReferralPerk(ctx, tx, listingID)
+	if err != nil || !due {
+		return err
+	}
+	ent := models.Entitlement{
+		UserID: sellerID, ProductKey: product.Key, SubjectType: models.SubjectListing, SubjectID: productID,
+		StartsAt: now, Source: models.EntitlementReferral,
+	}
+	if err := scheduleFeatured(ctx, tx, &ent, product, now); err != nil {
+		return err
+	}
+	id, err := repos.InsertEntitlement(ctx, tx, ent, "")
+	if err != nil {
+		return err
+	}
+	return repos.AddAudit(ctx, tx, sellerID, "referral.perk_granted", "entitlement", id, map[string]any{"productKey": product.Key})
+}
+
+// ReferralService runs the referral program for users and admins.
+type ReferralService struct {
+	pool      *pgxpool.Pool
+	webOrigin string
+	now       func() time.Time
+}
+
+// NewReferralService creates the service.
+func NewReferralService(pool *pgxpool.Pool, webOrigin string) *ReferralService {
+	return &ReferralService{pool: pool, webOrigin: strings.TrimRight(webOrigin, "/"), now: time.Now}
+}
+
+// ReferralSummary is the /account/referrals page.
+type ReferralSummary struct {
+	Code             string                 `json:"code"`
+	Link             string                 `json:"link"`
+	Signups          int                    `json:"signups"`
+	ListingsReferred int                    `json:"listingsReferred"`
+	ClosedDeals      int                    `json:"closedDeals"`
+	Rewards          []repos.ReferralReward `json:"rewards"`
+	PendingCents     int64                  `json:"pendingCents"`
+	ApprovedCents    int64                  `json:"approvedCents"`
+	PaidCents        int64                  `json:"paidCents"`
+	TaxFormOnFile    bool                   `json:"taxFormOnFile"`
+	W9ThresholdCents int64                  `json:"w9ThresholdCents"`
+}
+
+// Summary builds the referral page for one user.
+func (s *ReferralService) Summary(ctx context.Context, userID uuid.UUID) (ReferralSummary, error) {
+	code, err := repos.EnsureReferralCode(ctx, s.pool, userID)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	stats, err := repos.ReferrerSummary(ctx, s.pool, userID)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	rewards, err := repos.RewardsForReferrer(ctx, s.pool, userID)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	totals, err := repos.RewardTotals(ctx, s.pool, userID)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	onFile, err := repos.HasTaxForm(ctx, s.pool, userID)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	threshold, err := w9Threshold(ctx, s.pool)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
+	if rewards == nil {
+		rewards = []repos.ReferralReward{}
+	}
+	return ReferralSummary{
+		Code: code, Link: s.webOrigin + "/r/" + code,
+		Signups: stats.Signups, ListingsReferred: stats.ListingsReferred, ClosedDeals: stats.ClosedDeals,
+		Rewards: rewards, PendingCents: totals["pending"], ApprovedCents: totals["approved"], PaidCents: totals["paid"],
+		TaxFormOnFile: onFile, W9ThresholdCents: threshold,
+	}, nil
+}
+
+func w9Threshold(ctx context.Context, db repos.DBTX) (int64, error) {
+	var v int64
+	err := repos.GetSetting(ctx, db, "referral_w9_threshold_cents", &v)
+	if errors.Is(err, repos.ErrNotFound) {
+		return 0, nil
+	}
+	return v, err
+}
+
+// UploadTaxForm stores the referrer's W-9. It needs a fresh second factor when
+// two-factor is on, because it changes payout details.
+func (s *ReferralService) UploadTaxForm(ctx context.Context, userID uuid.UUID, filename string, data []byte) error {
+	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+		return err
+	}
+	if len(data) == 0 || len(data) > maxW9Bytes {
+		return apierr.Validation("Upload a PDF, PNG or JPEG under 2 MB.")
+	}
+	mime, ok := filetype.Sniff(data)
+	if !ok || (mime != "application/pdf" && mime != filetype.PNG && mime != filetype.JPEG) {
+		return apierr.Validation("Upload a PDF, PNG or JPEG.")
+	}
+	return repos.UpsertTaxForm(ctx, s.pool, userID, repos.TaxForm{
+		Filename: safeFilename(filename), ContentType: mime, Data: data,
+	})
+}
+
+// TaxFormForAdmin returns a referrer's W-9 to an admin.
+func (s *ReferralService) TaxFormForAdmin(ctx context.Context, userID uuid.UUID) (repos.TaxForm, error) {
+	f, err := repos.GetTaxForm(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return repos.TaxForm{}, apierr.NotFound("No W-9 on file for this referrer.")
+	}
+	return f, err
+}
+
+// ClearFlag accepts a flagged referral. Rewards for deals that already
+// completed are earned now.
+func (s *ReferralService) ClearFlag(ctx context.Context, actorID, referralID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		r, err := repos.GetReferral(ctx, tx, referralID)
+		if err != nil {
+			return apierr.NotFound("Referral not found.")
+		}
+		if r.Status != "flagged" {
+			return apierr.Conflict("Only flagged referrals can be cleared.")
+		}
+		if err := repos.SetReferralStatus(ctx, tx, referralID, "active"); err != nil {
+			return err
+		}
+		if err := repos.BackfillRewards(ctx, tx, r.ReferredUserID, s.now()); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "referral.cleared", "referral", referralID, map[string]any{})
+	})
+}
+
+// VoidReferral cancels a referral and every reward still open from it.
+func (s *ReferralService) VoidReferral(ctx context.Context, actorID, referralID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		r, err := repos.GetReferral(ctx, tx, referralID)
+		if err != nil {
+			return apierr.NotFound("Referral not found.")
+		}
+		if r.Status == "void" {
+			return nil
+		}
+		if err := repos.SetReferralStatus(ctx, tx, referralID, "void"); err != nil {
+			return err
+		}
+		if err := repos.VoidRewardsForReferred(ctx, tx, r.ReferredUserID, "referral voided by Product Exit"); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "referral.voided", "referral", referralID, map[string]any{})
+	})
+}
+
+// RewardsForPayout lists rewards in a status for the admin payout queue.
+func (s *ReferralService) RewardsForPayout(ctx context.Context, status string) ([]repos.RewardForAdmin, error) {
+	switch status {
+	case "pending", "approved", "paid", "void":
+	default:
+		return nil, apierr.Validation("Unknown status.")
+	}
+	return repos.RewardsByStatus(ctx, s.pool, status, 200)
+}
+
+// FlaggedReferrals is the admin queue.
+func (s *ReferralService) FlaggedReferrals(ctx context.Context) ([]repos.ReferralAdminRow, error) {
+	rows, err := repos.FlaggedReferrals(ctx, s.pool, 200)
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []repos.ReferralAdminRow{}
+	}
+	return rows, nil
+}
+
+// PayReward records a payout made outside the platform. An approved reward
+// only. Once a referrer's payouts in the year pass the threshold, a W-9 must be
+// on file first.
+func (s *ReferralService) PayReward(ctx context.Context, actorID, rewardID uuid.UUID, reference string) error {
+	reference = strings.TrimSpace(reference)
+	if reference == "" {
+		return apierr.Validation("Enter the payment reference, such as the PayPal or Wise transaction id.")
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		r, err := repos.LockReward(ctx, tx, rewardID)
+		if err != nil {
+			return apierr.NotFound("Reward not found.")
+		}
+		if r.Status != "approved" {
+			return apierr.New(http.StatusConflict, CodeRewardNotPayable, fmt.Sprintf("This reward is %s, so it can't be paid.", r.Status))
+		}
+		threshold, err := w9Threshold(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if threshold > 0 {
+			paid, err := repos.PaidThisYearCents(ctx, tx, r.ReferrerID, s.now())
+			if err != nil {
+				return err
+			}
+			if paid+r.AmountCents > threshold {
+				onFile, err := repos.HasTaxForm(ctx, tx, r.ReferrerID)
+				if err != nil {
+					return err
+				}
+				if !onFile {
+					return apierr.New(http.StatusConflict, CodeTaxFormRequired,
+						"Payouts to this referrer this year are over the threshold. They need to upload a W-9 first.")
+				}
+			}
+		}
+		if err := repos.MarkRewardPaid(ctx, tx, rewardID, actorID, reference); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "referral.reward_paid", "referral_reward", rewardID, map[string]any{"reference": reference})
+	})
+}
+
+// RunApprover moves rewards past the refund window to approved.
+func (s *ReferralService) RunApprover(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = repos.ApproveDueRewards(ctx, s.pool, s.now())
+		}
+	}
+}

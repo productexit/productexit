@@ -19,11 +19,12 @@ function benefits(o: PlanOption): string[] {
     case 'basic':
       return ['Your listing on the marketplace', fee]
     case 'plus':
-      return ['Plus badge', priority, fee]
+      return ['Plus badge', priority, 'Valuation report included', fee]
     case 'premium':
       return [
         'Premium badge',
         priority,
+        'Valuation report included',
         ...(o.homepageDays > 0 ? [`Featured on the homepage for ${o.homepageDays} days`] : []),
         ...(o.reviewCall ? ['A listing review call with our team'] : []),
         fee,

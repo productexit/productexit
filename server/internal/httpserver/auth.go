@@ -42,6 +42,7 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 		Email: req.Email, Password: req.Password, DisplayName: req.DisplayName,
 		AcceptedTerms: req.AcceptedTermsVersion, AcceptedPrivacy: req.AcceptedPrivacyVersion,
 		IP: h.clientIP(r), UserAgent: truncate(r.UserAgent(), 300),
+		Referral: referralCodeFromCookie(r),
 	})
 	if err != nil {
 		apierr.Write(w, r, err)
@@ -68,6 +69,15 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		apierr.Write(w, r, err)
+		return
+	}
+	if sess.MFARequired {
+		// No session yet: the client asks for the second factor with this token.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mfaRequired":  true,
+			"mfaToken":     sess.MFAToken,
+			"mfaExpiresAt": sess.MFAExpiresAt,
+		})
 		return
 	}
 	h.writeSession(w, http.StatusOK, sess)

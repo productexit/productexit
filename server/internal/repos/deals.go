@@ -35,6 +35,8 @@ type NewDeal struct {
 	ExclusivityDays int
 	TargetClose     time.Time // zero leaves it unset
 	LOISupportDays  int
+	// SaleType is asset or share; empty means asset.
+	SaleType string
 }
 
 // NewHandoverItem is a checklist entry generated when a deal opens.
@@ -45,6 +47,9 @@ type NewHandoverItem struct {
 // CreateDeal inserts a deal with its agreements and handover checklist.
 func CreateDeal(ctx context.Context, db DBTX, d NewDeal, items []NewHandoverItem) (uuid.UUID, error) {
 	var id uuid.UUID
+	if d.SaleType == "" {
+		d.SaleType = models.SaleAsset
+	}
 	status := models.DealAwaitingSignatures
 	if d.UsesLOI {
 		status = models.DealLOI
@@ -62,14 +67,14 @@ func CreateDeal(ctx context.Context, db DBTX, d NewDeal, items []NewHandoverItem
 	if err := db.QueryRow(ctx, `
 		INSERT INTO deals (listing_id, offer_id, bid_id, buyer_id, seller_id, amount_cents, asking_price_cents, currency,
 		                   fee_bps, inspection_days, support_days, non_compete_months, status, uses_loi, loi_assets,
-		                   dd_days, exclusivity_days, target_close, loi_support_days, payment_structure)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id`,
+		                   dd_days, exclusivity_days, target_close, loi_support_days, payment_structure, sale_type)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id`,
 		d.ListingID, d.OfferID, d.BidID, d.BuyerID, d.SellerID, d.AmountCents, d.AskingPriceCents, d.Currency,
 		d.FeeBps, d.InspectionDays, d.SupportDays, d.NonCompeteMonths, status, d.UsesLOI, d.LOIAssets,
-		d.DDDays, d.ExclusivityDays, target, d.LOISupportDays, models.PaymentCashAtClose).Scan(&id); err != nil {
+		d.DDDays, d.ExclusivityDays, target, d.LOISupportDays, models.PaymentCashAtClose, d.SaleType).Scan(&id); err != nil {
 		return id, translate(err)
 	}
-	for _, kind := range models.AgreementKinds {
+	for _, kind := range models.AgreementKindsFor(d.SaleType) {
 		body := ""
 		if kind == models.AgreementNonCompeteSupport {
 			body = d.ContractBody
@@ -98,7 +103,10 @@ const dealSelect = `
 	       d.created_at, d.agreements_signed_at, d.funded_at, d.inspection_started_at, d.completed_at,
 	       d.uses_loi, d.loi_assets, d.dd_days, d.exclusivity_days, d.target_close, d.loi_conditions, d.governing_law,
 	       d.loi_support_days, d.payment_structure, d.loi_buyer_signed_at, d.loi_seller_signed_at,
-	       d.loi_buyer_signed_name, d.loi_seller_signed_name, d.dd_ends_at, d.exclusivity_ends_at, d.proceed_requested_at
+	       d.loi_buyer_signed_name, d.loi_seller_signed_name, d.dd_ends_at, d.exclusivity_ends_at, d.proceed_requested_at,
+	       d.sale_type, d.upfront_cents,
+	       d.sale_visibility, d.sale_visibility_answered_at, d.case_study_seller_consent_at,
+	       d.case_study_buyer_consent_at, p.nda_mode, p.nda_hidden
 	FROM deals d
 	JOIN listings l ON l.id = d.listing_id
 	JOIN products p ON p.id = l.product_id
@@ -108,6 +116,9 @@ const dealSelect = `
 func scanDeal(row interface{ Scan(...any) error }) (models.Deal, error) {
 	var d models.Deal
 	var number int64
+	var answeredAt *time.Time
+	var ndaMode string
+	var ndaHidden []string
 	err := row.Scan(&d.ID, &number, &d.Status, &d.Source, &d.StatusBeforeDispute, &d.ListingID, &d.ProductName,
 		&d.Buyer.ID, &d.Buyer.DisplayName, &d.Seller.ID, &d.Seller.DisplayName,
 		&d.AmountCents, &d.AskingPriceCents, &d.Currency, &d.FeeBps, &d.InspectionDays, &d.SupportDays,
@@ -115,7 +126,11 @@ func scanDeal(row interface{ Scan(...any) error }) (models.Deal, error) {
 		&d.CreatedAt, &d.AgreementsSignedAt, &d.FundedAt, &d.InspectionStartedAt, &d.CompletedAt,
 		&d.UsesLOI, &d.LOIAssets, &d.DDDays, &d.ExclusivityDays, &d.TargetClose, &d.LOIConditions, &d.GoverningLaw,
 		&d.LOISupportDays, &d.PaymentStructure, &d.LOIBuyerSignedAt, &d.LOISellerSignedAt,
-		&d.LOIBuyerSignedName, &d.LOISellerSignedName, &d.DDEndsAt, &d.ExclusivityEndsAt, &d.ProceedRequestedAt)
+		&d.LOIBuyerSignedName, &d.LOISellerSignedName, &d.DDEndsAt, &d.ExclusivityEndsAt, &d.ProceedRequestedAt,
+		&d.SaleType, &d.UpfrontCents,
+		&d.SaleVisibility, &answeredAt, &d.SellerConsentAt, &d.BuyerConsentAt, &ndaMode, &ndaHidden)
+	d.SaleVisibilityAnswered = answeredAt != nil
+	d.SaleIdentityConfidential = models.NDASettings{Mode: ndaMode, Hidden: ndaHidden}.Hides(models.NDASectionIdentity)
 	d.Reference = DealReference(number)
 	d.Currency = strings.TrimSpace(d.Currency)
 	d.BuyerID, d.SellerID = d.Buyer.ID, d.Seller.ID

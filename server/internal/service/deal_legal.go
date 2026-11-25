@@ -1,0 +1,85 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/repos"
+)
+
+// WithDataRoom lets the service place generated documents in the data room's Legal folder.
+func (s *DealStructuresService) WithDataRoom(d *DataRoomService) *DealStructuresService {
+	s.dataRoom = d
+	return s
+}
+
+// disclosureDocument is the seller's disclosure for a share sale, as the buyer reads it in the data room.
+func disclosureDocument(c repos.DealLegalContext, jurisdiction string, when time.Time) []byte {
+	return []byte(fmt.Sprintf(`Share sale disclosure
+
+Deal: %s
+Seller: %s
+Buyer: %s
+Date: %s
+
+The seller states that the company is registered in %s, and that it has no liabilities that have not been disclosed to the buyer.
+
+This is a statement made by the seller for the buyer's due diligence. Product Exit records it and does not verify it.
+`, c.Reference, c.SellerName, c.BuyerName, when.Format("2 January 2006"), jurisdiction))
+}
+
+// promissoryNoteDocument is the seller note as both parties accepted it, with its payment schedule.
+// It is a plain-text record of the agreed terms, to be reviewed by counsel before reliance.
+// Once the buyer countersigns, the buyer's signature is included too.
+func promissoryNoteDocument(c repos.DealLegalContext, n repos.SellerNoteRow, installments []repos.InstallmentRow, accepted time.Time) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Promissory note (seller financing)\n\n")
+	fmt.Fprintf(&b, "Deal: %s\nSeller: %s\nBuyer: %s\nAccepted by the seller as: %s\nAccepted on: %s\n",
+		c.Reference, c.SellerName, c.BuyerName, n.AcceptedName, accepted.Format("2 January 2006"))
+	if n.BuyerSignedAt != nil {
+		fmt.Fprintf(&b, "Countersigned by the buyer as: %s\nCountersigned on: %s\n",
+			n.BuyerSignedName, n.BuyerSignedAt.Format("2 January 2006"))
+	}
+	b.WriteString("\n")
+	fmt.Fprintf(&b, "Principal: %s\nInterest: %.2f%% a year\nTerm: %d months\nPayments: %s\n\n",
+		money(n.PrincipalCents), float64(n.RateBps)/100, n.TermMonths, n.Frequency)
+	b.WriteString("Schedule\n")
+	for _, r := range installments {
+		fmt.Fprintf(&b, "%2d. due %s  principal %s  interest %s  total %s\n", r.Seq, r.DueOn.Format("2006-01-02"),
+			money(r.PrincipalCents), money(r.InterestCents), money(r.PrincipalCents+r.InterestCents))
+	}
+	b.WriteString("\nProduct Exit does not collect these payments. The parties pay each other directly and confirm each payment in the deal room.\n")
+	b.WriteString("This record is not legal advice. Have counsel review it before you rely on it.\n")
+	return []byte(b.String())
+}
+
+// publishLegal stores a generated document in the product's Legal folder. The owner is the uploader.
+func (s *DealStructuresService) publishLegal(ctx context.Context, ownerID, productID uuid.UUID, filename string, body []byte) error {
+	if s.dataRoom == nil {
+		return nil
+	}
+	if err := repos.EnsureDataRoomFolders(ctx, s.pool, productID); err != nil {
+		return err
+	}
+	folders, err := repos.DataRoomFolders(ctx, s.pool, productID)
+	if err != nil {
+		return err
+	}
+	var legal *uuid.UUID
+	for i := range folders {
+		if strings.EqualFold(folders[i].Name, "Legal") {
+			id := folders[i].ID
+			legal = &id
+		}
+	}
+	if legal == nil {
+		return apierr.Conflict("The data room has no Legal folder yet.")
+	}
+	_, err = s.dataRoom.UploadFile(ctx, ownerID, productID, *legal, filename, body)
+	return err
+}

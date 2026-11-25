@@ -68,3 +68,41 @@ jobs:
       # Public pages must stay crawlable: SEO score of 95 or above.
       - name: Lighthouse SEO
         run: npx --yes @lhci/cli@0.15.x autorun
+
+  # CSP smoke test (epic 27.1): the CSP lives in nginx, so run the real prod web
+  # image against the API with the dev seeds and fail on any CSP violation.
+  csp-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the stack (prod images, dev seeds)
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml up --build -d
+      - name: Wait for the marketplace API
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/api/v1/listings >/dev/null 2>&1; then
+              echo "API is up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not come up"; docker compose logs --tail=200; exit 1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+      - name: Install dependencies
+        working-directory: clients/web
+        run: npm ci
+      - name: Install Chromium
+        working-directory: clients/web
+        run: npx playwright install --with-deps chromium
+      - name: CSP smoke test
+        working-directory: clients/web
+        run: npm run test:e2e
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose logs --tail=300
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml down -v

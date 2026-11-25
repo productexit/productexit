@@ -38,13 +38,13 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 | 20 | Platform billing foundation (shipped) | P2 | M | — |
 | 21 | Listing plans and featured listings (shipped) | P2 | M | 20 |
 | 22 | Buyer membership (shipped) | P2 | M | 20, 09 |
-| 23 | [Paid add-ons](23-paid-add-ons.md) | P2 | M | 20, 16 |
-| 24 | [Referral program](24-referral-program.md) | P2 | M | 20 |
-| 25 | [Two-factor authentication](25-two-factor-auth.md) | P3 | M | — |
-| 26 | [Account deletion and data export](26-account-deletion-and-export.md) | P3 | M | — |
-| 27 | [Security headers](27-security-headers.md) | P3 | S | — |
-| 28 | [Deal structures](28-deal-structures.md) | P3 | L | 12 |
-| 29 | [Sold listings and content pages](29-sold-listings-and-content.md) | P3 | M | 07 |
+| 23 | Paid add-ons (shipped) | P2 | M | 20, 16 |
+| 24 | Referral program (shipped) | P2 | M | 20 |
+| 25 | Two-factor authentication (shipped) | P3 | M | — |
+| 26 | Account deletion and data export (shipped) | P3 | M | — |
+| 27 | Security headers (CSP report-only; enforcement and the video smoke path pending) | P3 | S | — |
+| 28 | Deal structures (shipped) | P3 | L | 12 |
+| 29 | Sold listings and content pages (shipped) | P3 | M | 07 |
 | 30 | [Multi-currency and tax](30-multi-currency-and-tax.md) | P3 | L | 20 |
 | 31 | [Growth: digest, matchmaking, public API](31-growth-digest-matching-api.md) | P3 | L | 09, 11 |
 

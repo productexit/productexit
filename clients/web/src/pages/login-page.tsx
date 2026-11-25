@@ -1,7 +1,10 @@
 import type { FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { useLogin } from '../features/auth/api'
+import { MfaChallengeForm } from '../features/security/mfa-challenge'
+import type { MfaChallenge } from '../features/security/api'
 
 export function LoginPage() {
   const login = useLogin()
@@ -9,13 +12,28 @@ export function LoginPage() {
   const location = useLocation()
   const state = location.state as { from?: string; passwordUpdated?: boolean } | null
   const from = state?.from ?? '/studio'
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     login.mutate(
       { email: String(form.get('email')), password: String(form.get('password')) },
-      { onSuccess: () => navigate(from, { replace: true }) },
+      {
+        onSuccess: (result) => {
+          if (result.kind === 'mfa') setChallenge(result.challenge)
+          else navigate(from, { replace: true })
+        },
+      },
+    )
+  }
+
+  if (challenge) {
+    return (
+      <div className="mx-auto max-w-md px-6 py-16">
+        <h1 className="text-3xl font-bold">Two-factor check</h1>
+        <MfaChallengeForm challenge={challenge} onDone={() => navigate(from, { replace: true })} />
+      </div>
     )
   }
 

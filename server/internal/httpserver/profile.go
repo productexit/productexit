@@ -141,9 +141,7 @@ func (h *handlers) avatar(w http.ResponseWriter, r *http.Request) {
 	if info, err := file.Stat(); err == nil {
 		mod = info.ModTime()
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setImageHeaders(w, contentType, "public, max-age=86400", "avatar")
 	http.ServeContent(w, r, "", mod, file)
 }
 

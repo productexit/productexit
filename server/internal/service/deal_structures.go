@@ -1,0 +1,919 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/saasmetrics"
+	"github.com/productexit/productexit/server/internal/stripebilling"
+)
+
+// Deal statuses in which the shape of the deal can still be agreed.
+var shapeOpenStatuses = map[string]bool{
+	models.DealAwaitingSignatures: true, models.DealLOI: true,
+	models.DealDueDiligence: true, models.DealAwaitingFunding: true,
+}
+
+// Statuses after close, where the business is running and support is logged.
+var postCloseStatuses = map[string]bool{models.DealCompleted: true}
+
+// DealStructuresService holds the shape of a deal beyond the price: sale type
+// and disclosure (28.1), seller note (28.2), earnout (28.3), and the transition
+// plan and support tracker (28.4).
+type DealStructuresService struct {
+	pool     *pgxpool.Pool
+	auth     *AuthService
+	now      func() time.Time
+	dataRoom *DataRoomService
+	billing  *BillingService
+}
+
+// WithBilling lets fees on seller notes be invoiced through Stripe. Invoicing
+// is still off until platform_settings.seller_note_fee_billing is on.
+func (s *DealStructuresService) WithBilling(b *BillingService) *DealStructuresService {
+	s.billing = b
+	return s
+}
+
+// NewDealStructuresService creates the service.
+func NewDealStructuresService(pool *pgxpool.Pool, authSvc *AuthService) *DealStructuresService {
+	return &DealStructuresService{pool: pool, auth: authSvc, now: time.Now}
+}
+
+// dealRole returns the caller's role and the deal, or a 404 to a non-party.
+func (s *DealStructuresService) dealRole(ctx context.Context, db repos.DBTX, dealID, userID uuid.UUID) (models.Deal, string, error) {
+	d, err := repos.GetDeal(ctx, db, dealID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.Deal{}, "", errDealNotFound
+	}
+	if err != nil {
+		return models.Deal{}, "", err
+	}
+	role, ok := partyRole(d, userID)
+	if !ok {
+		return models.Deal{}, "", errDealNotFound
+	}
+	return d, role, nil
+}
+
+// ---- 28.1 sale types and disclosure ------------------------------------------
+
+// SetSaleTypes is the seller choosing which sale types the listing accepts.
+func (s *DealStructuresService) SetSaleTypes(ctx context.Context, ownerID, productID uuid.UUID, types []string) error {
+	if len(types) == 0 {
+		return apierr.Validation("Accept at least one sale type: asset, share or both.")
+	}
+	seen := map[string]bool{}
+	clean := make([]string, 0, 2)
+	for _, t := range types {
+		t = strings.TrimSpace(t)
+		if t != models.SaleAsset && t != models.SaleShare {
+			return apierr.Validation("Sale types are asset or share.")
+		}
+		if !seen[t] {
+			seen[t] = true
+			clean = append(clean, t)
+		}
+	}
+	sort.Strings(clean)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		listing, err := repos.CurrentListing(ctx, tx, productID, true)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.Conflict("Create a listing before choosing the sale types.")
+		}
+		if err != nil {
+			return err
+		}
+		if err := repos.SetSaleTypes(ctx, tx, listing.ID, clean); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, ownerID, "listing.sale_types_set", "listing", listing.ID, map[string]any{"saleTypes": clean})
+	})
+}
+
+// SaveDisclosure is the seller's jurisdiction and "no undisclosed liabilities"
+// statement for a share sale. It goes to the buyer's deal room.
+func (s *DealStructuresService) SaveDisclosure(ctx context.Context, sellerID, dealID uuid.UUID, jurisdiction string, confirmed bool) error {
+	jurisdiction = strings.TrimSpace(jurisdiction)
+	if n := len([]rune(jurisdiction)); n < 2 || n > 80 {
+		return apierr.Validation("Name the jurisdiction the company is registered in.")
+	}
+	if !confirmed {
+		return apierr.Validation("Confirm that the company has no undisclosed liabilities.")
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := repos.LockDeal(ctx, tx, dealID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errDealNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if role, ok := partyRole(d, sellerID); !ok || role != "seller" {
+			return errDealNotFound
+		}
+		if d.SaleType != models.SaleShare {
+			return apierr.Conflict("A disclosure is only needed for a share sale.")
+		}
+		if !shapeOpenStatuses[d.Status] {
+			return apierr.Conflict("The disclosure can't change at this stage of the deal.")
+		}
+		if err := repos.UpsertDisclosure(ctx, tx, dealID, sellerID, jurisdiction); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, sellerID, "deal.disclosure_saved", "deal", dealID, map[string]any{})
+	})
+	if err != nil {
+		return err
+	}
+	// The disclosure is also filed in the Legal folder, so the buyer's data room has it.
+	c, err := repos.DealLegalFor(ctx, s.pool, dealID)
+	if err != nil {
+		return err
+	}
+	return s.publishLegal(ctx, sellerID, c.ProductID, "share-disclosure-"+c.Reference+".txt",
+		disclosureDocument(c, jurisdiction, s.now().UTC()))
+}
+
+// ---- 28.2 seller note ---------------------------------------------------------
+
+// SellerNoteInput is the buyer's proposal.
+type SellerNoteInput struct {
+	PrincipalCents int64  `json:"principalCents"`
+	RateBps        int    `json:"rateBps"`
+	TermMonths     int    `json:"termMonths"`
+	Frequency      string `json:"frequency"`
+}
+
+// ProposeSellerNote is the buyer offering to pay part of the price over time.
+func (s *DealStructuresService) ProposeSellerNote(ctx context.Context, buyerID, dealID uuid.UUID, in SellerNoteInput) error {
+	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		if err != nil {
+			return err
+		}
+		if role != "buyer" {
+			return errDealNotFound
+		}
+		if !shapeOpenStatuses[d.Status] {
+			return apierr.Conflict("A seller note can only be proposed before the deal is funded.")
+		}
+		if err := validateSellerNote(in, d.AmountCents); err != nil {
+			return err
+		}
+		ok, err := repos.ProposeSellerNote(ctx, tx, dealID, buyerID, repos.SellerNoteRow{
+			PrincipalCents: in.PrincipalCents, RateBps: in.RateBps, TermMonths: in.TermMonths, Frequency: in.Frequency,
+		})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierr.Conflict("This deal's seller note is already agreed.")
+		}
+		return repos.AddAudit(ctx, tx, buyerID, "deal.seller_note_proposed", "deal", dealID,
+			map[string]any{"principalCents": in.PrincipalCents, "rateBps": in.RateBps, "termMonths": in.TermMonths})
+	})
+}
+
+func validateSellerNote(in SellerNoteInput, priceCents int64) error {
+	if in.PrincipalCents <= 0 || in.PrincipalCents >= priceCents {
+		return apierr.Validation("The seller note must be more than $0 and less than the price.")
+	}
+	if in.RateBps < 0 || in.RateBps > 3000 {
+		return apierr.Validation("The interest rate must be between 0% and 30% a year.")
+	}
+	if in.TermMonths < 1 || in.TermMonths > 120 {
+		return apierr.Validation("The term must be between 1 and 120 months.")
+	}
+	switch in.Frequency {
+	case "monthly":
+	case "quarterly":
+		if in.TermMonths%3 != 0 {
+			return apierr.Validation("A quarterly note needs a term in whole quarters.")
+		}
+	default:
+		return apierr.Validation("Payments are monthly or quarterly.")
+	}
+	return nil
+}
+
+// AcceptSellerNote is the seller agreeing. The schedule is made, and the
+// upfront part becomes the amount paid through escrow.
+func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, dealID uuid.UUID, signedName string) error {
+	name, err := signatureName(signedName)
+	if err != nil {
+		return err
+	}
+	var document []byte
+	var legalFor repos.DealLegalContext
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		if err != nil {
+			return err
+		}
+		if role != "seller" {
+			return errDealNotFound
+		}
+		if !shapeOpenStatuses[d.Status] {
+			return apierr.Conflict("The seller note can only be agreed before the deal is funded.")
+		}
+		n, ok, err := repos.GetSellerNote(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		if !ok || n.Status != "proposed" {
+			return apierr.Conflict("There is no seller note waiting for your answer.")
+		}
+		if err := validateSellerNote(SellerNoteInput{PrincipalCents: n.PrincipalCents, RateBps: n.RateBps,
+			TermMonths: n.TermMonths, Frequency: n.Frequency}, d.AmountCents); err != nil {
+			return err
+		}
+		start := s.now().UTC()
+		rows, err := amortize(n.PrincipalCents, n.RateBps, n.TermMonths, n.Frequency, start)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].DealID = dealID
+		}
+		if err := repos.InsertInstallments(ctx, tx, dealID, rows); err != nil {
+			return err
+		}
+		if ok, err := repos.AcceptSellerNote(ctx, tx, dealID, sellerID, name); err != nil {
+			return err
+		} else if !ok {
+			return apierr.Conflict("The seller note changed while you were reading it. Review it again.")
+		}
+		if err := repos.SetUpfront(ctx, tx, dealID, d.AmountCents-n.PrincipalCents); err != nil {
+			return err
+		}
+		if err := repos.RecordFeeReceivable(ctx, tx, dealID, sellerID, feeCents(d.AmountCents, d.FeeBps)-feeCents(d.AmountCents-n.PrincipalCents, d.FeeBps), d.Currency); err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, sellerID, "deal.seller_note_accepted", "deal", dealID,
+			map[string]any{"principalCents": n.PrincipalCents, "installments": len(rows)}); err != nil {
+			return err
+		}
+		// Filed after the terms are saved, so the document matches the stored schedule.
+		c, err := repos.DealLegalFor(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		document = promissoryNoteDocument(c, n, rows, s.now().UTC())
+		legalFor = c
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.publishLegal(ctx, sellerID, legalFor.ProductID, "promissory-note-"+legalFor.Reference+".txt", document)
+}
+
+// CountersignSellerNote is the buyer signing the accepted note. The filed
+// document is refreshed with both signatures. Escrow won't open until this is done.
+func (s *DealStructuresService) CountersignSellerNote(ctx context.Context, buyerID, dealID uuid.UUID, signedName string) error {
+	name, err := signatureName(signedName)
+	if err != nil {
+		return err
+	}
+	var document []byte
+	var legalFor repos.DealLegalContext
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		if err != nil {
+			return err
+		}
+		if role != "buyer" {
+			return errDealNotFound
+		}
+		if !shapeOpenStatuses[d.Status] {
+			return apierr.Conflict("The seller note can only be countersigned before the deal is funded.")
+		}
+		n, ok, err := repos.GetSellerNote(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		if !ok || n.Status != "accepted" {
+			return apierr.Conflict("The seller hasn't accepted a seller note yet.")
+		}
+		if n.BuyerSignedAt != nil {
+			return apierr.Conflict("You have already countersigned this seller note.")
+		}
+		if ok, err := repos.CountersignSellerNote(ctx, tx, dealID, name); err != nil {
+			return err
+		} else if !ok {
+			return apierr.Conflict("The seller note changed while you were reading it. Review it again.")
+		}
+		now := s.now().UTC()
+		n.BuyerSignedName, n.BuyerSignedAt = name, &now
+		rows, err := repos.ListInstallments(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, buyerID, "deal.seller_note_countersigned", "deal", dealID, map[string]any{}); err != nil {
+			return err
+		}
+		c, err := repos.DealLegalFor(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		document = promissoryNoteDocument(c, n, rows, *n.AcceptedAt)
+		legalFor = c
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.publishLegal(ctx, buyerID, legalFor.ProductID, "promissory-note-"+legalFor.Reference+"-countersigned.txt", document)
+}
+
+// amortize returns the level-payment schedule for a note. Interest is charged
+// on the balance each period; the last payment clears what's left. The
+// principal parts sum exactly to the principal.
+func amortize(principal int64, rateBps, termMonths int, frequency string, start time.Time) ([]repos.InstallmentRow, error) {
+	perYear, monthsPer := 12, 1
+	if frequency == "quarterly" {
+		perYear, monthsPer = 4, 3
+	}
+	if termMonths%monthsPer != 0 {
+		return nil, apierr.Validation("The term doesn't fit the payment frequency.")
+	}
+	n := termMonths / monthsPer
+	r := float64(rateBps) / 10000 / float64(perYear)
+	var payment float64
+	if r == 0 {
+		payment = float64(principal) / float64(n)
+	} else {
+		payment = float64(principal) * r / (1 - math.Pow(1+r, -float64(n)))
+	}
+	rows := make([]repos.InstallmentRow, 0, n)
+	balance := float64(principal)
+	for k := 1; k <= n; k++ {
+		interest := math.Round(balance * r)
+		princPart := payment - interest
+		if k == n {
+			princPart = balance
+		}
+		princPart = math.Round(princPart)
+		if princPart > balance {
+			princPart = balance
+		}
+		rows = append(rows, repos.InstallmentRow{
+			Seq:            k,
+			DueOn:          start.AddDate(0, k*monthsPer, 0),
+			PrincipalCents: int64(princPart),
+			InterestCents:  int64(interest),
+		})
+		balance -= princPart
+	}
+	return rows, nil
+}
+
+// ConfirmInstallment records a party's confirmation that a payment was made.
+func (s *DealStructuresService) ConfirmInstallment(ctx context.Context, userID, dealID, installmentID uuid.UUID) error {
+	_, role, err := s.dealRole(ctx, s.pool, dealID, userID)
+	if err != nil {
+		return err
+	}
+	ok, err := repos.ConfirmInstallment(ctx, s.pool, installmentID, dealID, role == "buyer")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apierr.NotFound("Payment not found.")
+	}
+	return nil
+}
+
+// ---- 28.3 earnout --------------------------------------------------------------
+
+// EarnoutInput is the buyer's proposal. Kind is revenue_share or mrr_target.
+type EarnoutInput struct {
+	Kind           string `json:"kind"`
+	PercentBps     *int   `json:"percentBps"`
+	TargetMRRCents *int64 `json:"targetMrrCents"`
+	AmountCents    *int64 `json:"amountCents"`
+	Months         int    `json:"months"`
+	IntervalMonths int    `json:"intervalMonths"`
+}
+
+// ProposeEarnout is the buyer offering a part of the price that depends on the
+// business after close.
+func (s *DealStructuresService) ProposeEarnout(ctx context.Context, buyerID, dealID uuid.UUID, in EarnoutInput) error {
+	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
+		return err
+	}
+	if err := validateEarnout(in); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		if err != nil {
+			return err
+		}
+		if role != "buyer" {
+			return errDealNotFound
+		}
+		if postCloseStatuses[d.Status] || d.Status == models.DealCancelled || d.Status == models.DealRefunded {
+			return apierr.Conflict("An earnout has to be agreed before the deal completes.")
+		}
+		ok, err := repos.ProposeEarnout(ctx, tx, dealID, buyerID, repos.EarnoutRow{
+			Kind: in.Kind, PercentBps: in.PercentBps, TargetMRRCents: in.TargetMRRCents, AmountCents: in.AmountCents,
+			Months: in.Months, IntervalMonths: in.IntervalMonths,
+		})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierr.Conflict("This deal's earnout is already agreed.")
+		}
+		return repos.AddAudit(ctx, tx, buyerID, "deal.earnout_proposed", "deal", dealID, map[string]any{"kind": in.Kind})
+	})
+}
+
+func validateEarnout(in EarnoutInput) error {
+	if in.Months < 3 || in.Months > 36 {
+		return apierr.Validation("An earnout runs for 3 to 36 months.")
+	}
+	if in.IntervalMonths != 3 && in.IntervalMonths != 6 {
+		return apierr.Validation("Measure every 3 or 6 months.")
+	}
+	if in.Months%in.IntervalMonths != 0 {
+		return apierr.Validation("The earnout length has to be a whole number of measurement periods.")
+	}
+	switch in.Kind {
+	case "revenue_share":
+		if in.PercentBps == nil || *in.PercentBps < 1 || *in.PercentBps > 5000 {
+			return apierr.Validation("A revenue share is between 0.01% and 50%.")
+		}
+	case "mrr_target":
+		if in.TargetMRRCents == nil || *in.TargetMRRCents <= 0 || in.AmountCents == nil || *in.AmountCents <= 0 {
+			return apierr.Validation("An MRR target needs a target and an amount, both above zero.")
+		}
+	default:
+		return apierr.Validation("An earnout is a revenue share or an MRR target.")
+	}
+	return nil
+}
+
+// AcceptEarnout is the seller agreeing to the earnout.
+func (s *DealStructuresService) AcceptEarnout(ctx context.Context, sellerID, dealID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		_, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		if err != nil {
+			return err
+		}
+		if role != "seller" {
+			return errDealNotFound
+		}
+		ok, err := repos.AcceptEarnout(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierr.Conflict("There is no earnout waiting for your answer.")
+		}
+		return repos.AddAudit(ctx, tx, sellerID, "deal.earnout_accepted", "deal", dealID, map[string]any{})
+	})
+}
+
+// ConfirmMeasurement records a party's confirmation of an earnout payment.
+func (s *DealStructuresService) ConfirmMeasurement(ctx context.Context, userID, dealID, measurementID uuid.UUID) error {
+	_, role, err := s.dealRole(ctx, s.pool, dealID, userID)
+	if err != nil {
+		return err
+	}
+	ok, err := repos.ConfirmMeasurement(ctx, s.pool, measurementID, dealID, role == "buyer")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apierr.Conflict("That measurement isn't ready to confirm.")
+	}
+	return nil
+}
+
+// measure works out one earnout measurement from the product's metrics. Only
+// the seller's own metrics are used: a buyer who keeps the connector after
+// close isn't modelled yet.
+func (s *DealStructuresService) measure(ctx context.Context, e repos.EarnoutRow, productID uuid.UUID) (mrr, trailing int64, achieved bool, payment int64, err error) {
+	series, err := repos.MetricSeries(ctx, s.pool, productID)
+	if err != nil {
+		return 0, 0, false, 0, err
+	}
+	months := append([]saasmetrics.Month(nil), series.Months...)
+	sort.Slice(months, func(i, j int) bool { return months[i].Period.Before(months[j].Period) })
+	if len(months) > 0 {
+		mrr = months[len(months)-1].MRRCents
+	}
+	window := e.IntervalMonths
+	for i := len(months) - 1; i >= 0 && i >= len(months)-window; i-- {
+		trailing += months[i].RevenueCents
+	}
+	switch e.Kind {
+	case "mrr_target":
+		achieved = mrr >= *e.TargetMRRCents
+		if achieved {
+			payment = *e.AmountCents
+		}
+	case "revenue_share":
+		payment = trailing * int64(*e.PercentBps) / 10000
+		achieved = payment > 0
+	}
+	return mrr, trailing, achieved, payment, nil
+}
+
+// ---- 28.4 transition plan and support tracker -------------------------------
+
+// TransitionPlanInput is the seller's proposed support.
+type TransitionPlanInput struct {
+	HoursPerWeek  float64  `json:"hoursPerWeek"`
+	DurationWeeks int      `json:"durationWeeks"`
+	Channels      []string `json:"channels"`
+	Tasks         []string `json:"tasks"`
+}
+
+// SaveTransitionPlan replaces the plan. It can change until the deal is cancelled or refunded.
+func (s *DealStructuresService) SaveTransitionPlan(ctx context.Context, sellerID, dealID uuid.UUID, in TransitionPlanInput) error {
+	if in.HoursPerWeek <= 0 || in.HoursPerWeek > 80 {
+		return apierr.Validation("Hours per week must be more than 0 and at most 80.")
+	}
+	if in.DurationWeeks < 1 || in.DurationWeeks > 104 {
+		return apierr.Validation("The support runs for 1 to 104 weeks.")
+	}
+	channels, err := cleanChoices(in.Channels, []string{"email", "call", "video", "chat"})
+	if err != nil {
+		return err
+	}
+	tasks := make([]string, 0, len(in.Tasks))
+	for _, t := range in.Tasks {
+		if t = strings.TrimSpace(t); t != "" {
+			if len([]rune(t)) > 200 {
+				return apierr.Validation("Keep each task under 200 characters.")
+			}
+			tasks = append(tasks, t)
+		}
+	}
+	if len(tasks) > 20 {
+		return apierr.Validation("List at most 20 tasks.")
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		if err != nil {
+			return err
+		}
+		if role != "seller" {
+			return errDealNotFound
+		}
+		if d.Status == models.DealCancelled || d.Status == models.DealRefunded {
+			return apierr.Conflict("This deal is closed, so its support plan can't change.")
+		}
+		return repos.SaveTransitionPlan(ctx, tx, dealID, sellerID, repos.TransitionPlanRow{
+			HoursPerWeek: in.HoursPerWeek, DurationWeeks: in.DurationWeeks, Channels: channels, Tasks: tasks,
+		})
+	})
+}
+
+func cleanChoices(in []string, allowed []string) ([]string, error) {
+	ok := map[string]bool{}
+	for _, a := range allowed {
+		ok[a] = true
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, c := range in {
+		c = strings.TrimSpace(c)
+		if !ok[c] {
+			return nil, apierr.Validation("Choose from: " + strings.Join(allowed, ", ") + ".")
+		}
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// LogSupportSession is the seller recording support given after close.
+func (s *DealStructuresService) LogSupportSession(ctx context.Context, sellerID, dealID uuid.UUID, hours float64, sessionOn, notes string) (uuid.UUID, error) {
+	if hours <= 0 || hours > 24 {
+		return uuid.Nil, apierr.Validation("A session is more than 0 and up to 24 hours.")
+	}
+	on, err := time.Parse("2006-01-02", strings.TrimSpace(sessionOn))
+	if err != nil {
+		return uuid.Nil, apierr.Validation("Use the session date as YYYY-MM-DD.")
+	}
+	notes = strings.TrimSpace(notes)
+	if len(notes) > 1000 {
+		return uuid.Nil, apierr.Validation("Keep the notes under 1,000 characters.")
+	}
+	var id uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		if err != nil {
+			return err
+		}
+		if role != "seller" {
+			return errDealNotFound
+		}
+		if !postCloseStatuses[d.Status] {
+			return apierr.Conflict("Support is logged after the deal completes.")
+		}
+		id, err = repos.InsertSupportSession(ctx, tx, dealID, sellerID, hours, on, notes)
+		return err
+	})
+	return id, err
+}
+
+// ConfirmSupportSession is the buyer confirming a logged session took place.
+func (s *DealStructuresService) ConfirmSupportSession(ctx context.Context, buyerID, dealID, sessionID uuid.UUID) error {
+	_, role, err := s.dealRole(ctx, s.pool, dealID, buyerID)
+	if err != nil {
+		return err
+	}
+	if role != "buyer" {
+		return errDealNotFound
+	}
+	ok, err := repos.ConfirmSupportSession(ctx, s.pool, sessionID, dealID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apierr.NotFound("Session not found.")
+	}
+	return nil
+}
+
+// ---- the deal room view -----------------------------------------------------
+
+// Structures returns the deal's shape for its parties. Non-parties get a 404.
+func (s *DealStructuresService) Structures(ctx context.Context, userID, dealID uuid.UUID) (models.DealStructures, error) {
+	d, _, err := s.dealRole(ctx, s.pool, dealID, userID)
+	if err != nil {
+		return models.DealStructures{}, err
+	}
+	out := models.DealStructures{SaleType: d.SaleType, Installments: []models.Installment{}, Measurements: []models.EarnoutMeasurement{},
+		SupportSessions: []models.SupportSession{}}
+	if j, at, ok, err := repos.GetDisclosure(ctx, s.pool, dealID); err != nil {
+		return out, err
+	} else if ok {
+		out.Disclosure = &models.SaleDisclosure{Jurisdiction: j, ConfirmedAt: at.UTC().Format(time.RFC3339)}
+	}
+	if n, ok, err := repos.GetSellerNote(ctx, s.pool, dealID); err != nil {
+		return out, err
+	} else if ok {
+		upfront := d.AmountCents - n.PrincipalCents
+		// The success fee is on the full price. The part on the note is invoiced to the seller once the deal completes.
+		deferred := feeCents(d.AmountCents, d.FeeBps) - feeCents(upfront, d.FeeBps)
+		sn := &models.SellerNote{PrincipalCents: n.PrincipalCents, RateBps: n.RateBps, TermMonths: n.TermMonths,
+			Frequency: n.Frequency, Status: n.Status, UpfrontCents: upfront, DeferredFeeCents: deferred, AcceptedName: n.AcceptedName,
+			BuyerSignedName: n.BuyerSignedName}
+		if n.AcceptedAt != nil {
+			sn.AcceptedAt = n.AcceptedAt.UTC().Format(time.RFC3339)
+		}
+		if n.BuyerSignedAt != nil {
+			sn.BuyerSignedAt = n.BuyerSignedAt.UTC().Format(time.RFC3339)
+		}
+		out.SellerNote = sn
+		insts, err := repos.ListInstallments(ctx, s.pool, dealID)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range insts {
+			out.Installments = append(out.Installments, installmentView(r))
+		}
+	}
+	if e, ok, err := repos.GetEarnout(ctx, s.pool, dealID); err != nil {
+		return out, err
+	} else if ok {
+		ev := &models.Earnout{Kind: e.Kind, PercentBps: e.PercentBps, TargetMRRCents: e.TargetMRRCents, AmountCents: e.AmountCents,
+			Months: e.Months, IntervalMonths: e.IntervalMonths, Status: e.Status}
+		if e.AcceptedAt != nil {
+			at := e.AcceptedAt.UTC().Format(time.RFC3339)
+			ev.AcceptedAt = &at
+		}
+		out.Earnout = ev
+		ms, err := repos.ListMeasurements(ctx, s.pool, dealID)
+		if err != nil {
+			return out, err
+		}
+		for _, m := range ms {
+			out.Measurements = append(out.Measurements, measurementView(m))
+		}
+	}
+	if p, ok, err := repos.GetTransitionPlan(ctx, s.pool, dealID); err != nil {
+		return out, err
+	} else if ok {
+		sessions, err := repos.ListSupportSessions(ctx, s.pool, dealID)
+		if err != nil {
+			return out, err
+		}
+		tp := &models.TransitionPlan{HoursPerWeek: p.HoursPerWeek, DurationWeeks: p.DurationWeeks, Channels: p.Channels, Tasks: p.Tasks,
+			HoursAgreed: p.HoursPerWeek * float64(p.DurationWeeks)}
+		for _, sess := range sessions {
+			tp.HoursLogged += sess.Hours
+			if sess.BuyerConfirmedAt != nil {
+				tp.HoursUsed += sess.Hours
+			}
+			out.SupportSessions = append(out.SupportSessions, models.SupportSession{
+				ID: sess.ID.String(), Hours: sess.Hours, SessionOn: sess.SessionOn.Format("2006-01-02"), Notes: sess.Notes,
+				BuyerConfirmedAt: timeString(sess.BuyerConfirmedAt),
+			})
+		}
+		out.TransitionPlan = tp
+	}
+	return out, nil
+}
+
+func installmentView(r repos.InstallmentRow) models.Installment {
+	return models.Installment{
+		ID: r.ID.String(), Seq: r.Seq, DueOn: r.DueOn.Format("2006-01-02"),
+		PrincipalCents: r.PrincipalCents, InterestCents: r.InterestCents, AmountCents: r.PrincipalCents + r.InterestCents,
+		BuyerConfirmedAt: timeString(r.BuyerConfirmedAt), SellerConfirmedAt: timeString(r.SellerConfirmedAt), PaidAt: timeString(r.PaidAt),
+	}
+}
+
+func measurementView(m repos.MeasurementRow) models.EarnoutMeasurement {
+	return models.EarnoutMeasurement{
+		ID: m.ID.String(), Seq: m.Seq, MeasureOn: m.MeasureOn.Format("2006-01-02"), Status: m.Status,
+		MRRCents: m.MRRCents, TrailingRevenueCents: m.TrailingRevenueCents, Achieved: m.Achieved, PaymentCents: m.PaymentCents,
+		BuyerConfirmedAt: timeString(m.BuyerConfirmedAt), SellerConfirmedAt: timeString(m.SellerConfirmedAt), PaidAt: timeString(m.PaidAt),
+	}
+}
+
+func timeString(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+// ---- background job ---------------------------------------------------------
+
+// RunSchedules sends payment reminders three days before an instalment falls
+// due, and measures earnouts on their dates. Every instance may run it: rows
+// are marked once, so a reminder or measurement isn't repeated.
+func (s *DealStructuresService) RunSchedules(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.RunOnce(ctx)
+		}
+	}
+}
+
+// RunOnce does one pass of the reminders and measurements.
+func (s *DealStructuresService) RunOnce(ctx context.Context) {
+	now := s.now().UTC()
+	s.remindInstallments(ctx, now)
+	s.measureEarnouts(ctx, now)
+	s.billFeeReceivables(ctx)
+}
+
+// billFeeReceivables invoices sellers for the fee on a seller note once the
+// deal has completed. It does nothing unless platform_settings.seller_note_fee_billing
+// is on and Stripe is configured. Each step uses an idempotency key derived
+// from the deal, so a run that fails part way can be repeated safely.
+func (s *DealStructuresService) billFeeReceivables(ctx context.Context) {
+	if s.billing == nil {
+		return
+	}
+	var enabled bool
+	if err := repos.GetSetting(ctx, s.pool, "seller_note_fee_billing", &enabled); err != nil || !enabled {
+		return
+	}
+	client, _ := s.billing.stripeConfig()
+	if client == nil {
+		return
+	}
+	due, err := repos.DueFeeReceivables(ctx, s.pool, 50)
+	if err != nil {
+		return
+	}
+	for _, f := range due {
+		if err := s.billFee(ctx, client, f); err != nil {
+			slog.ErrorContext(ctx, "seller note fee invoice failed", "deal", f.DealID, "err", err)
+		}
+	}
+}
+
+func (s *DealStructuresService) billFee(ctx context.Context, client *stripebilling.Client, f repos.FeeReceivableRow) error {
+	customerID, err := s.billing.ensureCustomer(ctx, client, f.SellerID)
+	if err != nil {
+		return err
+	}
+	c, err := repos.DealLegalFor(ctx, s.pool, f.DealID)
+	if err != nil {
+		return err
+	}
+	currency := strings.ToLower(f.Currency)
+	key := f.DealID.String()
+	invoiceID, err := client.CreateInvoice(ctx, customerID, currency, feeInvoiceDays,
+		map[string]string{"deal_id": key, "kind": "seller_note_fee"}, "fee-invoice-"+key)
+	if err != nil {
+		return billingStripeFailure(ctx, "create fee invoice", err)
+	}
+	if err := client.CreateInvoiceItem(ctx, customerID, invoiceID, f.AmountCents, currency,
+		"Product Exit success fee on the seller note, deal "+c.Reference, "fee-item-"+key); err != nil {
+		return billingStripeFailure(ctx, "create fee invoice item", err)
+	}
+	if err := client.FinalizeInvoice(ctx, invoiceID, "fee-finalize-"+key); err != nil {
+		return billingStripeFailure(ctx, "finalise fee invoice", err)
+	}
+	if err := client.SendInvoice(ctx, invoiceID, "fee-send-"+key); err != nil {
+		return billingStripeFailure(ctx, "send fee invoice", err)
+	}
+	_, err = repos.MarkFeeBilled(ctx, s.pool, f.DealID, invoiceID)
+	return err
+}
+
+// feeInvoiceDays is how long the seller has to pay the fee invoice.
+const feeInvoiceDays = 14
+
+func (s *DealStructuresService) remindInstallments(ctx context.Context, now time.Time) {
+	due, err := repos.DueInstallmentReminders(ctx, s.pool, now.AddDate(0, 0, 3))
+	if err != nil {
+		return
+	}
+	for _, r := range due {
+		ok, err := repos.MarkInstallmentReminded(ctx, s.pool, r.ID)
+		if err != nil || !ok {
+			continue
+		}
+		d, err := repos.GetDeal(ctx, s.pool, r.DealID)
+		if err != nil {
+			continue
+		}
+		data := map[string]string{"Reference": d.Reference, "Amount": money(r.PrincipalCents + r.InterestCents), "DueOn": r.DueOn.Format("2 January 2006")}
+		s.emailParties(ctx, d, emailtpl.DealInstallmentDue, data)
+	}
+}
+
+func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Time) {
+	due, err := repos.DueMeasurements(ctx, s.pool, now)
+	if err != nil {
+		return
+	}
+	for _, m := range due {
+		d, err := repos.GetDeal(ctx, s.pool, m.DealID)
+		if err != nil {
+			continue
+		}
+		e, ok, err := repos.GetEarnout(ctx, s.pool, m.DealID)
+		if err != nil || !ok {
+			continue
+		}
+		productID, err := repos.DealProductID(ctx, s.pool, m.DealID)
+		if err != nil {
+			continue
+		}
+		mrr, trailing, achieved, payment, err := s.measure(ctx, e, productID)
+		if err != nil {
+			continue
+		}
+		if ok, err := repos.SetMeasurementResult(ctx, s.pool, m.ID, mrr, trailing, achieved, payment); err != nil || !ok {
+			continue
+		}
+		data := map[string]string{"Reference": d.Reference, "Amount": money(payment), "Date": m.MeasureOn.Format("2 January 2006")}
+		s.emailParties(ctx, d, emailtpl.DealEarnoutMeasured, data)
+	}
+}
+
+// emailParties tells both parties about a schedule event. Nothing names the other party's email.
+func (s *DealStructuresService) emailParties(ctx context.Context, d models.Deal, key string, data map[string]string) {
+	for _, id := range []uuid.UUID{d.Buyer.ID, d.Seller.ID} {
+		u, err := repos.GetUserByID(ctx, s.pool, id)
+		if err != nil {
+			continue
+		}
+		s.auth.sendAsync(ctx, u, key, data)
+	}
+}
+
+// money formats cents for an email.
+func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }

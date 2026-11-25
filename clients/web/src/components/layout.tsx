@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { Logo } from './logo'
@@ -6,7 +6,9 @@ import { PageTransition } from './page-transition'
 import { UnreadBadge } from '../features/messages/unread-badge'
 import { NotificationBell } from '../features/notifications/bell'
 import { UserMenu } from './user-menu'
+import { CloseIcon, MenuIcon } from './icons'
 import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
+import { StepUpHost } from '../features/security/step-up-dialog'
 import { Analytics } from '../features/platform/analytics'
 import { PendingWatchHost } from '../features/watch/watch-button'
 import { CookieNotice } from '../features/legal/cookie-notice'
@@ -23,9 +25,48 @@ const legalLinks = [
 ]
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
-  `rounded-lg px-3 py-2 text-[15px] font-medium ${
+  `whitespace-nowrap rounded-lg px-3 py-2 text-[15px] font-medium ${
     isActive ? 'bg-slate-100 text-ink' : 'text-slate-600 hover:bg-slate-50 hover:text-ink'
   }`
+
+function SiteLinks({ signedIn, sellHref, onNavigate }: { signedIn: boolean; sellHref: string; onNavigate?: () => void }) {
+  return (
+    <>
+      <NavLink to="/" end className={navClass} onClick={onNavigate}>
+        Marketplace
+      </NavLink>
+      <NavLink to={sellHref} className={navClass} onClick={onNavigate}>
+        Sell your SaaS
+      </NavLink>
+      <NavLink to="/valuation" className={navClass} onClick={onNavigate}>
+        Valuation
+      </NavLink>
+      <NavLink to="/pricing" className={navClass} onClick={onNavigate}>
+        Pricing
+      </NavLink>
+      {signedIn ? (
+        <>
+          <NavLink to="/deals" className={navClass} onClick={onNavigate}>
+            My deals
+          </NavLink>
+          <NavLink to="/messages" className={(s) => `${navClass(s)} flex items-center gap-2`} onClick={onNavigate}>
+            Messages
+            <UnreadBadge className="text-xs" />
+          </NavLink>
+        </>
+      ) : (
+        <>
+          <Link to={{ pathname: '/', hash: 'how-it-works' }} className={navClass({ isActive: false })} onClick={onNavigate}>
+            How it works
+          </Link>
+          <Link to={{ pathname: '/', hash: 'pricing' }} className={navClass({ isActive: false })} onClick={onNavigate}>
+            Pricing
+          </Link>
+        </>
+      )}
+    </>
+  )
+}
 
 /** Scroll to #hash targets after client-side navigation. */
 function useScrollToHash() {
@@ -39,79 +80,82 @@ function useScrollToHash() {
 
 export function Layout() {
   const auth = useAuth()
+  const { pathname, hash } = useLocation()
+  const here = `${pathname}${hash}`
+  const [menu, setMenu] = useState({ path: here, open: false })
+  const menuOpen = menu.path === here && menu.open
+  const setMenuOpen = (open: boolean) => setMenu({ path: here, open })
   useScrollToHash()
 
   const signedIn = auth.status === 'authenticated'
   const sellHref = signedIn ? '/studio' : '/signup'
 
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu({ path: here, open: false })
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [menuOpen, here])
+
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <nav className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3.5 lg:px-10" aria-label="Main">
-          <Link to="/" aria-label="Product Exit home" className="shrink-0">
-            <Logo />
-          </Link>
+        <nav aria-label="Main">
+          <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5 xl:gap-6 xl:px-10">
+            <Link to="/" aria-label="Product Exit home" className="shrink-0">
+              <Logo />
+            </Link>
 
-          <div className="hidden items-center gap-1 md:flex">
-            <NavLink to="/" end className={navClass}>
-              Marketplace
-            </NavLink>
-            <NavLink to={sellHref} className={navClass}>
-              Sell your SaaS
-            </NavLink>
-            <NavLink to="/valuation" className={navClass}>
-              Valuation
-            </NavLink>
-            <NavLink to="/pricing" className={navClass}>
-              Pricing
-            </NavLink>
-            {signedIn ? (
-              <>
-                <NavLink to="/deals" className={navClass}>
-                  My deals
-                </NavLink>
-                <NavLink to="/messages" className={(s) => `${navClass(s)} flex items-center gap-2`}>
-                  Messages
-                  <UnreadBadge className="text-xs" />
-                </NavLink>
-              </>
-            ) : (
-              <>
-                <Link to={{ pathname: '/', hash: 'how-it-works' }} className={navClass({ isActive: false })}>
-                  How it works
-                </Link>
-                <Link to={{ pathname: '/', hash: 'pricing' }} className={navClass({ isActive: false })}>
-                  Pricing
-                </Link>
-              </>
-            )}
-          </div>
+            <div className="hidden shrink-0 items-center gap-1 lg:flex">
+              <SiteLinks signedIn={signedIn} sellHref={sellHref} />
+            </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {signedIn ? (
-              <>
-                <NotificationBell />
-                <UserMenu />
-              </>
-            ) : (
-              <>
-                <NavLink to="/login" className="rounded-lg px-4 py-2 text-[15px] font-medium text-ink hover:bg-slate-100">
-                  Sign in
-                </NavLink>
-                <Link
-                  to="/signup"
-                  className="press rounded-lg bg-ink px-4 py-2.5 text-[15px] font-semibold text-white hover:bg-ink-soft"
-                >
-                  Start building
-                </Link>
-              </>
-            )}
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {signedIn ? (
+                <>
+                  <NotificationBell />
+                  <UserMenu />
+                </>
+              ) : (
+                <>
+                  <NavLink to="/login" className="whitespace-nowrap rounded-lg px-2.5 py-2 text-[15px] font-medium text-ink hover:bg-slate-100 sm:px-4">
+                    Sign in
+                  </NavLink>
+                  <Link
+                    to="/signup"
+                    className="press whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-[15px] font-semibold text-white hover:bg-ink-soft sm:px-4 sm:py-2.5"
+                  >
+                    Start building
+                  </Link>
+                </>
+              )}
+              <button
+                type="button"
+                className="flex size-10 cursor-pointer items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 lg:hidden"
+                aria-expanded={menuOpen}
+                aria-controls="site-menu"
+                onClick={() => setMenuOpen(!menuOpen)}
+              >
+                {menuOpen ? <CloseIcon className="size-6" /> : <MenuIcon className="size-6" />}
+                <span className="sr-only">{menuOpen ? 'Close menu' : 'Open menu'}</span>
+              </button>
+            </div>
           </div>
+          {menuOpen && (
+            <div id="site-menu" className="border-t border-slate-200 px-3 py-3 lg:hidden">
+              <div className="mx-auto flex max-w-7xl flex-col gap-1">
+                <SiteLinks signedIn={signedIn} sellHref={sellHref} onNavigate={() => setMenuOpen(false)} />
+              </div>
+            </div>
+          )}
         </nav>
       </header>
 
       <VerifyEmailBanner />
       <EmailNotVerifiedDialogHost />
+      <StepUpHost />
       <RateLimitToastHost />
       <Analytics />
       <PendingWatchHost />
@@ -133,6 +177,12 @@ export function Layout() {
                 <Link to={l.to} className="hover:text-ink">{l.label}</Link>
               </li>
             ))}
+            <li>
+              <Link to="/sold" className="hover:text-ink">Recently sold</Link>
+            </li>
+            <li>
+              <Link to="/guides" className="hover:text-ink">Guides</Link>
+            </li>
             <li>
               <Link to={{ pathname: '/', hash: 'how-it-works' }} className="hover:text-ink">How escrow works</Link>
             </li>

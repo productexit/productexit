@@ -93,12 +93,14 @@ type Source struct {
 
 // StudioListing is the seller-editable part of a listing.
 type StudioListing struct {
-	ID               uuid.UUID  `json:"id"`
-	Status           string     `json:"status"`
-	ListingType      string     `json:"listingType"`
-	AskingPriceCents int64      `json:"askingPriceCents"` // fixed price, or the auction's starting bid
-	Currency         string     `json:"currency"`
-	PriceConfirmedAt *time.Time `json:"priceConfirmedAt"`
+	ID               uuid.UUID `json:"id"`
+	Status           string    `json:"status"`
+	ListingType      string    `json:"listingType"`
+	AskingPriceCents int64     `json:"askingPriceCents"` // fixed price, or the auction's starting bid
+	// SaleTypesAccepted are asset, share or both (epic 28.1).
+	SaleTypesAccepted []string   `json:"saleTypesAccepted"`
+	Currency          string     `json:"currency"`
+	PriceConfirmedAt  *time.Time `json:"priceConfirmedAt"`
 	// Auction settings and state (seller-only: includes the reserve).
 	ReservePriceCents  *int64     `json:"reservePriceCents"`
 	AuctionDays        *int       `json:"auctionDays"`

@@ -49,10 +49,10 @@ func suspendedError(u models.User) *apierr.Error {
 // EnsureActive fails when the account is missing or suspended. It runs on every
 // authenticated request, so a suspension ends a live access token at once.
 func (s *AuthService) EnsureActive(ctx context.Context, userID uuid.UUID) error {
-	var suspendedAt *time.Time
+	var suspendedAt, deletedAt *time.Time
 	var reason string
-	err := s.pool.QueryRow(ctx, `SELECT suspended_at, suspension_reason FROM users WHERE id = $1`, userID).Scan(&suspendedAt, &reason)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := s.pool.QueryRow(ctx, `SELECT suspended_at, suspension_reason, deleted_at FROM users WHERE id = $1`, userID).Scan(&suspendedAt, &reason, &deletedAt)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && deletedAt != nil) {
 		return errInvalidSession
 	}
 	if err != nil {
@@ -71,6 +71,11 @@ type Session struct {
 	AccessExpiresAt  time.Time
 	RefreshToken     string
 	RefreshExpiresAt time.Time
+	// MFARequired means the password was right but a second factor is still
+	// needed. Only MFAToken is set then: no session has been issued.
+	MFARequired  bool
+	MFAToken     string
+	MFAExpiresAt time.Time
 }
 
 // AuthService handles accounts and sessions.
@@ -115,6 +120,8 @@ type SignupInput struct {
 	// that create accounts without a signup form.
 	AcceptCurrent bool
 	IP, UserAgent string
+	// Referral is the referral code from the ref cookie, if the visitor came through a link.
+	Referral string
 }
 
 // Signup creates an account that accepts the current Terms and Privacy Policy.
@@ -155,6 +162,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 			return err
 		}
 		if err := acceptSignup(ctx, tx, user.ID, in); err != nil {
+			return err
+		}
+		if err := attributeSignup(ctx, tx, user.ID, in); err != nil {
 			return err
 		}
 		if verifyToken, user, err = s.startVerification(ctx, tx, user); err != nil {
@@ -212,6 +222,12 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 		return Session{}, errInvalidCredentials
 	}
 
+	// An anonymised account has no password to check. Refuse it with the same answer as a wrong password.
+	if user.DeletedAt != nil {
+		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		return Session{}, errInvalidCredentials
+	}
+
 	ok, err := auth.VerifyPassword(password, user.PasswordHash)
 	if err != nil {
 		return Session{}, err
@@ -223,6 +239,17 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 	// Only after the password checks out, so this doesn't reveal which emails exist.
 	if user.SuspendedAt != nil {
 		return Session{}, suspendedError(user)
+	}
+	on, err := repos.MFAEnabled(ctx, s.pool, user.ID)
+	if err != nil {
+		return Session{}, err
+	}
+	if on {
+		token, _, exp, err := s.signer.SignChallenge(user.ID, mfaChallengeTTL)
+		if err != nil {
+			return Session{}, err
+		}
+		return Session{MFARequired: true, MFAToken: token, MFAExpiresAt: exp}, nil
 	}
 	return s.issue(ctx, s.pool, user)
 }
@@ -333,6 +360,9 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if next == current {
 		return apierr.Validation("Choose a new password.")
 	}
+	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+		return err
+	}
 
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
 	if errors.Is(err, repos.ErrNotFound) {
@@ -374,6 +404,13 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 }
 
 func (s *AuthService) issue(ctx context.Context, db repos.DBTX, user models.User) (Session, error) {
+	// Logging in again cancels a scheduled account deletion (epic 26.2).
+	if user.DeletionScheduledFor != nil {
+		if err := repos.CancelDeletion(ctx, db, user.ID); err != nil {
+			return Session{}, err
+		}
+		user.DeletionScheduledFor = nil
+	}
 	access, accessExp, err := s.signer.Sign(user.ID, user.Email)
 	if err != nil {
 		return Session{}, err

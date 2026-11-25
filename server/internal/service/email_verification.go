@@ -199,6 +199,9 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	if err := validEmail(newEmail); err != nil {
 		return models.User{}, err
 	}
+	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+		return models.User{}, err
+	}
 	var old, updated models.User
 	var raw string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

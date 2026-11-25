@@ -1,6 +1,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
+import { StepUpHost } from '../features/security/step-up-dialog'
 import { RateLimitToastHost } from '../features/platform/toast'
 import { ReacceptanceHost } from '../features/legal/reacceptance'
 import { useUnreadCount } from '../features/messages/api'
@@ -112,6 +113,7 @@ export function StudioLayout() {
       </header>
       <VerifyEmailBanner />
       <EmailNotVerifiedDialogHost />
+      <StepUpHost />
       <RateLimitToastHost />
       <ReacceptanceHost />
       <div className="flex flex-1 flex-col md:flex-row">

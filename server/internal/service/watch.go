@@ -694,6 +694,9 @@ func (s *WatchService) queueDigest(ctx context.Context, tx pgx.Tx, uid uuid.UUID
 // listingWentLive runs when a listing becomes visible: it checks saved searches
 // and tells anyone already watching an auction that it has started.
 func listingWentLive(ctx context.Context, tx repos.DBTX, listingID uuid.UUID) error {
+	if err := grantReferralPerk(ctx, tx, listingID, time.Now()); err != nil {
+		return err
+	}
 	var listingType string
 	if err := tx.QueryRow(ctx, `SELECT listing_type FROM listings WHERE id = $1`, listingID).Scan(&listingType); err != nil {
 		return err

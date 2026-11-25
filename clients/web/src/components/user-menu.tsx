@@ -63,6 +63,9 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
         { label: 'Profile', to: '/profile', icon: UserIcon },
         { label: 'Buyer profile', to: '/account/buyer-profile', icon: UserIcon },
         { label: 'Billing', to: '/account/billing', icon: CardIcon },
+        { label: 'Security', to: '/account/security', icon: ShieldCheckIcon },
+        { label: 'Your data', to: '/account/data', icon: UserIcon },
+        { label: 'Referrals', to: '/account/referrals', icon: TransferIcon },
       ],
     },
     {
@@ -86,6 +89,10 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
     })
   }
 
+  // Three columns on wide screens: Account | Marketplace | Selling and Staff.
+  // Two columns on small screens, where the Selling column wraps below.
+  const columns: MenuGroup[][] = [groups.slice(0, 1), groups.slice(1, 2), groups.slice(2)]
+
   return (
     <div ref={ref} className="relative">
       <button
@@ -97,19 +104,27 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
       >
         <span className="relative">
           <Avatar url={auth.user.avatarUrl} name={name} className="size-9 text-sm" />
-          {clear && !showName && <VerifiedBadge decorative className="absolute -right-1 -bottom-1 size-4 ring-2 ring-white" />}
+          {clear && (
+            <VerifiedBadge
+              decorative
+              className={`absolute -right-1 -bottom-1 size-4 ring-2 ring-white ${showName ? 'xl:hidden' : ''}`}
+            />
+          )}
         </span>
-        <span className={showName ? 'flex items-center gap-1.5 text-[15px] font-medium' : 'sr-only'}>
-          {name}
-          {identityVerified && showName && <IdentityBadge decorative className="size-4" />}
-          {clear && showName && <VerifiedBadge decorative className="size-4" />}
-        </span>
+        <span className="sr-only">{name}</span>
+        {showName && (
+          <span aria-hidden="true" className="hidden min-w-0 items-center gap-1.5 text-[15px] font-medium xl:flex">
+            <span className="max-w-40 truncate">{name}</span>
+            {identityVerified && <IdentityBadge decorative className="size-4 shrink-0" />}
+            {clear && <VerifiedBadge decorative className="size-4 shrink-0" />}
+          </span>
+        )}
       </button>
       {open && (
         <div
           role="menu"
           aria-label="Account menu"
-          className="absolute right-0 z-30 mt-2 w-[min(18rem,calc(100vw-1.5rem))] origin-top-right animate-pop overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-900/5"
+          className="absolute right-0 z-30 mt-2 w-[min(42rem,calc(100vw-1.5rem))] origin-top-right animate-pop overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-900/5"
         >
           <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-3.5 py-3">
             <Avatar url={auth.user.avatarUrl} name={name} className="size-10 text-sm" />
@@ -122,32 +137,36 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
               <p className="truncate text-xs text-slate-500">{auth.user.email}</p>
             </div>
           </div>
-          <div className="max-h-[min(28rem,calc(100vh-8rem))] overflow-y-auto p-1.5">
-            {groups.map((group) => (
-              <div key={group.label} role="group" aria-label={group.label} className="mt-1 first:mt-0">
-                <p aria-hidden="true" className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                  {group.label}
-                </p>
-                {group.items.map((item) => {
-                  const current = currentItem(pathname, item.to)
-                  const Icon = item.icon
-                  return (
-                    <Link
-                      key={item.to}
-                      role="menuitem"
-                      to={item.to}
-                      aria-current={current ? 'page' : undefined}
-                      onClick={closeMenu}
-                      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-slate-100 ${
-                        current ? 'bg-slate-100 font-semibold' : 'font-medium'
-                      }`}
-                    >
-                      <Icon className={`size-4 shrink-0 ${current ? 'text-ink' : 'text-slate-500'}`} />
-                      <span className="min-w-0 flex-1">{item.label}</span>
-                      {item.badge}
-                    </Link>
-                  )
-                })}
+          <div className="grid grid-cols-2 gap-x-2 gap-y-1 p-2 sm:grid-cols-3 sm:gap-x-4 sm:p-3">
+            {columns.map((column, index) => (
+              <div key={index} className="min-w-0">
+                {column.map((group) => (
+                  <div key={group.label} role="group" aria-label={group.label} className="mt-2 first:mt-0">
+                    <p aria-hidden="true" className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                      {group.label}
+                    </p>
+                    {group.items.map((item) => {
+                      const current = currentItem(pathname, item.to)
+                      const Icon = item.icon
+                      return (
+                        <Link
+                          key={item.to}
+                          role="menuitem"
+                          to={item.to}
+                          aria-current={current ? 'page' : undefined}
+                          onClick={closeMenu}
+                          className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-slate-100 ${
+                            current ? 'bg-slate-100 font-semibold' : 'font-medium'
+                          }`}
+                        >
+                          <Icon className={`size-4 shrink-0 ${current ? 'text-ink' : 'text-slate-500'}`} />
+                          <span className="min-w-0 flex-1">{item.label}</span>
+                          {item.badge}
+                        </Link>
+                      )
+                    })}
+                  </div>
+                ))}
               </div>
             ))}
           </div>

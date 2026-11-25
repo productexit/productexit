@@ -14,20 +14,30 @@ import (
 
 // Template keys.
 const (
-	AccountSuspended   = "account_suspended"
-	AccountReinstated  = "account_reinstated"
-	Outbid             = "outbid"
-	NDASignedCopy      = "nda_signed_copy"
-	NDANewSignature    = "nda_new_signature"
-	NDAApproved        = "nda_approved"
-	DDQuestionAsked    = "dd_question_asked"
-	DDQuestionAnswered = "dd_question_answered"
-	DDQuestionClosed   = "dd_question_closed"
-	PasswordReset      = "password_reset"
-	PasswordChanged    = "password_changed"
-	VerifyEmail        = "verify_email"
-	EmailChanged       = "email_changed"
-	LoginLocked        = "login_locked"
+	AccountSuspended         = "account_suspended"
+	AccountReinstated        = "account_reinstated"
+	Outbid                   = "outbid"
+	NDASignedCopy            = "nda_signed_copy"
+	NDANewSignature          = "nda_new_signature"
+	NDAApproved              = "nda_approved"
+	DDQuestionAsked          = "dd_question_asked"
+	DDQuestionAnswered       = "dd_question_answered"
+	DDQuestionClosed         = "dd_question_closed"
+	PasswordReset            = "password_reset"
+	PasswordChanged          = "password_changed"
+	VerifyEmail              = "verify_email"
+	EmailChanged             = "email_changed"
+	LoginLocked              = "login_locked"
+	MFAEnabled               = "mfa_enabled"
+	MFADisabled              = "mfa_disabled"
+	MFAReset                 = "mfa_reset"
+	MFAResetRequested        = "mfa_reset_requested"
+	AccountDeletionScheduled = "account_deletion_scheduled"
+	AccountDeleted           = "account_deleted"
+	DataExportReady          = "data_export_ready"
+	DDReviewDelivered        = "dd_review_delivered"
+	DealInstallmentDue       = "deal_installment_due"
+	DealEarnoutMeasured      = "deal_earnout_measured"
 )
 
 // Notification categories: the preference an email respects, and the group an
@@ -189,6 +199,190 @@ The Product Exit team
 The password for your Product Exit account ({{.Email}}) was just changed, and any other devices were signed out.
 
 If this wasn't you, contact support right away.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         MFAEnabled,
+		Name:        "Two-factor turned on",
+		Description: "Sent when two-factor authentication is switched on, so the owner notices if it wasn't them.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "Two-factor authentication is on for your Product Exit account",
+		Body: `Hi {{.Name}},
+
+Two-factor authentication is now on for your Product Exit account ({{.Email}}). You'll need a code from your authenticator app, or a recovery code, to sign in.
+
+If this wasn't you, change your password right away and contact support.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         MFADisabled,
+		Name:        "Two-factor turned off",
+		Description: "Sent when two-factor authentication is switched off.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "Two-factor authentication was turned off",
+		Body: `Hi {{.Name}},
+
+Two-factor authentication was turned off for your Product Exit account ({{.Email}}).
+
+If this wasn't you, change your password right away and contact support.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         MFAReset,
+		Name:        "Two-factor reset by support",
+		Description: "Sent when support resets two-factor after re-verifying the owner's identity.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "Two-factor authentication was reset on your account",
+		Body: `Hi {{.Name}},
+
+Our support team reset two-factor authentication on your Product Exit account ({{.Email}}) after confirming your identity. Sign in with your password and turn it on again from Security settings.
+
+If you didn't ask for this, change your password and contact support right away.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         AccountDeletionScheduled,
+		Name:        "Account deletion scheduled",
+		Description: "Sent when someone asks to delete their account. The account is removed on the date shown unless they log in first.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+			{"Date", "The day the account will be deleted", "8 December 2026"},
+		},
+		Subject: "Your Product Exit account is scheduled for deletion",
+		Body: `Hi {{.Name}},
+
+We received a request to delete the Product Exit account for {{.Email}}. It will be deleted on {{.Date}}.
+
+To keep your account, log in before then and the deletion is cancelled. Records we must keep for legal and financial reasons, such as completed deals and signed agreements, stay on file, with your personal details removed where the law allows.
+
+If you didn't ask for this, log in and change your password.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         AccountDeleted,
+		Name:        "Account deleted",
+		Description: "Sent once an account has been anonymised. It goes to the address the account had.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The address the account had", "alex@example.com"},
+		},
+		Subject: "Your Product Exit account has been deleted",
+		Body: `Hi {{.Name}},
+
+Your Product Exit account ({{.Email}}) has been deleted. Your personal details have been removed. Records we must keep, such as completed deals and signed agreements, are held for seven years as the law requires.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         DataExportReady,
+		Name:        "Data export ready",
+		Description: "Sent when a requested copy of someone's data is ready to download. The link expires after seven days.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+			{"Link", "Where to download the export when signed in", "https://productexit.example/account/export/0b1c"},
+		},
+		Subject: "Your Product Exit data export is ready",
+		Body: `Hi {{.Name}},
+
+Your copy of the data we hold for {{.Email}} is ready. Sign in and download it here:
+
+{{.Link}}
+
+The link works for seven days. If you didn't ask for this, sign in and contact support.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         DDReviewDelivered,
+		Name:        "Assisted review delivered",
+		Description: "Sent to the buyer when a Product Exit reviewer has delivered the due-diligence review.",
+		Variables: []Variable{
+			{"Name", "The buyer's display name", "Alex Rivera"},
+			{"Email", "The buyer's email address", "alex@example.com"},
+		},
+		Subject: "Your assisted due diligence review is ready",
+		Body: `Hi {{.Name}},
+
+The Product Exit reviewer has finished the due diligence review for your deal. Open the deal room to read it. The report is also available to you there.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         DealInstallmentDue,
+		Name:        "Seller note payment due",
+		Description: "Sent to both parties three days before a seller-note payment falls due, so each can confirm it when paid.",
+		Variables: []Variable{
+			{"Name", "The recipient's display name", "Alex Rivera"},
+			{"Email", "The recipient's email address", "alex@example.com"},
+			{"Reference", "The deal reference", "SLB-2001"},
+			{"Amount", "The payment amount", "$4,210.00"},
+			{"DueOn", "The due date", "8 December 2026"},
+		},
+		Subject: "Seller note payment due on {{.DueOn}}",
+		Body: `Hi {{.Name}},
+
+A payment of {{.Amount}} on deal {{.Reference}} falls due on {{.DueOn}}. Product Exit doesn't collect it. Make the payment directly, then both of you confirm it in the deal room.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         DealEarnoutMeasured,
+		Name:        "Earnout measured",
+		Description: "Sent to both parties when an earnout measurement is in, with the payment it produced. Both confirm the payment in the deal room.",
+		Variables: []Variable{
+			{"Name", "The recipient's display name", "Alex Rivera"},
+			{"Email", "The recipient's email address", "alex@example.com"},
+			{"Reference", "The deal reference", "SLB-2001"},
+			{"Amount", "The payment the measurement produced", "$12,500.00"},
+			{"Date", "The measurement date", "8 December 2026"},
+		},
+		Subject: "Earnout measured on deal {{.Reference}}",
+		Body: `Hi {{.Name}},
+
+The earnout on deal {{.Reference}} was measured on {{.Date}}. The payment it produced is {{.Amount}}. Open the deal room to confirm it. Product Exit doesn't move the money.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         MFAResetRequested,
+		Name:        "Two-factor reset requested",
+		Description: "Sent when support has asked for two-factor to be reset. The reset completes once the owner verifies their identity again.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "Verify your identity to finish a two-factor reset",
+		Body: `Hi {{.Name}},
+
+Our support team has asked for two-factor authentication to be reset on your Product Exit account ({{.Email}}). To finish it, verify your identity again from your Security settings. Your two-factor stays on until that check is done.
+
+If you didn't expect this, contact support right away.
 
 The Product Exit team
 `,

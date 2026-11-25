@@ -9,6 +9,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 // requireActive rejects an account that has been suspended, even when its
@@ -34,6 +35,14 @@ func (h *handlers) requireAdmin(next http.Handler) http.Handler {
 		userID, err := currentUser(r)
 		if err == nil {
 			err = h.deps.Admin.Authorize(r.Context(), userID)
+		}
+		// Admins must have two-factor on before they can act (epic 25.3).
+		if err == nil && h.deps.MFA != nil {
+			var missing bool
+			if missing, err = h.deps.MFA.AdminMustEnable(r.Context(), userID); err == nil && missing {
+				err = apierr.New(http.StatusForbidden, service.CodeMFARequired,
+					"Turn on two-factor authentication in Security settings before using the admin portal.")
+			}
 		}
 		if err != nil {
 			apierr.Write(w, r, err)

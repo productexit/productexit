@@ -56,6 +56,13 @@ type Deps struct {
 	Entitlements    *service.EntitlementService
 	Promotions      *service.PromotionService
 	Analytics       *service.AnalyticsService
+	MFA             *service.MFAService
+	Account         *service.AccountService
+	Referrals       *service.ReferralService
+	AddOns          *service.AddOnService
+	DealStructures  *service.DealStructuresService
+	Sold            *service.SoldService
+	Guides          *service.GuideService
 	Reviews         *service.ReviewService
 	TrustedProxies  []netip.Prefix
 	Signer          *auth.Signer
@@ -89,6 +96,7 @@ func NewHandler(d Deps) http.Handler {
 	h := &handlers{deps: d}
 
 	r.Get("/health", h.health)
+	r.Get("/r/{code}", h.referralLanding)
 	r.Get("/health/ready", h.ready)
 	r.Get("/api/openapi.yaml", h.openAPI)
 
@@ -106,11 +114,13 @@ func NewHandler(d Deps) http.Handler {
 			r.With(h.limitIP("reset_ip")).Post("/password-reset", h.requestPasswordReset)
 			r.Post("/password-reset/confirm", h.confirmPasswordReset)
 			r.Post("/verify-email", h.verifyEmail)
+			r.With(h.limitIP("login_ip")).Post("/login/mfa", h.mfaLogin)
 		})
 
 		// Public marketplace: browsing needs no account.
 		r.Get("/settings", h.publicSettings)
 		h.billingPublicRoutes(r)
+		h.soldPublicRoutes(r)
 		r.With(OptionalAuth(d.Signer)).Get("/listings", h.listListings)
 		r.With(OptionalAuth(d.Signer)).Get("/listings/facets", h.listingFacets)
 		r.Get("/listings/featured", h.featuredListings)
@@ -137,10 +147,13 @@ func NewHandler(d Deps) http.Handler {
 		r.With(h.limitIP("valuation_report_ip")).Post("/valuation/report", h.valuationReport)
 		r.Post("/webhooks/escrowcom/{token}", h.escrowWebhook)
 		r.Post("/webhooks/github", h.githubWebhook)
+		r.With(h.limitIP("csp_report_ip")).Post("/csp-report", h.cspReport)
+		r.Get("/managed-sale/threshold", h.managedSaleThreshold)
 
 		// Authenticated routes.
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth(d.Signer))
+			r.Use(noStore)
 			r.Use(h.requireActive)
 			r.Get("/me", h.me)
 			r.Patch("/me", withUser(h.updateProfile))
@@ -185,10 +198,16 @@ func NewHandler(d Deps) http.Handler {
 			h.studioRoutes(r)
 			h.ndaRoutes(r)
 			h.dealRoutes(r)
+			h.soldDealRoutes(r)
 			h.dataRoomRoutes(r)
 			h.githubRoutes(r)
 			h.billingRoutes(r)
 			h.reviewRoutes(r)
+			h.mfaRoutes(r)
+			h.accountLifecycleRoutes(r)
+			h.referralRoutes(r)
+			h.addOnRoutes(r)
+			h.dealStructureRoutes(r)
 
 			r.Route("/admin", func(r chi.Router) {
 				// Support staff can read the queues; only admins can act or change settings.
@@ -202,6 +221,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/disputes/{disputeId}/notes", withUser(h.adminDisputeNote))
 					r.Get("/message-reports", withUser(h.adminMessageReports))
 					r.Get("/review-reports", withUser(h.adminReviewReports))
+					h.addOnStaffRoutes(r)
 				})
 				r.Group(func(r chi.Router) {
 					r.Use(h.requireAdmin)
@@ -211,6 +231,9 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/listings/{listingId}/request-changes", withUser(h.adminRequestChanges))
 					r.Post("/listing-flags/{flagId}/resolve", withUser(h.adminResolveFlag))
 					r.Put("/categories/{category}", withUser(h.updateCategory))
+					r.Get("/case-studies", withUser(h.adminCaseStudies))
+					r.Post("/case-studies", withUser(h.adminCreateCaseStudy))
+					r.Patch("/case-studies/{storyId}", withUser(h.adminPublishCaseStudy))
 					r.Get("/legal", withUser(h.adminLegal))
 					r.Put("/legal", withUser(h.adminSaveLegal))
 					r.Post("/legal/{documentId}/publish", withUser(h.adminPublishLegal))
@@ -229,6 +252,9 @@ func NewHandler(d Deps) http.Handler {
 					r.Patch("/users/{userId}", withUser(h.setUserRole))
 					r.Post("/users/{userId}/suspend", withUser(h.suspendUser))
 					r.Post("/users/{userId}/reinstate", withUser(h.reinstateUser))
+					r.Post("/users/{userId}/mfa/reset", withUser(h.resetUserMFA))
+					h.adminReferralRoutes(r)
+					h.addOnAdminRoutes(r)
 					r.Get("/integrations", withUser(h.listIntegrations))
 					r.Put("/integrations", withUser(h.updateIntegrations))
 					r.Get("/email-templates", withUser(h.listEmailTemplates))

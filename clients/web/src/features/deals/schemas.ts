@@ -183,6 +183,10 @@ export const dealSchema = z.object({
   exclusivityEndsAt: time.nullable(),
   proceedRequestedAt: time.nullable(),
   openAmendment: loiAmendmentSchema.nullable(),
+  saleVisibility: z.enum(['full', 'anonymous', 'hidden']),
+  saleVisibilityAnswered: z.boolean(),
+  saleIdentityConfidential: z.boolean(),
+  caseStudyConsent: z.object({ mine: z.boolean(), theirs: z.boolean() }),
 })
 export type Deal = z.infer<typeof dealSchema>
 

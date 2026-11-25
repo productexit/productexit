@@ -58,7 +58,7 @@ export function usePlaceBid(listingId: string) {
 export function useMakeOffer(listingId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { amountCents: number; message: string }) =>
+    mutationFn: (input: { amountCents: number; message: string; saleType?: 'asset' | 'share' }) =>
       apiFetch(`/api/v1/listings/${listingId}/offers`, makeOfferResponseSchema, { method: 'POST', body: input }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['listings', 'detail', listingShortId(listingId)] })

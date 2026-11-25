@@ -62,6 +62,7 @@ func (s *DealService) Get(ctx context.Context, userID, dealID uuid.UUID) (models
 		return d, errDealNotFound // non-parties can't learn the deal exists
 	}
 	d.ViewerRole = role
+	d.CaseStudyConsent = caseStudyConsentFor(d, role)
 	return s.assemble(ctx, d, dealActivityLimit)
 }
 
@@ -85,7 +86,7 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 	dealID := d.ID
 	d.FeeCents = feeCents(d.AmountCents, d.FeeBps)
 	if d.FundedAt != nil && d.Status != models.DealCompleted && d.Status != models.DealRefunded {
-		d.EscrowHeldCents = d.AmountCents
+		d.EscrowHeldCents = d.EscrowCents()
 	}
 	if d.InspectionStartedAt != nil {
 		ends := d.InspectionStartedAt.Add(time.Duration(d.InspectionDays) * 24 * time.Hour)
@@ -133,7 +134,7 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 // signed by both parties the deal moves to awaiting funding. The non-compete
 // and post-sale support contract requires the name they type.
 func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUID, kind, signedName string) (models.Deal, error) {
-	if !models.Valid(kind, models.AgreementKinds) {
+	if !models.Valid(kind, models.AllAgreementKinds) {
 		return models.Deal{}, apierr.NotFound("Agreement not found.")
 	}
 	if kind == models.AgreementNonCompeteSupport {
@@ -148,6 +149,12 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, role string) error {
 		if d.Status != models.DealAwaitingSignatures {
 			return apierr.Conflict("Agreements can only be signed before funding.")
+		}
+		if !models.Valid(kind, models.AgreementKindsFor(d.SaleType)) {
+			return apierr.NotFound("Agreement not found.")
+		}
+		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+			return err
 		}
 		signed, err := repos.SignAgreement(ctx, tx, dealID, kind, role == "buyer", signedName)
 		if err != nil {
@@ -415,6 +422,16 @@ func (s *DealService) itemTransition(ctx context.Context, userID, dealID, itemID
 		}
 		return fn(tx, d, it)
 	})
+}
+
+// caseStudyConsentFor is each party's consent to a success story, from the
+// viewer's side of the deal.
+func caseStudyConsentFor(d models.Deal, role string) models.CaseStudyConsent {
+	seller, buyer := d.SellerConsentAt != nil, d.BuyerConsentAt != nil
+	if role == "seller" {
+		return models.CaseStudyConsent{Mine: seller, Theirs: buyer}
+	}
+	return models.CaseStudyConsent{Mine: buyer, Theirs: seller}
 }
 
 func partyRole(d models.Deal, userID uuid.UUID) (string, bool) {

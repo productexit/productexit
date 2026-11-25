@@ -155,7 +155,7 @@ func applyPlan(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, plan string,
 // scheduleFeatured sets when a new featured placement runs: after any already
 // bought, and not while the listing is still in early access, so no paid day is
 // wasted.
-func scheduleFeatured(ctx context.Context, tx pgx.Tx, e *models.Entitlement, product models.BillingProduct, now time.Time) error {
+func scheduleFeatured(ctx context.Context, tx repos.DBTX, e *models.Entitlement, product models.BillingProduct, now time.Time) error {
 	days := product.DurationDays()
 	if e.SubjectType != models.SubjectListing || !product.IsFeatured() || days <= 0 {
 		return nil

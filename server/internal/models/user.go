@@ -76,6 +76,10 @@ type User struct {
 	// EmailVerifiedAt is when the address was confirmed; nil until then.
 	EmailVerifiedAt *time.Time `json:"-"`
 	EmailVerified   bool       `json:"emailVerified"`
+	// DeletionScheduledFor is set while a requested deletion waits out its grace period.
+	DeletionScheduledFor *time.Time `json:"-"`
+	// DeletedAt is set once the account has been anonymised.
+	DeletedAt *time.Time `json:"-"`
 }
 
 // AdminUser is an account as the admin portal shows it. No secrets.

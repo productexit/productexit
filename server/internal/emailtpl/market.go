@@ -18,6 +18,7 @@ const (
 	DealHandoverItemConfirmed = "deal_handover_item_confirmed"
 	DealInspectionStarted     = "deal_inspection_started"
 	DealCompleted             = "deal_completed"
+	SaleVisibilityAsk         = "sale_visibility_ask"
 	DealCancelled             = "deal_cancelled"
 	DealRefunded              = "deal_refunded"
 	DealDisputeOpened         = "deal_dispute_opened"
@@ -299,6 +300,20 @@ Open the deal room:
 
 The Product Exit team
 `,
+		},
+		{
+			Key: SaleVisibilityAsk, Name: "Sale shown on Recently sold? (deal)", Category: CategoryDeals,
+			Description: "Sent to the seller when a deal completes, asking how the sale should appear on Recently sold.",
+			Variables:   marketVars(),
+			Subject:     "Show {{.Listing}} on Recently sold?",
+			Body: `Hi {{.Name}},
+
+The deal for {{.Listing}} is complete. Choose how the sale appears on Recently sold: with your name and price, anonymously (category, price range and multiple only, the default), or not at all.
+
+Make your choice in the deal room:
+{{.URL}}
+
+The Product Exit team`,
 		},
 		{
 			Key: DealCancelled, Name: "Deal cancelled (deal)", Always: true,

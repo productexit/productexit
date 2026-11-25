@@ -16,6 +16,10 @@ const nav: NavItem[] = [
   { to: '/admin/billing', label: 'Billing', hint: 'Revenue, catalog, review calls', adminOnly: true },
   { to: '/admin/emails', label: 'Email templates', hint: 'What people receive', adminOnly: true },
   { to: '/admin/valuation-leads', label: 'Valuation leads', hint: 'Calculator sign-ups', adminOnly: true },
+  { to: '/admin/case-studies', label: 'Success stories', hint: 'Write up consented sales', adminOnly: true },
+  { to: '/admin/referrals', label: 'Referrals', hint: 'Flagged referrals and payouts', adminOnly: true },
+  { to: '/admin/leads', label: 'Managed sales', hint: 'Seller enquiries and fees', adminOnly: true },
+  { to: '/admin/reviews', label: 'Reviews', hint: 'Assisted due diligence', adminOnly: false },
 ]
 
 /** Admin portal chrome: a title and a section menu beside the page. Support staff see the queues only. */

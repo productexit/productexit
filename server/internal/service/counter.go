@@ -177,7 +177,7 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		id, err := repos.CreateOffer(ctx, tx, repos.NewOffer{
 			ListingID: offer.ListingID, BuyerID: offer.BuyerID, ParentID: offer.ID, ThreadID: offer.ThreadID, ProposedBy: role,
 			AmountCents: in.AmountCents, Currency: offer.Currency, Message: in.Message, TermsNote: in.TermsNote,
-			ExpiresAt: expires, InspectionDays: in.InspectionDays, SupportDays: in.SupportDays,
+			ExpiresAt: expires, InspectionDays: in.InspectionDays, SupportDays: in.SupportDays, SaleType: offer.SaleType,
 		})
 		if err != nil {
 			return err

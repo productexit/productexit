@@ -1,0 +1,371 @@
+package repos
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// userSecretColumns are left out of the profile export: credentials and the
+// third-party identifiers or single-use links the app keeps for a user.
+var userSecretColumns = []string{
+	"password_hash", "stripe_identity_session_id", "checkr_invitation_url",
+	"checkr_candidate_id", "checkr_invitation_id", "checkr_report_id",
+	"deletion_scheduled_for",
+}
+
+// ScheduleDeletion sets the time after which the account is anonymised.
+func ScheduleDeletion(ctx context.Context, db DBTX, userID uuid.UUID, at time.Time) error {
+	_, err := db.Exec(ctx,
+		`UPDATE users SET deletion_scheduled_for = $2, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`,
+		userID, at)
+	return err
+}
+
+// CancelDeletion clears a scheduled deletion (the owner logged in again).
+func CancelDeletion(ctx context.Context, db DBTX, userID uuid.UUID) error {
+	_, err := db.Exec(ctx,
+		`UPDATE users SET deletion_scheduled_for = NULL, updated_at = now() WHERE id = $1 AND deletion_scheduled_for IS NOT NULL`,
+		userID)
+	return err
+}
+
+// ClaimDueDeletion locks one account whose grace period has passed. found is
+// false when none is due. Other instances skip locked rows.
+func ClaimDueDeletion(ctx context.Context, db DBTX) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `
+		SELECT id FROM users
+		 WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND deleted_at IS NULL
+		 ORDER BY deletion_scheduled_for
+		 LIMIT 1
+		 FOR UPDATE SKIP LOCKED`).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	return id, err == nil, err
+}
+
+// AnonymiseUser replaces the personal fields of an account and keeps the row,
+// so deals, agreements and messages still point at something. Messages and
+// deals show "Deleted user" from the display name.
+func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEmail string) error {
+	_, err := db.Exec(ctx, `
+		UPDATE users SET
+		    email = $2,
+		    password_hash = '',
+		    display_name = 'Deleted user',
+		    first_name = '', last_name = '', headline = '', about = '',
+		    expertise = '{}', avatar_file = '',
+		    deletion_scheduled_for = NULL,
+		    deleted_at = now(),
+		    updated_at = now()
+		 WHERE id = $1`, userID, placeholderEmail)
+	return err
+}
+
+// ClearPersonalRecords removes the things that are the owner's alone: saved
+// searches, watchlist, buyer profile, proof of funds, notifications and open
+// verification or reset links. Deal, agreement and message rows stay.
+func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
+	stmts := []string{
+		`DELETE FROM watchlist WHERE user_id = $1`,
+		`DELETE FROM saved_search_hits WHERE user_id = $1`,
+		`DELETE FROM saved_searches WHERE user_id = $1`,
+		`DELETE FROM buyer_profiles WHERE user_id = $1`,
+		`DELETE FROM proof_of_funds WHERE user_id = $1`,
+		`DELETE FROM proof_documents WHERE user_id = $1`,
+		`DELETE FROM notifications WHERE user_id = $1`,
+		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
+		`DELETE FROM password_reset_tokens WHERE user_id = $1`,
+		`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+	}
+	for _, sql := range stmts {
+		if _, err := db.Exec(ctx, sql, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteDrafts removes the owner's draft listings and any product that has
+// never been listed. A product with a live or past listing stays.
+func DeleteDrafts(ctx context.Context, db DBTX, userID uuid.UUID) error {
+	stmts := []string{
+		`DELETE FROM listings WHERE status = 'draft' AND product_id IN (SELECT id FROM products WHERE owner_id = $1)`,
+		`DELETE FROM products p WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id)`,
+	}
+	for _, sql := range stmts {
+		if _, err := db.Exec(ctx, sql, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeletionBlockers lists what stops the owner deleting the account now.
+// Each string is a sentence the owner can act on. An empty result means the
+// account can go.
+func DeletionBlockers(ctx context.Context, db DBTX, userID uuid.UUID) ([]string, error) {
+	type check struct {
+		sql, msg string
+	}
+	checks := []check{
+		{`SELECT EXISTS (SELECT 1 FROM listings l JOIN products p ON p.id = l.product_id
+		   WHERE p.owner_id = $1 AND l.status IN ('published', 'under_offer'))`,
+			"Withdraw your live listing before you delete the account."},
+		{`SELECT EXISTS (SELECT 1 FROM deals WHERE (buyer_id = $1 OR seller_id = $1)
+		   AND status NOT IN ('completed', 'cancelled', 'refunded'))`,
+			"Finish or cancel your open deals before you delete the account."},
+		{`SELECT EXISTS (SELECT 1 FROM offers WHERE buyer_id = $1 AND status = 'pending')`,
+			"Withdraw your pending offers before you delete the account."},
+		{`SELECT EXISTS (SELECT 1 FROM listings l JOIN bids b ON b.listing_id = l.id
+		   WHERE b.bidder_id = $1 AND l.status = 'published'
+		     AND b.amount_cents = (SELECT max(x.amount_cents) FROM bids x WHERE x.listing_id = l.id))`,
+			"You are the leading bidder on an auction. Let it close or ask support to step in before you delete the account."},
+	}
+	var out []string
+	for _, c := range checks {
+		var hit bool
+		if err := db.QueryRow(ctx, c.sql, userID).Scan(&hit); err != nil {
+			return nil, err
+		}
+		if hit {
+			out = append(out, c.msg)
+		}
+	}
+	return out, nil
+}
+
+// ExportSections returns the account's data as JSON arrays, keyed by file name.
+// Counterparties appear by id and display name only, never by email address.
+func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string][]byte, error) {
+	secret := ""
+	for _, c := range userSecretColumns {
+		secret += " - '" + c + "'"
+	}
+	sections := map[string]string{
+		"profile.json":  `SELECT to_jsonb(u)` + secret + ` AS doc FROM users u WHERE u.id = $1`,
+		"products.json": `SELECT to_jsonb(p) AS doc FROM products p WHERE p.owner_id = $1 ORDER BY p.created_at`,
+		"listings.json": `SELECT to_jsonb(l) AS doc FROM listings l JOIN products p ON p.id = l.product_id
+		                    WHERE p.owner_id = $1 ORDER BY l.created_at`,
+		"offers.json": `SELECT to_jsonb(o) AS doc FROM offers o WHERE o.buyer_id = $1
+		                    OR o.listing_id IN (SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id WHERE p.owner_id = $1)
+		                  ORDER BY o.created_at`,
+		"bids.json":  `SELECT to_jsonb(b) AS doc FROM bids b WHERE b.bidder_id = $1 ORDER BY b.created_at`,
+		"deals.json": `SELECT to_jsonb(d) AS doc FROM deals d WHERE d.buyer_id = $1 OR d.seller_id = $1 ORDER BY d.created_at`,
+		"conversations.json": `SELECT to_jsonb(c) || jsonb_build_object('messages', COALESCE((
+		                         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'senderId', m.sender_id, 'body', m.body, 'createdAt', m.created_at) ORDER BY m.created_at)
+		                           FROM conversation_messages m WHERE m.conversation_id = c.id), '[]'::jsonb)) AS doc
+		                       FROM conversations c WHERE c.buyer_id = $1 OR c.seller_id = $1 ORDER BY c.created_at`,
+		"nda_signatures.json": `SELECT to_jsonb(n) AS doc FROM nda_signatures n WHERE n.signer_id = $1 ORDER BY n.signed_at`,
+		"reviews.json":        `SELECT to_jsonb(r) AS doc FROM deal_reviews r WHERE r.reviewer_id = $1 OR r.reviewee_id = $1 ORDER BY r.created_at`,
+		"notifications.json":  `SELECT to_jsonb(n) AS doc FROM notifications n WHERE n.user_id = $1 ORDER BY n.created_at`,
+		"entitlements.json":   `SELECT to_jsonb(e) AS doc FROM entitlements e WHERE e.user_id = $1 ORDER BY e.created_at`,
+	}
+	out := make(map[string][]byte, len(sections))
+	for name, q := range sections {
+		var raw []byte
+		// Wrap each query so every section is one JSON array, even when empty.
+		err := db.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(t.doc), '[]'::jsonb)::text FROM (`+q+`) t`, userID).Scan(&raw)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = raw
+	}
+	return out, nil
+}
+
+// ExportAttachment is a file the owner uploaded or sent, to be included in the export.
+type ExportAttachment struct {
+	ID          uuid.UUID
+	Filename    string
+	ContentType string
+	Data        []byte
+}
+
+// ProofDocumentsForExport returns the owner's proof-of-funds documents.
+func ProofDocumentsForExport(ctx context.Context, db DBTX, userID uuid.UUID) ([]ExportAttachment, error) {
+	return queryAttachments(ctx, db,
+		`SELECT id, filename, content_type, data FROM proof_documents WHERE user_id = $1 ORDER BY created_at`, userID)
+}
+
+// SentAttachmentsForExport returns the attachments the owner sent in messages.
+func SentAttachmentsForExport(ctx context.Context, db DBTX, userID uuid.UUID) ([]ExportAttachment, error) {
+	return queryAttachments(ctx, db, `
+		SELECT a.id, a.filename, a.content_type, a.data FROM message_attachments a
+		  JOIN conversation_messages m ON m.id = a.message_id
+		 WHERE m.sender_id = $1 ORDER BY a.created_at`, userID)
+}
+
+func queryAttachments(ctx context.Context, db DBTX, sql string, args ...any) ([]ExportAttachment, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExportAttachment
+	for rows.Next() {
+		var a ExportAttachment
+		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ExportRow is one data export request.
+type ExportRow struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Status    string
+	FileKey   string
+	ExpiresAt *time.Time
+}
+
+// RequestExport queues an export. It returns false when the owner asked in the last 24 hours.
+func RequestExport(ctx context.Context, db DBTX, userID uuid.UUID) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `
+		INSERT INTO data_exports (user_id)
+		SELECT $1 WHERE NOT EXISTS (
+		    SELECT 1 FROM data_exports WHERE user_id = $1 AND requested_at > now() - interval '24 hours')
+		RETURNING id`, userID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	return id, err == nil, err
+}
+
+// LastExportRequest returns when the owner last asked for an export.
+func LastExportRequest(ctx context.Context, db DBTX, userID uuid.UUID) (time.Time, bool, error) {
+	var at time.Time
+	err := db.QueryRow(ctx, `SELECT requested_at FROM data_exports WHERE user_id = $1 ORDER BY requested_at DESC LIMIT 1`, userID).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return at, err == nil, err
+}
+
+// ClaimQueuedExport takes the oldest queued export for the worker (SKIP LOCKED).
+func ClaimQueuedExport(ctx context.Context, db DBTX) (ExportRow, bool, error) {
+	var e ExportRow
+	err := db.QueryRow(ctx, `
+		UPDATE data_exports SET status = 'running'
+		 WHERE id = (SELECT id FROM data_exports WHERE status = 'queued' ORDER BY requested_at
+		             LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING id, user_id, status, file_key, expires_at`).
+		Scan(&e.ID, &e.UserID, &e.Status, &e.FileKey, &e.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ExportRow{}, false, nil
+	}
+	return e, err == nil, err
+}
+
+// MarkExportReady records a finished ZIP.
+func MarkExportReady(ctx context.Context, db DBTX, id uuid.UUID, fileKey string, size int64, expiresAt time.Time) error {
+	_, err := db.Exec(ctx,
+		`UPDATE data_exports SET status = 'ready', file_key = $2, size_bytes = $3, ready_at = now(), expires_at = $4 WHERE id = $1`,
+		id, fileKey, size, expiresAt)
+	return err
+}
+
+// MarkExportFailed records why an export could not be built. The message is
+// kept short and never includes personal data.
+func MarkExportFailed(ctx context.Context, db DBTX, id uuid.UUID, reason string) error {
+	if len(reason) > 500 {
+		reason = reason[:500]
+	}
+	_, err := db.Exec(ctx, `UPDATE data_exports SET status = 'failed', error = $2 WHERE id = $1`, id, reason)
+	return err
+}
+
+// GetExportForUser loads one export. It is not found for anyone but its owner.
+func GetExportForUser(ctx context.Context, db DBTX, userID, id uuid.UUID) (ExportRow, error) {
+	var e ExportRow
+	err := db.QueryRow(ctx,
+		`SELECT id, user_id, status, file_key, expires_at FROM data_exports WHERE id = $1 AND user_id = $2`,
+		id, userID).Scan(&e.ID, &e.UserID, &e.Status, &e.FileKey, &e.ExpiresAt)
+	return e, translate(err)
+}
+
+// ExpireDueExports marks ready exports past their expiry and returns them, file
+// key included, so the caller can delete the files and clear the key.
+func ExpireDueExports(ctx context.Context, db DBTX) ([]ExportRow, error) {
+	rows, err := db.Query(ctx, `
+		UPDATE data_exports SET status = 'expired'
+		 WHERE status = 'ready' AND expires_at <= now()
+		 RETURNING id, user_id, status, file_key, expires_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExportRow
+	for rows.Next() {
+		var e ExportRow
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Status, &e.FileKey, &e.ExpiresAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ClearExportFile forgets an expired export's blob key once the file is gone.
+func ClearExportFile(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE data_exports SET file_key = '' WHERE id = $1`, id)
+	return err
+}
+
+// DataRoomFileForExport is a current data room file the owner uploaded.
+type DataRoomFileForExport struct {
+	ProductName string
+	Name        string
+	StorageKey  string
+}
+
+// OwnedDataRoomFiles lists the current (not replaced) data room files on the owner's products.
+func OwnedDataRoomFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]DataRoomFileForExport, error) {
+	rows, err := db.Query(ctx, `
+		SELECT p.name, f.name, f.storage_key FROM data_room_files f
+		  JOIN products p ON p.id = f.product_id
+		 WHERE p.owner_id = $1 AND f.replaced_by IS NULL
+		 ORDER BY p.name, f.created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DataRoomFileForExport
+	for rows.Next() {
+		var f DataRoomFileForExport
+		if err := rows.Scan(&f.ProductName, &f.Name, &f.StorageKey); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// DraftImageFiles lists the logo and gallery file names of the owner's draft products, for removal from disk.
+func DraftImageFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT pi.file FROM product_images pi JOIN products p ON p.id = pi.product_id
+		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND l.status <> 'draft')`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var f string
+		if err := rows.Scan(&f); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}

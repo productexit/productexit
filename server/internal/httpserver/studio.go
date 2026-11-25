@@ -266,9 +266,7 @@ func (h *handlers) logo(w http.ResponseWriter, r *http.Request) {
 	if info, err := file.Stat(); err == nil {
 		mod = info.ModTime()
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setImageHeaders(w, contentType, "public, max-age=86400", "logo")
 	http.ServeContent(w, r, "", mod, file)
 }
 
@@ -307,8 +305,6 @@ func (h *handlers) productImage(w http.ResponseWriter, r *http.Request) {
 	if info, err := file.Stat(); err == nil {
 		mod = info.ModTime()
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setImageHeaders(w, contentType, "public, max-age=31536000, immutable", "image")
 	http.ServeContent(w, r, "", mod, file)
 }

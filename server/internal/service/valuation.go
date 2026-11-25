@@ -72,7 +72,7 @@ func (s *ValuationService) Calculate(ctx context.Context, in valuation.Inputs) (
 	if err := in.Validate(); err != nil {
 		return valuation.Result{}, apierr.Validation(err.Error() + ".")
 	}
-	return valuation.ModelV1(s.coefficients(ctx), in), nil
+	return valuation.ModelV1(s.coefficientsFor(ctx, in.Category), in), nil
 }
 
 // CaptureLead stores the visitor's email with what they entered and emails the
@@ -225,7 +225,7 @@ func (s *ValuationService) SuggestedRange(ctx context.Context, productID uuid.UU
 	if !ok {
 		return nil, nil
 	}
-	res := valuation.ModelV1(s.coefficients(ctx), in)
+	res := valuation.ModelV1(s.coefficientsFor(ctx, in.Category), in)
 	out := &models.SuggestedRange{LowCents: res.LowCents, MidCents: res.MidCents, HighCents: res.HighCents,
 		Verified: in.RevenueVerified, Factors: make([]models.ValuationFactor, 0, len(res.Factors))}
 	for _, f := range res.Factors {

@@ -7,7 +7,10 @@ import { useDeal, useDealAction } from '../features/deals/api'
 import { handoverContract } from '../features/deals/contract'
 import { activityText, agreementLabel, dealStatusLabel } from '../features/deals/labels'
 import { LOIPanel } from '../features/deals/loi-panel'
+import { SoldPanel } from '../features/sold/sale-panel'
 import { DealDataRoom } from '../features/dataroom/room'
+import { DDReviewPanel } from '../features/addons/dd-review-panel'
+import { DealStructurePanel } from '../features/deal-structure/panel'
 import { ReviewPanel } from '../features/reviews/review-panel'
 import { SignatureName, signatureReady } from '../features/deals/signature-field'
 import { RepoTransferCheck } from '../features/github/repo-transfer'
@@ -563,6 +566,9 @@ function DealRoom({ deal }: { deal: Deal }) {
           {deal.usesLoi && deal.loi && <LOIPanel deal={deal} />}
           {!letter && <Checklist deal={deal} />}
           {deal.status === 'completed' && <ReviewPanel dealId={deal.id} />}
+          <SoldPanel deal={deal} />
+          <DealStructurePanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
+          <DDReviewPanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DealDataRoom dealId={deal.id} role={deal.viewerRole} />
         </div>
         <div className="space-y-6">

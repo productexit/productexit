@@ -226,6 +226,10 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 		SELECT kind, external_ref, connected_at, last_synced_at, sync_status, sync_note, disconnected_at,
 		       disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy')
 		         AND EXISTS (SELECT 1 FROM listings l WHERE l.product_id = product_sources.product_id AND l.status = 'sold')
+		         -- An earnout is measured from this connector until its last measurement (epic 28.3).
+		         AND NOT EXISTS (SELECT 1 FROM earnout_measurements m
+		               JOIN deals d ON d.id = m.deal_id JOIN listings l2 ON l2.id = d.listing_id
+		              WHERE l2.product_id = product_sources.product_id AND m.status = 'due')
 		FROM product_sources WHERE product_id = $1
 		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'], kind)`, productID)
 	if err != nil {
@@ -252,7 +256,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		    removed_at, removal_reason, review_note, submitted_at,
 		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out,
 		    EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id AND d.status = 'due_diligence' AND d.exclusivity_ends_at > now()),
-		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END
+		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END, l.sale_types_accepted
 		FROM listings l WHERE product_id = $1
 		ORDER BY (status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, created_at DESC LIMIT 1`
 	if lock {
@@ -263,7 +267,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
 		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount,
 		&l.RemovedAt, &l.RemovalReason, &l.ReviewNote, &l.SubmittedAt,
-		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps)
+		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps, &l.SaleTypesAccepted)
 	if err != nil {
 		return l, translate(err)
 	}

@@ -565,6 +565,9 @@ func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uu
 		if err != nil {
 			return err
 		}
+		if err := requireStepUp(ctx, tx, ownerID, top.AmountCents); err != nil {
+			return err
+		}
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
 			buyerID: top.BidderID, amountCents: top.AmountCents, bidID: &top.ID, actorID: &ownerID,
 			sellerSignedName: name,

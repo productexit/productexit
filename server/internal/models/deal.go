@@ -32,6 +32,38 @@ const (
 // Agreement kinds signed for every deal. The handover contract is last.
 const AgreementNonCompeteSupport = "non_compete_support"
 
+// AgreementSharePurchase replaces asset_purchase and ip_assignment in a share sale (epic 28.1).
+const AgreementSharePurchase = "share_purchase"
+
+// Sale types. A listing accepts one or both; an offer or deal is one of them.
+const (
+	SaleAsset = "asset"
+	SaleShare = "share"
+)
+
+// ShareAgreementKinds are the agreements for a share sale.
+var ShareAgreementKinds = []string{AgreementSharePurchase, "transition_services", AgreementNonCompeteSupport}
+
+// AllAgreementKinds is every kind a deal can hold, for validating a signature.
+var AllAgreementKinds = []string{"asset_purchase", "ip_assignment", "transition_services", AgreementNonCompeteSupport, AgreementSharePurchase}
+
+// AgreementKindsFor returns the agreements a deal of this sale type carries.
+func AgreementKindsFor(saleType string) []string {
+	if saleType == SaleShare {
+		return ShareAgreementKinds
+	}
+	return AgreementKinds
+}
+
+// EscrowCents is the part of the price paid through escrow at close: the upfront
+// amount when there is a seller note, otherwise the whole price (epic 28.2).
+func (d Deal) EscrowCents() int64 {
+	if d.UpfrontCents != nil {
+		return *d.UpfrontCents
+	}
+	return d.AmountCents
+}
+
 const AgreementLOI = "loi"
 
 // AgreementKinds are the binding contracts created with every deal. The letter
@@ -222,6 +254,12 @@ type Issue struct {
 }
 
 // Deal is the deal room.
+// CaseStudyConsent is each party's consent to a success story about the deal.
+type CaseStudyConsent struct {
+	Mine   bool `json:"mine"`
+	Theirs bool `json:"theirs"`
+}
+
 type Deal struct {
 	ID                  uuid.UUID      `json:"id"`
 	Reference           string         `json:"reference"`
@@ -277,6 +315,20 @@ type Deal struct {
 	GoverningLaw        string     `json:"-"`
 	LOISupportDays      int        `json:"-"`
 	PaymentStructure    string     `json:"-"`
+	// SaleType is asset or share (epic 28.1).
+	SaleType string `json:"saleType"`
+	// Sale visibility on /sold (epic 29.1). The seller answers once the deal
+	// completes. SaleIdentityConfidential means an NDA hides the name, so only
+	// anonymous or hidden is allowed.
+	SaleVisibility           string `json:"saleVisibility"`
+	SaleVisibilityAnswered   bool   `json:"saleVisibilityAnswered"`
+	SaleIdentityConfidential bool   `json:"saleIdentityConfidential"`
+	// CaseStudyConsent is whether the viewer and the counterparty agree to a success story.
+	CaseStudyConsent CaseStudyConsent `json:"caseStudyConsent"`
+	SellerConsentAt  *time.Time       `json:"-"`
+	BuyerConsentAt   *time.Time       `json:"-"`
+	// UpfrontCents is the part paid through escrow when there is a seller note; nil means the whole price.
+	UpfrontCents        *int64     `json:"upfrontCents"`
 	LOIBuyerSignedAt    *time.Time `json:"-"`
 	LOISellerSignedAt   *time.Time `json:"-"`
 	LOIBuyerSignedName  string     `json:"-"`

@@ -264,6 +264,14 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 	if product.StripePriceID == "" {
 		return CheckoutResult{}, apierr.Unavailable("That item is not available yet.")
 	}
+	// The assisted review is for a buyer in due diligence (epic 23.2).
+	if product.Key == "dd_review" {
+		if ok, err := repos.BuyerInDueDiligence(ctx, s.pool, userID); err != nil {
+			return CheckoutResult{}, err
+		} else if !ok {
+			return CheckoutResult{}, apierr.Conflict("Assisted due diligence can be bought while you are in due diligence on a deal.")
+		}
+	}
 	subject := Subject{Type: models.SubjectUser, ID: userID}
 	if product.Subject() == models.SubjectListing {
 		if in.ProductID == nil {
@@ -646,6 +654,10 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 
 // invoicePaid extends a subscription's entitlement to the end of the period the invoice paid for.
 func (s *BillingService) invoicePaid(ctx context.Context, tx pgx.Tx, inv stripebilling.Invoice) error {
+	// A seller note's fee is invoiced by DealStructuresService (epic 28.2). This matches nothing for other invoices.
+	if _, err := repos.MarkFeePaidByInvoice(ctx, tx, inv.ID); err != nil {
+		return err
+	}
 	subID := inv.SubscriptionID()
 	if subID == "" {
 		return nil // not a subscription invoice (a one-time payment's receipt)

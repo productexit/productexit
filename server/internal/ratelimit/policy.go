@@ -41,6 +41,12 @@ var Defaults = map[string]Rule{
 	"github_user":          {60, time.Hour},
 	"checkout_user":        {30, time.Hour},
 	"review_user":          {30, time.Hour},
+	"csp_report_ip":        {300, time.Hour},
+	"totp_challenge_user":  {20, time.Hour},
+	"totp_challenge_token": {5, 5 * time.Minute},
+	"referral_user":        {60, time.Hour},
+	"export_user":          {1, 24 * time.Hour},
+	"delete_user":          {5, time.Hour},
 }
 
 type override struct {

@@ -60,7 +60,10 @@ paths:
           description: Logged in; refresh cookie set
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SessionResponse" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/SessionResponse" }
+                  - { $ref: "#/components/schemas/MFAChallenge" }
         "401": { $ref: "#/components/responses/Error" }
   /api/v1/auth/refresh:
     post:
@@ -958,6 +961,42 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Deal" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/sale-visibility:
+    put:
+      summary: The seller chooses how a completed sale appears on /sold. An NDA that hides the business's identity allows only anonymous or hidden.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/DealId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibility]
+              properties: { visibility: { type: string, enum: [full, anonymous, hidden] } }
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/case-study-consent:
+    put:
+      summary: A party agrees (or withdraws) to a success story about a completed deal. Withdrawing takes a published story off the public site.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/DealId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consent]
+              properties: { consent: { type: boolean } }
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/escrow:
     post:
       summary: Buyer opens the Escrow.com transaction for a deal awaiting funding
@@ -3092,6 +3131,101 @@ paths:
       responses:
         "200": { description: PNG, content: { image/png: { schema: { type: string, format: binary } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/sold:
+    get:
+      summary: Recently sold businesses, newest first. Hidden sales are left out.
+      parameters:
+        - { name: category, in: query, required: false, schema: { $ref: "#/components/schemas/Category" } }
+      responses:
+        "200":
+          description: Public sales
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sales]
+                properties: { sales: { type: array, items: { $ref: "#/components/schemas/SoldSale" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/v1/sold/aggregates:
+    get:
+      summary: Each category's public sample size and median multiple and time to sell. Medians are null below minSample sales.
+      responses:
+        "200":
+          description: Category aggregates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories, minSample]
+                properties:
+                  categories: { type: array, items: { $ref: "#/components/schemas/SoldCategoryStats" } }
+                  minSample: { type: integer }
+  /api/v1/sold/{saleId}:
+    get:
+      summary: One public sale (the deal id). Hidden or unknown sales are 404.
+      parameters: [{ name: saleId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: The sale
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sale]
+                properties: { sale: { $ref: "#/components/schemas/SoldSale" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/sold/stories:
+    get:
+      summary: Published success stories (both parties consent, and the sale is not hidden)
+      responses:
+        "200":
+          description: Stories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stories]
+                properties: { stories: { type: array, items: { $ref: "#/components/schemas/CaseStudy" } } }
+  /api/v1/sold/stories/{storyId}:
+    get:
+      summary: One published success story
+      parameters: [{ name: storyId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: The story
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [story]
+                properties: { story: { $ref: "#/components/schemas/CaseStudy" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/guides:
+    get:
+      summary: Every guide (markdown shipped with the server), newest first, without bodies
+      responses:
+        "200":
+          description: Guides
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guides]
+                properties: { guides: { type: array, items: { $ref: "#/components/schemas/GuideSummary" } } }
+  /api/v1/guides/{slug}:
+    get:
+      summary: One guide with its markdown body
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: The guide
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guide]
+                properties: { guide: { $ref: "#/components/schemas/Guide" } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/categories:
     get:
       summary: Every category with its landing-page intro and live listing count
@@ -3119,6 +3253,75 @@ paths:
                 required: [category]
                 properties: { category: { $ref: "#/components/schemas/CategoryPage" } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/case-studies:
+    get:
+      summary: Every success story, drafts and withdrawn ones included (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Stories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stories]
+                properties: { stories: { type: array, items: { $ref: "#/components/schemas/CaseStudy" } } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Draft a success story for a completed deal. Both parties must have consented. Timeline and multiple are copied from the deal (admin only).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dealId, headline]
+              properties:
+                dealId: { type: string, format: uuid }
+                headline: { type: string, maxLength: 120 }
+                summary: { type: string, maxLength: 4000 }
+                quotes:
+                  type: array
+                  maxItems: 3
+                  items: { $ref: "#/components/schemas/CaseStudyQuote" }
+      responses:
+        "201":
+          description: The draft story
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [story]
+                properties: { story: { $ref: "#/components/schemas/CaseStudy" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/case-studies/{storyId}:
+    patch:
+      summary: Publish or unpublish a success story (admin only). Publishing needs both consents and a visible sale.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: storyId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [published]
+              properties: { published: { type: boolean } }
+      responses:
+        "200":
+          description: The story
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [story]
+                properties: { story: { $ref: "#/components/schemas/CaseStudy" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/admin/categories/{category}:
     put:
       summary: Edit a category's landing-page intro (admin only)
@@ -3810,6 +4013,780 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/v1/csp-report:
+    post:
+      summary: Receive Content-Security-Policy violation reports (sampled, rate limited)
+      description: >
+        Accepts application/csp-report and application/reports+json. Logs one in ten. Always answers 204.
+      requestBody:
+        required: false
+        content:
+          application/csp-report: { schema: { type: object } }
+          application/reports+json: { schema: { type: array, items: { type: object } } }
+      responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "204": { description: Done }
+  /r/{code}:
+    get:
+      summary: "Referral landing: set the ref cookie and redirect to the valuation tool"
+      description: Served at the site root, outside /api/v1. An unknown code still redirects, without a cookie.
+      parameters:
+        - $ref: "#/components/parameters/ReferralCode"
+      responses:
+        "302": { description: Redirect to /valuation with the ref cookie set (90 days) }
+  /api/v1/auth/login/mfa:
+    post:
+      summary: Finish a login that needs a second factor
+      description: >
+        Five attempts per challenge token and 20 an hour per user. Give a six-digit code or one recovery code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [mfaToken], properties: { mfaToken: { type: string }, code: { type: string }, recoveryCode: { type: string } } }
+      responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "200":
+          description: Logged in; refresh cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa:
+    get:
+      summary: Two-factor status
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa/setup:
+    post:
+      summary: "Start two-factor setup: returns the secret and otpauth URL"
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Setup details
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa/confirm:
+    post:
+      summary: Confirm setup with a code; returns the recovery codes once
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], properties: { code: { type: string } } }
+      responses:
+        "200":
+          description: Recovery codes (shown once)
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa/disable:
+    post:
+      summary: Turn two-factor off (needs a code or recovery code)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa/recovery-codes:
+    post:
+      summary: Replace all recovery codes (needs a second factor)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
+      responses:
+        "200":
+          description: New recovery codes
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/mfa/step-up:
+    post:
+      summary: Confirm a fresh second factor for sensitive actions (valid ten minutes)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{userId}/mfa/reset:
+    post:
+      summary: "Ask for a support reset of a user's two-factor; it completes once the owner verifies their identity again"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/me/delete:
+    post:
+      summary: Schedule account deletion after a 14-day grace period
+      description: >
+        Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. Revokes every session; logging in again cancels it.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [password, confirm], properties: { password: { type: string }, confirm: { type: string, enum: [DELETE] } } }
+      responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "202":
+          description: Scheduled; the body holds the date
+          content:
+            application/json:
+              schema: { type: object, properties: { scheduledFor: { type: string, format: date-time } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/me/export:
+    post:
+      summary: Queue a data export (one a day)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string, format: uuid }, status: { type: string } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/me/export/{exportId}:
+    get:
+      summary: Download a data export, or its status while it builds
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: The ZIP (application/zip)
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "202":
+          description: Still building; the body holds the status
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/me/referrals:
+    get:
+      summary: "Referral page: link, counts, rewards and tax form state"
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Referral summary
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/referrals/tax-form:
+    put:
+      summary: Upload a W-9 (PDF, PNG or JPEG, 2 MB; needs a fresh second factor when on)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referrals:
+    get:
+      summary: Flagged referrals awaiting a decision
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Flagged referrals
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referrals/{referralId}/clear:
+    post:
+      summary: Clear a flag; rewards for completed deals are earned now
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ReferralId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referrals/{referralId}/void:
+    post:
+      summary: Void a referral and its open rewards
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ReferralId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referral-rewards/{rewardId}/pay:
+    post:
+      summary: Record a payout with its reference (approved rewards only)
+      description: >
+        Refused with TAX_FORM_REQUIRED when the referrer's payouts this year pass the threshold and no W-9 is on file.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RewardId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reference], properties: { reference: { type: string, maxLength: 200 } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referral-rewards:
+    get:
+      summary: Rewards in a status for the payout queue (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [pending, approved, paid, void] } }
+      responses:
+        "200":
+          description: Rewards, oldest first
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/referrers/{userId}/tax-form:
+    get:
+      summary: Download a referrer's W-9 (admins only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: The W-9 file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/reviewer-activity:
+    get:
+      summary: What assigned Product Exit reviewers opened on this data room (owner only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: Reviewer views and downloads, newest first
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/valuation-report:
+    get:
+      summary: The product's valuation report (frozen once made)
+      description: >
+        Available with the valuation_report purchase or the Plus and Premium plans.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/managed-sale-lead:
+    post:
+      summary: Ask Product Exit about a managed sale (listings from $250,000)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { message: { type: string, maxLength: 4000 } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/managed-sale/threshold:
+    get:
+      summary: The asking price from which managed sales are offered
+      responses:
+        "200":
+          description: Threshold in cents
+          content:
+            application/json:
+              schema: { type: object }
+  /api/v1/deals/{dealId}/dd-review:
+    post:
+      summary: Request an assisted due-diligence review (uses one purchase)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { notes: { type: string, maxLength: 4000 } } }
+      responses:
+        "201":
+          description: Requested
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      summary: The open assisted review on a deal, if any
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      responses:
+        "200":
+          description: Review or null
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/dd-review/consent:
+    post:
+      summary: Seller consents to the reviewer reading the data room
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      responses:
+        "200":
+          description: Review
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/service-requests/{requestId}/cancel:
+    post:
+      summary: Buyer cancels an undelivered review
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/service-requests/{requestId}/data-room:
+    get:
+      summary: The data room as the assigned reviewer sees it
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Data room
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/service-requests/{requestId}/deliverable:
+    post:
+      summary: Deliver the review (assignee or admin; PDF, PNG or JPEG, 10 MB)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      summary: Download the delivered review
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: The report
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/service-requests:
+    get:
+      summary: Assisted reviews by status (staff)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/service-requests/{requestId}/assign:
+    post:
+      summary: Assign a requested review to a staff member (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [assigneeId], properties: { assigneeId: { type: string, format: uuid } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/service-requests/{requestId}/cancel:
+    post:
+      summary: Cancel a review (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/leads:
+    get:
+      summary: Managed-sale enquiries (staff)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Leads
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/leads/{leadId}/status:
+    post:
+      summary: Move an enquiry along (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/LeadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [new, contacted, won, closed] } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/listings/{listingId}/managed-terms:
+    put:
+      summary: Set a managed listing's fee override and broker (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ListingId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { feeBps: { type: [integer, "null"], minimum: 0, maximum: 1000 }, brokerId: { type: [string, "null"], format: uuid } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/managed-listings/{listingId}:
+    get:
+      summary: A managed listing's seller Studio (reserve removed) and inquiries, for its assigned broker (audited)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ListingId"
+      responses:
+        "200":
+          description: Seller Studio, listing summary and inquiries
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/listing/sale-types:
+    put:
+      summary: Choose the sale types the listing accepts
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [saleTypes], properties: { saleTypes: { type: array, minItems: 1, items: { type: string, enum: [asset, share] } } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/structure:
+    get:
+      summary: "The deal's shape: sale type, disclosure, seller note, earnout, transition plan and support"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      responses:
+        "200":
+          description: Structure
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/disclosure:
+    put:
+      summary: Seller's jurisdiction and no-undisclosed-liabilities statement (share sales)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [jurisdiction, noUndisclosedLiabilities], properties: { jurisdiction: { type: string, minLength: 2, maxLength: 80 }, noUndisclosedLiabilities: { type: boolean } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/seller-note:
+    put:
+      summary: Buyer proposes a seller note (part of the price paid over time)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [principalCents, rateBps, termMonths, frequency], properties: { principalCents: { type: integer, format: int64 }, rateBps: { type: integer, minimum: 0, maximum: 3000 }, termMonths: { type: integer, minimum: 1, maximum: 120 }, frequency: { type: string, enum: [monthly, quarterly] } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/seller-note/accept:
+    post:
+      summary: Seller accepts the proposed note; the upfront part goes to escrow
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [signedName], properties: { signedName: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/seller-note/countersign:
+    post:
+      summary: Buyer countersigns the seller's accepted note; escrow can open only after this
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [signedName], properties: { signedName: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/installments/{installmentId}/confirm:
+    post:
+      summary: Confirm a seller-note payment was made (both parties)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+        - $ref: "#/components/parameters/InstallmentId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/earnout:
+    put:
+      summary: Buyer proposes an earnout (revenue share or MRR target)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [kind, months, intervalMonths], properties: { kind: { type: string, enum: [revenue_share, mrr_target] }, percentBps: { type: [integer, "null"] }, targetMrrCents: { type: [integer, "null"], format: int64 }, amountCents: { type: [integer, "null"], format: int64 }, months: { type: integer, minimum: 3, maximum: 36 }, intervalMonths: { type: integer, enum: [3, 6] } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/earnout/accept:
+    post:
+      summary: Seller accepts the earnout
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/earnout-measurements/{measurementId}/confirm:
+    post:
+      summary: Confirm an earnout payment (both parties)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+        - $ref: "#/components/parameters/MeasurementId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/transition-plan:
+    put:
+      summary: Seller's structured post-close support plan
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [hoursPerWeek, durationWeeks], properties: { hoursPerWeek: { type: number, exclusiveMinimum: 0, maximum: 80 }, durationWeeks: { type: integer, minimum: 1, maximum: 104 }, channels: { type: array, items: { type: string, enum: [email, call, video, chat] } }, tasks: { type: array, maxItems: 20, items: { type: string, maxLength: 200 } } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/support-sessions:
+    post:
+      summary: Seller logs a support session after close
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [hours, sessionOn], properties: { hours: { type: number, exclusiveMinimum: 0, maximum: 24 }, sessionOn: { type: string, format: date }, notes: { type: string, maxLength: 1000 } } }
+      responses:
+        "201":
+          description: Logged
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string, format: uuid } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/support-sessions/{sessionId}/confirm:
+    post:
+      summary: Buyer confirms a logged support session
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DealId"
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "204": { description: Done }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   parameters:
     RepoId: { name: repoId, in: path, required: true, schema: { type: integer, format: int64 } }
@@ -3835,6 +4812,15 @@ components:
     FolderId: { name: folderId, in: path, required: true, schema: { type: string, format: uuid } }
     FileId: { name: fileId, in: path, required: true, schema: { type: string, format: uuid } }
     QuestionId: { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+    ReferralId: { name: referralId, in: path, required: true, schema: { type: string, format: uuid } }
+    RewardId: { name: rewardId, in: path, required: true, schema: { type: string, format: uuid } }
+    ExportId: { name: exportId, in: path, required: true, schema: { type: string, format: uuid } }
+    RequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
+    LeadId: { name: leadId, in: path, required: true, schema: { type: string, format: uuid } }
+    InstallmentId: { name: installmentId, in: path, required: true, schema: { type: string, format: uuid } }
+    MeasurementId: { name: measurementId, in: path, required: true, schema: { type: string, format: uuid } }
+    SessionId: { name: sessionId, in: path, required: true, schema: { type: string, format: uuid } }
+    ReferralCode: { name: code, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9]{8}$" } }
   securitySchemes:
     bearerAuth:
       type: http
@@ -4037,6 +5023,14 @@ components:
       required: [status]
       properties:
         status: { type: string }
+    MFAChallenge:
+      type: object
+      required: [mfaRequired, mfaToken, mfaExpiresAt]
+      description: Returned by login when the account has two-factor on. It grants no access; POST /auth/login/mfa exchanges it for a session.
+      properties:
+        mfaRequired: { type: boolean, enum: [true] }
+        mfaToken: { type: string }
+        mfaExpiresAt: { type: string, format: date-time }
     ErrorResponse:
       type: object
       required: [error]
@@ -4948,9 +5942,10 @@ components:
     ListingDetail:
       type: object
       required: [id, path, status, name, logoUrl, images, video, socials, links, tagline, description, saleReason, category, billingModel, stage, techStack,
-                 listingType, askingPriceCents, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, traction, verifications,
+                 listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, traction, verifications,
                  inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan]
       properties:
+        saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
         path: { type: string, description: "Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name." }
         status: { type: string, enum: [published, under_offer, ended] }
@@ -5069,6 +6064,7 @@ components:
       properties:
         amountCents: { type: integer, format: int64, minimum: 100 }
         message: { type: string, maxLength: 2000 }
+        saleType: { type: string, enum: [asset, share], description: Defaults to asset. The seller must accept the sale type. }
     OfferStatus:
       type: string
       enum: [pending, accepted, declined, withdrawn, countered, expired]
@@ -5287,10 +6283,11 @@ components:
         expiresAt: { type: string, format: date-time }
     StudioListing:
       type: object
-      required: [id, status, listingType, askingPriceCents, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
+      required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
                  removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, plan, planFeeBps]
       properties:
+        saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/ListingStatus" }
         listingType: { $ref: "#/components/schemas/ListingType" }
@@ -5566,13 +6563,100 @@ components:
         url: { type: string, format: uri, description: The transaction on Escrow.com's site }
         syncedAt: { $ref: "#/components/schemas/NullableTime" }
         createdAt: { type: string, format: date-time }
+    SoldSale:
+      type: object
+      required: [id, visibility, name, priceCents, currency, category, categoryLabel, businessModel, mrrBand, priceBand,
+                 multipleX100, daysToSell, completedOn, badges]
+      properties:
+        id: { type: string, format: uuid, description: The deal id }
+        visibility: { type: string, enum: [full, anonymous] }
+        name: { type: [string, "null"], description: Only for a full sale }
+        priceCents: { type: [integer, "null"], format: int64, description: Only for a full sale }
+        currency: { type: string }
+        category: { $ref: "#/components/schemas/Category" }
+        categoryLabel: { type: string }
+        businessModel: { type: string }
+        mrrBand: { type: string, description: A range such as "$5k–$10k/month", or Pre-revenue }
+        priceBand: { type: string, description: A range such as "$50k–$100k" }
+        multipleX100: { type: [integer, "null"], description: Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. }
+        daysToSell: { type: [integer, "null"] }
+        completedOn: { type: string, format: date-time }
+        badges: { type: array, items: { type: string, enum: [revenue, code_scan, domain] } }
+    SoldCategoryStats:
+      type: object
+      required: [category, label, sampleSize, medianMultipleX100, medianDaysToSell]
+      properties:
+        category: { $ref: "#/components/schemas/Category" }
+        label: { type: string }
+        sampleSize: { type: integer }
+        medianMultipleX100: { type: [integer, "null"] }
+        medianDaysToSell: { type: [integer, "null"] }
+    CaseStudyConsent:
+      type: object
+      required: [mine, theirs]
+      properties:
+        mine: { type: boolean, description: The viewer has consented }
+        theirs: { type: boolean, description: The counterparty has consented }
+    CaseStudyQuote:
+      type: object
+      required: [text, author, role]
+      properties:
+        text: { type: string, maxLength: 500 }
+        author: { type: string, maxLength: 80 }
+        role: { type: string, maxLength: 80 }
+    CaseStudyEvent:
+      type: object
+      required: [at, label]
+      properties:
+        at: { type: string, format: date-time }
+        label: { type: string }
+    CaseStudy:
+      type: object
+      required: [id, dealId, dealRef, headline, summary, quotes, timeline, multipleX100, publishedAt, sale, sellerConsent, buyerConsent]
+      properties:
+        id: { type: string, format: uuid }
+        dealId: { type: string, format: uuid }
+        dealRef: { type: string }
+        headline: { type: string }
+        summary: { type: string }
+        quotes: { type: array, items: { $ref: "#/components/schemas/CaseStudyQuote" } }
+        timeline: { type: array, items: { $ref: "#/components/schemas/CaseStudyEvent" } }
+        multipleX100: { type: [integer, "null"] }
+        publishedAt: { type: [string, "null"], format: date-time }
+        sale: { $ref: "#/components/schemas/SoldSale" }
+        sellerConsent: { type: boolean }
+        buyerConsent: { type: boolean }
+    GuideSummary:
+      type: object
+      required: [slug, title, description, date, author, tags]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        date: { type: string, format: date }
+        author: { type: string }
+        tags: { type: array, items: { type: string } }
+    Guide:
+      allOf:
+        - $ref: "#/components/schemas/GuideSummary"
+        - type: object
+          required: [body]
+          properties:
+            body: { type: string, description: Markdown }
     Deal:
       type: object
       required: [id, reference, status, source, viewerRole, listingId, productName, buyer, seller, amountCents, askingPriceCents,
                  currency, feeBps, feeCents, escrowHeldCents, inspectionDays, supportDays, nonCompeteMonths, createdAt, agreementsSignedAt,
                  fundedAt, inspectionStartedAt, inspectionEndsAt, completedAt, items, agreements, activity, openIssue, escrow,
-                 escrowAvailable, usesLoi, loi, ddEndsAt, exclusivityEndsAt, proceedRequestedAt, openAmendment]
+                 escrowAvailable, usesLoi, loi, ddEndsAt, exclusivityEndsAt, proceedRequestedAt, openAmendment, saleVisibility,
+                 saleVisibilityAnswered, saleIdentityConfidential, caseStudyConsent]
       properties:
+        saleType: { type: string, enum: [asset, share], description: How the business changes hands (epic 28.1). }
+        upfrontCents: { type: [integer, "null"], format: int64, description: The part paid through escrow when there is a seller note; null means the whole price. }
+        saleVisibility: { type: string, enum: [full, anonymous, hidden], description: How a completed sale appears on /sold. Anonymous until the seller chooses. }
+        saleVisibilityAnswered: { type: boolean, description: True once the seller has chosen. Ask the seller until then. }
+        saleIdentityConfidential: { type: boolean, description: An NDA keeps the business's name confidential, so only anonymous or hidden is allowed. }
+        caseStudyConsent: { $ref: "#/components/schemas/CaseStudyConsent" }
         id: { type: string, format: uuid }
         reference: { type: string }
         status: { $ref: "#/components/schemas/DealStatus" }

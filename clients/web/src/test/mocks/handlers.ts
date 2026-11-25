@@ -102,6 +102,14 @@ export const handlers = [
   http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),
   http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25 })),
   http.get('*/api/v1/listings/featured', () => HttpResponse.json({ listings: [] })),
+  http.get('*/api/v1/managed-sale/threshold', () => HttpResponse.json({ minCents: 25_000_000 })),
+  http.get('*/api/v1/deals/:id/structure', () =>
+    HttpResponse.json({
+      saleType: 'asset', disclosure: null, sellerNote: null, installments: [], earnout: null, measurements: [],
+      transitionPlan: null, supportSessions: [],
+    }),
+  ),
+  http.get('*/api/v1/deals/:id/dd-review', () => HttpResponse.json({ review: null })),
   http.get('*/api/v1/studio/products/:id/promotion', () =>
     HttpResponse.json({
       plan: 'basic',

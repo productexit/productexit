@@ -35,6 +35,8 @@ func NewOfferService(pool *pgxpool.Pool) *OfferService { return &OfferService{po
 type MakeOfferInput struct {
 	AmountCents int64  `json:"amountCents"`
 	Message     string `json:"message"`
+	// SaleType is asset or share. Empty means asset.
+	SaleType string `json:"saleType"`
 }
 
 // MakeOffer places an offer on a published listing.
@@ -68,6 +70,10 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if listing.Status != models.ListingPublished {
 			return apierr.Conflict("This listing isn't accepting offers right now.")
 		}
+		saleType, err := parseSaleType(in.SaleType, listing.SaleTypes)
+		if err != nil {
+			return err
+		}
 		if err := enforceBuyerRequirements(ctx, tx, buyerID, listing.AskingPriceCents, listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
 			return err
 		}
@@ -77,7 +83,7 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		}
 		id, err := repos.CreateOffer(ctx, tx, repos.NewOffer{
 			ListingID: listingID, BuyerID: buyerID, ProposedBy: "buyer", AmountCents: in.AmountCents,
-			Currency: listing.Currency, Message: message, ExpiresAt: expires,
+			Currency: listing.Currency, Message: message, ExpiresAt: expires, SaleType: saleType,
 		})
 		if errors.Is(err, repos.ErrConflict) {
 			return apierr.Conflict("You already have an open offer on this listing. Withdraw it to make a new one.")
@@ -206,6 +212,9 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		if err != nil {
 			return err
 		}
+		if err := requireStepUp(ctx, tx, actorID, offer.AmountCents); err != nil {
+			return err
+		}
 		signedName := ""
 		loi := terms.usesLOI(listing, offer.AmountCents)
 		if role == "seller" {
@@ -223,6 +232,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
 			buyerID: offer.BuyerID, amountCents: offer.AmountCents, offerID: &offer.ID, actorID: &actorID,
 			sellerSignedName: signedName, inspectionDays: offer.InspectionDays, supportDays: offer.SupportDays,
+			saleType: offer.SaleType,
 		})
 		if err != nil {
 			return err
@@ -294,6 +304,8 @@ type dealOrigin struct {
 	sellerSignedName string     // set when the seller signs at acceptance; empty for the auction closer
 	// Terms a counter-offer negotiated; nil keeps the platform's and the listing's.
 	inspectionDays, supportDays *int
+	// saleType is asset or share; empty means asset (auctions and high bids are asset sales).
+	saleType string
 }
 
 // openDeal creates a deal on a locked listing: agreements and a handover
@@ -319,7 +331,11 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if listing.NonCompeteMonths != nil {
 		nonCompete = *listing.NonCompeteMonths
 	}
-	usesLOI := terms.usesLOI(listing, o.amountCents)
+	// A share sale always starts on a letter of intent (epic 28.1).
+	usesLOI := terms.usesLOI(listing, o.amountCents) || o.saleType == models.SaleShare
+	if o.saleType == models.SaleShare {
+		items = append(items, shareHandoverItems()...)
+	}
 	inclusions, err := repos.ListingInclusions(ctx, tx, listing.ID)
 	if err != nil {
 		return uuid.Nil, err
@@ -332,6 +348,7 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		UsesLOI: usesLOI, LOIAssets: strings.Join(inclusions, "\n"),
 		DDDays: defaultDDDays, ExclusivityDays: defaultDDDays,
 		TargetClose: time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 45), LOISupportDays: support,
+		SaleType: saleTypeOf(o.saleType),
 	}, items)
 	if errors.Is(err, repos.ErrConflict) {
 		return uuid.Nil, apierr.Conflict("This listing already has a deal in progress.")
@@ -535,4 +552,35 @@ func notifyOffer(ctx context.Context, tx repos.DBTX, e offerEvent) error {
 		n.body = name
 	}
 	return enqueue(ctx, tx, n)
+}
+
+// saleTypeOf returns asset when no sale type was given.
+func saleTypeOf(t string) string {
+	if t == "" {
+		return models.SaleAsset
+	}
+	return t
+}
+
+// parseSaleType checks the buyer's sale type against the ones the seller accepts.
+func parseSaleType(requested string, accepted []string) (string, error) {
+	t := saleTypeOf(requested)
+	if t != models.SaleAsset && t != models.SaleShare {
+		return "", apierr.Validation("Choose an asset sale or a share sale.")
+	}
+	for _, a := range accepted {
+		if a == t {
+			return t, nil
+		}
+	}
+	return "", apierr.Conflict("This seller doesn't accept a " + t + " sale.")
+}
+
+// shareHandoverItems are the checklist entries a share sale adds (epic 28.1).
+func shareHandoverItems() []repos.NewHandoverItem {
+	return []repos.NewHandoverItem{
+		{Kind: "share_transfer", Code: "SH1", Title: "Share transfer instrument", Detail: "Signed transfer of the shares to the buyer."},
+		{Kind: "register_update", Code: "SH2", Title: "Share register updated", Detail: "The company's register of members shows the buyer."},
+		{Kind: "director_resignations", Code: "SH3", Title: "Director resignations", Detail: "Resignations of directors who are leaving, signed and filed."},
+	}
 }

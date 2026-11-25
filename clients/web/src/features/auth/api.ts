@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { sessionSchema, userResponseSchema } from '../../lib/schemas'
+import { mfaChallengeSchema, type MfaChallenge } from '../security/api'
 import { useAuth } from './auth-context'
 
 export type LoginInput = { email: string; password: string }
@@ -15,12 +16,21 @@ export function logoutRequest() {
   return apiFetch('/api/v1/auth/logout', z.undefined(), { method: 'POST' })
 }
 
+/** A login either signs in, or answers with a challenge when two-factor is on. */
+export type LoginResult = { kind: 'session' } | { kind: 'mfa'; challenge: MfaChallenge }
+
 export function useLogin() {
   const { setSession } = useAuth()
   return useMutation({
-    mutationFn: (input: LoginInput) =>
-      apiFetch('/api/v1/auth/login', sessionSchema, { method: 'POST', body: input }),
-    onSuccess: setSession,
+    mutationFn: async (input: LoginInput): Promise<LoginResult> => {
+      const res = await apiFetch('/api/v1/auth/login', z.union([sessionSchema, mfaChallengeSchema]), {
+        method: 'POST',
+        body: input,
+      })
+      if ('mfaRequired' in res) return { kind: 'mfa', challenge: res }
+      setSession(res)
+      return { kind: 'session' }
+    },
   })
 }
 

@@ -136,6 +136,9 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if role != "buyer" {
 			return apierr.Forbidden("Only the buyer can fund escrow.")
 		}
+		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+			return err
+		}
 		switch d.Status {
 		case models.DealAwaitingFunding:
 		case models.DealDisputed:
@@ -149,6 +152,12 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 			return apierr.Conflict("An Escrow.com transaction is already open for this deal.")
 		} else if !errors.Is(err, repos.ErrNotFound) {
 			return err
+		}
+		// Both parties sign a seller note before any money moves (epic 28.2).
+		if n, ok, err := repos.GetSellerNote(ctx, tx, dealID); err != nil {
+			return err
+		} else if ok && n.Status == "accepted" && n.BuyerSignedAt == nil {
+			return apierr.Conflict("The buyer has to countersign the seller note before escrow opens.")
 		}
 		if _, ok := escrowcom.Currency(d.Currency); !ok {
 			return apierr.Conflict(fmt.Sprintf("Escrow.com doesn't accept %s.", d.Currency))
@@ -174,7 +183,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if err != nil {
 			return err
 		}
-		fee := feeCents(d.AmountCents, d.FeeBps)
+		fee := feeCents(d.EscrowCents(), d.FeeBps)
 
 		// A transaction with this reference exists if an earlier attempt
 		// reached Escrow.com but failed to commit here. Adopt it.
@@ -190,7 +199,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 				SellerEmail:     sellerEmail,
 				ItemTitle:       d.ProductName,
 				ItemDescription: itemDescription(d, items),
-				AmountCents:     d.AmountCents,
+				AmountCents:     d.EscrowCents(),
 				BrokerFeeCents:  fee,
 				InspectionDays:  d.InspectionDays,
 				EscrowFeePayer:  feePayer,
@@ -203,9 +212,9 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		}
 
 		st := t.State(buyerEmail, sellerEmail)
-		if !st.PartiesMatch || st.AmountCents != d.AmountCents {
+		if !st.PartiesMatch || st.AmountCents != d.EscrowCents() {
 			slog.ErrorContext(ctx, "escrow.com transaction does not match the deal",
-				"deal", dealID, "transaction", t.ID, "partiesMatch", st.PartiesMatch, "amountMatch", st.AmountCents == d.AmountCents)
+				"deal", dealID, "transaction", t.ID, "partiesMatch", st.PartiesMatch, "amountMatch", st.AmountCents == d.EscrowCents())
 			return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Escrow.com returned a transaction that doesn't match this deal.")
 		}
 		row := repos.EscrowTx{
@@ -214,7 +223,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 			ProviderRef:  t.IDString(),
 			Reference:    reference,
 			Status:       models.EscrowPending,
-			AmountCents:  d.AmountCents,
+			AmountCents:  d.EscrowCents(),
 			FeeCents:     fee,
 			Currency:     d.Currency,
 			BuyerAgreed:  st.BuyerAgreed,
@@ -477,6 +486,18 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCompleted, CompletedAt: &now}); err != nil {
 		return err
 	}
+	// The referrer's share is earned now and held until the refund window passes.
+	if err := repos.CreateRewardForDeal(ctx, tx, d.ID, now); err != nil {
+		return err
+	}
+	// Earnout measurements start at close (epic 28.3).
+	if err := repos.CreateEarnoutSchedule(ctx, tx, d.ID, now); err != nil {
+		return err
+	}
+	// The sale's multiple is frozen from the listing's figures at close (epic 29.1).
+	if err := repos.SnapshotSaleMRR(ctx, tx, d.ID); err != nil {
+		return err
+	}
 	if err := repos.SetListingStatus(ctx, tx, d.ListingID, models.ListingSold); err != nil {
 		return err
 	}
@@ -502,6 +523,15 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	}); err != nil {
 		return err
 	}
+	// The seller is asked how the sale should appear on Recently sold (epic 29.1).
+	if err := enqueue(ctx, tx, notice{
+		userID: d.SellerID, key: emailtpl.SaleVisibilityAsk, dedupe: d.ID.String(),
+		path: dealPath(d.ID), title: "Choose how the sale of " + d.ProductName + " appears on Recently sold",
+		body: "Anonymous is the default. Full shows your name and price. Hidden leaves it off the public record.",
+		data: map[string]string{"Listing": d.ProductName},
+	}); err != nil {
+		return err
+	}
 	return notifyReviewRequest(ctx, tx, d.ID, now)
 }
 
@@ -509,6 +539,9 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 // listing is left as it is for the seller or an admin to relist.
 func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealRefunded}); err != nil {
+		return err
+	}
+	if err := repos.VoidRewardsForDeal(ctx, tx, d.ID, "deal refunded"); err != nil {
 		return err
 	}
 	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowRefunded,

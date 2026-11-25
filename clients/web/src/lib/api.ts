@@ -55,6 +55,17 @@ export function onTermsReacceptance(listener: () => void): () => void {
   return () => termsReacceptanceListeners.delete(listener)
 }
 
+/**
+ * Asks the person for a fresh second factor. The host resolves true once it's
+ * confirmed, and the refused request is then sent again once.
+ */
+let stepUpHandler: (() => Promise<boolean>) | null = null
+
+/** Registers the step-up prompt. Pass null to remove it. */
+export function setStepUpHandler(handler: (() => Promise<boolean>) | null): void {
+  stepUpHandler = handler
+}
+
 const rateLimitedListeners = new Set<(error: ApiError) => void>()
 
 /** Called when the API answers 429, so the app can tell the person how long to wait. */
@@ -112,7 +123,7 @@ type ApiFetchOptions = Omit<RequestInit, 'body'> & {
 }
 
 /** Send an authenticated request, refreshing the session once on 401. Throws ApiError on failure. */
-async function authedFetch(path: string, options: ApiFetchOptions): Promise<Response> {
+async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp = true): Promise<Response> {
   const { body, form, headers: headerInit, ...rest } = options
   const send = () => {
     const headers = new Headers(headerInit)
@@ -156,6 +167,10 @@ async function authedFetch(path: string, options: ApiFetchOptions): Promise<Resp
     if (error.code === 'RATE_LIMITED') {
       for (const listener of rateLimitedListeners) listener(error)
     }
+    // Two-factor is on and this action needs a fresh code: ask once, then retry.
+    if (error.code === 'MFA_STEP_UP_REQUIRED' && allowStepUp && stepUpHandler) {
+      if (await stepUpHandler()) return authedFetch(path, options, false)
+    }
     throw error
   }
   return res
@@ -173,6 +188,14 @@ export async function apiFetch<T extends z.ZodType>(
   const res = await authedFetch(path, options)
   if (res.status === 204) return schema.parse(undefined)
   return schema.parse(await res.json())
+}
+
+/**
+ * The raw response, for endpoints that answer with either JSON or a file
+ * depending on state (a data export is JSON while it builds). Throws ApiError on failure.
+ */
+export function apiFetchRaw(path: string, options: ApiFetchOptions = {}): Promise<Response> {
+  return authedFetch(path, options)
 }
 
 /** Fetch a file. For endpoints that need the access token, so a plain <img src> can't load them. */

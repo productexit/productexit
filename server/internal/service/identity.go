@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,14 @@ type IdentityService struct {
 	now                   func() time.Time
 	settings              Settings
 	stripeCache           cachedClient[*stripeidentity.Client]
+	// mfa completes a support reset of two-factor once the account is verified again (epic 25.4).
+	mfa *MFAService
+}
+
+// WithMFAReset lets a fresh verification complete a pending two-factor reset.
+func (s *IdentityService) WithMFAReset(m *MFAService) *IdentityService {
+	s.mfa = m
+	return s
 }
 
 // NewIdentityService creates an IdentityService. A nil client disables
@@ -90,12 +99,17 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 		if err != nil {
 			return err
 		}
+		// A verified account only starts again when support has asked for a two-factor reset.
+		resetPending := false
 		if u.KYCStatus == models.KYCVerified {
-			return apierr.Conflict("Your identity is already verified.")
+			resetPending = s.resetPending(ctx, tx, userID)
+			if !resetPending {
+				return apierr.Conflict("Your identity is already verified.")
+			}
 		}
 		user = u
 
-		if u.StripeIdentitySessionID != "" {
+		if u.StripeIdentitySessionID != "" && !resetPending {
 			sess, err := stripe.GetSession(ctx, u.StripeIdentitySessionID)
 			var apiErr *stripeidentity.APIError
 			switch {
@@ -123,8 +137,12 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 			}
 		}
 
-		sess, err := stripe.CreateSession(ctx, u.ID.String(), s.returnURL,
-			"identity-"+u.ID.String()+"-"+u.StripeIdentitySessionID)
+		// A reset needs a new session, so its idempotency key can't reuse the verified one on file.
+		key := "identity-" + u.ID.String() + "-" + u.StripeIdentitySessionID
+		if resetPending {
+			key += "-reset-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		}
+		sess, err := stripe.CreateSession(ctx, u.ID.String(), s.returnURL, key)
 		if err != nil {
 			return stripeFailure(ctx, err)
 		}
@@ -149,8 +167,11 @@ func (s *IdentityService) Refresh(ctx context.Context, userID uuid.UUID) (models
 		return models.User{}, apierr.Unauthorized("Account not found.")
 	}
 	stripe, _ := s.stripeConfig()
-	if err != nil || stripe == nil || u.StripeIdentitySessionID == "" || u.KYCStatus == models.KYCVerified {
+	if err != nil || stripe == nil || u.StripeIdentitySessionID == "" {
 		return u, err
+	}
+	if u.KYCStatus == models.KYCVerified && !s.resetPending(ctx, s.pool, userID) {
+		return u, nil
 	}
 	sess, err := stripe.GetSession(ctx, u.StripeIdentitySessionID)
 	if err != nil {
@@ -208,6 +229,11 @@ func (s *IdentityService) HandleWebhook(ctx context.Context, body []byte, signat
 }
 
 func (s *IdentityService) applySession(ctx context.Context, tx pgx.Tx, u models.User, sess stripeidentity.Session) (models.User, error) {
+	if sess.Status == stripeidentity.StatusVerified && s.mfa != nil {
+		if err := s.mfa.completeResetIfFresh(ctx, tx, u.ID, sess.ID); err != nil {
+			return u, err
+		}
+	}
 	next, changed := stripeidentity.KYCForSession(u.KYCStatus, sess)
 	if !changed {
 		return u, nil
@@ -258,4 +284,10 @@ func stripeHostedURL(raw string) bool {
 	}
 	host := strings.ToLower(u.Hostname())
 	return host == "verify.stripe.com" || strings.HasSuffix(host, ".stripe.com")
+}
+
+// resetPending reports whether support has asked for a two-factor reset that waits on verification.
+func (s *IdentityService) resetPending(ctx context.Context, db repos.DBTX, userID uuid.UUID) bool {
+	_, found, err := repos.PendingMFAReset(ctx, db, userID)
+	return err == nil && found
 }

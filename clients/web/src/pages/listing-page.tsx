@@ -219,8 +219,10 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
     const form = new FormData(e.currentTarget)
     const amountCents = mode === 'buy' ? listing.askingPriceCents : dollarsToCents(String(form.get('amount') ?? ''))
     if (amountCents === null || amountCents < 100) return
+    // Only a share sale is named in the request: an asset sale is the default.
+    const saleType = listing.saleTypesAccepted.length === 1 ? listing.saleTypesAccepted[0] : String(form.get('saleType') ?? 'asset')
     makeOffer.mutate(
-      { amountCents, message: String(form.get('message') ?? '') },
+      { amountCents, message: String(form.get('message') ?? ''), ...(saleType === 'share' ? { saleType: 'share' as const } : {}) },
       { onSuccess: () => setMode(null) },
     )
   }
@@ -285,6 +287,19 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
             Offer the full asking price of <span className="font-semibold">{asking}</span>. The seller confirms, then
             you both sign the agreements.
           </p>
+        )}
+        {listing.saleTypesAccepted.length > 1 && (
+          <fieldset className="space-y-2 text-sm">
+            <legend className="font-medium">How would you like to buy it?</legend>
+            <label className="flex items-start gap-2">
+              <input type="radio" name="saleType" value="asset" defaultChecked className="mt-1" />
+              <span>Asset sale: the business's assets change hands.</span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="radio" name="saleType" value="share" className="mt-1" />
+              <span>Share sale: the company itself changes hands. Starts with a letter of intent.</span>
+            </label>
+          </fieldset>
         )}
         <div>
           <label htmlFor={messageId} className="text-sm font-medium">Note to the seller (optional)</label>

@@ -34,6 +34,8 @@ type ListingForOffer struct {
 	UseLOI                  bool
 	// PlanFeeBps replaces the platform success fee when the listing's plan sets one.
 	PlanFeeBps *int
+	// SaleTypes are the sale types the seller accepts (asset, share).
+	SaleTypes []string
 }
 
 // LockListing loads a listing with a row lock (use inside a tx).
@@ -44,13 +46,13 @@ func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, e
 		       l.support_days, l.non_compete_months,
 		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id,
 		       l.require_verified_identity, l.require_proof_of_funds, l.use_loi,
-		       CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END
+		       COALESCE(l.managed_fee_bps, CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END), l.sale_types_accepted
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 			&l.SupportDays, &l.NonCompeteMonths,
 			&l.ReservePriceCents, &l.EndsAt, &l.CurrentBidCents, &l.BidCount, &l.HighBidderID,
-			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PlanFeeBps)
+			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PlanFeeBps, &l.SaleTypes)
 	l.Currency = strings.TrimSpace(l.Currency)
 	return l, translate(err)
 }
@@ -67,6 +69,7 @@ type NewOffer struct {
 	ExpiresAt          time.Time
 	InspectionDays     *int
 	SupportDays        *int
+	SaleType           string // asset | share; empty means asset
 }
 
 // CreateOffer inserts a pending offer. ErrConflict if the buyer already has one.
@@ -83,10 +86,10 @@ func CreateOffer(ctx context.Context, db DBTX, o NewOffer) (uuid.UUID, error) {
 	}
 	_, err := db.Exec(ctx, `
 		INSERT INTO offers (id, thread_id, parent_offer_id, listing_id, buyer_id, proposed_by, amount_cents, currency, message,
-		                    terms_note, expires_at, inspection_days, support_days)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		                    terms_note, expires_at, inspection_days, support_days, sale_type)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		id, thread, parent, o.ListingID, o.BuyerID, o.ProposedBy, o.AmountCents, o.Currency, o.Message, o.TermsNote,
-		o.ExpiresAt, o.InspectionDays, o.SupportDays)
+		o.ExpiresAt, o.InspectionDays, o.SupportDays, saleTypeOrAsset(o.SaleType))
 	return id, translate(err)
 }
 
@@ -103,17 +106,18 @@ type OfferRow struct {
 	ExpiresAt      *time.Time
 	InspectionDays *int
 	SupportDays    *int
+	SaleType       string
 	Message        string
 	TermsNote      string
 }
 
 const offerRowCols = `id, thread_id, listing_id, buyer_id, amount_cents, currency, status, proposed_by, expires_at,
-		inspection_days, support_days, message, terms_note`
+		inspection_days, support_days, message, terms_note, sale_type`
 
 func scanOfferRow(row interface{ Scan(...any) error }) (OfferRow, error) {
 	var o OfferRow
 	err := row.Scan(&o.ID, &o.ThreadID, &o.ListingID, &o.BuyerID, &o.AmountCents, &o.Currency, &o.Status, &o.ProposedBy, &o.ExpiresAt,
-		&o.InspectionDays, &o.SupportDays, &o.Message, &o.TermsNote)
+		&o.InspectionDays, &o.SupportDays, &o.Message, &o.TermsNote, &o.SaleType)
 	o.Currency = strings.TrimSpace(o.Currency)
 	return o, err
 }
@@ -323,4 +327,12 @@ func PendingOffersForListing(ctx context.Context, db DBTX, listingID uuid.UUID) 
 	return scanOffers(ctx, db,
 		offerSelect+` WHERE o.listing_id = $1 AND o.status = 'pending' ORDER BY o.amount_cents DESC, o.created_at`,
 		listingID)
+}
+
+// saleTypeOrAsset fills the default when a caller doesn't set a sale type.
+func saleTypeOrAsset(t string) string {
+	if t == "" {
+		return "asset"
+	}
+	return t
 }

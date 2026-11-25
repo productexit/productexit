@@ -1,0 +1,83 @@
+import { useState, type FormEvent } from 'react'
+import { FormError, SubmitButton } from '../components/form'
+import { useAssignServiceRequest, useDeliverReview, useServiceRequests, type ServiceRequest } from '../features/addons/api'
+import { longDate } from '../lib/format'
+
+const filters = ['requested', 'in_progress', 'delivered', ''] as const
+
+/** Admin → Reviews: assisted due-diligence requests. Assign, cancel, and deliver. */
+export function AdminReviewsPage() {
+  const [status, setStatus] = useState<(typeof filters)[number]>('requested')
+  const requests = useServiceRequests(status)
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Assisted reviews</h1>
+        <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as (typeof filters)[number])} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
+          {filters.map((f) => (
+            <option key={f || 'all'} value={f}>{f || 'All'}</option>
+          ))}
+        </select>
+      </header>
+      {requests.isPending && <p className="text-slate-600">Loading…</p>}
+      {requests.error && <FormError error={requests.error} />}
+      <ul className="space-y-4">
+        {requests.data?.items.map((r) => (
+          <ReviewRow key={r.id} request={r} />
+        ))}
+      </ul>
+      {requests.data?.items.length === 0 && <p className="text-sm text-slate-600">Nothing here.</p>}
+    </div>
+  )
+}
+
+function ReviewRow({ request: r }: { request: ServiceRequest }) {
+  const assign = useAssignServiceRequest()
+  const deliver = useDeliverReview()
+  const [file, setFile] = useState<File | null>(null)
+
+  function onAssign(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    assign.mutate({ requestId: r.id, assigneeId: String(new FormData(e.currentTarget).get('assigneeId')).trim() })
+  }
+
+  return (
+    <li className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
+      <p className="font-semibold">
+        SLB-{r.dealNumber} · {r.buyerName} · {r.status.replace('_', ' ')}
+      </p>
+      <p className="text-slate-600">
+        Requested {longDate(r.createdAt)}
+        {r.sellerConsentedAt ? ' · seller has allowed access' : ' · waiting for the seller to allow access'}
+        {r.assigneeName && ` · reviewer ${r.assigneeName}`}
+      </p>
+      {r.notes && <p className="whitespace-pre-wrap rounded bg-slate-50 p-3 text-slate-700">{r.notes}</p>}
+      {r.status === 'requested' && (
+        <form onSubmit={onAssign} className="flex flex-wrap items-end gap-3">
+          <label className="text-sm font-medium text-slate-700">
+            Reviewer's user id (staff)
+            <input name="assigneeId" required className="mt-1 block rounded-md border border-slate-300 px-3 py-2" />
+          </label>
+          <SubmitButton pending={assign.isPending}>Assign</SubmitButton>
+        </form>
+      )}
+      {r.status === 'in_progress' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (file) deliver.mutate({ requestId: r.id, file })
+          }}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <label className="text-sm font-medium text-slate-700">
+            Report (PDF, PNG or JPEG)
+            <input type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="mt-1 block text-sm" />
+          </label>
+          <SubmitButton pending={deliver.isPending}>Deliver</SubmitButton>
+        </form>
+      )}
+      <FormError error={assign.error} />
+      <FormError error={deliver.error} />
+    </li>
+  )
+}

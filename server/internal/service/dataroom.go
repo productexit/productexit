@@ -166,6 +166,14 @@ func (s *DataRoomService) viewer(ctx context.Context, productID, userID, owner u
 		return a, err
 	}
 	a.ddBuyer = dd
+	// An assisted reviewer the seller let in reads the room as the buyer does (epic 23.2).
+	reviewing, err := repos.ReviewerForProduct(ctx, s.pool, productID, userID)
+	if err != nil {
+		return a, err
+	}
+	if reviewing {
+		a.ndaUnlocked, a.ddBuyer = true, true
+	}
 	grants, err := repos.DataRoomGrants(ctx, s.pool, productID)
 	if err != nil {
 		return a, err

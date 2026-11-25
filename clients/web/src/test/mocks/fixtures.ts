@@ -24,7 +24,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     techStack: ['Next.js', 'Postgres'],
     listingType: 'fixed_price',
     auction: null,
-    askingPriceCents: 6_400_000,
+    askingPriceCents: 6_400_000, saleTypesAccepted: ['asset'],
     currency: 'USD',
     publishedAt: '2026-11-17T00:00:00Z',
     ageMonths: 14,
@@ -99,7 +99,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
 export function auctionListing(viewer: unknown = null, auction: Record<string, unknown> = {}) {
   return listingDetail(viewer, {
     listingType: 'auction',
-    askingPriceCents: 5_000_000,
+    askingPriceCents: 5_000_000, saleTypesAccepted: ['asset'],
     auction: {
       startingBidCents: 5_000_000, currentBidCents: 6_100_000, bidCount: 3, endsAt: '2099-01-01T00:00:00Z', reserveMet: false,
       open: true, minNextBidCents: 6_222_000, viewerStatus: 'none',
@@ -127,12 +127,12 @@ export const studioCards = [
   {
     id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
-    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
-    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
+    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
 ]
 
@@ -153,7 +153,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
     services: [],
     noThirdPartyAccounts: false,
     listing: {
-      id: '20000000-0000-4000-8000-000000000013', status: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, currency: 'USD',
+      id: '20000000-0000-4000-8000-000000000013', status: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currency: 'USD',
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
@@ -172,7 +172,7 @@ export function listedProduct() {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', column: 'listed',
     readiness: readiness(['connect_repo', 'code_scan', 'verify_revenue', 'verify_domain', 'runbook', 'accounts', 'listing_copy', 'asking_price', 'handover_terms']),
     listing: {
-      id: '20000000-0000-4000-8000-000000000002', status: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currency: 'USD',
+      id: '20000000-0000-4000-8000-000000000002', status: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currency: 'USD',
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
@@ -226,6 +226,10 @@ export function deal(overrides: Record<string, unknown> = {}) {
     exclusivityEndsAt: null,
     proceedRequestedAt: null,
     openAmendment: null,
+    saleVisibility: 'anonymous',
+    saleVisibilityAnswered: false,
+    saleIdentityConfidential: false,
+    caseStudyConsent: { mine: false, theirs: false },
     ...overrides,
   }
 }
@@ -245,7 +249,7 @@ export function endedAuctionProduct() {
   return studioProduct({
     column: 'listed',
     listing: {
-      id: '20000000-0000-4000-8000-000000000013', status: 'ended', listingType: 'auction', askingPriceCents: 500_000, currency: 'USD',
+      id: '20000000-0000-4000-8000-000000000013', status: 'ended', listingType: 'auction', askingPriceCents: 500_000, saleTypesAccepted: ['asset'], currency: 'USD',
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
@@ -257,13 +261,13 @@ export function endedAuctionProduct() {
 export const studioListingRows = [
   {
     id: '20000000-0000-4000-8000-000000000002', productId: '10000000-0000-4000-8000-000000000002', productName: 'Formwell',
-    status: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, currency: 'USD', reservePriceCents: null,
+    status: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currency: 'USD', reservePriceCents: null,
     currentBidCents: null, bidCount: 0, endsAt: null, publishedAt: '2026-11-10T00:00:00Z', createdAt: '2026-11-01T00:00:00Z',
     pendingOffers: 2, offerCount: 3, dealId: null,
   },
   {
     id: '20000000-0000-4000-8000-000000000004', productId: '10000000-0000-4000-8000-000000000004', productName: 'Queuebird',
-    status: 'published', listingType: 'auction', askingPriceCents: 1_000_000, currency: 'USD', reservePriceCents: 2_000_000,
+    status: 'published', listingType: 'auction', askingPriceCents: 1_000_000, saleTypesAccepted: ['asset'], currency: 'USD', reservePriceCents: 2_000_000,
     currentBidCents: 1_250_000, bidCount: 3, endsAt: '2099-01-01T00:00:00Z', publishedAt: '2026-11-13T00:00:00Z', createdAt: '2026-11-12T00:00:00Z',
     pendingOffers: 0, offerCount: 0, dealId: null,
   },

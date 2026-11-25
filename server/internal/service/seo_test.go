@@ -18,7 +18,8 @@ const testShell = `<!doctype html><html><head><title>Product Exit</title><meta n
 func newSEO(t *testing.T, pool *pgxpool.Pool) *SEOService {
 	t.Helper()
 	svc := NewSEOService(pool, NewListingService(pool), NewProfileService(pool, nil, ProfileOptions{AvatarDir: t.TempDir()}),
-		NewCategoryService(pool), SEOOptions{Origin: "https://productexit.test", MediaDir: t.TempDir()})
+		NewCategoryService(pool), NewSoldService(pool, nil), NewGuideService(nil),
+		SEOOptions{Origin: "https://productexit.test", MediaDir: t.TempDir()})
 	svc.fetchHook = func(context.Context) (string, error) { return testShell, nil }
 	return svc
 }

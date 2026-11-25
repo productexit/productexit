@@ -100,6 +100,7 @@ export const studioListingSchema = z.object({
   status: listingStatusSchema,
   listingType: listingTypeSchema,
   askingPriceCents: cents,
+  saleTypesAccepted: z.array(z.enum(['asset', 'share'])),
   currency: z.string(),
   priceConfirmedAt: time.nullable(),
   reservePriceCents: cents.nullable(),

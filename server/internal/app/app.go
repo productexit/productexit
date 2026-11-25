@@ -13,11 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/productexit/productexit/server/content"
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/checkr"
 	"github.com/productexit/productexit/server/internal/config"
 	"github.com/productexit/productexit/server/internal/db"
 	"github.com/productexit/productexit/server/internal/devseed"
+	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/httpserver"
 	"github.com/productexit/productexit/server/internal/integrations"
 	"github.com/productexit/productexit/server/internal/mailer"
@@ -102,6 +104,10 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if err != nil {
 		return err
 	}
+	mfaSvc := service.NewMFAService(pool, authSvc, integrationStore)
+	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
+	accountSvc := service.NewAccountService(pool, authSvc, blobs, cfg.AvatarDir, cfg.PublicWebOrigin)
+	referralSvc := service.NewReferralService(pool, cfg.PublicWebOrigin)
 	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)
 	if cfg.SkipEmailVerification {
 		authSvc.WithoutEmailVerification()
@@ -130,7 +136,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		ReturnURL:             strings.TrimRight(cfg.PublicWebOrigin, "/") + "/profile?identity=returned#profile-identity",
 		WebhookSecret:         cfg.StripeWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
-	}).WithSettings(integrationStore)
+	}).WithSettings(integrationStore).WithMFAReset(mfaSvc)
 
 	// Platform billing (Stripe Checkout, subscriptions) and the entitlements it grants.
 	var billingClient *stripebilling.Client
@@ -158,6 +164,12 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	// Escrow.com funds deals. Credentials come from the admin portal or the
 	// environment; the syncer catches transactions whose webhook was missed.
 	deals := service.NewDealService(pool)
+	soldSvc := service.NewSoldService(pool, deals)
+	shippedGuides, err := guides.Load(content.Guides, "guides")
+	if err != nil {
+		return fmt.Errorf("load guides: %w", err)
+	}
+	guideSvc := service.NewGuideService(shippedGuides)
 	escrow := service.NewEscrowService(pool, nil, deals, service.EscrowOptions{Production: cfg.Env == "production"}).
 		WithSettings(integrationStore)
 	go escrow.RunSyncer(closerCtx, 5*time.Minute)
@@ -177,7 +189,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if shellURL == "" {
 		shellURL = strings.TrimRight(cfg.PublicWebOrigin, "/") + "/index.html"
 	}
-	seoSvc := service.NewSEOService(pool, listingSvc, profiles, categorySvc, service.SEOOptions{
+	seoSvc := service.NewSEOService(pool, listingSvc, profiles, categorySvc, soldSvc, guideSvc, service.SEOOptions{
 		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, MediaDir: cfg.AvatarDir,
 	})
 
@@ -214,10 +226,15 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	})
 	go revenueSvc.Run(closerCtx, time.Minute)
+	go accountSvc.RunDeleter(closerCtx, time.Hour)
+	go accountSvc.RunExporter(closerCtx, time.Minute)
+	go referralSvc.RunApprover(closerCtx, 10*time.Minute)
 	go revenueSvc.Backfill(closerCtx)
 	valuationSvc := service.NewValuationService(pool, appMailer, cfg.PublicWebOrigin)
-
-	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
+	dataRoomSvc := service.NewDataRoomService(pool, blobs)
+	addOnSvc := service.NewAddOnService(pool, valuationSvc, dataRoomSvc, authSvc)
+	dealStructuresSvc := service.NewDealStructuresService(pool, authSvc).WithDataRoom(dataRoomSvc).WithBilling(billing)
+	go dealStructuresSvc.RunSchedules(closerCtx, 15*time.Minute)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
@@ -231,6 +248,11 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Legal:           service.NewLegalService(pool),
 			Watch:           watchSvc,
 			Analytics:       analytics,
+			MFA:             mfaSvc,
+			Account:         accountSvc,
+			Referrals:       referralSvc,
+			AddOns:          addOnSvc,
+			DealStructures:  dealStructuresSvc,
 			Buyers:          buyers,
 			Settings:        service.NewSettingsService(pool),
 			Offers:          offerSvc,
@@ -240,11 +262,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir).WithBlobs(blobs).WithValuation(valuationSvc),
 			Revenue:         revenueSvc,
 			Valuation:       valuationSvc,
-			DataRoom:        service.NewDataRoomService(pool, blobs),
+			DataRoom:        dataRoomSvc,
 			GitHub:          githubSvc,
 			Reviews:         reviews,
 			Autofill:        service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
 			Deals:           deals,
+			Sold:            soldSvc,
+			Guides:          guideSvc,
 			Escrow:          escrow,
 			Auctions:        auctions,
 			Profiles:        profiles,

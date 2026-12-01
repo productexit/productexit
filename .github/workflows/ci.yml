@@ -31,7 +31,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
@@ -52,7 +52,7 @@ jobs:
       run:
         working-directory: clients/web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -78,7 +78,7 @@ jobs:
   csp-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Start the stack (prod images, dev seeds)
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
       - name: Wait for the marketplace API
@@ -120,7 +120,7 @@ jobs:
       run:
         working-directory: deploy/cloudflare
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version: 24

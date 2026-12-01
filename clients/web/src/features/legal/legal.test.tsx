@@ -28,6 +28,15 @@ describe('legal pages', () => {
     expect(versions.getAllByRole('link')[2]).toHaveAttribute('href', '/legal/terms/v/1')
   })
 
+  it('renders the tables a policy uses, such as its retention schedule', async () => {
+    server.use(http.get('*/api/v1/legal/:kind', () =>
+      HttpResponse.json({ document: doc(3, { body: '# Privacy\n\n| Data | How long |\n|---|---|\n| Notifications | 90 days |' }) })))
+    renderApp('/legal/privacy')
+    const table = await screen.findByRole('table')
+    expect(within(table).getByRole('columnheader', { name: 'How long' })).toBeInTheDocument()
+    expect(within(table).getByRole('cell', { name: '90 days' })).toBeInTheDocument()
+  })
+
   it('says so when it is an earlier version, and announces an upcoming one', async () => {
     server.use(
       http.get('*/api/v1/legal/:kind/versions/:v', () => HttpResponse.json({ document: doc(2, { upcoming: version(4) }) })),
@@ -73,7 +82,13 @@ describe('consent', () => {
     expect(body).toBeUndefined()
     await user.click(screen.getByRole('checkbox', { name: /I agree to the/ }))
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    await waitFor(() => expect(body).toMatchObject({ acceptedTermsVersion: 3, acceptedPrivacyVersion: 2 }))
+    expect(body).toBeUndefined()
+    await user.selectOptions(screen.getByLabelText('Country of residence'), 'US')
+    await user.click(screen.getByRole('checkbox', { name: /18 years old/ }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await waitFor(() => expect(body).toMatchObject({
+      acceptedTermsVersion: 3, acceptedPrivacyVersion: 2, country: 'US', eligibilityAttested: true,
+    }))
   })
 
   it('blocks a signed-in user until they accept updated terms', async () => {

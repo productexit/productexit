@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: Product Exit Public API
+  version: "1.0"
+  description: |
+    Read-only access to published listings for partners. Ask a Product Exit admin
+    for a key. You see exactly what a visitor who isn't signed in sees: listings
+    still in early access are absent, and details behind an NDA are masked.
+    Always link readers to the `url` of a listing.
+servers:
+  - url: /public-api/v1
+security:
+  - apiKey: []
+paths:
+  /listings:
+    get:
+      summary: Search published listings
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: category, in: query, description: Repeat for several, schema: { type: array, items: { type: string } } }
+        - { name: billingModel, in: query, schema: { type: array, items: { type: string, enum: [subscription, usage_based, seat_based] } } }
+        - { name: stage, in: query, schema: { type: string, enum: [pre_revenue, post_revenue] } }
+        - { name: listingType, in: query, schema: { type: string, enum: [fixed_price, auction] } }
+        - { name: techStack, in: query, schema: { type: array, items: { type: string } } }
+        - { name: minPriceCents, in: query, description: In the listing's own currency, schema: { type: integer, minimum: 0 } }
+        - { name: maxPriceCents, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: revenueVerified, in: query, schema: { type: boolean } }
+        - { name: codeScanPassed, in: query, schema: { type: boolean } }
+        - { name: maxChurn, in: query, description: Percent, schema: { type: number } }
+        - { name: minNrr, in: query, description: Percent, schema: { type: number } }
+        - { name: minGrowth, in: query, description: Percent, schema: { type: number } }
+        - { name: minMargin, in: query, description: Percent, schema: { type: number } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc, mrr_desc, ending_soon, profit_desc, growth_desc] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 24 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000 } }
+      responses:
+        "200":
+          description: One page of listings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [listings, total, limit, offset]
+                properties:
+                  listings: { type: array, items: { $ref: "#/components/schemas/Listing" } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /listings/{id}:
+    get:
+      summary: One listing
+      parameters:
+        - { name: id, in: path, required: true, description: "The listing id, or the slug at the end of its url", schema: { type: string } }
+      responses:
+        "200":
+          description: The listing summary
+          headers:
+            Link:
+              description: The canonical page on Product Exit (rel="canonical")
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Listing" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "Authorization: Bearer sk_…"
+  responses:
+    Error:
+      description: The request failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Over this key's hourly limit
+      headers:
+        Retry-After:
+          description: Seconds until you may try again
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Listing:
+      type: object
+      required: [id, url, name, tagline, category, billingModel, stage, techStack, listingType, status, askingPriceCents,
+        auction, currency, publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, ndaRequired]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri, description: Canonical page on Product Exit }
+        name: { type: string, description: '"Confidential listing" when an NDA hides it' }
+        tagline: { type: string }
+        category: { type: string }
+        billingModel: { type: string, enum: [subscription, usage_based, seat_based] }
+        stage: { type: string, enum: [pre_revenue, post_revenue] }
+        techStack: { type: array, items: { type: string } }
+        listingType: { type: string, enum: [fixed_price, auction] }
+        status: { type: string, enum: [published, under_offer, ended] }
+        askingPriceCents: { type: integer, description: "Money is in cents. For an auction, the starting bid." }
+        auction:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [startingBidCents, currentBidCents, bidCount, endsAt, reserveMet]
+              properties:
+                startingBidCents: { type: integer }
+                currentBidCents: { type: [integer, "null"] }
+                bidCount: { type: integer }
+                endsAt: { type: [string, "null"], format: date-time }
+                reserveMet: { type: boolean }
+        currency: { type: string, description: ISO 4217 }
+        publishedAt: { type: string, format: date-time }
+        ageMonths: { type: integer }
+        mrrCents: { type: [integer, "null"] }
+        payingCustomers: { type: [integer, "null"] }
+        traction:
+          type: array
+          items:
+            type: object
+            required: [label, value]
+            properties:
+              label: { type: string }
+              value: { type: integer }
+        revenueVerified: { type: boolean }
+        codeScanPassed: { type: boolean }
+        ndaRequired: { type: boolean }

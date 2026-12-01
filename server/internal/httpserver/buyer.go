@@ -62,7 +62,7 @@ func (h *handlers) uploadProof(w http.ResponseWriter, r *http.Request, userID uu
 	if err != nil {
 		return apierr.Validation("Choose a statement to upload.")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, maxProof+1))
 	if err != nil {
 		return apierr.Validation("Upload a PDF or image under 10 MB.")

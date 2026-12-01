@@ -73,6 +73,7 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
       items: [
         { label: 'Watchlist', to: '/watchlist', icon: HeartIcon },
         { label: 'Saved searches', to: '/account/saved-searches', icon: SearchIcon },
+        { label: 'Invitations', to: '/account/invitations', icon: MessageIcon },
         { label: 'Messages', to: '/messages', icon: MessageIcon, badge: <UnreadBadge /> },
         { label: 'My deals', to: '/deals', icon: TransferIcon },
       ],

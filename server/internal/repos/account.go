@@ -51,7 +51,8 @@ func ClaimDueDeletion(ctx context.Context, db DBTX) (uuid.UUID, bool, error) {
 
 // AnonymiseUser replaces the personal fields of an account and keeps the row,
 // so deals, agreements and messages still point at something. Messages and
-// deals show "Deleted user" from the display name.
+// deals show "Deleted user" from the display name. The platform role returns
+// to user so a deleted admin is not counted by CountAdmins.
 func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEmail string) error {
 	_, err := db.Exec(ctx, `
 		UPDATE users SET
@@ -60,6 +61,8 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 		    display_name = 'Deleted user',
 		    first_name = '', last_name = '', headline = '', about = '',
 		    expertise = '{}', avatar_file = '',
+		    residence_country = NULL,
+		    platform_role = 'user',
 		    deletion_scheduled_for = NULL,
 		    deleted_at = now(),
 		    updated_at = now()
@@ -73,6 +76,9 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
 		`DELETE FROM watchlist WHERE user_id = $1`,
+		`DELETE FROM newsletter_subscribers WHERE email = (SELECT lower(email) FROM users WHERE id = $1)`,
+		`DELETE FROM listing_buyer_matches WHERE buyer_id = $1`,
+		`DELETE FROM listing_invitations WHERE buyer_id = $1`,
 		`DELETE FROM saved_search_hits WHERE user_id = $1`,
 		`DELETE FROM saved_searches WHERE user_id = $1`,
 		`DELETE FROM buyer_profiles WHERE user_id = $1`,
@@ -81,14 +87,13 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM notifications WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
 		`DELETE FROM password_reset_tokens WHERE user_id = $1`,
-		`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {
 			return err
 		}
 	}
-	return nil
+	return RevokeAllRefreshTokens(ctx, db, userID)
 }
 
 // DeleteDrafts removes the owner's draft listings and any product that has
@@ -162,9 +167,23 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 		                           FROM conversation_messages m WHERE m.conversation_id = c.id), '[]'::jsonb)) AS doc
 		                       FROM conversations c WHERE c.buyer_id = $1 OR c.seller_id = $1 ORDER BY c.created_at`,
 		"nda_signatures.json": `SELECT to_jsonb(n) AS doc FROM nda_signatures n WHERE n.signer_id = $1 ORDER BY n.signed_at`,
-		"reviews.json":        `SELECT to_jsonb(r) AS doc FROM deal_reviews r WHERE r.reviewer_id = $1 OR r.reviewee_id = $1 ORDER BY r.created_at`,
-		"notifications.json":  `SELECT to_jsonb(n) AS doc FROM notifications n WHERE n.user_id = $1 ORDER BY n.created_at`,
-		"entitlements.json":   `SELECT to_jsonb(e) AS doc FROM entitlements e WHERE e.user_id = $1 ORDER BY e.created_at`,
+		// Only the owner's own signatures, so never another person's IP address.
+		// Addresses someone typed into a signed document are taken out.
+		"signatures.json": `SELECT to_jsonb(g) || jsonb_build_object('document_text',
+		                      regexp_replace(g.document_text, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '[email address removed]', 'g')) AS doc
+		                    FROM signature_records g WHERE g.signer_id = $1 ORDER BY g.signed_at`,
+		// The caller's own copies only; each shows no one else's IP address.
+		"signed_documents.json": `SELECT jsonb_build_object('documentId', d.id, 'kind', d.kind, 'agreementKind', d.agreement_kind,
+		                            'dealId', d.deal_id, 'listingId', d.listing_id, 'signedAt', d.signed_at, 'filename', c.filename,
+		                            'sha256', c.sha256, 'textSha256', d.document_sha256) AS doc
+		                          FROM executed_copies c JOIN executed_documents d ON d.id = c.document_id
+		                          WHERE c.user_id = $1 ORDER BY d.signed_at, d.id`,
+		"reviews.json": `SELECT to_jsonb(r) AS doc FROM deal_reviews r WHERE r.reviewer_id = $1 OR r.reviewee_id = $1 ORDER BY r.created_at`,
+		"newsletter.json": `SELECT to_jsonb(s) - 'confirm_token_hash' AS doc FROM newsletter_subscribers s
+		                      WHERE s.email = (SELECT lower(email) FROM users WHERE id = $1)`,
+		"invitations.json":   `SELECT to_jsonb(i) AS doc FROM listing_invitations i WHERE i.buyer_id = $1 ORDER BY i.created_at`,
+		"notifications.json": `SELECT to_jsonb(n) AS doc FROM notifications n WHERE n.user_id = $1 ORDER BY n.created_at`,
+		"entitlements.json":  `SELECT to_jsonb(e) AS doc FROM entitlements e WHERE e.user_id = $1 ORDER BY e.created_at`,
 	}
 	out := make(map[string][]byte, len(sections))
 	for name, q := range sections {

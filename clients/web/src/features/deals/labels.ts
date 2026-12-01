@@ -1,5 +1,5 @@
 import { money } from '../../lib/format'
-import type { Activity, AgreementKind, DealStatus } from './schemas'
+import { agreementKindSchema, type Activity, type AgreementKind, type DealStatus } from './schemas'
 
 export function dealStatusLabel(status: DealStatus): string {
   switch (status) {
@@ -42,6 +42,8 @@ export function agreementLabel(kind: AgreementKind, supportDays: number): string
       return 'Non-compete and post-sale support'
     case 'loi':
       return 'Letter of intent'
+    case 'share_purchase':
+      return 'Share purchase agreement'
     default: {
       const exhaustive: never = kind
       return exhaustive
@@ -72,12 +74,8 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
     case 'auction_won':
       return amount !== null ? `Auction won by ${actor} with a bid of ${money(amount, currency)}` : `Auction won by ${actor}`
     case 'agreement_signed': {
-      const kind = str(a.data.agreement)
-      const label =
-        kind === 'asset_purchase' || kind === 'ip_assignment' || kind === 'transition_services' || kind === 'non_compete_support'
-          ? agreementLabel(kind, supportDays)
-          : 'an agreement'
-      return `${actor} signed the ${label}`
+      const kind = agreementKindSchema.safeParse(a.data.agreement)
+      return `${actor} signed ${kind.success ? `the ${agreementLabel(kind.data, supportDays)}` : 'an agreement'}`
     }
     case 'agreements_complete':
       return 'All agreements are signed by both parties. Escrow funding is next'
@@ -138,6 +136,12 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
       return 'The seller confirmed. The purchase agreements are ready'
     case 'deal_walked_away':
       return `${actor} ended the deal`
+    case 'cancelled_by_staff': {
+      const reason = str(a.data.reason)
+      return `Product Exit support removed the listing and cancelled the deal${reason ? `: ${reason}` : ''}`
+    }
+    case 'agreements_reissued':
+      return 'Some signatures were made before the agreement had any text, so they were removed. Please sign again'
     default: {
       const exhaustive: never = a.kind
       return exhaustive

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -21,7 +22,7 @@ func TestLocalRoundTrip(t *testing.T) {
 	if err := st.Delete(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Get(ctx, key); err != ErrNotFound {
+	if _, err := st.Get(ctx, key); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
 	}
 	if err := st.Put(ctx, "../escape", body, "text/plain"); err == nil {

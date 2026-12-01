@@ -4,7 +4,7 @@ import { useEffect } from 'react'
  * Sections that need an account or hold private data. Plausible is told to
  * skip them, so analytics only ever sees public pages.
  */
-const PRIVATE_PATHS = ['/studio/**', '/deals/**', '/messages/**', '/admin/**', '/account/**', '/profile/**', '/reset-password', '/verify-email']
+const PRIVATE_PATHS = ['/studio/**', '/deals/**', '/messages/**', '/admin/**', '/account/**', '/profile/**', '/reset-password', '/verify-email', '/newsletter/confirm']
 
 const SCRIPT_ID = 'plausible-analytics'
 

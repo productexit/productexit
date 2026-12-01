@@ -175,6 +175,73 @@ func TestPasswordResetSuspendedAfterRequest(t *testing.T) {
 	wantCode(t, f.svc.ConfirmPasswordReset(ctx, tok, "new-long-password"), CodeResetTokenInvalid)
 }
 
+func TestPasswordResetClearsMFA(t *testing.T) {
+	f := newResetFixture(t)
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = f.svc.pool.Exec(context.Background(), `DELETE FROM mfa_recovery_codes WHERE user_id = $1`, f.id)
+		_, _ = f.svc.pool.Exec(context.Background(), `DELETE FROM user_mfa WHERE user_id = $1`, f.id)
+	})
+	if _, err := f.svc.pool.Exec(ctx,
+		`INSERT INTO user_mfa (user_id, totp_secret_enc, enabled_at) VALUES ($1, 'sealed-secret', now())`, f.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.pool.Exec(ctx,
+		`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, 'hash')`, f.id); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.svc.ConfirmPasswordReset(ctx, f.request(t, f.email), "new-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	var mfaRows, codeRows, audits int
+	if err := f.svc.pool.QueryRow(ctx, `SELECT count(*) FROM user_mfa WHERE user_id = $1`, f.id).Scan(&mfaRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.pool.QueryRow(ctx, `SELECT count(*) FROM mfa_recovery_codes WHERE user_id = $1`, f.id).Scan(&codeRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.pool.QueryRow(ctx,
+		`SELECT count(*) FROM audit_log WHERE action = 'mfa.cleared_on_password_reset' AND entity_id = $1`, f.id.String()).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if mfaRows != 0 || codeRows != 0 || audits != 1 {
+		t.Fatalf("mfa rows=%d codes=%d audit=%d", mfaRows, codeRows, audits)
+	}
+	login, err := f.svc.Login(ctx, f.email, "new-long-password")
+	if err != nil || login.MFARequired || login.AccessToken == "" {
+		t.Fatalf("login after reset = %+v, err %v", login, err)
+	}
+	f.svc.mailWG.Wait()
+}
+
+func TestChangePasswordKeepsMFA(t *testing.T) {
+	f := newResetFixture(t)
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = f.svc.pool.Exec(context.Background(), `DELETE FROM user_mfa WHERE user_id = $1`, f.id)
+	})
+	if _, err := f.svc.pool.Exec(ctx,
+		`INSERT INTO user_mfa (user_id, totp_secret_enc, enabled_at, step_up_at) VALUES ($1, 'sealed-secret', now(), now())`, f.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ChangePassword(ctx, f.id, "old-long-password", "new-long-password", ""); err != nil {
+		t.Fatal(err)
+	}
+	var n, audits int
+	if err := f.svc.pool.QueryRow(ctx, `SELECT count(*) FROM user_mfa WHERE user_id = $1 AND enabled_at IS NOT NULL`, f.id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.pool.QueryRow(ctx,
+		`SELECT count(*) FROM audit_log WHERE action = 'mfa.cleared_on_password_reset' AND entity_id = $1`, f.id.String()).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || audits != 0 {
+		t.Fatalf("mfa rows=%d cleared audits=%d", n, audits)
+	}
+	f.svc.mailWG.Wait()
+}
+
 func TestChangePasswordSendsNotice(t *testing.T) {
 	f := newResetFixture(t)
 	if err := f.svc.ChangePassword(context.Background(), f.id, "old-long-password", "new-long-password", ""); err != nil {

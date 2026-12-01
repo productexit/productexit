@@ -18,8 +18,33 @@ export const dealStatusSchema = z.enum([
 ])
 export type DealStatus = z.infer<typeof dealStatusSchema>
 export const dealRoleSchema = z.enum(['buyer', 'seller', 'staff'])
-export const agreementKindSchema = z.enum(['asset_purchase', 'ip_assignment', 'transition_services', 'non_compete_support', 'loi'])
+export const agreementKindSchema = z.enum([
+  'asset_purchase',
+  'ip_assignment',
+  'transition_services',
+  'non_compete_support',
+  'loi',
+  'share_purchase',
+])
 export type AgreementKind = z.infer<typeof agreementKindSchema>
+export const saleTypeSchema = z.enum(['asset', 'share'])
+export type SaleType = z.infer<typeof saleTypeSchema>
+export const handoverKindSchema = z.enum([
+  'github_repo',
+  'domain',
+  'hosting',
+  'database',
+  'payment_processor',
+  'email_list',
+  'credentials',
+  'docs',
+  'social',
+  'other',
+  'share_transfer',
+  'register_update',
+  'director_resignations',
+])
+export type HandoverKind = z.infer<typeof handoverKindSchema>
 export const activityKindSchema = z.enum([
   'message',
   'deal_opened',
@@ -49,6 +74,8 @@ export const activityKindSchema = z.enum([
   'proceed_requested',
   'proceed_confirmed',
   'deal_walked_away',
+  'cancelled_by_staff',
+  'agreements_reissued',
 ])
 export type ActivityKind = z.infer<typeof activityKindSchema>
 
@@ -85,7 +112,7 @@ export type DealSummary = z.infer<typeof dealSummarySchema>
 
 export const handoverItemSchema = z.object({
   id: z.uuid(),
-  kind: z.enum(['github_repo', 'domain', 'hosting', 'database', 'payment_processor', 'email_list', 'credentials', 'docs', 'social', 'other']),
+  kind: handoverKindSchema,
   code: z.string(),
   title: z.string(),
   detail: z.string(),
@@ -142,6 +169,9 @@ export const dealSchema = z.object({
   reference: z.string(),
   status: dealStatusSchema,
   source: z.enum(['offer', 'auction']),
+  saleType: saleTypeSchema,
+  /** The part paid through escrow when there is a seller note; null means the whole price. */
+  upfrontCents: cents.nullable(),
   viewerRole: dealRoleSchema,
   listingId: z.uuid(),
   productName: z.string(),
@@ -202,4 +232,9 @@ export const contractMatches = {
   status: true satisfies Same<DealStatus, Api['DealStatus']>,
   activityKind: true satisfies Same<ActivityKind, Api['ActivityKind']>,
   escrow: true satisfies Same<Escrow, Api['Escrow']>,
+  agreementKind: true satisfies Same<AgreementKind, Api['AgreementKind']>,
+  handoverKind: true satisfies Same<HandoverKind, Api['HandoverKind']>,
+  saleType: true satisfies Same<SaleType, Api['SaleType']>,
+  loi: true satisfies Same<LOI, Api['LOI']>,
+  amendment: true satisfies Same<LOIAmendment, Api['LOIAmendment']>,
 }

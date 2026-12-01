@@ -17,8 +17,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -213,6 +215,7 @@ type searchQuery struct {
 	TechStack       []string `json:"techStack,omitempty"`
 	MinPriceCents   int64    `json:"minPriceCents,omitempty"`
 	MaxPriceCents   int64    `json:"maxPriceCents,omitempty"`
+	Currency        string   `json:"currency,omitempty"`
 	RevenueVerified bool     `json:"revenueVerified,omitempty"`
 	CodeScanPassed  bool     `json:"codeScanPassed,omitempty"`
 	MaxChurnBps     *int     `json:"maxChurnBps,omitempty"`
@@ -235,7 +238,7 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 	}
 	f, err := NormalizeListingFilter(repos.ListingFilter{
 		Query: q.Q, Categories: q.Category, BillingModels: q.BillingModel, Stage: q.Stage, ListingType: q.ListingType,
-		TechStack: q.TechStack, MinPriceCents: q.MinPriceCents, MaxPriceCents: q.MaxPriceCents,
+		TechStack: q.TechStack, MinPriceCents: q.MinPriceCents, MaxPriceCents: q.MaxPriceCents, Currency: q.Currency,
 		RevenueVerified: q.RevenueVerified, CodeScanPassed: q.CodeScanPassed,
 		MaxChurnBps: q.MaxChurnBps, MinNRRBps: q.MinNRRBps, MinGrowthBps: q.MinGrowthBps, MinMarginBps: q.MinMarginBps,
 	})
@@ -244,7 +247,7 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 	}
 	canonical, err := json.Marshal(searchQuery{
 		Q: f.Query, Category: f.Categories, BillingModel: f.BillingModels, Stage: f.Stage, ListingType: f.ListingType,
-		TechStack: f.TechStack, MinPriceCents: f.MinPriceCents, MaxPriceCents: f.MaxPriceCents,
+		TechStack: f.TechStack, MinPriceCents: f.MinPriceCents, MaxPriceCents: f.MaxPriceCents, Currency: f.Currency,
 		RevenueVerified: f.RevenueVerified, CodeScanPassed: f.CodeScanPassed,
 		MaxChurnBps: f.MaxChurnBps, MinNRRBps: f.MinNRRBps, MinGrowthBps: f.MinGrowthBps, MinMarginBps: f.MinMarginBps,
 	})
@@ -439,6 +442,12 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 			continue
 		}
 		filter.EarlyAccess = true // visibility was decided above
+		// Alerts use the same currency conversion as the marketplace, so they agree with it.
+		filter, _, err = resolveDisplayFilter(ctx, tx, filter)
+		if err != nil {
+			slog.WarnContext(ctx, "saved search currency no longer resolves", "search", ss.ID, "err", err)
+			continue
+		}
 		ok, err := repos.ListingMatches(ctx, tx, listingID, filter)
 		if err != nil {
 			return err
@@ -513,10 +522,16 @@ func cardSummary(c models.ListingSummary) string {
 func (s *WatchService) RunScheduler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("watch_scheduler", interval)
 	for {
-		if err := s.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.logger.ErrorContext(ctx, "watch scheduler", "err", err)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "watch scheduler", func() {
+				if err := s.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "watch scheduler", "err", err)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return
@@ -706,5 +721,8 @@ func listingWentLive(ctx context.Context, tx repos.DBTX, listingID uuid.UUID) er
 			return err
 		}
 	}
-	return matchSavedSearches(ctx, tx, listingID)
+	if err := matchSavedSearches(ctx, tx, listingID); err != nil {
+		return err
+	}
+	return computeBuyerMatches(ctx, tx, listingID)
 }

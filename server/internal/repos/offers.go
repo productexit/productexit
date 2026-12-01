@@ -164,12 +164,26 @@ func SetOfferStatus(ctx context.Context, db DBTX, id uuid.UUID, status string) e
 	return err
 }
 
-// DeclineOtherOffers declines every other pending offer on a listing.
-func DeclineOtherOffers(ctx context.Context, db DBTX, listingID, keep uuid.UUID) error {
-	_, err := db.Exec(ctx, `
+// DeclineOtherOffers declines every other pending offer on a listing and returns them.
+func DeclineOtherOffers(ctx context.Context, db DBTX, listingID, keep uuid.UUID) ([]OfferRow, error) {
+	rows, err := db.Query(ctx, `
 		UPDATE offers SET status = 'declined', decided_at = now()
-		WHERE listing_id = $1 AND id <> $2 AND status = 'pending'`, listingID, keep)
-	return err
+		WHERE listing_id = $1 AND id <> $2 AND status = 'pending'
+		RETURNING id, listing_id, buyer_id, amount_cents, currency, status`, listingID, keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OfferRow
+	for rows.Next() {
+		var o OfferRow
+		if err := rows.Scan(&o.ID, &o.ListingID, &o.BuyerID, &o.AmountCents, &o.Currency, &o.Status); err != nil {
+			return nil, err
+		}
+		o.Currency = strings.TrimSpace(o.Currency)
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // latestInThread keeps one row per negotiation: the newest proposal.

@@ -12,8 +12,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -60,6 +62,9 @@ func (s *DealService) EditLOI(ctx context.Context, userID, dealID uuid.UUID, in 
 		if err := repos.SaveLOIDraft(ctx, tx, dealID, draft); err != nil {
 			return err
 		}
+		if err := repos.VoidDealSignatures(ctx, tx, dealID, models.AgreementLOI, "letter of intent edited"); err != nil {
+			return err
+		}
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventLOIEdited, map[string]any{"role": role, "changes": changes}); err != nil {
 			return err
 		}
@@ -80,11 +85,14 @@ func (s *DealService) EditLOI(ctx context.Context, userID, dealID uuid.UUID, in 
 
 // SignLOI records the caller's signature. When both have signed, the text is frozen,
 // the deal moves to due diligence, and other offers are paused.
-func (s *DealService) SignLOI(ctx context.Context, userID, dealID uuid.UUID, signedName string) (models.Deal, error) {
+func (s *DealService) SignLOI(ctx context.Context, userID, dealID uuid.UUID, signing Signing) (models.Deal, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
 		return models.Deal{}, err
 	}
-	name, err := signatureName(signedName)
+	if err := signing.checkConsent(); err != nil {
+		return models.Deal{}, err
+	}
+	name, err := signatureName(signing.SignedName)
 	if err != nil {
 		return models.Deal{}, err
 	}
@@ -101,6 +109,13 @@ func (s *DealService) SignLOI(ctx context.Context, userID, dealID uuid.UUID, sig
 		}
 		if !ok {
 			return apierr.Conflict("You already signed this letter of intent.")
+		}
+		// d was read before this signature, so this is the text the signer was shown.
+		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, name, signing, signedDocument{
+			subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: models.AgreementLOI, role: role,
+			text: loiDocument(d),
+		}); err != nil {
+			return err
 		}
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventLOISigned, map[string]any{"role": role}); err != nil {
 			return err
@@ -262,19 +277,9 @@ func (s *DealService) ConfirmProceed(ctx context.Context, userID, dealID uuid.UU
 		if err := repos.ConfirmProceed(ctx, tx, dealID, d.LOISupportDays); err != nil {
 			return err
 		}
-		terms := loiTerms(d)
-		if err := repos.SetAgreementBody(ctx, tx, dealID, "asset_purchase", AssetPurchaseText(terms)); err != nil {
+		// The binding agreements are rewritten from the letter's final terms.
+		if err := writeAgreements(ctx, tx, dealID, false); err != nil {
 			return err
-		}
-		signed, err := repos.EitherPartySigned(ctx, tx, dealID, models.AgreementNonCompeteSupport)
-		if err != nil {
-			return err
-		}
-		if !signed {
-			contract := HandoverContract(d.ProductName, d.LOISupportDays, d.NonCompeteMonths)
-			if err := repos.SetAgreementBody(ctx, tx, dealID, models.AgreementNonCompeteSupport, contract); err != nil {
-				return err
-			}
 		}
 		if err := repos.DeclinePausedOffers(ctx, tx, d.ListingID); err != nil {
 			return err
@@ -287,7 +292,7 @@ func (s *DealService) ConfirmProceed(ctx context.Context, userID, dealID uuid.UU
 		return notifyDeal(ctx, tx, dealID, dealNote{
 			key: emailtpl.LOIProceeded, to: []string{"buyer", "seller"},
 			title: "Purchase agreements are ready for {Listing}",
-			body:  "The letter of intent's terms were carried into the asset purchase agreement.",
+			body:  "The letter of intent's terms were carried into the agreements.",
 			byRole: map[string]map[string]string{
 				"buyer":  {"Next": "Review and sign the purchase agreements so funding can start."},
 				"seller": {"Next": "Review and sign the purchase agreements so funding can start."},
@@ -298,13 +303,16 @@ func (s *DealService) ConfirmProceed(ctx context.Context, userID, dealID uuid.UU
 
 // ExclusivityInput proposes a new exclusivity end date.
 type ExclusivityInput struct {
-	EndsOn     string `json:"endsOn"`
-	SignedName string `json:"signedName"`
+	EndsOn string `json:"endsOn"`
+	Signing
 }
 
 // ProposeExclusivity starts an amendment. Replacing an unsigned one resets its signatures.
 func (s *DealService) ProposeExclusivity(ctx context.Context, userID, dealID uuid.UUID, in ExclusivityInput) (models.Deal, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return models.Deal{}, err
+	}
+	if err := in.checkConsent(); err != nil {
 		return models.Deal{}, err
 	}
 	name, err := signatureName(in.SignedName)
@@ -343,7 +351,13 @@ func (s *DealService) ProposeExclusivity(ctx context.Context, userID, dealID uui
 		}
 		a.Body = AmendmentText(d.ProductName, d.Reference, d.Buyer.DisplayName, d.Seller.DisplayName,
 			FormatLOIDate(newEnd), name, "")
-		if _, err := repos.ReplaceAmendment(ctx, tx, dealID, a); err != nil {
+		amendmentID, err := repos.ReplaceAmendment(ctx, tx, dealID, a)
+		if err != nil {
+			return err
+		}
+		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, name, in.Signing, signedDocument{
+			subject: models.SignatureLOIAmendment, dealID: &dealID, amendmentID: &amendmentID, role: role, text: a.Body,
+		}); err != nil {
 			return err
 		}
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventExclusivityProposed, map[string]any{
@@ -368,11 +382,14 @@ func (s *DealService) ProposeExclusivity(ctx context.Context, userID, dealID uui
 }
 
 // SignExclusivity is the other party's signature. Both signatures apply the new end date.
-func (s *DealService) SignExclusivity(ctx context.Context, userID, dealID uuid.UUID, signedName string) (models.Deal, error) {
+func (s *DealService) SignExclusivity(ctx context.Context, userID, dealID uuid.UUID, signing Signing) (models.Deal, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
 		return models.Deal{}, err
 	}
-	name, err := signatureName(signedName)
+	if err := signing.checkConsent(); err != nil {
+		return models.Deal{}, err
+	}
+	name, err := signatureName(signing.SignedName)
 	if err != nil {
 		return models.Deal{}, err
 	}
@@ -396,6 +413,11 @@ func (s *DealService) SignExclusivity(ctx context.Context, userID, dealID uuid.U
 		}
 		if !ok {
 			return apierr.Conflict("You already signed this amendment.")
+		}
+		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, name, signing, signedDocument{
+			subject: models.SignatureLOIAmendment, dealID: &dealID, amendmentID: &open.ID, role: role, text: open.Body,
+		}); err != nil {
+			return err
 		}
 		proposer := open.SellerSignedName
 		if open.ProposedBy == "buyer" {
@@ -470,15 +492,18 @@ func (s *DealService) RemindExclusivity(ctx context.Context) (int, error) {
 func (s *DealService) RunExclusivityReminders(ctx context.Context, logger *slog.Logger, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("exclusivity_reminders", interval)
 	for {
-		if n, err := s.RemindExclusivity(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			logger.ErrorContext(ctx, "exclusivity reminders", "err", err)
-		} else if n > 0 {
-			logger.InfoContext(ctx, "exclusivity reminders", "count", n)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "exclusivity reminders", func() {
+				if n, err := s.RemindExclusivity(ctx); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					logger.ErrorContext(ctx, "exclusivity reminders", "err", err)
+				} else if n > 0 {
+					logger.InfoContext(ctx, "exclusivity reminders", "count", n)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return
@@ -586,7 +611,7 @@ func loiDocument(d models.Deal) string {
 func loiTerms(d models.Deal) LOITerms {
 	return LOITerms{
 		BuyerName: d.Buyer.DisplayName, SellerName: d.Seller.DisplayName, ProductName: d.ProductName, Reference: d.Reference,
-		Amount: formatUSD(d.AmountCents), Payment: "Cash at close", Assets: d.LOIAssets,
+		Amount: formatMoneyIn(d.AmountCents, d.Currency), Payment: "Cash at close", Assets: d.LOIAssets,
 		DDDays: d.DDDays, ExclusivityDays: d.ExclusivityDays, TargetClose: signedOn(d.TargetClose),
 		SupportDays: d.LOISupportDays, Conditions: d.LOIConditions, GoverningLaw: d.GoverningLaw,
 		BuyerSignedName: d.LOIBuyerSignedName, SellerSignedName: d.LOISellerSignedName,

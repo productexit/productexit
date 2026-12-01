@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -62,28 +61,6 @@ func (s *LegalService) kind(slug string) (string, error) {
 	return kind, nil
 }
 
-// render fills the fee placeholders from the live settings, so the fee page
-// can't drift from what is charged.
-func (s *LegalService) render(ctx context.Context, body string) (string, error) {
-	if !strings.Contains(body, "{{") {
-		return body, nil
-	}
-	var bps int
-	if err := repos.GetSetting(ctx, s.pool, "success_fee_bps", &bps); err != nil {
-		return "", fmt.Errorf("success_fee_bps: %w", err)
-	}
-	payer := "buyer"
-	if err := repos.GetSetting(ctx, s.pool, "escrow_fee_payer", &payer); err != nil && !errors.Is(err, repos.ErrNotFound) {
-		return "", err
-	}
-	percent := strconv.FormatFloat(float64(bps)/100, 'f', -1, 64) + "%"
-	payerText := map[string]string{"buyer": "the buyer", "seller": "the seller", "split": "the buyer and the seller, split equally"}[payer]
-	if payerText == "" {
-		payerText = payer
-	}
-	return strings.NewReplacer("{{success_fee_percent}}", percent, "{{escrow_fee_payer}}", payerText).Replace(body), nil
-}
-
 // Current lists the version in force of every document.
 func (s *LegalService) Current(ctx context.Context) ([]models.LegalSummary, error) {
 	out := []models.LegalSummary{}
@@ -119,7 +96,12 @@ func (s *LegalService) Get(ctx context.Context, slug string, version int) (model
 		return models.LegalDocument{}, err
 	}
 	doc := models.LegalDocument{LegalVersionRef: r.LegalVersionRef, Kind: kind, Title: models.LegalTitle(kind)}
-	if doc.Body, err = s.render(ctx, r.Body); err != nil {
+	body := r.Body
+	if kind == "fees" && !strings.Contains(body, taxPlaceholder) {
+		// Fees pages published before tax was set up get the tax section added at read time.
+		body += "\n## Tax\n\n" + taxPlaceholder + "\n"
+	}
+	if doc.Body, err = s.render(ctx, body); err != nil {
 		return doc, err
 	}
 	if doc.Versions, err = repos.LegalVersions(ctx, s.pool, kind); err != nil {
@@ -294,3 +276,13 @@ func (s *LegalService) Publish(ctx context.Context, actorID, id uuid.UUID) (mode
 	})
 	return out, err
 }
+
+// taxPlaceholder is filled from billing_automatic_tax when a fees page is read.
+const taxPlaceholder = "{{tax_treatment}}"
+
+// The tax statements on the fees page. They say what happens today, so the
+// page never promises tax handling that is not switched on.
+const (
+	taxStatementOn  = "Product Exit's fees may be subject to VAT or sales tax where that applies. Where it does, we add the tax to the invoice, based on the billing address and any VAT ID you give us."
+	taxStatementOff = "Product Exit's fees are invoiced without tax added at the moment. We will update this page when that changes."
+)

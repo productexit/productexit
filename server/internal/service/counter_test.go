@@ -93,7 +93,7 @@ func TestCounterOfferNegotiation(t *testing.T) {
 	}
 	_, err = n.offers.Counter(ctx, n.seller, c1.ID, CounterInput{AmountCents: 4_700_000})
 	wantCode(t, err, "CONFLICT") // still the buyer's turn
-	_, err = n.offers.Accept(ctx, n.seller, c1.ID, AcceptOfferInput{SignedName: "Seller"})
+	_, err = n.offers.Accept(ctx, n.seller, c1.ID, AcceptOfferInput{Signing: esigned("Seller")})
 	wantCode(t, err, "CONFLICT")
 
 	// Threads, not rows: one entry with the latest amount, whose turn it is, and the history.
@@ -125,7 +125,7 @@ func TestCounterOfferNegotiation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dealID, err := n.offers.Accept(ctx, n.seller, c2.ID, AcceptOfferInput{SignedName: "Seller Name"})
+	dealID, err := n.offers.Accept(ctx, n.seller, c2.ID, AcceptOfferInput{Signing: esigned("Seller Name")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestCounterRoundLimitAndExpiry(t *testing.T) {
 
 	// An overdue offer can't be answered and is expired by the worker, telling both sides.
 	exec(t, pool, `UPDATE offers SET expires_at = now() - interval '1 minute' WHERE id = $1`, c2.ID)
-	_, err = n.offers.Accept(ctx, n.seller, c2.ID, AcceptOfferInput{SignedName: "Seller"})
+	_, err = n.offers.Accept(ctx, n.seller, c2.ID, AcceptOfferInput{Signing: esigned("Seller")})
 	wantCode(t, err, "CONFLICT")
 	count, err := n.offers.ExpireDue(ctx)
 	if err != nil || count < 1 {

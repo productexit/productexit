@@ -42,6 +42,7 @@ export const buyerProfileSchema = z.object({
   completeness: z.number().int(),
   offerCount: z.number().int(),
   proof: proofStateSchema,
+  openToInvitations: z.boolean(),
 })
 export type BuyerProfile = z.infer<typeof buyerProfileSchema>
 

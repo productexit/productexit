@@ -83,11 +83,14 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, opts Options) (Result, error
 			}
 			// platform_role is set on insert only. A later grant must survive restarts.
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO users (id, email, password_hash, display_name, headline, kyc_status, platform_role, email_verified_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+				INSERT INTO users (id, email, password_hash, display_name, headline, kyc_status, platform_role, email_verified_at,
+				    residence_country, eligibility_attested_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, now(), 'US', now())
 				ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, password_hash = EXCLUDED.password_hash,
 				    display_name = EXCLUDED.display_name, headline = EXCLUDED.headline, kyc_status = EXCLUDED.kyc_status,
-				    email_verified_at = COALESCE(users.email_verified_at, now())`,
+				    email_verified_at = COALESCE(users.email_verified_at, now()),
+				    residence_country = COALESCE(users.residence_country, EXCLUDED.residence_country),
+				    eligibility_attested_at = COALESCE(users.eligibility_attested_at, EXCLUDED.eligibility_attested_at)`,
 				u.ID, u.Email, hash, u.Name, u.Headline, u.KYC, role); err != nil {
 				return fmt.Errorf("demo user %s: %w", u.Email, err)
 			}

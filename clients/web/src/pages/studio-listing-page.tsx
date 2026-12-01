@@ -13,7 +13,8 @@ import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
 import { handoverContract } from '../features/deals/contract'
 import { usePublicSettings } from '../features/platform/api'
-import { SignatureName, signatureReady } from '../features/deals/signature-field'
+import { SignatureFields } from '../features/deals/signature-field'
+import { useSigning } from '../features/deals/signing'
 import { HandoverTermsEditor, ListingCopyEditor, RunbookEditor, ServicesEditor } from '../features/studio/editors'
 import { columnLabel } from '../features/studio/labels'
 import { ListingContentPanel } from '../features/studio/listing-editor'
@@ -27,8 +28,9 @@ import { ReviewerActivityCard } from '../features/addons/reviewer-activity-card'
 import { SaleTypesCard } from '../features/deal-structure/sale-types'
 import { EarlyAccessCard } from '../features/membership/early-access-card'
 import { BoostCard } from '../features/promotions/boost-card'
+import { MatchesCard } from '../features/matching/matches-card'
 import { PlanStep } from '../features/promotions/plan-step'
-import { ApiKeySourceRow, ConnectStripeButton, StripeSourceRow } from '../features/studio/revenue-source'
+import { ConnectStripeButton } from '../features/studio/revenue-source'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
 
 function readinessTitle(key: ReadinessKey, stage: StudioProduct['stage']): string {
@@ -55,27 +57,6 @@ function readinessTitle(key: ReadinessKey, stage: StudioProduct['stage']): strin
       return 'Sign handover terms'
     default: {
       const exhaustive: never = key
-      return exhaustive
-    }
-  }
-}
-
-function sourceLabel(kind: SourceKind): { name: string; code: string } {
-  switch (kind) {
-    case 'github':
-      return { name: 'GitHub', code: 'GH' }
-    case 'stripe':
-      return { name: 'Stripe', code: 'S' }
-    case 'paddle':
-      return { name: 'Paddle', code: 'PD' }
-    case 'lemon_squeezy':
-      return { name: 'Lemon Squeezy', code: 'LS' }
-    case 'plausible':
-      return { name: 'Plausible', code: 'PL' }
-    case 'domain':
-      return { name: 'Domain', code: 'DNS' }
-    default: {
-      const exhaustive: never = kind
       return exhaustive
     }
   }
@@ -117,14 +98,10 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
       </button>
     )
     switch (key) {
-      case 'connect_repo': {
-        const gh = source('github')
-        return gh ? (
-          <a className={actionButtonClass} href={`https://github.com/${gh.externalRef}`} target="_blank" rel="noreferrer">View</a>
-        ) : (
-          <button type="button" className={actionButtonClass} disabled title="GitHub connection is coming soon">Soon</button>
-        )
-      }
+      case 'connect_repo':
+      case 'code_scan':
+        // Filtered out of the checklist; kept for exhaustiveness (API type still includes them).
+        return null
       case 'verify_domain': {
         const dns = source('domain')
         if (isDone && dns) {
@@ -147,9 +124,6 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
       case 'verify_revenue':
       case 'connect_revenue_source':
         return isDone ? null : <ConnectStripeButton product={product} label="Connect Stripe" />
-      case 'code_scan':
-        // Run by a connector that isn't built yet.
-        return isDone ? null : <button type="button" className={actionButtonClass} disabled title="Coming soon">Soon</button>
       case 'runbook':
         return edit('runbook', 'Add')
       case 'accounts':
@@ -256,47 +230,6 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
   )
 }
 
-function SourcesCard({ product }: { product: StudioProduct }) {
-  const kinds: SourceKind[] = ['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain']
-  return (
-    <Panel>
-      <h2 className="text-2xl font-bold tracking-tight">Connected sources</h2>
-      <ul className="mt-5 space-y-4">
-        {kinds.map((kind) => {
-          if (kind === 'stripe') return <StripeSourceRow key={kind} product={product} />
-          if (kind === 'paddle' || kind === 'lemon_squeezy') return <ApiKeySourceRow key={kind} product={product} kind={kind} />
-          const s = product.sources.find((x) => x.kind === kind)
-          const label = sourceLabel(kind)
-          const pending = kind === 'domain' && !s ? product.domainChallenge : null
-          return (
-            <li key={kind} className="flex items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 font-mono text-sm font-semibold" aria-hidden="true">{label.code}</span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">{label.name}</p>
-                <p className="truncate text-sm text-slate-500">{s?.externalRef ?? pending?.domain ?? 'Not connected'}</p>
-              </div>
-              {s ? (
-                <span className="text-[15px] font-semibold text-brand-600">Connected</span>
-              ) : pending ? (
-                <span className="text-[15px] font-semibold text-slate-500">Pending</span>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  title={kind === 'domain' ? 'Verify domain ownership in the checklist' : kind === 'github' ? 'Connect GitHub in the GitHub card' : 'Integrations are coming soon'}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-[15px] font-semibold text-slate-400"
-                >
-                  Connect
-                </button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </Panel>
-  )
-}
-
 function OffersCard({ product }: { product: StudioProduct }) {
   return (
     <Panel>
@@ -352,7 +285,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   const [signingBid, setSigningBid] = useState(false)
   const [counteringBid, setCounteringBid] = useState(false)
   const counterBid = useCounterHighBid(product.id)
-  const [signedName, setSignedName] = useState('')
+  const signing = useSigning()
   const settings = usePublicSettings()
   const now = useNow(30_000)
   const l = product.listing
@@ -412,8 +345,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
               </button>
             )}
             {l && l.bidCount > 0 && signingBid && (
-              <button type="button" disabled={acceptHighBid.isPending || (!loi && !signatureReady(signedName))}
-                onClick={() => acceptHighBid.mutate(loi ? '' : signedName.trim(), { onSuccess: (dealId) => navigate(`/deals/${dealId}`) })}
+              <button type="button" disabled={acceptHighBid.isPending || (!loi && !signing.ready)}
+                onClick={() => acceptHighBid.mutate(loi ? {} : signing.body, { onSuccess: (dealId) => navigate(`/deals/${dealId}`) })}
                 className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
                 {acceptHighBid.isPending ? 'Opening deal…' : loi ? 'Open letter of intent' : 'Sign and open deal'}
               </button>
@@ -444,7 +377,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
               <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {handoverContract(product.name, l.supportDays ?? 0, l.nonCompeteMonths ?? 0)}
               </pre>
-              <SignatureName value={signedName} onChange={setSignedName} />
+              <SignatureFields signing={signing} />
             </div>
           )}
           {signingBid && l && loi && (
@@ -453,6 +386,10 @@ function ListedPanel({ product }: { product: StudioProduct }) {
             </p>
           )}
         </>
+      ) : status === 'sold' ? (
+        <p className="mt-3 text-[15px] text-slate-600">
+          This product was sold, so it can't be edited or relisted.
+        </p>
       ) : (
         <p className="mt-3 text-[15px] text-slate-600">
           {status === 'published'
@@ -537,18 +474,18 @@ function ProductDetail({ id }: { id: string }) {
       </div>
       <div className="space-y-6">
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
+        {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
+        <BoostCard product={p} />
         <PriceCard
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
           product={p}
         />
-        {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} />}
+        {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}
         <ValuationReportCard productId={p.id} />
         {listed && <ReviewerActivityCard productId={p.id} />}
         {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} />}
         <EarlyAccessCard product={p} />
-        <BoostCard product={p} />
         <BuyerRequirementsCard product={p} />
-        <SourcesCard product={p} />
         <GitHubCard product={p} />
         <Panel>
           <h2 className="text-xl font-bold tracking-tight">Delete listing</h2>

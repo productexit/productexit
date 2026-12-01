@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { dollarsToCents } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
-import { SignatureName, signatureReady } from '../deals/signature-field'
+import { SignatureFields } from '../deals/signature-field'
+import { useSigning } from '../deals/signing'
 import type { ProductService } from '../listing/schemas'
 import { useReplaceServices, useUpdateListing, useUpdateProduct } from './api'
 import type { StudioProduct } from './schemas'
@@ -209,19 +210,19 @@ export function HandoverTermsEditor({ product, onDone }: EditorProps) {
   const update = useUpdateListing(product.id)
   const [support, setSupport] = useState(String(product.listing?.supportDays ?? 30))
   const [nonCompete, setNonCompete] = useState(String(product.listing?.nonCompeteMonths ?? 12))
-  const [signedName, setSignedName] = useState(product.listing?.handoverSignedName ?? '')
+  const signing = useSigning(product.listing?.handoverSignedName ?? '')
   const supportDays = Number(support)
   const nonCompeteMonths = Number(nonCompete)
   return (
     <EditorShell
       pending={update.isPending}
       error={update.error}
-      submitDisabled={!signatureReady(signedName)}
+      submitDisabled={!signing.ready}
       onCancel={onDone}
       onSubmit={(e) => {
         e.preventDefault()
         update.mutate(
-          { supportDays, nonCompeteMonths, signedName: signedName.trim() },
+          { supportDays, nonCompeteMonths, ...signing.body },
           { onSuccess: onDone },
         )
       }}
@@ -252,7 +253,7 @@ export function HandoverTermsEditor({ product, onDone }: EditorProps) {
           )}
         </Labeled>
       </div>
-      <SignatureName value={signedName} onChange={setSignedName} />
+      <SignatureFields signing={signing} />
     </EditorShell>
   )
 }

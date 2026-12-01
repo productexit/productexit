@@ -99,6 +99,7 @@ function ProfileForm({ profile }: { profile: BuyerProfile }) {
   const [websiteUrl, setWebsiteUrl] = useState(profile.websiteUrl)
   const [pickedCategories, setPickedCategories] = useState<Category[]>(profile.categories)
   const [pickedModels, setPickedModels] = useState<BillingModel[]>(profile.businessModels)
+  const [openToInvitations, setOpenToInvitations] = useState(profile.openToInvitations)
   const [localError, setLocalError] = useState('')
 
   function toggleCategory(category: Category) {
@@ -165,6 +166,7 @@ function ProfileForm({ profile }: { profile: BuyerProfile }) {
       acquisitionsCount,
       linkedinUrl: linkedinUrl.trim(),
       websiteUrl: websiteUrl.trim(),
+      openToInvitations,
     }
     save.mutate(input)
   }
@@ -260,6 +262,24 @@ function ProfileForm({ profile }: { profile: BuyerProfile }) {
       <div>
         <label htmlFor="website" className="text-sm font-medium">Website</label>
         <input id="website" type="url" value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} placeholder="https://" className={fieldClass} />
+      </div>
+
+      <div className="flex gap-3">
+        <input
+          id="open-to-invitations"
+          type="checkbox"
+          checked={openToInvitations}
+          onChange={(e) => setOpenToInvitations(e.target.checked)}
+          aria-describedby="open-to-invitations-detail"
+          className="mt-1 size-4 accent-brand-700"
+        />
+        <div>
+          <label htmlFor="open-to-invitations" className="text-sm font-semibold">Let sellers invite me to their listings</label>
+          <p id="open-to-invitations-detail" className="text-sm text-slate-600">
+            When a listing fits what you buy, its seller can send you an invitation, at most five a week. They don’t see who you are.{' '}
+            <Link to="/account/invitations" className="font-semibold text-brand-700">Your invitations</Link>
+          </p>
+        </div>
       </div>
 
       {(localError || save.isError) && (

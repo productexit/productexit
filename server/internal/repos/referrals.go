@@ -196,7 +196,9 @@ func ReferrerSummary(ctx context.Context, db DBTX, referrerID uuid.UUID) (Referr
 		SELECT
 		  (SELECT count(*) FROM referrals r WHERE r.referrer_id = $1 AND r.status <> 'void'),
 		  (SELECT count(*) FROM listings l JOIN products p ON p.id = l.product_id
-		     JOIN referrals r ON r.referred_user_id = p.owner_id
+		     JOIN referrals r ON r.referred_user_id = CASE
+		           WHEN l.status = 'sold' AND p.former_owner_id IS NOT NULL THEN p.former_owner_id
+		           ELSE p.owner_id END
 		    WHERE r.referrer_id = $1 AND r.status <> 'void' AND l.status IN ('published', 'under_offer', 'sold')),
 		  (SELECT count(*) FROM deals d JOIN referrals r ON r.referred_user_id = d.seller_id
 		    WHERE r.referrer_id = $1 AND r.status <> 'void' AND d.status = 'completed')`,

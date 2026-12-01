@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.26-alpine AS base
+# Keep in step with the toolchain line in go.mod.
+FROM golang:1.26.11-alpine AS base
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -13,9 +14,13 @@ CMD ["air", "-c", ".air.toml"]
 FROM base AS build
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+# Local-driver directories, so a new volume mounted at /data starts out writable.
+# STORAGE_DRIVER=s3 does not use them.
+RUN mkdir -p /out/data/avatars /out/data/dataroom
 
 FROM gcr.io/distroless/static-debian12:nonroot AS prod
 COPY --from=build /out/server /server
+COPY --from=build --chown=nonroot:nonroot /out/data /data
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/server"]

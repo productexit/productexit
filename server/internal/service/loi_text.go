@@ -174,48 +174,6 @@ Signed by: {{Other}}
 `)
 }
 
-// AssetPurchaseText carries the signed LOI's terms into the asset purchase agreement.
-func AssetPurchaseText(t LOITerms) string {
-	assets := strings.TrimSpace(t.Assets)
-	if assets == "" {
-		assets = "(none listed)"
-	}
-	conditions := strings.TrimSpace(t.Conditions)
-	if conditions == "" {
-		conditions = "None."
-	}
-	support := "The seller does not owe transition support after closing."
-	if t.SupportDays == 1 {
-		support = "The seller will provide 1 day of transition support after closing."
-	} else if t.SupportDays > 1 {
-		support = "The seller will provide " + itoa(t.SupportDays) + " days of transition support after closing."
-	}
-	return strings.NewReplacer(
-		"{{Product}}", blank(t.ProductName, "the business"),
-		"{{Reference}}", blank(t.Reference, "[deal reference]"),
-		"{{Amount}}", blank(t.Amount, "[price]"),
-		"{{Payment}}", blank(t.Payment, "Cash at close"),
-		"{{Assets}}", assets,
-		"{{Support}}", support,
-		"{{Conditions}}", conditions,
-		"{{Law}}", blank(t.GoverningLaw, "[governing law]"),
-		"{{TargetClose}}", blank(t.TargetClose, "[target close date]"),
-	).Replace(`ASSET PURCHASE AGREEMENT
-
-The Buyer and the Seller signed a letter of intent for {{Product}} (deal {{Reference}}). They have agreed to proceed. The binding purchase uses the terms below, which were carried from that letter of intent. This agreement is binding once both parties have signed it, together with the other agreements in this deal room.
-
-Price: {{Amount}}
-Payment: {{Payment}}
-Assets included:
-{{Assets}}
-Transition support: {{Support}}
-Conditions: {{Conditions}}
-Governing law: {{Law}}
-Target close: {{TargetClose}}
-
-The letter of intent stays non-binding except for its exclusivity and confidentiality clauses. This purchase agreement replaces it as the binding contract for the sale. Product Exit is not a party to this agreement.`)
-}
-
 // FormatLOIDate renders a signature or close date in the LOI.
 func FormatLOIDate(t time.Time) string {
 	return t.UTC().Format("January 2, 2006")

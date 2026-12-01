@@ -4,6 +4,7 @@ import { DocumentIcon, LockIcon, ShieldCheckIcon, TransferIcon } from '../compon
 import { useAuth } from '../features/auth/auth-context'
 import { LISTINGS_PAGE_SIZE, useListingFacets, useListings } from '../features/marketplace/api'
 import { FilterSidebar } from '../features/marketplace/filter-sidebar'
+import { useDisplayCurrency } from '../features/currency/use-display-currency'
 import { HeroSearch } from '../features/marketplace/hero-search'
 import { emptyFilters, readFilters, writeFilters, type MarketplaceFilters } from '../features/marketplace/filters'
 import { listingSorts, sortLabel, stageLabel } from '../features/marketplace/labels'
@@ -81,7 +82,10 @@ function Hero() {
 
 function Listings() {
   const [params, setParams] = useSearchParams()
-  const filters = readFilters(params)
+  const readFromUrl = readFilters(params)
+  // Prices are shown in the viewer's currency unless the URL names one.
+  const displayCurrency = useDisplayCurrency()
+  const filters = { ...readFromUrl, currency: readFromUrl.currency ?? displayCurrency ?? null }
   const sortId = useId()
 
   const invalidRange = filters.minPrice !== null && filters.maxPrice !== null && filters.minPrice > filters.maxPrice
@@ -143,11 +147,11 @@ function Listings() {
           <details className="group rounded-xl border border-slate-200 p-4 lg:hidden">
             <summary className="cursor-pointer font-semibold select-none">Filters</summary>
             <div className="mt-5">
-              <FilterSidebar filters={filters} onChange={update} techStacks={facets.data?.techStacks.map((t) => t.name) ?? []} />
+              <FilterSidebar filters={filters} onChange={update} displayCurrency={displayCurrency} techStacks={facets.data?.techStacks.map((t) => t.name) ?? []} />
             </div>
           </details>
           <div className="hidden lg:block">
-            <FilterSidebar filters={filters} onChange={update} techStacks={facets.data?.techStacks.map((t) => t.name) ?? []} />
+            <FilterSidebar filters={filters} onChange={update} displayCurrency={displayCurrency} techStacks={facets.data?.techStacks.map((t) => t.name) ?? []} />
           </div>
         </aside>
 

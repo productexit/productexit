@@ -68,6 +68,9 @@ export const listingSummarySchema = z.object({
   askingPriceCents: cents,
   auction: auctionSummarySchema.nullable(),
   currency: z.string().length(3),
+  /** The price in the viewer's currency, approximate. Only when the search named a currency. */
+  displayPriceCents: z.number().int().nullable().optional(),
+  displayCurrency: z.string().optional(),
   publishedAt: z.iso.datetime({ offset: true }),
   ageMonths: z.number().int().nonnegative(),
   mrrCents: cents.nullable(),

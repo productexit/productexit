@@ -1,4 +1,4 @@
-import type { ComponentType, SVGProps } from 'react'
+import { Suspense, type ComponentType, type SVGProps } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
 import { StepUpHost } from '../features/security/step-up-dialog'
@@ -11,6 +11,7 @@ import { useStudioProducts } from '../features/studio/api'
 import { BoxIcon, CardIcon, ChatIcon, GearIcon, LockIcon, MessageIcon, TransferIcon } from './icons'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
+import { RouteFallback } from './route-fallback'
 import { UserMenu } from './user-menu'
 
 type NavItem = { label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; to?: string; badge?: number }
@@ -24,10 +25,14 @@ function navItemClass(on: boolean): string {
 }
 
 /** Listings covers the table and a single listing. Messages covers a thread. Other links are exact. */
-function itemCurrent(pathname: string, to: string): boolean {
-  if (to === '/studio') return pathname === '/studio' || pathname.startsWith('/studio/listings')
-  if (to === '/studio/messages') return pathname === to || pathname.startsWith(`${to}/`)
-  return pathname === to
+function itemCurrent(pathname: string, hash: string, to: string): boolean {
+  const [path = to, fragment] = to.split('#')
+  if (path === '/studio') return pathname === '/studio' || pathname.startsWith('/studio/listings')
+  if (path === '/studio/messages' || path === '/studio/archive') return pathname === path || pathname.startsWith(`${path}/`)
+  if (pathname !== path) return false
+  // Deep-links (Payouts → #payouts) own the highlight for their hash; Settings only when none is set.
+  if (fragment) return hash === `#${fragment}`
+  return !hash
 }
 
 function NavBadge({ n }: { n: number }) {
@@ -38,7 +43,7 @@ function NavBadge({ n }: { n: number }) {
   )
 }
 
-function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
+function NavRow({ item, pathname, hash }: { item: NavItem; pathname: string; hash: string }) {
   const Icon = item.icon
   if (!item.to) {
     // Not built yet: shown so the workspace's shape is clear, but not a link.
@@ -48,7 +53,7 @@ function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
       </span>
     )
   }
-  const on = itemCurrent(pathname, item.to)
+  const on = itemCurrent(pathname, hash, item.to)
   return (
     <Link to={item.to} aria-current={on ? 'page' : undefined} className={navItemClass(on)}>
       <Icon className="size-5" /> {item.label}
@@ -59,7 +64,7 @@ function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
 
 /** Seller workspace chrome: Studio header and sidebar. */
 export function StudioLayout() {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const products = useStudioProducts()
   const unreadMessages = useUnreadCount().data ?? 0
   const pendingOffers = products.data?.reduce((n, p) => n + p.pendingOffers, 0) ?? 0
@@ -82,7 +87,8 @@ export function StudioLayout() {
       label: 'Deals',
       items: [
         { label: 'Deals & handovers', icon: TransferIcon, to: '/studio/deals' },
-        { label: 'Payouts', icon: CardIcon },
+        { label: 'Sold archive', icon: BoxIcon, to: '/studio/archive' },
+        { label: 'Payouts', icon: CardIcon, to: '/studio/settings#payouts' },
       ],
     },
     {
@@ -95,9 +101,9 @@ export function StudioLayout() {
     <div className="flex min-h-screen flex-col bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
         <div className="flex items-center gap-4 px-6 py-3.5">
-          <Link to="/studio" aria-label="Product Exit Studio" className="flex items-center gap-2.5">
+          <Link to="/studio" aria-label="Product Exit Studio" className="inline-flex items-center gap-2.5">
             <Logo />
-            <span className="rounded-md bg-ink px-2 py-0.5 font-mono text-xs text-white">studio</span>
+            <span className="rounded-md bg-ink px-2 py-0.5 font-mono text-xs leading-none text-white">studio</span>
           </Link>
           <div className="ml-auto flex items-center gap-4">
             <Link
@@ -132,7 +138,7 @@ export function StudioLayout() {
                 <ul className="contents md:flex md:flex-col md:gap-1">
                   {group.items.map((item) => (
                     <li key={item.label} className="shrink-0">
-                      <NavRow item={item} pathname={pathname} />
+                      <NavRow item={item} pathname={pathname} hash={hash} />
                     </li>
                   ))}
                 </ul>
@@ -142,7 +148,9 @@ export function StudioLayout() {
         </nav>
         <main className="min-w-0 flex-1 p-6 md:pt-8 md:pr-10">
           <PageTransition>
-            <Outlet />
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           </PageTransition>
         </main>
       </div>

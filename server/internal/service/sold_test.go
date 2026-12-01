@@ -46,7 +46,7 @@ func openSoldDeal(t *testing.T, name string) soldFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.dealID, err = offers.Accept(ctx, f.seller, ref.ID, AcceptOfferInput{SignedName: "Seller"}); err != nil {
+	if f.dealID, err = offers.Accept(ctx, f.seller, ref.ID, AcceptOfferInput{Signing: esigned("Seller")}); err != nil {
 		t.Fatal(err)
 	}
 	return f

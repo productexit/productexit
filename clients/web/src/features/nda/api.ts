@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { apiFetch, apiFetchBlob } from '../../lib/api'
+import { useDisplayCurrency } from '../currency/use-display-currency'
 import { useAuth } from '../auth/auth-context'
 import { listingKeys } from '../listing/api'
 import { listingResponseSchema } from '../listing/schemas'
@@ -10,6 +11,7 @@ import {
   ndaSignaturesResponseSchema,
   ndaTemplateResponseSchema,
 } from './schemas'
+import type { SigningBody } from '../deals/signing'
 
 export const ndaKeys = {
   template: ['nda', 'template'] as const,
@@ -41,16 +43,19 @@ export function useNdaAgreement(listingId: string, enabled: boolean) {
 export function useSignNda(listingId: string) {
   const qc = useQueryClient()
   const { status } = useAuth()
+  // The response is in the page's display currency, so it replaces the same cached view.
+  const displayCurrency = useDisplayCurrency() ?? ''
+  const query = displayCurrency ? `?currency=${encodeURIComponent(displayCurrency)}` : ''
   return useMutation({
-    mutationFn: async (signedName: string) =>
+    mutationFn: async (signing: SigningBody) =>
       (
-        await apiFetch(`/api/v1/listings/${listingId}/nda/sign`, listingResponseSchema, {
+        await apiFetch(`/api/v1/listings/${listingId}/nda/sign${query}`, listingResponseSchema, {
           method: 'POST',
-          body: { signedName },
+          body: signing,
         })
       ).listing,
     onSuccess: (listing) => {
-      qc.setQueryData(listingKeys.detail(listingId, status === 'authenticated'), listing)
+      qc.setQueryData(listingKeys.detail(listingId, status === 'authenticated', displayCurrency), listing)
     },
   })
 }

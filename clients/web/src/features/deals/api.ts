@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { offerSchema } from '../studio/schemas'
+import type { SigningBody } from './signing'
 import { dealResponseSchema, dealsResponseSchema, type AgreementKind, type Deal } from './schemas'
 
 export const dealKeys = {
@@ -35,7 +36,7 @@ export function useDeal(id: string) {
 }
 
 export type DealAction =
-  | { type: 'sign'; kind: AgreementKind; signedName?: string }
+  | { type: 'sign'; kind: AgreementKind; signing: SigningBody }
   | { type: 'send'; itemId: string; note?: string }
   | { type: 'unsend'; itemId: string }
   | { type: 'confirm'; itemId: string }
@@ -45,21 +46,18 @@ export type DealAction =
   | { type: 'escrow' }
   | { type: 'escrowRefresh' }
   | { type: 'loiEdit'; amountCents: number; assets: string; ddDays: number; exclusivityDays: number; targetClose: string; supportDays: number; conditions: string; governingLaw: string }
-  | { type: 'loiSign'; signedName: string }
+  | { type: 'loiSign'; signing: SigningBody }
   | { type: 'loiProceed' }
   | { type: 'loiConfirm' }
   | { type: 'loiWalkAway'; reason: string }
-  | { type: 'exclusivity'; endsOn: string; signedName: string }
-  | { type: 'exclusivitySign'; signedName: string }
+  | { type: 'exclusivity'; endsOn: string; signing: SigningBody }
+  | { type: 'exclusivitySign'; signing: SigningBody }
 
 function request(dealId: string, action: DealAction): { path: string; body?: unknown } {
   const base = `/api/v1/deals/${dealId}`
   switch (action.type) {
     case 'sign':
-      return {
-        path: `${base}/agreements/${action.kind}/sign`,
-        body: action.signedName ? { signedName: action.signedName } : undefined,
-      }
+      return { path: `${base}/agreements/${action.kind}/sign`, body: action.signing }
     case 'send':
       return { path: `${base}/items/${action.itemId}/send`, body: { note: action.note ?? '' } }
     case 'unsend':
@@ -91,7 +89,7 @@ function request(dealId: string, action: DealAction): { path: string; body?: unk
         },
       }
     case 'loiSign':
-      return { path: `${base}/loi/sign`, body: { signedName: action.signedName } }
+      return { path: `${base}/loi/sign`, body: action.signing }
     case 'loiProceed':
       return { path: `${base}/loi/proceed` }
     case 'loiConfirm':
@@ -99,9 +97,9 @@ function request(dealId: string, action: DealAction): { path: string; body?: unk
     case 'loiWalkAway':
       return { path: `${base}/loi/walk-away`, body: { reason: action.reason } }
     case 'exclusivity':
-      return { path: `${base}/exclusivity`, body: { endsOn: action.endsOn, signedName: action.signedName } }
+      return { path: `${base}/exclusivity`, body: { endsOn: action.endsOn, ...action.signing } }
     case 'exclusivitySign':
-      return { path: `${base}/exclusivity/sign`, body: { signedName: action.signedName } }
+      return { path: `${base}/exclusivity/sign`, body: action.signing }
     default: {
       const exhaustive: never = action
       return exhaustive

@@ -52,6 +52,29 @@ func (h *handlers) requireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+func (h *handlers) listAuditLog(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	q := r.URL.Query()
+	limit, err := int64Param(q, "limit")
+	if err != nil {
+		return err
+	}
+	page, err := h.deps.Admin.AuditLog(r.Context(), userID, service.AuditQuery{
+		ActorID:  q.Get("actorId"),
+		Action:   q.Get("action"),
+		Entity:   q.Get("entity"),
+		EntityID: q.Get("entityId"),
+		From:     q.Get("from"),
+		To:       q.Get("to"),
+		Cursor:   q.Get("cursor"),
+		Limit:    int(limit),
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, page)
+	return nil
+}
+
 func (h *handlers) listAdminUsers(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	q := r.URL.Query()
 	limit, err := int64Param(q, "limit")
@@ -139,6 +162,21 @@ func (h *handlers) reinstateUser(w http.ResponseWriter, r *http.Request, actorID
 		return err
 	}
 	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (h *handlers) clearEmailSuppression(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	detail, err := h.deps.Admin.ClearEmailSuppression(r.Context(), actorID, targetID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User models.AdminUserDetail `json:"user"`
+	}{User: detail})
 	return nil
 }
 

@@ -1,0 +1,111 @@
+// Product Exit on Cloudflare. Read docs/DEPLOYMENT.md before changing this.
+//
+// The top level is for `wrangler dev` only. Deploy with --env staging or
+// --env production (scripts/deploy.sh), and give the two nothing in common:
+// separate Worker, container, buckets, database, secrets and hostname.
+// Everything in angle brackets and every example.com name is a placeholder.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "productexit-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-24",
+  "workers_dev": false,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "assets": {
+    "directory": "../../clients/web/dist",
+    "binding": "ASSETS",
+    // The Worker routes every request and sets the security headers.
+    "run_worker_first": true,
+    // Serve /index.html as itself: no redirects to or from "/".
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "observability": {
+    "enabled": true,
+    // Off on purpose: an invocation log records the full URL, and the Escrow.com
+    // webhook carries its secret in the path. The API's own access log writes
+    // the route pattern instead.
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
+  // Starts the container after a deploy or a host restart, with no visitor needed.
+  "triggers": { "crons": ["* * * * *"] },
+  "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
+
+  "vars": {
+    "PUBLIC_WEB_ORIGIN": "https://productexit.localhost",
+    "R2_ENDPOINT": "http://127.0.0.1:9000",
+    "S3_BUCKET": "dataroom",
+    "INSTANCE_TYPE": "standard-1"
+  },
+  "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+  "containers": [
+    {
+      "class_name": "ApiContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "api": { "dockerfile": "../../server/Dockerfile.cloudflare", "build_context": "../../server" }
+      },
+      "observability": { "enabled": true }
+    }
+  ],
+
+  "env": {
+    "staging": {
+      "name": "productexit-staging",
+      // Replace with your hostname. The zone must be on this Cloudflare account.
+      "routes": [{ "pattern": "staging.example.com", "custom_domain": true }],
+      "vars": {
+        "PUBLIC_WEB_ORIGIN": "https://staging.example.com",
+        "R2_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+        "S3_BUCKET": "productexit-staging-dataroom",
+        "INSTANCE_TYPE": "standard-1",
+        // Where the Durable Object, and so the container, should run. Pick the
+        // one nearest the database: wnam, enam, weur, eeur, apac, ...
+        "DO_LOCATION_HINT": "enam",
+        "NOINDEX": "true",
+        // Keeps staging's error reports apart: APP_ENV is production in both.
+        "SENTRY_ENVIRONMENT": "staging",
+        "ESCROW_API_BASE": "https://api.escrow-sandbox.com/2017-09-01"
+      },
+      "secrets": { "required": ["DATABASE_URL", "JWT_SECRET", "SETTINGS_ENCRYPTION_KEY", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+      "containers": [
+        {
+          "class_name": "ApiContainer",
+          "scheduling_policy": "durable_object",
+          "images": {
+            "api": { "dockerfile": "../../server/Dockerfile.cloudflare", "build_context": "../../server" }
+          },
+          "observability": { "enabled": true }
+        }
+      ]
+    },
+    "production": {
+      "name": "productexit-production",
+      // Replace with your hostname. The zone must be on this Cloudflare account.
+      "routes": [{ "pattern": "www.example.com", "custom_domain": true }],
+      "vars": {
+        "PUBLIC_WEB_ORIGIN": "https://www.example.com",
+        "R2_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+        "S3_BUCKET": "productexit-production-dataroom",
+        "INSTANCE_TYPE": "standard-1",
+        // Where the Durable Object, and so the container, should run. Pick the
+        // one nearest the database: wnam, enam, weur, eeur, apac, ...
+        "DO_LOCATION_HINT": "enam"
+      },
+      "secrets": { "required": ["DATABASE_URL", "JWT_SECRET", "SETTINGS_ENCRYPTION_KEY", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+      "containers": [
+        {
+          "class_name": "ApiContainer",
+          "scheduling_policy": "durable_object",
+          "images": {
+            "api": { "dockerfile": "../../server/Dockerfile.cloudflare", "build_context": "../../server" }
+          },
+          "observability": { "enabled": true }
+        }
+      ]
+    }
+  }
+}

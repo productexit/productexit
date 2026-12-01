@@ -15,7 +15,8 @@ func newUser(t *testing.T, pool *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	if err := pool.QueryRow(context.Background(),
-		`INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', $2, now()) RETURNING id`,
+		`INSERT INTO users (email, password_hash, display_name, email_verified_at, residence_country, eligibility_attested_at)
+		 VALUES ($1, 'x', $2, now(), 'US', now()) RETURNING id`,
 		"u-"+uuid.NewString()+"@example.com", name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestStudioToDealFlow(t *testing.T) {
 	inclusions := []string{"Source code", "  ", "Domain"}
 	p, err = studio.UpdateListing(ctx, seller, p.ID, UpdateListingInput{
 		AskingPriceCents: &price, SaleReason: &reason, Inclusions: &inclusions, SupportDays: &support, NonCompeteMonths: &nonCompete,
-		SignedName: "Seller",
+		Signing: esigned("Seller"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -152,19 +153,25 @@ func TestStudioToDealFlow(t *testing.T) {
 	if detail.Metrics.MonthlyCostsCents == nil || *detail.Metrics.MonthlyCostsCents != 2000 || len(detail.Inclusions) != 2 {
 		t.Fatalf("detail = %+v", detail)
 	}
-	if _, err := offers.Accept(ctx, buyer, ref.ID, AcceptOfferInput{SignedName: "Buyer"}); err == nil {
+	if _, err := offers.Accept(ctx, buyer, ref.ID, AcceptOfferInput{Signing: esigned("Buyer")}); err == nil {
 		t.Fatal("only the seller can accept")
 	}
 	if _, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{}); err == nil {
 		t.Fatal("accepting requires a signature on the handover contract")
 	}
 
-	dealID, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{SignedName: "Seller Name"})
+	dealID, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{Signing: esigned("Seller Name")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := offers.Accept(ctx, seller, otherRef.ID, AcceptOfferInput{SignedName: "Seller Name"}); err == nil {
+	if _, err := offers.Accept(ctx, seller, otherRef.ID, AcceptOfferInput{Signing: esigned("Seller Name")}); err == nil {
 		t.Fatal("the other offer should have been declined")
+	}
+	if rows := outboxRows(t, pool, other, "offer_declined"); len(rows) != 1 || rows[0].Status != "pending" || rows[0].Dedupe != "offer_declined:"+otherRef.ID.String() {
+		t.Fatalf("competing offer declined email: %+v", rows)
+	}
+	if rows := outboxRows(t, pool, buyer, "offer_declined"); len(rows) != 0 {
+		t.Fatalf("the accepted buyer was emailed a decline: %+v", rows)
 	}
 
 	// --- Studio Listings and Offers pages.
@@ -225,7 +232,12 @@ func TestStudioToDealFlow(t *testing.T) {
 		!strings.Contains(handover.Body, "Flowtest") || !strings.Contains(handover.Body, "12 months") {
 		t.Fatalf("handover contract = %+v", handover)
 	}
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, " "); err == nil {
+	for _, a := range d.Agreements {
+		if !strings.Contains(a.Body, "Flowtest") {
+			t.Fatalf("%s has no text when the deal opens: %q", a.Kind, a.Body)
+		}
+	}
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, esigned(" ")); err == nil {
 		t.Fatal("the handover contract needs a typed name")
 	}
 
@@ -234,11 +246,14 @@ func TestStudioToDealFlow(t *testing.T) {
 			if kind == models.AgreementNonCompeteSupport && u == seller {
 				continue // signed when the offer was accepted
 			}
-			name := ""
-			if kind == models.AgreementNonCompeteSupport {
-				name = "Buyer Name"
+			if _, err := deals.SignAgreement(ctx, u, dealID, kind, esigned("")); err == nil {
+				t.Fatalf("%s needs a typed name", kind)
 			}
-			if d, err = deals.SignAgreement(ctx, u, dealID, kind, name); err != nil {
+			name := "Buyer Name"
+			if u == seller {
+				name = "Seller Name"
+			}
+			if d, err = deals.SignAgreement(ctx, u, dealID, kind, esigned(name)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -259,7 +274,7 @@ func TestStudioToDealFlow(t *testing.T) {
 			t.Errorf("%s emails for %s = %d, want %d", want.key, want.user, got, want.n)
 		}
 	}
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementKinds[0], ""); err == nil {
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementKinds[0], esigned("Buyer Name")); err == nil {
 		t.Fatal("double signing should fail")
 	}
 	item := d.Items[0].ID

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -17,8 +18,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/filetype"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -95,16 +98,22 @@ func attributeSignup(ctx context.Context, tx pgx.Tx, userID uuid.UUID, in Signup
 
 // referralFlags lists the reasons a referral needs an admin's look: the same
 // company email domain, the same address within a day, or the same browser.
+// The domain and device checks are linkedAccounts. A shared address counts
+// only when the referrer signed up within a day, and is recorded as
+// same_ip_24h; shill checks keep the stored-hash match (same_ip).
 func referralFlags(referrer, newcomer repos.SignupFingerprint, ipHash, deviceHash string) []string {
+	compared := newcomer
+	compared.IPHash = ipHash
+	compared.DeviceHash = deviceHash
 	var flags []string
-	if d1, d2 := emailDomain(referrer.Email), emailDomain(newcomer.Email); d1 != "" && d1 == d2 && !publicMailDomains[d1] {
-		flags = append(flags, "same_email_domain")
-	}
-	if referrer.IPHash != "" && referrer.IPHash == ipHash && withinWindow(referrer.CreatedAt, time.Now()) {
-		flags = append(flags, "same_ip_24h")
-	}
-	if referrer.DeviceHash != "" && referrer.DeviceHash == deviceHash {
-		flags = append(flags, "same_device")
+	for _, f := range linkedAccounts(referrer, compared) {
+		if f != "same_ip" {
+			flags = append(flags, f)
+			continue
+		}
+		if withinWindow(referrer.CreatedAt, time.Now()) {
+			flags = append(flags, "same_ip_24h")
+		}
 	}
 	return flags
 }
@@ -365,12 +374,20 @@ func (s *ReferralService) PayReward(ctx context.Context, actorID, rewardID uuid.
 func (s *ReferralService) RunApprover(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
+	loop := metrics.NewLoop("referral_approver", every)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_, _ = repos.ApproveDueRewards(ctx, s.pool, s.now())
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "referral approver", func() {
+					if _, err := repos.ApproveDueRewards(ctx, s.pool, s.now()); err != nil && ctx.Err() == nil {
+						metrics.Fail(ctx, err)
+						slog.ErrorContext(ctx, "approve referral rewards", "err", err)
+					}
+				})
+			})
 		}
 	}
 }

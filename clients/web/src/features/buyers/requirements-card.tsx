@@ -3,7 +3,7 @@ import { useUpdateListing } from '../studio/api'
 import type { StudioProduct } from '../studio/schemas'
 import { tierForPrice, tierLabel } from './labels'
 
-const editableStatus = new Set(['draft', 'pending_review', 'withdrawn', 'sold'])
+const editableStatus = new Set(['draft', 'pending_review', 'withdrawn'])
 
 /** Seller toggles for who can sign, offer, or bid. The proof tier follows the asking price. */
 export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {

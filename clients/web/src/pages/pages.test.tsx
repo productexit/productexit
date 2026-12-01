@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { auctionListing, deal, dealId, endedAuctionProduct, listedProduct, listingDetail, listingId, pendingEscrow, productId, readiness, studioProduct, thread } from '../test/mocks/fixtures'
-import { signedIn } from '../test/mocks/handlers'
+import { signedIn, testConsent } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
 
@@ -62,7 +62,7 @@ describe('listing page', () => {
     expect(bodies).toHaveLength(0)
     await user.click(screen.getByRole('checkbox', { name: /figures are provided by the seller/ }))
     await user.click(screen.getByRole('button', { name: 'Send offer' }))
-    await waitFor(() => expect(bodies[0]).toEqual({ amountCents: 5_500_000, message: 'Can close this month.' }))
+    await waitFor(() => expect(bodies[0]).toEqual({ amountCents: 5_500_000, message: 'Can close this month.', currency: 'USD' }))
   })
 
   it('shows the viewer their pending offer', async () => {
@@ -177,6 +177,7 @@ describe('studio', () => {
     await waitFor(() => expect(started).toEqual([{ domain: 'snapcron.dev' }]))
     expect(screen.getByLabelText('Host')).toHaveValue('_productexit.snapcron.dev')
     expect(screen.getByLabelText('Value')).toHaveValue('productexit-verify=abc123')
+    await user.click(screen.getByRole('button', { name: 'Edit connected sources' }))
     expect(screen.getByText('Pending')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check DNS' }))
@@ -225,8 +226,11 @@ describe('studio', () => {
     await user.selectOptions(screen.getByLabelText('Post-sale support'), '60')
     expect(screen.getByText(/For 12 months after the sale is completed/)).toBeInTheDocument()
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
+    // A name alone isn't enough: the electronic records consent comes first.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(await screen.findByLabelText(testConsent.text))
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(terms[0]).toEqual({ supportDays: 60, nonCompeteMonths: 12, signedName: 'Priya N.' }))
+    await waitFor(() => expect(terms[0]).toEqual({ supportDays: 60, nonCompeteMonths: 12, signedName: 'Priya N.', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })
 
   it('edits stats on a live listing', async () => {
@@ -258,6 +262,25 @@ describe('studio', () => {
     )
     renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
     expect(await screen.findByRole('button', { name: 'Edit stats' })).toBeDisabled()
+  })
+
+  it('freezes a sold product so it cannot be edited or relisted', async () => {
+    const base = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({
+        product: { ...base, contentEditable: false, listing: { ...base.listing, status: 'sold' } },
+      })),
+    )
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    expect(await screen.findByRole('heading', { name: 'Formwell is sold' })).toBeInTheDocument()
+    expect(screen.getAllByText("This product was sold, so it can't be edited or relisted.").length).toBeGreaterThan(0)
+    expect(screen.getByText('Sold at this price.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Relist' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit stats' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Verified identity' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Asset sale' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save sale types' })).not.toBeInTheDocument()
   })
 
   it('uploads a logo', async () => {
@@ -346,7 +369,7 @@ describe('studio listings', () => {
     renderApp('/studio')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'New Listing' }))
-    await user.type(screen.getByLabelText("Your product's website"), 'snapcron.io')
+    await user.type(await screen.findByLabelText("Your product's website"), 'snapcron.io')
     await user.click(screen.getByRole('button', { name: 'Auto-fill' }))
 
     expect(await screen.findByLabelText(/^Name/)).toHaveValue('Snapcron')
@@ -374,7 +397,7 @@ describe('studio listings', () => {
     renderApp('/studio')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'New Listing' }))
-    await user.type(screen.getByLabelText("Your product's website"), 'nowhere.invalid')
+    await user.type(await screen.findByLabelText("Your product's website"), 'nowhere.invalid')
     await user.click(screen.getByRole('button', { name: 'Auto-fill' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't read that website.")
 
@@ -470,7 +493,7 @@ describe('studio offers', () => {
     expect(await within(row).findByText(/non-binding except for exclusivity and confidentiality/)).toBeInTheDocument()
     expect(within(row).queryByLabelText('Type your full name to sign')).not.toBeInTheDocument()
     await user.click(within(row).getByRole('button', { name: 'Open letter of intent' }))
-    await waitFor(() => expect(accepted[0]).toEqual({ signedName: '' }))
+    await waitFor(() => expect(accepted[0]).toEqual({}))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()
   })
 
@@ -564,7 +587,9 @@ describe('studio settings', () => {
         notifyMarketing: false,
         notifyWatchlist: true,
         notifyReports: true,
+        notifyDigest: false,
         timezone: 'UTC',
+        displayCurrency: '',
       }),
     )
     renderApp('/studio/settings')
@@ -573,7 +598,9 @@ describe('studio settings', () => {
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
     expect(screen.getByText('seller@example.com')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
-    expect(await within(screen.getByRole('region', { name: 'Payouts' })).findByText(/5%/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Payouts' })).not.toHaveAttribute('aria-current')
+    expect(await within(screen.getByRole('region', { name: 'Payouts' })).findByText(/Escrow\.com/)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Payouts' })).getByText(/5%/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'profile' })).toHaveAttribute('href', '/profile')
     expect(screen.getByRole('link', { name: 'Change your password' })).toHaveAttribute('href', '/profile?tab=password')
     expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument()
@@ -593,10 +620,20 @@ describe('studio settings', () => {
         notifyMarketing: false,
         notifyWatchlist: true,
         notifyReports: true,
+        notifyDigest: false,
         timezone: 'UTC',
+        displayCurrency: '',
       }),
     )
     expect(screen.getByRole('status')).toHaveTextContent('Saved.')
+  })
+
+  it('highlights Payouts, not Settings, for the payouts deep-link', async () => {
+    server.use(signedIn)
+    renderApp('/studio/settings#payouts')
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Payouts' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current')
   })
 })
 
@@ -727,7 +764,7 @@ describe('deal room', () => {
     expect(await screen.findByText(/Issue open: the deal and escrow are paused/)).toBeInTheDocument()
   })
 
-  it('lets the buyer sign the handover contract by typing their name', async () => {
+  it('shows every agreement and signs each one with a typed name', async () => {
     const signs = captureBody('post', '*/api/v1/deals/:id/agreements/:kind/sign', () => HttpResponse.json({ deal: deal() }))
     server.use(signedIn, http.get('*/api/v1/deals/:id', () => HttpResponse.json({
       deal: deal({
@@ -737,7 +774,8 @@ describe('deal room', () => {
         escrowHeldCents: 0,
         agreements: [
           { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.' },
-          { kind: 'asset_purchase', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' },
+          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' },
+          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' },
         ],
       }),
     })))
@@ -745,9 +783,40 @@ describe('deal room', () => {
     const user = userEvent.setup()
     expect(await screen.findByText(/For 12 months after the sale is completed/)).toBeInTheDocument()
     expect(screen.getByText(/Priya N\. signed as Priya N\./)).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
-    await user.click(screen.getByRole('button', { name: 'Sign contract' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera' }))
+    expect(screen.getByText(/ASSET PURCHASE AGREEMENT for ShipLog/)).toBeInTheDocument()
+    // An agreement with no text offers nothing to sign.
+    expect(screen.getByText("This agreement has no text yet, so it can't be signed.")).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Sign IP assignment' })).not.toBeInTheDocument()
+    const form = within(screen.getByRole('form', { name: 'Sign Asset purchase agreement' }))
+    expect(form.getByText(/Text in square brackets is not filled in/)).toBeInTheDocument()
+    expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
+    await user.type(form.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
+    expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
+    await user.click(await form.findByLabelText(testConsent.text))
+    await user.click(form.getByRole('button', { name: 'Sign agreement' }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+  })
+
+  it('shows why a document with unfilled blanks cannot be signed', async () => {
+    const message = "This document still has points in [SQUARE BRACKETS] that haven't been filled in, so it can't be signed yet. Contact Product Exit."
+    server.use(
+      signedIn,
+      http.get('*/api/v1/deals/:id', () => HttpResponse.json({
+        deal: deal({
+          status: 'awaiting_signatures', agreementsSignedAt: null, fundedAt: null, escrowHeldCents: 0,
+          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' }],
+        }),
+      })),
+      http.post('*/api/v1/deals/:id/agreements/:kind/sign', () =>
+        HttpResponse.json({ error: { code: 'DOCUMENT_HAS_PLACEHOLDERS', message } }, { status: 409 })),
+    )
+    renderApp(`/deals/${dealId}`)
+    const user = userEvent.setup()
+    const form = within(await screen.findByRole('form', { name: 'Sign Asset purchase agreement' }))
+    await user.type(form.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
+    await user.click(await form.findByLabelText(testConsent.text))
+    await user.click(form.getByRole('button', { name: 'Sign agreement' }))
+    expect(await screen.findByText(message)).toBeInTheDocument()
   })
 
   it('shows a non-binding letter of intent and posts a signature', async () => {
@@ -782,11 +851,12 @@ describe('deal room', () => {
     renderApp(`/deals/${dealId}`)
     const user = userEvent.setup()
     expect(await screen.findByText(/NON-BINDING, EXCEPT FOR THE EXCLUSIVITY AND CONFIDENTIALITY/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Sign contract' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign agreement' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Handover checklist' })).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
+    await user.click(await screen.findByLabelText(testConsent.text))
     await user.click(screen.getByRole('button', { name: 'Sign letter of intent' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera' }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })
 
   it('hides deals from non-parties', async () => {
@@ -820,7 +890,7 @@ describe('auctions', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('checkbox', { name: /figures are provided by the seller/ }))
     await user.click(screen.getByRole('button', { name: 'Place bid' }))
-    await waitFor(() => expect(bids[0]).toEqual({ amountCents: 6_222_000 }))
+    await waitFor(() => expect(bids[0]).toEqual({ amountCents: 6_222_000, currency: 'USD' }))
     expect(await screen.findByText("You're the highest bidder.")).toBeInTheDocument()
   })
 
@@ -901,8 +971,9 @@ describe('auctions', () => {
     const accepted = captureBody('post', '*/api/v1/studio/products/:id/listing/accept-high-bid', () => HttpResponse.json({ dealId }, { status: 201 }))
     await user.click(screen.getByRole('button', { name: 'Accept $9,500' }))
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
+    await user.click(await screen.findByLabelText(testConsent.text))
     await user.click(screen.getByRole('button', { name: 'Sign and open deal' }))
-    await waitFor(() => expect(accepted[0]).toEqual({ signedName: 'Priya N.' }))
+    await waitFor(() => expect(accepted[0]).toEqual({ signedName: 'Priya N.', electronicRecordsConsent: true, consentVersion: testConsent.version }))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()
   })
 })

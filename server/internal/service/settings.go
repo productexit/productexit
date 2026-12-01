@@ -23,6 +23,10 @@ type PublicSettings struct {
 	// The free plan's limits.
 	FreeSavedSearchLimit int `json:"freeSavedSearchLimit"`
 	FreeWatchlistLimit   int `json:"freeWatchlistLimit"`
+	// SupportedCurrencies are the currencies a listing can be priced in.
+	SupportedCurrencies []string `json:"supportedCurrencies"`
+	// FXRatesAsOf is the date of the reference rates behind converted prices, "" until the first refresh.
+	FXRatesAsOf string `json:"fxRatesAsOf"`
 }
 
 // SettingsService reads runtime platform settings.
@@ -67,6 +71,16 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 		if *v.dst, err = freeLimit(ctx, s.pool, v.key, v.fallback); err != nil {
 			return out, fmt.Errorf("read %s: %w", v.key, err)
 		}
+	}
+	if out.SupportedCurrencies, err = supportedCurrencies(ctx, s.pool); err != nil {
+		return out, err
+	}
+	rates, err := repos.LoadFXRates(ctx, s.pool)
+	if err != nil {
+		return out, err
+	}
+	if !rates.AsOf.IsZero() {
+		out.FXRatesAsOf = rates.AsOf.Format("2006-01-02")
 	}
 	return out, nil
 }

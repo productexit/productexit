@@ -76,14 +76,16 @@ func ListAdminUsers(ctx context.Context, db DBTX, f AdminUserFilter, limit, offs
 func GetAdminUserDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.AdminUserDetail, error) {
 	var d models.AdminUserDetail
 	dest := append(adminUserDest(&d.AdminUser), &d.FirstName, &d.LastName, &d.BackgroundCheckStatus, &d.IdentityVerifiedAt,
-		&d.LastSignInAt, &d.ListingCount, &d.OffersMade, &d.DealsAsBuyer, &d.DealsAsSeller)
+		&d.LastSignInAt, &d.ListingCount, &d.OffersMade, &d.DealsAsBuyer, &d.DealsAsSeller,
+		&d.EmailSuppressedAt, &d.EmailSuppressedReason)
 	err := db.QueryRow(ctx, `
 		SELECT `+adminUserColumns+`, first_name, last_name, background_check_status, identity_verified_at,
 		       (SELECT max(created_at) FROM refresh_tokens WHERE user_id = users.id),
 		       (SELECT count(*) FROM products WHERE owner_id = users.id),
 		       (SELECT count(*) FROM offers WHERE buyer_id = users.id),
 		       (SELECT count(*) FROM deals WHERE buyer_id = users.id),
-		       (SELECT count(*) FROM deals WHERE seller_id = users.id)
+		       (SELECT count(*) FROM deals WHERE seller_id = users.id),
+		       email_suppressed_at, email_suppressed_reason
 		FROM users WHERE id = $1`, id).Scan(dest...)
 	if err != nil {
 		return models.AdminUserDetail{}, translate(err)
@@ -175,10 +177,12 @@ func DeleteEmailTemplate(ctx context.Context, db DBTX, key string) error {
 	return err
 }
 
-// CountAdmins returns how many accounts currently have the admin role.
+// CountAdmins returns how many live accounts have the admin role.
+// Anonymised rows are excluded, matching promoteAdmin, so a deleted admin
+// cannot stand in for the last real one.
 func CountAdmins(ctx context.Context, db DBTX) (int, error) {
 	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM users WHERE platform_role = 'admin'`).Scan(&n)
+	err := db.QueryRow(ctx, `SELECT count(*) FROM users WHERE platform_role = 'admin' AND deleted_at IS NULL`).Scan(&n)
 	return n, err
 }
 
@@ -191,17 +195,22 @@ func SetPlatformRole(ctx context.Context, db DBTX, id uuid.UUID, role string) (m
 }
 
 // GrantAdminByEmail sets email to admin. ErrNotFound when that account is
-// missing or already an admin.
+// missing, already an admin, or not eligible (see promoteAdmin).
 func GrantAdminByEmail(ctx context.Context, db DBTX, email string) (models.AdminUser, string, error) {
 	return promoteAdmin(ctx, db, email, false)
 }
 
 // PromoteFirstAdmin sets email to admin when the platform has none.
-// ErrNotFound when that account is missing or an admin already exists.
+// ErrNotFound when that account is missing or not eligible (see promoteAdmin),
+// or an admin already exists. An anonymised account doesn't count as one.
 func PromoteFirstAdmin(ctx context.Context, db DBTX, email string) (models.AdminUser, string, error) {
 	return promoteAdmin(ctx, db, email, true)
 }
 
+// promoteAdmin only takes an account whose owner has proved they control the
+// address: signup is open, so anyone can register an address first. Suspended,
+// anonymised and pending-deletion accounts are refused too. Keep the conditions
+// in step with service.adminIneligibility.
 func promoteAdmin(ctx context.Context, db DBTX, email string, onlyFirst bool) (models.AdminUser, string, error) {
 	var u models.AdminUser
 	var previous string
@@ -211,7 +220,11 @@ func promoteAdmin(ctx context.Context, db DBTX, email string, onlyFirst bool) (m
 			FROM users
 			WHERE email = $1
 			  AND platform_role <> 'admin'
-			  AND ($2 = false OR NOT EXISTS (SELECT 1 FROM users WHERE platform_role = 'admin'))
+			  AND email_verified_at IS NOT NULL
+			  AND suspended_at IS NULL
+			  AND deleted_at IS NULL
+			  AND deletion_scheduled_for IS NULL
+			  AND ($2 = false OR NOT EXISTS (SELECT 1 FROM users WHERE platform_role = 'admin' AND deleted_at IS NULL))
 			FOR UPDATE
 		),
 		updated AS (

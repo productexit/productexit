@@ -73,7 +73,7 @@ type LegalDocument struct {
 	LegalVersionRef
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
-	// Body is Markdown, with the fee placeholders filled in.
+	// Body is Markdown, with the {{...}} placeholders filled in.
 	Body string `json:"body"`
 	// Versions lists every published version, newest first.
 	Versions []LegalVersionRef `json:"versions"`

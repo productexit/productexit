@@ -47,6 +47,7 @@ func parseListingFilter(q url.Values) (repos.ListingFilter, error) {
 		ListingType:   q.Get("listingType"),
 		TechStack:     q["techStack"],
 		Sort:          q.Get("sort"),
+		Currency:      q.Get("currency"),
 	}
 
 	var err error

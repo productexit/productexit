@@ -45,8 +45,8 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 | 27 | Security headers (CSP report-only; enforcement and the video smoke path pending) | P3 | S | — |
 | 28 | Deal structures (shipped) | P3 | L | 12 |
 | 29 | Sold listings and content pages (shipped) | P3 | M | 07 |
-| 30 | [Multi-currency and tax](30-multi-currency-and-tax.md) | P3 | L | 20 |
-| 31 | [Growth: digest, matchmaking, public API](31-growth-digest-matching-api.md) | P3 | L | 09, 11 |
+| 30 | Multi-currency and tax (shipped) | P3 | L | 20 |
+| 31 | Growth: digest, matchmaking, public API (shipped) | P3 | L | 09, 11 |
 
 Sizes: **S** ≈ under a week, **M** ≈ 1–2 weeks, **L** ≈ 2–4 weeks, for one full-stack engineer.
 

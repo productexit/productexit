@@ -31,6 +31,14 @@ const (
 	maxDisplayNameLen = 80
 )
 
+const (
+	// refreshGraceWindow is how long a rotated refresh token is still accepted,
+	// for concurrent tabs and for a retry after a lost response.
+	refreshGraceWindow = 30 * time.Second
+	// maxRefreshGraceUses bounds how often one rotated token is accepted again.
+	maxRefreshGraceUses = 20
+)
+
 var errInvalidCredentials = apierr.Unauthorized("Invalid email or password.")
 var errInvalidSession = apierr.Unauthorized("Your session has expired. Please log in again.")
 
@@ -117,17 +125,29 @@ type SignupInput struct {
 	// They must be the current ones.
 	AcceptedTerms, AcceptedPrivacy int
 	// AcceptCurrent accepts whatever versions are current, for tests and seeds
-	// that create accounts without a signup form.
+	// that create accounts without a signup form. It also allows omitting the
+	// country and age attestation. HTTP signup leaves it false.
 	AcceptCurrent bool
-	IP, UserAgent string
+	// Country is the ISO 3166-1 alpha-2 country of residence. Required unless
+	// AcceptCurrent is set and Country is empty.
+	Country string
+	// EligibilityAttested is the person's confirmation that they are 18 or
+	// older and eligible to use Product Exit. HTTP signup requires true.
+	EligibilityAttested bool
+	IP, UserAgent       string
 	// Referral is the referral code from the ref cookie, if the visitor came through a link.
 	Referral string
 }
 
-// Signup creates an account that accepts the current Terms and Privacy Policy.
-// The HTTP API goes through SignupWith, which needs the versions from the person.
+// Signup creates an account for tests and seeds. It accepts the current Terms
+// and Privacy Policy, records an eligibility attestation, and stores the
+// United States as the country of residence so the account can open a deal.
+// The HTTP API uses SignupWith, which requires the person to send those fields.
 func (s *AuthService) Signup(ctx context.Context, email, password, displayName string) (Session, error) {
-	return s.SignupWith(ctx, SignupInput{Email: email, Password: password, DisplayName: displayName, AcceptCurrent: true})
+	return s.SignupWith(ctx, SignupInput{
+		Email: email, Password: password, DisplayName: displayName,
+		AcceptCurrent: true, Country: "US", EligibilityAttested: true,
+	})
 }
 
 // SignupWith creates an account and starts a session. It records the person's
@@ -145,6 +165,10 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 	if displayName == "" || utf8.RuneCountInString(displayName) > maxDisplayNameLen {
 		return Session{}, apierr.Validation(fmt.Sprintf("Display name is required (max %d characters).", maxDisplayNameLen))
 	}
+	country, err := signupEligibility(in)
+	if err != nil {
+		return Session{}, err
+	}
 
 	hash, err := auth.HashPassword(password)
 	if err != nil {
@@ -160,6 +184,20 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 		}
 		if err != nil {
 			return err
+		}
+		if err := repos.SyncUserSuppression(ctx, tx, user.ID, email); err != nil {
+			return err
+		}
+		if country != "" || in.EligibilityAttested {
+			user, err = repos.SetSignupEligibility(ctx, tx, user.ID, country, in.EligibilityAttested)
+			if err != nil {
+				return err
+			}
+		}
+		if in.EligibilityAttested {
+			if err := repos.AddAudit(ctx, tx, user.ID, "user.eligibility_attested", "user", user.ID, map[string]any{"country": country}); err != nil {
+				return err
+			}
 		}
 		if err := acceptSignup(ctx, tx, user.ID, in); err != nil {
 			return err
@@ -254,12 +292,25 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 	return s.issue(ctx, s.pool, user)
 }
 
-// Refresh rotates a refresh token. Presenting an already-revoked token is
-// treated as theft: every session for that user is revoked.
+// Refresh rotates a refresh token. Presenting a token that rotation already
+// replaced is treated as theft: every session for that user is revoked.
+//
+// A token revoked for any other reason (password change, logout, RevokeAll,
+// suspension) has no successor. Replaying it is rejected and the sessions that
+// were kept stay signed in. Rows from before migration 055 are treated the
+// same way: replaced_by did not exist yet, so a rotation from then cannot be
+// told apart from those other revocations, and replaying one must not take
+// the family down with it. Every rotation after 055 sets replaced_by.
+//
+// The exception is the token that was just rotated. Within refreshGraceWindow,
+// and only while its successor is still unused and live, it gets that same
+// successor back (never a new one). Logout, password changes, suspension,
+// deletion and reuse detection all close the grace.
 func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, error) {
 	if rawToken == "" {
 		return Session{}, errInvalidSession
 	}
+	hash := auth.HashRefreshToken(rawToken)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -267,7 +318,21 @@ func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, er
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	tok, err := repos.LockRefreshToken(ctx, tx, auth.HashRefreshToken(rawToken))
+	// The user lock comes first. It makes concurrent refreshes take turns, and
+	// orders them against everything that revokes the user's sessions.
+	userID, err := repos.RefreshTokenOwner(ctx, tx, hash)
+	if errors.Is(err, repos.ErrNotFound) {
+		return Session{}, errInvalidSession
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	if err := repos.LockUserSessions(ctx, tx, userID); errors.Is(err, repos.ErrNotFound) {
+		return Session{}, errInvalidSession
+	} else if err != nil {
+		return Session{}, err
+	}
+	tok, err := repos.LockRefreshToken(ctx, tx, hash, refreshGraceWindow)
 	if errors.Is(err, repos.ErrNotFound) {
 		return Session{}, errInvalidSession
 	}
@@ -275,25 +340,41 @@ func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, er
 		return Session{}, err
 	}
 
+	// For a rotated token still in its grace, successor is the live token that replaced it.
+	var successor *models.RefreshToken
+	var successorRaw string
 	if tok.RevokedAt != nil {
-		if err := repos.RevokeAllRefreshTokens(ctx, tx, tok.UserID); err != nil {
+		// Reuse detection is only for a token rotation replaced. Password
+		// changes, logout, RevokeAll and suspension leave replaced_by NULL, and
+		// so does every row revoked before migration 055. Presenting one of
+		// those ends nothing but this attempt.
+		if tok.ReplacedBy == nil {
+			return Session{}, errInvalidSession
+		}
+		successor, successorRaw, err = reusableSuccessor(ctx, tx, rawToken, tok)
+		if err != nil {
 			return Session{}, err
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return Session{}, err
+		if successor == nil {
+			if err := repos.RevokeAllRefreshTokens(ctx, tx, tok.UserID); err != nil {
+				return Session{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return Session{}, err
+			}
+			return Session{}, errInvalidSession
 		}
-		return Session{}, errInvalidSession
 	}
 	if time.Now().After(tok.ExpiresAt) {
 		return Session{}, errInvalidSession
 	}
 
-	if err := repos.RevokeRefreshToken(ctx, tx, tok.ID); err != nil {
-		return Session{}, err
-	}
 	user, err := repos.GetUserByID(ctx, tx, tok.UserID)
 	if err != nil {
 		return Session{}, err
+	}
+	if user.DeletedAt != nil {
+		return Session{}, errInvalidSession
 	}
 	if user.SuspendedAt != nil {
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, user.ID); err != nil {
@@ -304,19 +385,90 @@ func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, er
 		}
 		return Session{}, suspendedError(user)
 	}
-	sess, err := s.issue(ctx, tx, user)
-	if err != nil {
+
+	var sess Session
+	if successor != nil {
+		if err := repos.CountRefreshGraceUse(ctx, tx, tok.ID); err != nil {
+			return Session{}, err
+		}
+		access, accessExp, err := s.signer.Sign(user.ID, user.Email)
+		if err != nil {
+			return Session{}, err
+		}
+		sess = Session{
+			User:             user,
+			AccessToken:      access,
+			AccessExpiresAt:  accessExp,
+			RefreshToken:     successorRaw,
+			RefreshExpiresAt: successor.ExpiresAt,
+		}
+	} else {
+		nonce, err := auth.NewRefreshNonce()
+		if err != nil {
+			return Session{}, err
+		}
+		raw, rawHash := auth.SuccessorRefreshToken(rawToken, nonce)
+		var successorID uuid.UUID
+		sess, successorID, err = s.issueToken(ctx, tx, user, raw, rawHash)
+		if err != nil {
+			return Session{}, err
+		}
+		if err := repos.RotateRefreshToken(ctx, tx, tok.ID, successorID, nonce); err != nil {
+			return Session{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Session{}, err
 	}
-	return sess, tx.Commit(ctx)
+	return sess, nil
 }
 
-// Logout revokes the given refresh token. It is a no-op for unknown tokens.
+// reusableSuccessor decides whether a revoked token may be accepted again. It
+// returns the successor and its raw value, or nil when presenting the token has
+// to be treated as reuse.
+func reusableSuccessor(ctx context.Context, tx pgx.Tx, rawToken string, tok models.RefreshToken) (*models.RefreshToken, string, error) {
+	if tok.ReplacedBy == nil || tok.GraceNonce == nil || !tok.RotatedRecently || tok.GraceUses >= maxRefreshGraceUses {
+		return nil, "", nil
+	}
+	next, err := repos.LockRefreshTokenByID(ctx, tx, *tok.ReplacedBy)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	// A successor that has been rotated or revoked ends the grace: someone has
+	// already moved past it, or the session was ended.
+	if next.UserID != tok.UserID || next.RevokedAt != nil || time.Now().After(next.ExpiresAt) {
+		return nil, "", nil
+	}
+	raw, hash := auth.SuccessorRefreshToken(rawToken, tok.GraceNonce)
+	if hash != next.TokenHash {
+		return nil, "", nil
+	}
+	return &next, raw, nil
+}
+
+// Logout ends the session the refresh token belongs to, including any successor
+// already rotated from it. It is a no-op for unknown tokens.
 func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 	if rawToken == "" {
 		return nil
 	}
-	return repos.RevokeRefreshTokenByHash(ctx, s.pool, auth.HashRefreshToken(rawToken))
+	hash := auth.HashRefreshToken(rawToken)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		userID, err := repos.RefreshTokenOwner(ctx, tx, hash)
+		if errors.Is(err, repos.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := repos.LockUserSessions(ctx, tx, userID); err != nil {
+			return err
+		}
+		return repos.RevokeRefreshChain(ctx, tx, hash)
+	})
 }
 
 // Me returns the user for an authenticated request.
@@ -342,6 +494,26 @@ func (s *AuthService) UpdateAccountSettings(ctx context.Context, userID uuid.UUI
 	if settings.Timezone != "" {
 		if _, err := time.LoadLocation(settings.Timezone); err != nil || len(settings.Timezone) > 64 {
 			return models.AccountSettings{}, apierr.Validation("Choose a valid time zone, like America/Denver.")
+		}
+	}
+	if settings.DisplayCurrency != "" {
+		code, err := checkCurrency(ctx, s.pool, settings.DisplayCurrency)
+		if err != nil {
+			return models.AccountSettings{}, err
+		}
+		settings.DisplayCurrency = code
+	}
+	before, err := repos.GetAccountSettings(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.AccountSettings{}, apierr.Unauthorized("Account not found.")
+	}
+	if err != nil {
+		return models.AccountSettings{}, err
+	}
+	if before.NotifyDigest && !settings.NotifyDigest {
+		// Turning the digest off also ends a newsletter signup for the same address.
+		if err := repos.UnsubscribeAccountEmail(ctx, s.pool, userID); err != nil {
+			return models.AccountSettings{}, err
 		}
 	}
 	updated, err := repos.UpdateAccountSettings(ctx, s.pool, userID, settings)
@@ -404,24 +576,32 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 }
 
 func (s *AuthService) issue(ctx context.Context, db repos.DBTX, user models.User) (Session, error) {
+	raw, hash, err := auth.NewRefreshToken()
+	if err != nil {
+		return Session{}, err
+	}
+	sess, _, err := s.issueToken(ctx, db, user, raw, hash)
+	return sess, err
+}
+
+// issueToken starts a session around the given refresh token and returns the
+// stored token's id.
+func (s *AuthService) issueToken(ctx context.Context, db repos.DBTX, user models.User, raw, hash string) (Session, uuid.UUID, error) {
 	// Logging in again cancels a scheduled account deletion (epic 26.2).
 	if user.DeletionScheduledFor != nil {
 		if err := repos.CancelDeletion(ctx, db, user.ID); err != nil {
-			return Session{}, err
+			return Session{}, uuid.Nil, err
 		}
 		user.DeletionScheduledFor = nil
 	}
 	access, accessExp, err := s.signer.Sign(user.ID, user.Email)
 	if err != nil {
-		return Session{}, err
-	}
-	raw, hash, err := auth.NewRefreshToken()
-	if err != nil {
-		return Session{}, err
+		return Session{}, uuid.Nil, err
 	}
 	refreshExp := time.Now().Add(s.refreshTTL)
-	if err := repos.CreateRefreshToken(ctx, db, user.ID, hash, refreshExp); err != nil {
-		return Session{}, err
+	id, err := repos.CreateRefreshToken(ctx, db, user.ID, hash, refreshExp)
+	if err != nil {
+		return Session{}, uuid.Nil, err
 	}
 	return Session{
 		User:             user,
@@ -429,7 +609,7 @@ func (s *AuthService) issue(ctx context.Context, db repos.DBTX, user models.User
 		AccessExpiresAt:  accessExp,
 		RefreshToken:     raw,
 		RefreshExpiresAt: refreshExp,
-	}, nil
+	}, id, nil
 }
 
 func normalizeEmail(email string) string {

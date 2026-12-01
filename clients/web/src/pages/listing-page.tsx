@@ -10,6 +10,8 @@ import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
 import { RatingSummary } from '../features/reviews/rating'
 import { useListing, useMakeOffer } from '../features/listing/api'
+import { useDisplayCurrency } from '../features/currency/use-display-currency'
+import { approxMoney, showsConversion } from '../lib/currency'
 import { BuyerAcknowledgement, ListingDisclaimer } from '../features/legal/acknowledge'
 import { BuyerOfferActions } from '../features/offers/buyer-actions'
 import { ReportListing } from '../features/listing/report-listing'
@@ -222,7 +224,12 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
     // Only a share sale is named in the request: an asset sale is the default.
     const saleType = listing.saleTypesAccepted.length === 1 ? listing.saleTypesAccepted[0] : String(form.get('saleType') ?? 'asset')
     makeOffer.mutate(
-      { amountCents, message: String(form.get('message') ?? ''), ...(saleType === 'share' ? { saleType: 'share' as const } : {}) },
+      {
+        amountCents,
+        message: String(form.get('message') ?? ''),
+        currency: listing.currency,
+        ...(saleType === 'share' ? { saleType: 'share' as const } : {}),
+      },
       { onSuccess: () => setMode(null) },
     )
   }
@@ -498,6 +505,9 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               <>
                 <p className="text-sm text-slate-500">Asking price</p>
                 <p className="font-display mt-1 text-5xl">{money(listing.askingPriceCents, listing.currency)}</p>
+                {showsConversion(listing) && (
+                  <p className="mt-1 font-mono text-sm text-slate-600">{approxMoney(listing.displayPriceCents, listing.displayCurrency)}</p>
+                )}
                 {annual !== null && (
                   <p className="mt-2 font-mono text-sm text-slate-600">
                     ≈ {(listing.askingPriceCents / annual).toFixed(1)}× annualized revenue
@@ -619,7 +629,8 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 export function ListingPage() {
   const { listingId = '' } = useParams()
   const [searchParams] = useSearchParams()
-  const listing = useListing(listingId, searchParams.get('share') ?? '')
+  const displayCurrency = useDisplayCurrency()
+  const listing = useListing(listingId, searchParams.get('share') ?? '', displayCurrency ?? '')
   const navigate = useNavigate()
   const location = useLocation()
   const canonical = listing.data?.path

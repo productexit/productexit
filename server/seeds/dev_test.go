@@ -64,6 +64,8 @@ func TestDevSeedApplies(t *testing.T) {
 	}
 	catalog := `p.id::text LIKE '10000000-0000-4000-8000-0000000001%'`
 
+	assertCount("seeded agreements without text", `SELECT count(*) FROM deal_agreements
+		WHERE deal_id = '30000000-0000-4000-8000-000000000001' AND (body = '' OR position('@REF@' in body) > 0)`, 0)
 	assertCount("catalogue products", `SELECT count(*) FROM products p WHERE `+catalog, 14)
 	assertCount("catalogue listings published", `SELECT count(*) FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.status = 'published' AND `+catalog, 14)

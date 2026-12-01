@@ -85,6 +85,13 @@ func GetSellerNote(ctx context.Context, db DBTX, dealID uuid.UUID) (SellerNoteRo
 	return n, err == nil, err
 }
 
+// LockSellerNote holds the deal's note row, so the terms being signed can't
+// change before the signature is stored.
+func LockSellerNote(ctx context.Context, db DBTX, dealID uuid.UUID) error {
+	_, err := db.Exec(ctx, `SELECT 1 FROM seller_notes WHERE deal_id = $1 FOR UPDATE`, dealID)
+	return err
+}
+
 // AcceptSellerNote marks the proposal accepted by the seller and moves the
 // upfront part to escrow. It returns false when there is no proposal to accept.
 func AcceptSellerNote(ctx context.Context, db DBTX, dealID, acceptedBy uuid.UUID, name string) (bool, error) {
@@ -225,6 +232,7 @@ type EarnoutRow struct {
 	Months         int
 	IntervalMonths int
 	Status         string
+	AcceptedName   string
 	AcceptedAt     *time.Time
 }
 
@@ -236,7 +244,7 @@ func ProposeEarnout(ctx context.Context, db DBTX, dealID, proposedBy uuid.UUID, 
 		ON CONFLICT (deal_id) DO UPDATE SET kind = EXCLUDED.kind, percent_bps = EXCLUDED.percent_bps,
 		    target_mrr_cents = EXCLUDED.target_mrr_cents, amount_cents = EXCLUDED.amount_cents,
 		    months = EXCLUDED.months, interval_months = EXCLUDED.interval_months, status = 'proposed',
-		    proposed_by = EXCLUDED.proposed_by, accepted_at = NULL, created_at = now()
+		    proposed_by = EXCLUDED.proposed_by, accepted_name = '', accepted_at = NULL, created_at = now()
 		  WHERE earnouts.status = 'proposed'`,
 		dealID, e.Kind, e.PercentBps, e.TargetMRRCents, e.AmountCents, e.Months, e.IntervalMonths, proposedBy)
 	if err != nil {
@@ -248,9 +256,9 @@ func ProposeEarnout(ctx context.Context, db DBTX, dealID, proposedBy uuid.UUID, 
 // GetEarnout returns the deal's earnout, if one was proposed.
 func GetEarnout(ctx context.Context, db DBTX, dealID uuid.UUID) (EarnoutRow, bool, error) {
 	var e EarnoutRow
-	err := db.QueryRow(ctx, `SELECT kind, percent_bps, target_mrr_cents, amount_cents, months, interval_months, status, accepted_at
+	err := db.QueryRow(ctx, `SELECT kind, percent_bps, target_mrr_cents, amount_cents, months, interval_months, status, accepted_name, accepted_at
 		FROM earnouts WHERE deal_id = $1`, dealID).
-		Scan(&e.Kind, &e.PercentBps, &e.TargetMRRCents, &e.AmountCents, &e.Months, &e.IntervalMonths, &e.Status, &e.AcceptedAt)
+		Scan(&e.Kind, &e.PercentBps, &e.TargetMRRCents, &e.AmountCents, &e.Months, &e.IntervalMonths, &e.Status, &e.AcceptedName, &e.AcceptedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return EarnoutRow{}, false, nil
 	}
@@ -258,8 +266,9 @@ func GetEarnout(ctx context.Context, db DBTX, dealID uuid.UUID) (EarnoutRow, boo
 }
 
 // AcceptEarnout marks the seller's acceptance. False when there is no proposal.
-func AcceptEarnout(ctx context.Context, db DBTX, dealID uuid.UUID) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE earnouts SET status = 'accepted', accepted_at = now() WHERE deal_id = $1 AND status = 'proposed'`, dealID)
+func AcceptEarnout(ctx context.Context, db DBTX, dealID uuid.UUID, name string) (bool, error) {
+	tag, err := db.Exec(ctx, `UPDATE earnouts SET status = 'accepted', accepted_name = $2, accepted_at = now()
+		WHERE deal_id = $1 AND status = 'proposed'`, dealID, name)
 	if err != nil {
 		return false, err
 	}

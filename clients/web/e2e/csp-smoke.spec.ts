@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// CSP Playwright project (`npm run test:e2e`). Money-flow tests are `@money`
+// in money.spec.ts and run only as `npm run test:e2e:money`.
+//
 // Smoke test for the Content-Security-Policy (epic 27.1). It loads the main
 // surfaces and fails on any CSP violation the browser reports, so a policy
 // that blocks a script, style, image, frame or request shows up here before

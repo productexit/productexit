@@ -1,0 +1,33 @@
+# Example scrape configuration. Nothing here is provisioned: copy it to your
+# Prometheus (or a compatible hosted service) and fill in the target.
+# docs/MONITORING.md explains the setup.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # alerts.yml selects on this job name.
+  - job_name: productexit-api
+    # The file holds METRICS_TOKEN and nothing else.
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/productexit-metrics-token
+
+    # Compose: Prometheus on the compose network reads the API directly.
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["server:8080"]
+
+    # Cloudflare: replace metrics_path and static_configs above with:
+    # scheme: https
+    # metrics_path: /_edge/metrics
+    # static_configs:
+    #   - targets: ["www.example.com"]

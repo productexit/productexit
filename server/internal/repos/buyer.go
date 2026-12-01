@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -16,11 +17,11 @@ func GetBuyerProfile(ctx context.Context, db DBTX, userID uuid.UUID) (models.Buy
 	err := db.QueryRow(ctx, `
 		SELECT buyer_type, company_name, about, budget_min_cents, budget_max_cents, currency,
 		       categories, business_models, min_mrr_cents, max_mrr_cents, acquisitions_count_self_reported,
-		       linkedin_url, website_url, updated_at
+		       linkedin_url, website_url, updated_at, open_to_invitations
 		FROM buyer_profiles WHERE user_id = $1`, userID).Scan(
 		&p.BuyerType, &p.CompanyName, &p.About, &p.BudgetMinCents, &p.BudgetMaxCents, &p.Currency,
 		&p.Categories, &p.BusinessModels, &p.MinMRRCents, &p.MaxMRRCents, &p.AcquisitionsCount,
-		&p.LinkedInURL, &p.WebsiteURL, &p.UpdatedAt)
+		&p.LinkedInURL, &p.WebsiteURL, &p.UpdatedAt, &p.OpenToInvitations)
 	if err != nil {
 		return p, translate(err)
 	}
@@ -45,6 +46,8 @@ type BuyerProfileRow struct {
 	AcquisitionsCount *int
 	LinkedInURL       string
 	WebsiteURL        string
+	// OpenToInvitations nil keeps the stored choice (on for a new profile).
+	OpenToInvitations *bool
 }
 
 // UpsertBuyerProfile inserts or replaces the owner's buyer profile.
@@ -53,8 +56,8 @@ func UpsertBuyerProfile(ctx context.Context, db DBTX, userID uuid.UUID, r BuyerP
 		INSERT INTO buyer_profiles (
 		    user_id, buyer_type, company_name, about, budget_min_cents, budget_max_cents, currency,
 		    categories, business_models, min_mrr_cents, max_mrr_cents, acquisitions_count_self_reported,
-		    linkedin_url, website_url)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		    linkedin_url, website_url, open_to_invitations)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15::boolean, true))
 		ON CONFLICT (user_id) DO UPDATE SET
 		    buyer_type = EXCLUDED.buyer_type,
 		    company_name = EXCLUDED.company_name,
@@ -69,10 +72,11 @@ func UpsertBuyerProfile(ctx context.Context, db DBTX, userID uuid.UUID, r BuyerP
 		    acquisitions_count_self_reported = EXCLUDED.acquisitions_count_self_reported,
 		    linkedin_url = EXCLUDED.linkedin_url,
 		    website_url = EXCLUDED.website_url,
+		    open_to_invitations = COALESCE($15::boolean, buyer_profiles.open_to_invitations),
 		    updated_at = now()`,
 		userID, r.BuyerType, r.CompanyName, r.About, r.BudgetMinCents, r.BudgetMaxCents, r.Currency,
 		r.Categories, r.BusinessModels, r.MinMRRCents, r.MaxMRRCents, r.AcquisitionsCount,
-		r.LinkedInURL, r.WebsiteURL)
+		r.LinkedInURL, r.WebsiteURL, r.OpenToInvitations)
 	return err
 }
 
@@ -92,7 +96,7 @@ func PublicBuyer(ctx context.Context, db DBTX, userID uuid.UUID) (*models.Public
 		&p.Categories, &p.BusinessModels, &p.MinMRRCents, &p.MaxMRRCents,
 		&p.AcquisitionsCount, &p.LinkedInURL, &p.WebsiteURL, &tier)
 	if err != nil {
-		if translate(err) == ErrNotFound {
+		if errors.Is(translate(err), ErrNotFound) {
 			return nil, nil
 		}
 		return nil, translate(err)
@@ -184,7 +188,7 @@ func VerifiedTier(ctx context.Context, db DBTX, userID uuid.UUID) (string, error
 		SELECT tier FROM proof_of_funds
 		WHERE user_id = $1 AND status = 'verified' AND expires_at > now()
 		ORDER BY expires_at DESC LIMIT 1`, userID).Scan(&tier)
-	if translate(err) == ErrNotFound {
+	if errors.Is(translate(err), ErrNotFound) {
 		return "", nil
 	}
 	return tier, translate(err)

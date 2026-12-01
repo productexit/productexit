@@ -98,10 +98,10 @@ func TestLOIAndExclusivity(t *testing.T) {
 		t.Fatalf("identical edit wrote %d events, want 1", edits)
 	}
 
-	if _, err := deals.SignLOI(ctx, buyer, dealID, "Buyer Name"); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
 		t.Fatal(err)
 	}
-	room, err = deals.SignLOI(ctx, seller, dealID, "Seller Name")
+	room, err = deals.SignLOI(ctx, seller, dealID, esigned("Seller Name"))
 	if err != nil || room.Status != models.DealDueDiligence || room.ExclusivityEndsAt == nil || room.DDEndsAt == nil {
 		t.Fatalf("signed = %s err %v", room.Status, err)
 	}
@@ -145,7 +145,7 @@ func TestLOIAndExclusivity(t *testing.T) {
 	}
 
 	extend := time.Now().UTC().AddDate(0, 0, 45).Format("2006-01-02")
-	if _, err := deals.ProposeExclusivity(ctx, buyer, dealID, ExclusivityInput{EndsOn: extend, SignedName: "Buyer Name"}); err != nil {
+	if _, err := deals.ProposeExclusivity(ctx, buyer, dealID, ExclusivityInput{EndsOn: extend, Signing: esigned("Buyer Name")}); err != nil {
 		t.Fatal(err)
 	}
 	room, err = deals.Get(ctx, seller, dealID)
@@ -153,7 +153,7 @@ func TestLOIAndExclusivity(t *testing.T) {
 		t.Fatalf("open amendment = %+v err %v", room.OpenAmendment, err)
 	}
 	before := *room.ExclusivityEndsAt
-	room, err = deals.SignExclusivity(ctx, seller, dealID, "Seller Name")
+	room, err = deals.SignExclusivity(ctx, seller, dealID, esigned("Seller Name"))
 	if err != nil || room.OpenAmendment != nil || room.ExclusivityEndsAt == nil || !room.ExclusivityEndsAt.After(before) {
 		t.Fatalf("extended exclusivity = %v amendment %v err %v", room.ExclusivityEndsAt, room.OpenAmendment, err)
 	}
@@ -195,6 +195,12 @@ func TestLOIAndExclusivity(t *testing.T) {
 	if !strings.Contains(body, "$4,000") {
 		t.Fatalf("purchase agreement missing the letter's price: %s", body)
 	}
+	for _, a := range room.Agreements {
+		if a.Kind != models.AgreementNonCompeteSupport && a.Kind != models.AgreementLOI &&
+			(!strings.Contains(a.Body, "Delaware") || a.BuyerSignedAt != nil) {
+			t.Fatalf("%s did not take the letter's terms: %s", a.Kind, a.Body)
+		}
+	}
 	if err := pool.QueryRow(ctx, `SELECT status FROM offers WHERE id = $1`, otherRef.ID).Scan(&otherStatus); err != nil || otherStatus != models.OfferDeclined {
 		t.Fatalf("paused offer after proceeding = %s err %v", otherStatus, err)
 	}
@@ -217,10 +223,10 @@ func TestLOIAndExclusivity(t *testing.T) {
 	if _, err := deals.EditLOI(ctx, seller, leftDeal, draft); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deals.SignLOI(ctx, buyer, leftDeal, "Buyer Name"); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, leftDeal, esigned("Buyer Name")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deals.SignLOI(ctx, seller, leftDeal, "Seller Name"); err != nil {
+	if _, err := deals.SignLOI(ctx, seller, leftDeal, esigned("Seller Name")); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, pool, `UPDATE listings SET listing_type = 'auction', reserve_price_cents = 1000000, auction_days = 7, ends_at = now() WHERE id = $1`, again)

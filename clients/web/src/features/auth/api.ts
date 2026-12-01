@@ -5,8 +5,14 @@ import { sessionSchema, userResponseSchema } from '../../lib/schemas'
 import { mfaChallengeSchema, type MfaChallenge } from '../security/api'
 import { useAuth } from './auth-context'
 
-export type LoginInput = { email: string; password: string }
-export type SignupInput = LoginInput & { displayName: string; acceptedTermsVersion: number; acceptedPrivacyVersion: number }
+export type LoginInput = { email: string; password: string; turnstileToken?: string }
+export type SignupInput = LoginInput & {
+  displayName: string
+  acceptedTermsVersion: number
+  acceptedPrivacyVersion: number
+  country: string
+  eligibilityAttested: boolean
+}
 
 export const authKeys = {
   me: ['auth', 'me'] as const,

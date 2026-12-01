@@ -79,6 +79,7 @@ func TestSignupNeedsCurrentTerms(t *testing.T) {
 		"future privacy": {AcceptedTerms: terms, AcceptedPrivacy: privacy + 1},
 	} {
 		in.Email, in.Password, in.DisplayName = email, "a-long-password", "Legal"
+		in.Country, in.EligibilityAttested = "US", true
 		_, err := authSvc.SignupWith(ctx, in)
 		if err == nil {
 			t.Fatalf("%s: signup without current acceptance should fail", name)
@@ -92,7 +93,8 @@ func TestSignupNeedsCurrentTerms(t *testing.T) {
 	}
 
 	sess, err := authSvc.SignupWith(ctx, SignupInput{Email: email, Password: "a-long-password", DisplayName: "Legal",
-		AcceptedTerms: terms, AcceptedPrivacy: privacy, IP: "203.0.113.9", UserAgent: "test-agent"})
+		AcceptedTerms: terms, AcceptedPrivacy: privacy, Country: "US", EligibilityAttested: true,
+		IP: "203.0.113.9", UserAgent: "test-agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +191,13 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 	studio, offers := NewStudioService(pool), NewOfferService(pool)
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, seller, buyer)
-	dropLegalVersions(t, pool, "terms", 2)
+	// Migration 056 leaves an unpublished terms draft, so number past it.
+	var last int
+	if err := pool.QueryRow(ctx, `SELECT max(version) FROM legal_documents WHERE kind = 'terms'`).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	next := last + 1
+	dropLegalVersions(t, pool, "terms", last)
 
 	p := readyDraft(t, pool, seller, "Gated")
 	p, err := studio.Publish(ctx, seller, p.ID)
@@ -208,13 +216,13 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 	// A later terms version comes into force and asks everyone to accept again.
 	var v2 uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO legal_documents (kind, version, body_markdown, effective_at, published_at, requires_reacceptance)
-		VALUES ('terms', 3, 'New terms', now() - interval '1 hour', now() - interval '2 days', true) RETURNING id`).Scan(&v2); err != nil {
+		VALUES ('terms', $1, 'New terms', now() - interval '1 hour', now() - interval '2 days', true) RETURNING id`, next).Scan(&v2); err != nil {
 		t.Fatal(err)
 	}
 	_, err = offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000})
 	wantCode(t, err, "TERMS_REACCEPTANCE_REQUIRED")
 	pending, err := svc.Pending(ctx, buyer)
-	if err != nil || len(pending) != 1 || pending[0].Version != 3 || pending[0].Kind != "terms" {
+	if err != nil || len(pending) != 1 || pending[0].Version != next || pending[0].Kind != "terms" {
 		t.Fatalf("pending: %v %+v", err, pending)
 	}
 	// Browsing and drafts stay open; accepting is the way out.

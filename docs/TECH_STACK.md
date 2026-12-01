@@ -54,12 +54,12 @@ productexit/
 │   ├── Dockerfile
 │   └── .env.example
 ├── clients/
-│   └── web/                  # React SPA (Vite + TS + Tailwind v4)
-├── e2e/                      # Playwright tests (added once core flows exist)
+│   └── web/                  # React SPA (Vite + TS + Tailwind v4); Playwright in e2e/
 ├── docs/                     # TECH_STACK.md, ADRs, domain docs
 ├── docker-compose.yml        # Base: postgres, server, web
 ├── docker-compose.dev.yml    # Dev overlay: Vite HMR :5173, Go live reload
-├── docker-compose.prod.yml   # Prod-style overlay: nginx static web :3000
+├── docker-compose.prod.yml   # Production overlay (APP_ENV=production): nginx static web :3000
+├── docker-compose.smoke.yml  # Prod images with dev settings, for the CSP smoke test
 ├── Makefile                  # Common dev commands
 ├── AGENTS.md                 # Commands, env vars, and gotchas for agents/devs
 └── .github/workflows/ci.yml  # CI
@@ -88,7 +88,7 @@ productexit/
 | **API types (web)** | `openapi-typescript` (run via `npx`) generated from `server/api/openapi.yaml` into `src/lib/generated/` |
 | **Tests (web)** | Vitest **5**, Testing Library, MSW **3** |
 | **Tests (API)** | `go test` with a Postgres service in CI |
-| **E2E** | Playwright (`e2e/`) |
+| **E2E** | Playwright in `clients/web/e2e` (CSP smoke in CI; money flows local) |
 | **Containers** | Docker Compose (base + dev/prod overlays) |
 | **Lint (web)** | ESLint **9** (pinned until `eslint-plugin-jsx-a11y` supports 10), typescript-eslint, jsx-a11y, react-hooks |
 | **CI** | GitHub Actions: golangci-lint, go test, govulncheck, web lint/typecheck/OpenAPI drift/test/build |
@@ -144,6 +144,7 @@ Rules:
 - Transitions happen **only** in `service/deals`, inside a transaction, guarded by `SELECT … FOR UPDATE` on the deal row. Each one is written to `deal_events`; money-relevant ones also go to `audit_log`.
 - **Listing formats.** *Fixed price* takes offers (and "buy at asking price", which is an offer at the asking price). *Auction* takes bids only. Each bid must beat the current one by the larger of $100 or 2% (`platform_settings.auction_rules`). A bid in the last 10 minutes extends the end by 10 minutes. When time is up, a background loop in the API (every 30 s, `FOR UPDATE SKIP LOCKED`, one transaction per auction) opens a deal with the highest bidder if the minimum price was met. Otherwise the listing becomes `ended` and the seller can accept the high bid or relist. Buyers only see whether the minimum was met, never its amount.
 - **Handover contract.** Support days and non-compete months are a contract. The seller signs it in Studio (typed name) before the listing can publish. Accepting an offer, or an ended auction's high bid, freezes that text onto the deal and records the seller's signature. The buyer signs it in the deal room. An auction the closer settles on its own leaves the seller to sign there too. Escrow stays blocked until both have signed every agreement.
+- **Executed copies.** Once everyone required has signed an agreement, letter of intent, amendment, seller note, earnout or NDA, a background loop makes each party a PDF (signed text, signature page, audit certificate), stores it in blob storage and emails it. Each party can download only their own copy, from the deal room, the NDA screens or Settings.
 - **Built so far:** offers, acceptance, signatures, Escrow.com funding and release, handover, inspection start and disputes. **Not built yet:** dispute resolution (Escrow.com runs its own dispute process for the money) and pushing handover progress to Escrow.com (ship/receive need Escrow.com partner approval and the `As-Customer` header, so parties click them on Escrow.com). Release comes from Escrow.com: the buyer accepts there, or its inspection period lapses.
 - Money amounts are **integer minor units** (`BIGINT` cents) plus an ISO currency code. Never use floats.
 - Payment-provider webhooks are verified, stored raw, and processed **idempotently** through the job queue.
@@ -187,7 +188,7 @@ cmd/server/main.go
 
 ### 5.3 Auth & authorization
 
-- **Signup/login:** Argon2id hash. The response includes a short-lived access JWT (15 min, claims: `sub`, `email`, `jti`) and sets a rotating **refresh token** as an httpOnly, `SameSite=Lax` cookie. Refresh tokens are stored hashed in the DB.
+- **Signup/login:** Argon2id hash. The response includes a short-lived access JWT (15 min, claims: `sub`, `email`, `jti`) and sets a rotating **refresh token** as an httpOnly, `SameSite=Lax` cookie. Refresh tokens are stored hashed in the DB. The just-rotated token is accepted again for 30 s (same successor), so concurrent tabs and retries don't end the session; any older replay revokes every session.
 - **Access token on the client:** held **in memory** and re-obtained on page load via `POST /api/v1/auth/refresh`. It is never written to `localStorage`, because this app moves money.
 - **Authorization:** ownership-based and checked in services ("only the listing owner can edit", "only deal parties can read deal messages"). A small platform-role set (`admin`, `support`) handles dispute resolution and moderation.
 - **Step-up:** MFA plus completed KYC are required to publish a listing, fund escrow, or release funds.
@@ -279,12 +280,21 @@ make server         # cd server && go run ./cmd/server
 make web            # cd clients/web && npm install && npm run dev
 ```
 
-Prod-style:
+Production images with demo data (what the CSP smoke test runs):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build
 # Web (nginx): http://localhost:3000   API: http://localhost:8080
 ```
+
+Production (`APP_ENV=production`; the required variables are listed at the top of `docker-compose.prod.yml`, and the API refuses to start on unsafe configuration):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+# Web (nginx): :3000, behind your TLS terminator. The API and Postgres publish no ports.
+```
+
+The hosted deployment (staging and production) runs on Cloudflare and is described in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
@@ -296,7 +306,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
 |-----|--------------|
 | **server** | Postgres 16 service, `go vet`, golangci-lint, `go test ./...`, govulncheck, build |
 | **web** | `npm ci`, ESLint, `tsc -b`, Vitest, `vite build` |
-| **e2e** | Playwright against the compose stack (once added) |
+| **csp-smoke** | Playwright CSP smoke (`npm run test:e2e` in `clients/web`). Money flows are `npm run test:e2e:money` and are not in CI. |
 
 | Task | Command | CWD |
 |------|---------|-----|
@@ -352,7 +362,7 @@ A marketplace that holds money and transfers businesses needs these from early o
 
 ### Phase 5 — Trust & growth
 
-- Verified revenue/traffic connectors, valuation estimates, featured listings, saved searches/alerts, MFA everywhere, Playwright E2E on PRs
+- Verified revenue/traffic connectors, valuation estimates, featured listings, saved searches/alerts, MFA everywhere, Playwright CSP smoke on PRs (money-flow E2E is local)
 
 ---
 

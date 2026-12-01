@@ -212,8 +212,9 @@ type StudioProduct struct {
 	Socials []SocialLink  `json:"socials"`
 	Links   []LabeledLink `json:"links"`
 	NDA     StudioNDA     `json:"nda"`
-	// ContentEditable is false while a deal is in progress or an auction has
-	// ended, when the listing text and stats are frozen.
+	// ContentEditable is false while a deal is in progress, after an auction has
+	// ended, after a removal, or after the product is sold. The listing text
+	// and stats are frozen then.
 	ContentEditable      bool             `json:"contentEditable"`
 	Tagline              string           `json:"tagline"`
 	Description          string           `json:"description"`

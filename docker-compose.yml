@@ -39,6 +39,11 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_API_BASE: ${STRIPE_API_BASE:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # Cloudflare Turnstile. Empty in development skips the check. Production
+      # returns 503 on signup, login, valuation and the newsletter until the
+      # secret is set. The admin portal overrides these.
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       # Escrow.com deal funding (or set these in the admin portal). The API
       # base defaults to the sandbox unless APP_ENV=production.
       ESCROW_API_EMAIL: ${ESCROW_API_EMAIL:-}

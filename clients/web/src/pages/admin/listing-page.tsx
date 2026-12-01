@@ -124,6 +124,13 @@ function Detail({ l }: { l: AdminListingDetail }) {
       </Section>
 
       <Section title="History">
+        {l.canAct && (
+          <p className="mb-3">
+            <Link to={`/admin/audit?entity=listing&entityId=${l.id}`} className="text-sm font-semibold text-brand-700 hover:text-brand-900">
+              Search the audit log
+            </Link>
+          </p>
+        )}
         {l.history.length === 0 ? <p className="text-slate-600">No recorded changes.</p> : (
           <ul className="space-y-1 text-[15px]">
             {l.history.map((h, i) => (

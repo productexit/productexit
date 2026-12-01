@@ -8,7 +8,7 @@ import (
 )
 
 func (h *handlers) clientIP(r *http.Request) string {
-	return ratelimit.ClientIP(r, h.deps.TrustedProxies)
+	return ratelimit.ResolveClientIP(r, h.deps.TrustedProxies, h.deps.ProxySecret)
 }
 
 // checkLimit counts a hit against the named rule and returns a 429 error when

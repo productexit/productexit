@@ -42,7 +42,7 @@ func openDispute(t *testing.T, name string) disputeFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.dealID, err = offers.Accept(ctx, f.seller, ref.ID, AcceptOfferInput{SignedName: "Seller"}); err != nil {
+	if f.dealID, err = offers.Accept(ctx, f.seller, ref.ID, AcceptOfferInput{Signing: esigned("Seller")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.deals.RaiseIssue(ctx, f.buyer, f.dealID, "The seller stopped replying."); err != nil {

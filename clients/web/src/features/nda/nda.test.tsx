@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { buyerSummary, listingDetail, listingId, productId, studioProduct } from '../../test/mocks/fixtures'
-import { signedIn } from '../../test/mocks/handlers'
+import { signedIn, testConsent } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
 
@@ -85,6 +85,8 @@ describe('NDA-gated listing', () => {
     await user.type(within(dialog).getByLabelText('Type your full name to sign'), 'Alex Rivera')
     expect(sign).toBeDisabled()
     await user.click(within(dialog).getByLabelText(/I’ve read this NDA/))
+    expect(sign).toBeDisabled()
+    await user.click(await within(dialog).findByLabelText(testConsent.text))
     await user.click(sign)
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

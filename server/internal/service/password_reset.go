@@ -11,13 +11,16 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // CodeResetTokenInvalid is returned when a reset link is unknown, expired or used.
@@ -78,7 +81,10 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email, ip string
 }
 
 // ConfirmPasswordReset sets a new password from a reset link, revokes every
-// session, and spends the link. It does not sign the person in.
+// session, turns off two-factor, and spends the link. It does not sign the
+// person in. Clearing MFA matters when someone else enrolled it: the reset
+// link proves control of the inbox, and the old authenticator must not lock
+// the owner out.
 func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, password string) error {
 	if n := utf8.RuneCountInString(password); n < minPasswordLen || n > maxPasswordLen {
 		return apierr.Validation(fmt.Sprintf("Password must be between %d and %d characters.", minPasswordLen, maxPasswordLen))
@@ -119,13 +125,40 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, passwo
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, user.ID); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, user.ID, "password_reset", "user", user.ID, nil)
+		cleared, err := clearMFA(ctx, tx, user.ID)
+		if err != nil {
+			return err
+		}
+		if err := repos.AddAudit(ctx, tx, user.ID, "password_reset", "user", user.ID, nil); err != nil {
+			return err
+		}
+		if !cleared {
+			return nil
+		}
+		return repos.AddAudit(ctx, tx, user.ID, "mfa.cleared_on_password_reset", "user", user.ID, nil)
 	})
 	if err != nil {
 		return err
 	}
 	s.sendAsync(ctx, user, emailtpl.PasswordChanged, nil)
 	return nil
+}
+
+// clearMFA deletes a pending or enabled authenticator and its recovery codes.
+// It reports whether anything was stored. Call it inside the reset transaction,
+// after the user row is locked.
+func clearMFA(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (bool, error) {
+	_, err := repos.LockMFA(ctx, tx, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := repos.DeleteMFA(ctx, tx, userID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // sendAsync emails a user in the background, after the state change has
@@ -141,14 +174,23 @@ func (s *AuthService) sendAsync(ctx context.Context, user models.User, key strin
 		data[k] = v
 	}
 	s.mailWG.Add(1)
-	go func() {
+	safego.Go(ctx, "auth email", func() {
 		defer s.mailWG.Done()
+		if skip, err := skipSuppressed(ctx, s.pool, user.Email, key); err != nil {
+			metrics.Fail(ctx, fmt.Errorf("auth email %s: %w", key, err))
+			slog.ErrorContext(ctx, "auth email failed", "template", key, "user_id", user.ID, "err", err)
+			return
+		} else if skip {
+			logSkippedSuppressed(ctx, key, user.ID)
+			return
+		}
 		subject, body, err := renderEmail(ctx, s.pool, key, data)
 		if err == nil {
 			err = s.mailer.Send(ctx, user.Email, subject, body)
 		}
 		if err != nil {
+			metrics.Fail(ctx, fmt.Errorf("auth email %s: %w", key, err))
 			slog.ErrorContext(ctx, "auth email failed", "template", key, "user_id", user.ID, "err", err)
 		}
-	}()
+	})
 }

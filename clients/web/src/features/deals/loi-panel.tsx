@@ -2,14 +2,15 @@ import { useId, useState, type FormEvent } from 'react'
 import { dollarsToCents, longDate, money } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
-import { SignatureName, signatureReady } from './signature-field'
+import { SignatureFields } from './signature-field'
+import { useSigning, type SigningBody } from './signing'
 import type { Deal } from './schemas'
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Opens a print dialog for the letter. Agreement PDFs are not generated. */
+/** Opens a print dialog for the draft or signed letter. The signed PDF is under Signed documents. */
 function printLOI(title: string, text: string) {
   const popup = window.open('', '_blank', 'noopener,noreferrer')
   if (!popup) return
@@ -75,7 +76,7 @@ export function LOIPanel({ deal }: { deal: Deal }) {
               <SignButton
                 label="Sign letter of intent"
                 pending={action.isPending}
-                onSign={(signedName) => action.mutate({ type: 'loiSign', signedName })}
+                onSign={(signing) => action.mutate({ type: 'loiSign', signing })}
               />
             )}
           </div>
@@ -188,12 +189,12 @@ function LOIEditor({ deal }: { deal: Deal }) {
   )
 }
 
-function SignButton({ label, pending, onSign }: { label: string; pending: boolean; onSign: (signedName: string) => void }) {
-  const [signedName, setSignedName] = useState('')
+function SignButton({ label, pending, onSign }: { label: string; pending: boolean; onSign: (signing: SigningBody) => void }) {
+  const signing = useSigning()
   return (
     <div className="space-y-3">
-      <SignatureName value={signedName} onChange={setSignedName} />
-      <button type="button" disabled={pending || !signatureReady(signedName)} onClick={() => onSign(signedName.trim())}
+      <SignatureFields signing={signing} />
+      <button type="button" disabled={pending || !signing.ready} onClick={() => onSign(signing.body)}
         className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
         {label}
       </button>
@@ -206,7 +207,7 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
   const open = deal.openAmendment
   const mine = open?.proposedBy === deal.viewerRole
   const [endsOn, setEndsOn] = useState('')
-  const [signedName, setSignedName] = useState('')
+  const signing = useSigning()
 
   return (
     <div>
@@ -220,7 +221,7 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           {!mine && (
             <div className="mt-3">
               <SignButton label="Sign amendment" pending={action.isPending}
-                onSign={(name) => action.mutate({ type: 'exclusivitySign', signedName: name })} />
+                onSign={(body) => action.mutate({ type: 'exclusivitySign', signing: body })} />
             </div>
           )}
         </div>
@@ -229,15 +230,16 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
         className="mt-4 space-y-3"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!signatureReady(signedName)) return
-          action.mutate({ type: 'exclusivity', endsOn, signedName: signedName.trim() })
+          if (!signing.ready) return
+          action.mutate({ type: 'exclusivity', endsOn, signing: signing.body })
         }}
       >
         <label className="block text-sm font-medium">New exclusivity end
           <input className={fieldClass} type="date" required value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
         </label>
-        <SignatureName value={signedName} onChange={setSignedName} />
-        <button type="submit" disabled={action.isPending || !signatureReady(signedName)}
+        <SignatureFields signing={signing} />
+        {action.error && <p role="alert" className="text-sm text-red-700">{action.error.message}</p>}
+        <button type="submit" disabled={action.isPending || !signing.ready}
           className="rounded-xl border border-slate-300 px-5 py-3 font-semibold hover:bg-slate-50 disabled:opacity-60">
           {open && mine ? 'Replace proposal' : 'Propose an extension'}
         </button>

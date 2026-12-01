@@ -87,22 +87,51 @@ func TestSignupSendsVerificationAndLinkConfirms(t *testing.T) {
 	if tok == "" {
 		t.Fatal("no confirmation email after signup")
 	}
-	if err := f.svc.VerifyEmail(ctx, tok); err != nil {
+	if err := f.svc.VerifyEmail(ctx, f.id, tok); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	if !f.verified(t) {
 		t.Fatal("account should be verified")
 	}
-	wantCode(t, f.svc.VerifyEmail(ctx, tok), CodeVerifyTokenInvalid) // single use
-	wantCode(t, f.svc.VerifyEmail(ctx, "nope"), CodeVerifyTokenInvalid)
-	wantCode(t, f.svc.VerifyEmail(ctx, ""), CodeVerifyTokenInvalid)
+	wantCode(t, f.svc.VerifyEmail(ctx, f.id, tok), CodeVerifyTokenInvalid) // single use
+	wantCode(t, f.svc.VerifyEmail(ctx, f.id, "nope"), CodeVerifyTokenInvalid)
+	wantCode(t, f.svc.VerifyEmail(ctx, f.id, ""), CodeVerifyTokenInvalid)
+}
+
+func TestVerifyEmailRequiresMatchingSession(t *testing.T) {
+	f := newVerifyFixture(t)
+	ctx := context.Background()
+	tok := f.lastToken(t, 0)
+	if tok == "" {
+		t.Fatal("no confirmation email after signup")
+	}
+
+	// The link alone does nothing, and stays usable.
+	wantCode(t, f.svc.VerifyEmail(ctx, uuid.Nil, tok), "UNAUTHORIZED")
+	if f.verified(t) {
+		t.Fatal("logged-out confirm must not verify")
+	}
+
+	other := newUser(t, f.svc.pool, "Other")
+	cleanupUsers(t, f.svc.pool, other)
+	wantCode(t, f.svc.VerifyEmail(ctx, other, tok), CodeVerifyAccountMismatch)
+	if f.verified(t) {
+		t.Fatal("another account must not verify this link")
+	}
+
+	if err := f.svc.VerifyEmail(ctx, f.id, tok); err != nil {
+		t.Fatal(err)
+	}
+	if !f.verified(t) {
+		t.Fatal("matching session should verify")
+	}
 }
 
 func TestVerifyEmailExpiredLink(t *testing.T) {
 	f := newVerifyFixture(t)
 	tok := f.lastToken(t, 0)
 	exec(t, f.svc.pool, `UPDATE email_verification_tokens SET expires_at = now() - interval '1 second' WHERE user_id = $1`, f.id)
-	wantCode(t, f.svc.VerifyEmail(context.Background(), tok), CodeVerifyTokenInvalid)
+	wantCode(t, f.svc.VerifyEmail(context.Background(), f.id, tok), CodeVerifyTokenInvalid)
 	if f.verified(t) {
 		t.Fatal("an expired link must not verify")
 	}
@@ -153,7 +182,7 @@ func TestResendRateLimits(t *testing.T) {
 
 func TestResendIsNoopWhenVerified(t *testing.T) {
 	f := newVerifyFixture(t)
-	if err := f.svc.VerifyEmail(context.Background(), f.lastToken(t, 0)); err != nil {
+	if err := f.svc.VerifyEmail(context.Background(), f.id, f.lastToken(t, 0)); err != nil {
 		t.Fatal(err)
 	}
 	before := len(f.smtp.Messages())
@@ -168,7 +197,7 @@ func TestResendIsNoopWhenVerified(t *testing.T) {
 func TestChangeEmail(t *testing.T) {
 	f := newVerifyFixture(t)
 	ctx := context.Background()
-	if err := f.svc.VerifyEmail(ctx, f.lastToken(t, 0)); err != nil {
+	if err := f.svc.VerifyEmail(ctx, f.id, f.lastToken(t, 0)); err != nil {
 		t.Fatal(err)
 	}
 	newEmail := "changed-" + uuid.NewString() + "@example.com"
@@ -204,7 +233,7 @@ func TestChangeEmail(t *testing.T) {
 	if !strings.Contains(notice, newEmail) {
 		t.Fatalf("old address got no notice: %q", notice)
 	}
-	if err := f.svc.VerifyEmail(ctx, verifyTokenRE.FindStringSubmatch(link)[1]); err != nil {
+	if err := f.svc.VerifyEmail(ctx, f.id, verifyTokenRE.FindStringSubmatch(link)[1]); err != nil {
 		t.Fatalf("verify new address: %v", err)
 	}
 	if !f.verified(t) {
@@ -219,7 +248,7 @@ func TestChangeEmailInvalidatesOldLink(t *testing.T) {
 	if _, err := f.svc.ChangeEmail(ctx, f.id, "moved-"+uuid.NewString()+"@example.com", "a-long-password"); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, f.svc.VerifyEmail(ctx, oldTok), CodeVerifyTokenInvalid)
+	wantCode(t, f.svc.VerifyEmail(ctx, f.id, oldTok), CodeVerifyTokenInvalid)
 }
 
 func TestChangeEmailTaken(t *testing.T) {
@@ -288,7 +317,7 @@ func TestUnverifiedUsersAreGated(t *testing.T) {
 	offers := NewOfferService(pool)
 	_, err := offers.MakeOffer(ctx, id, n, MakeOfferInput{AmountCents: 100_00})
 	wantCode(t, err, CodeEmailNotVerified)
-	_, err = offers.Accept(ctx, id, n, AcceptOfferInput{SignedName: "Una Verified"})
+	_, err = offers.Accept(ctx, id, n, AcceptOfferInput{Signing: esigned("Una Verified")})
 	wantCode(t, err, CodeEmailNotVerified)
 
 	wantCode(t, NewAuctionService(pool, slog.New(slog.DiscardHandler)).PlaceBid(ctx, id, n, 100_00), CodeEmailNotVerified)
@@ -299,12 +328,12 @@ func TestUnverifiedUsersAreGated(t *testing.T) {
 	_, err = msgs.Reply(ctx, id, n, "hello", nil)
 	wantCode(t, err, CodeEmailNotVerified)
 
-	wantCode(t, NewNDAService(pool, nil).Sign(ctx, n, id, "Una Verified"), CodeEmailNotVerified)
+	wantCode(t, NewNDAService(pool, nil).Sign(ctx, n, id, esigned("Una Verified")), CodeEmailNotVerified)
 
 	studio := NewStudioService(pool)
 	_, err = studio.Publish(ctx, id, n)
 	wantCode(t, err, CodeEmailNotVerified)
-	_, err = studio.AcceptHighBid(ctx, id, n, "Una Verified")
+	_, err = studio.AcceptHighBid(ctx, id, n, esigned("Una Verified"))
 	wantCode(t, err, CodeEmailNotVerified)
 
 	esc := NewEscrowService(pool, escrowcom.New("api@productexit.test", "k", "http://127.0.0.1:1"), NewDealService(pool), EscrowOptions{})

@@ -51,6 +51,10 @@ const detail = (canAct: boolean, status = 'pending_review') => ({
       id: '30000000-0000-4000-8000-000000000001', listingId, source: 'system', reason: 'new_seller', detail: 'Account is new.',
       status: 'open', reporterName: '', createdAt: '2026-11-20T00:00:00Z', resolvedAt: null, resolutionNote: '',
     },
+    {
+      id: '30000000-0000-4000-8000-000000000002', listingId, source: 'system', reason: 'possible_shill', detail: 'Shared signup IP with the seller.',
+      status: 'open', reporterName: '', createdAt: '2026-11-20T01:00:00Z', resolvedAt: null, resolutionNote: '',
+    },
   ],
   offers: [],
   deals: [],
@@ -65,6 +69,7 @@ describe('listing moderation', () => {
     expect(await screen.findByRole('link', { name: 'Invoicely' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'In review' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /People/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Audit log/ })).not.toBeInTheDocument()
     expect(await screen.findByLabelText('1 waiting')).toBeInTheDocument()
   })
 
@@ -72,7 +77,10 @@ describe('listing moderation', () => {
     server.use(asRole('support'), queues, http.get('*/api/v1/admin/listings/:id', () => HttpResponse.json({ listing: detail(false) })))
     renderApp(`/admin/listings/${listingId}`)
     expect(await screen.findByRole('heading', { name: /Invoicely/ })).toBeInTheDocument()
+    expect(screen.getByText('Possible shill')).toBeInTheDocument()
+    expect(screen.getByText('Shared signup IP with the seller.')).toBeInTheDocument()
     expect(screen.getByText(/only admins can act/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Search the audit log' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument()
   })
 
@@ -93,6 +101,7 @@ describe('listing moderation', () => {
     )
     renderApp(`/admin/listings/${listingId}`)
     const user = userEvent.setup()
+    expect(await screen.findByRole('link', { name: 'Search the audit log' })).toHaveAttribute('href', `/admin/audit?entity=listing&entityId=${listingId}`)
     await user.click(await screen.findByRole('button', { name: 'Approve and publish' }))
     await waitFor(() => expect(calls).toContain('approve'))
 
@@ -174,6 +183,7 @@ describe('disputes and message reports', () => {
             sellerCheck: { id: disputeRow.seller.id, displayName: 'Sam Seller', kycStatus: 'unverified', backgroundCheckStatus: 'none' },
             canResolve: true,
             funded: false,
+            documents: [],
           },
         }),
       ),

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Field, FormError, SubmitButton } from '../components/form'
+import { useAuth } from '../features/auth/auth-context'
 import {
   useConfirmMfaSetup,
   useDisableMfa,
@@ -59,15 +60,22 @@ function Shell({ children }: { children: React.ReactNode }) {
 function EnableTwoFactor({ onCodes }: { onCodes: (codes: string[]) => void }) {
   const start = useStartMfaSetup()
   const confirm = useConfirmMfaSetup()
+  const auth = useAuth()
+  const emailVerified = auth.status === 'authenticated' && auth.user.emailVerified
   const [setup, setSetup] = useState<MfaSetup | null>(null)
 
   if (!setup) {
     return (
-      <section className="mt-8">
+      <section className="mt-8 space-y-3">
+        {!emailVerified && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Confirm your email before turning on two-factor authentication.
+          </p>
+        )}
         <button
           type="button"
           onClick={() => start.mutate(undefined, { onSuccess: setSetup })}
-          disabled={start.isPending}
+          disabled={start.isPending || !emailVerified}
           className="rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60"
         >
           {start.isPending ? 'Preparing…' : 'Turn on two-factor'}

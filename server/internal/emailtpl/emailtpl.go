@@ -50,6 +50,12 @@ const (
 	CategoryMarketing = "marketing"
 	CategoryWatchlist = "watchlist"
 	CategoryReports   = "reports"
+	// CategoryDigest is the weekly digest of an account holder.
+	CategoryDigest = "digest"
+	// CategoryNewsletter is the digest of a subscriber without an account.
+	CategoryNewsletter = "newsletter"
+	// CategoryInvitations is sellers' invitations to look at a listing.
+	CategoryInvitations = "invitations"
 )
 
 // CategoryLabel is a category as it reads in an email footer.
@@ -67,6 +73,10 @@ func CategoryLabel(category string) string {
 		return "product update"
 	case CategoryWatchlist:
 		return "watchlist and alert"
+	case CategoryDigest, CategoryNewsletter:
+		return "weekly digest"
+	case CategoryInvitations:
+		return "listing invitation"
 	case CategoryReports:
 		return "weekly report"
 	default:
@@ -109,7 +119,7 @@ var defs = []Def{
 	{
 		Key:         VerifyEmail,
 		Name:        "Confirm your email",
-		Description: "Sent after signup, when someone resends it, and when they change their email. The link works once.",
+		Description: "Sent after signup, when someone resends it, and when they change their email. The link works once, and only for a session of that account.",
 		Variables: []Variable{
 			{"Name", "The person's display name", "Alex Rivera"},
 			{"URL", "The one-time link that confirms the address", "https://productexit.example/verify-email?token=abc123"},
@@ -118,11 +128,11 @@ var defs = []Def{
 		Subject: "Confirm your Product Exit email",
 		Body: `Hi {{.Name}},
 
-Confirm your email address to make offers, bid, message sellers and sign NDAs on Product Exit. This link works for {{.Hours}} hours:
+Confirm your email address to make offers, bid, message sellers and sign NDAs on Product Exit. Sign in to this account first, then open the link. It works for {{.Hours}} hours and does nothing while you are signed out or signed in as someone else:
 
 {{.URL}}
 
-If you didn't create a Product Exit account, you can ignore this email.
+If you didn't create a Product Exit account, you can ignore this email. Do not sign in to an account you didn't create.
 
 The Product Exit team
 `,

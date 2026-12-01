@@ -113,6 +113,9 @@ export const listingDetailSchema = z.object({
   saleTypesAccepted: z.array(z.enum(['asset', 'share'])),
   auction: auctionDetailSchema.nullable(),
   currency: z.string(),
+  /** The asking price in the viewer's currency, approximate. Only when the page named a currency. */
+  displayPriceCents: z.number().int().nullable().optional(),
+  displayCurrency: z.string().optional(),
   publishedAt: time,
   ageMonths: z.number().int(),
   metrics: z.object({

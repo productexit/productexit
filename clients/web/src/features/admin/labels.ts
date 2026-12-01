@@ -28,6 +28,10 @@ export function auditLabel(action: string): string {
       return 'Suspension email'
     case 'user.reinstatement_email':
       return 'Reinstatement email'
+    case 'email.suppressed':
+      return 'Email suppressed'
+    case 'email.suppression_cleared':
+      return 'Email suppression cleared'
     default:
       return action
   }

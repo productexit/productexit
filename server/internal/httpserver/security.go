@@ -1,12 +1,14 @@
 package httpserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // noStore keeps authenticated JSON out of shared and browser caches (epic 27.2).
@@ -26,6 +28,13 @@ func setImageHeaders(w http.ResponseWriter, contentType, cacheControl, filename 
 	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", "inline; filename=\""+filename+"\"")
+}
+
+// serveImage writes a public image loaded from object storage. modtime is
+// zero, so conditional requests follow Cache-Control rather than a file clock.
+func serveImage(w http.ResponseWriter, r *http.Request, body []byte, contentType, cacheControl, filename string) {
+	setImageHeaders(w, contentType, cacheControl, filename)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 }
 
 // cspLogEvery samples violation reports: one in this many is logged in full.

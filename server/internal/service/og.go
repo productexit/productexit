@@ -12,8 +12,6 @@ import (
 	_ "image/gif"
 	_ "image/jpeg" // decoders for stored logos
 	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -27,6 +25,7 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 const (
@@ -217,9 +216,9 @@ func verificationText(kind string) string {
 	return kind
 }
 
-// OGImage returns the PNG card for a listing, cached on disk. file is
-// "<listing id>.png". The key hashes everything drawn, so an edit or an NDA
-// change makes a new image and the old one is removed.
+// OGImage returns the PNG card for a listing. file is "<listing id>.png".
+// The hash covers everything drawn, so an edit or an NDA change replaces the
+// cached object. A failed write still returns the PNG.
 func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 	ref := strings.TrimSuffix(file, ".png")
 	if ref == file {
@@ -243,38 +242,35 @@ func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 		_, _ = fmt.Fprint(sum, "|", v.Kind, v.Status)
 	}
 	key := hex.EncodeToString(sum.Sum(nil))[:16]
-	dir := filepath.Join(s.opts.MediaDir, "og")
-	cached := filepath.Join(dir, d.ID.String()+"-"+key+".png")
-	if b, err := os.ReadFile(cached); err == nil { //nolint:gosec // path is built from a uuid and a hex digest
-		return b, nil
+	if s.images != nil {
+		if b, err := s.images.GetOG(ctx, d.ID.String(), key); err == nil {
+			return b, nil
+		}
 	}
 	var logo image.Image
 	if d.LogoURL != "" {
-		logo = s.loadLogo(d.ProductID)
+		logo = s.loadLogo(ctx, d.ProductID)
 	}
 	b, err := renderOG(d, logo)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(dir, 0o750); err == nil {
-		if old, _ := filepath.Glob(filepath.Join(dir, d.ID.String()+"-*.png")); len(old) > 0 {
-			for _, o := range old {
-				_ = os.Remove(o)
-			}
-		}
-		_ = os.WriteFile(cached, b, 0o600)
+	if s.images != nil {
+		_ = s.images.PutOG(ctx, d.ID.String(), key, b)
 	}
 	return b, nil
 }
 
-func (s *SEOService) loadLogo(productID uuid.UUID) image.Image {
+func (s *SEOService) loadLogo(ctx context.Context, productID uuid.UUID) image.Image {
+	if s.images == nil {
+		return nil
+	}
 	for _, ext := range []string{".png", ".jpg", ".webp"} {
-		f, err := os.Open(filepath.Join(s.opts.MediaDir, logoBase(productID)+ext)) //nolint:gosec // built from a uuid
+		body, err := s.images.GetImage(ctx, storage.PrefixLogos, logoBase(productID)+ext)
 		if err != nil {
 			continue
 		}
-		img, _, err := image.Decode(f)
-		_ = f.Close()
+		img, _, err := image.Decode(bytes.NewReader(body))
 		if err == nil {
 			return img
 		}

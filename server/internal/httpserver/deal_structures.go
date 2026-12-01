@@ -80,13 +80,12 @@ func (h *handlers) acceptSellerNote(w http.ResponseWriter, r *http.Request, user
 	if err != nil {
 		return err
 	}
-	var req struct {
-		SignedName string `json:"signedName"`
-	}
+	var req service.Signing
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
-	if err := h.deps.DealStructures.AcceptSellerNote(r.Context(), userID, id, req.SignedName); err != nil {
+	h.stampSigning(r, &req)
+	if err := h.deps.DealStructures.AcceptSellerNote(r.Context(), userID, id, req); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -98,13 +97,12 @@ func (h *handlers) countersignSellerNote(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		return err
 	}
-	var req struct {
-		SignedName string `json:"signedName"`
-	}
+	var req service.Signing
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
-	if err := h.deps.DealStructures.CountersignSellerNote(r.Context(), userID, id, req.SignedName); err != nil {
+	h.stampSigning(r, &req)
+	if err := h.deps.DealStructures.CountersignSellerNote(r.Context(), userID, id, req); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -148,7 +146,12 @@ func (h *handlers) acceptEarnout(w http.ResponseWriter, r *http.Request, userID 
 	if err != nil {
 		return err
 	}
-	if err := h.deps.DealStructures.AcceptEarnout(r.Context(), userID, id); err != nil {
+	var req service.Signing
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	h.stampSigning(r, &req)
+	if err := h.deps.DealStructures.AcceptEarnout(r.Context(), userID, id, req); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

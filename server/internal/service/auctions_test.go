@@ -82,7 +82,7 @@ func publishAuction(t *testing.T, pool *pgxpool.Pool, seller uuid.UUID, startCen
 	}
 	kind, days, reason, support, nonCompete := models.ListingTypeAuction, 7, "Moving on.", 30, 12
 	if _, err := studio.UpdateListing(ctx, seller, p.ID, UpdateListingInput{ListingType: &kind, AskingPriceCents: &startCents,
-		AuctionDays: &days, SaleReason: &reason, SupportDays: &support, NonCompeteMonths: &nonCompete, SignedName: "Seller"}); err != nil {
+		AuctionDays: &days, SaleReason: &reason, SupportDays: &support, NonCompeteMonths: &nonCompete, Signing: esigned("Seller")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := studio.ConfirmPrice(ctx, seller, p.ID); err == nil {
@@ -168,7 +168,7 @@ func TestAuctionReserveNotMet(t *testing.T) {
 	}
 
 	// The seller takes the high bid anyway.
-	dealID, err := studio.AcceptHighBid(ctx, seller, p.ID, "Seller Name")
+	dealID, err := studio.AcceptHighBid(ctx, seller, p.ID, esigned("Seller Name"))
 	if err != nil {
 		t.Fatal(err)
 	}

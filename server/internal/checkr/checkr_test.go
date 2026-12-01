@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -60,7 +61,7 @@ func TestParseEventAndNextStatus(t *testing.T) {
 	if next, changed = NextStatus("pending", Event{Type: "invitation.expired"}); next != "expired" || !changed {
 		t.Fatalf("expired: %s %v", next, changed)
 	}
-	if next, changed = NextStatus("clear", Event{Type: "invitation.completed"}); changed {
+	if _, changed = NextStatus("clear", Event{Type: "invitation.completed"}); changed {
 		t.Fatal("a late invitation event should not remove a clear result")
 	}
 }
@@ -117,8 +118,8 @@ func TestAPIError(t *testing.T) {
 	}))
 	defer srv.Close()
 	_, err := New("k", srv.URL).CreateCandidate(context.Background(), "A", "B", "a@b.co", "id")
-	apiErr, ok := err.(*APIError)
-	if !ok || apiErr.Status != http.StatusUnprocessableEntity {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity {
 		t.Fatalf("got %v", err)
 	}
 }

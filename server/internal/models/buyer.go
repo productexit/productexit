@@ -149,6 +149,8 @@ type BuyerProfile struct {
 	LinkedInURL       string     `json:"linkedinUrl"`
 	WebsiteURL        string     `json:"websiteUrl"`
 	UpdatedAt         *time.Time `json:"updatedAt"`
+	// OpenToInvitations lets sellers whose listing matches invite this buyer.
+	OpenToInvitations bool `json:"openToInvitations"`
 	// Completeness is 0–100, counted from the fields a seller uses to judge a buyer.
 	Completeness int        `json:"completeness"`
 	OfferCount   int        `json:"offerCount"`

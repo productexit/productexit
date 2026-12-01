@@ -3,6 +3,7 @@ package repos
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,13 +30,18 @@ const priceSQL = `(CASE WHEN l.listing_type = 'auction' THEN COALESCE(l.current_
 
 // ListingFilter selects published listings. Zero values mean "no filter".
 type ListingFilter struct {
-	Query           string
-	Categories      []string
-	BillingModels   []string
-	Stage           string
-	ListingType     string
-	MinPriceCents   int64
-	MaxPriceCents   int64
+	Query         string
+	Categories    []string
+	BillingModels []string
+	Stage         string
+	ListingType   string
+	// MinPriceCents and MaxPriceCents bound the price in the listing's own currency.
+	MinPriceCents int64
+	MaxPriceCents int64
+	// Currency is the viewer's currency. Price bounds given in it are converted per listing currency
+	// by the service and arrive here as PriceRanges, which takes precedence over the bounds above.
+	Currency        string
+	PriceRanges     map[string]PriceBounds
 	RevenueVerified bool
 	CodeScanPassed  bool
 	// SaaS metric filters, in basis points; nil means no filter. Listings that
@@ -89,11 +95,15 @@ func (f ListingFilter) where() (string, []any) {
 	if f.ListingType != "" {
 		conds = append(conds, "l.listing_type = "+arg(f.ListingType))
 	}
-	if f.MinPriceCents > 0 {
-		conds = append(conds, priceSQL+" >= "+arg(f.MinPriceCents))
-	}
-	if f.MaxPriceCents > 0 {
-		conds = append(conds, priceSQL+" <= "+arg(f.MaxPriceCents))
+	if f.PriceRanges != nil {
+		conds = append(conds, priceRangesSQL(f.PriceRanges, arg))
+	} else {
+		if f.MinPriceCents > 0 {
+			conds = append(conds, priceSQL+" >= "+arg(f.MinPriceCents))
+		}
+		if f.MaxPriceCents > 0 {
+			conds = append(conds, priceSQL+" <= "+arg(f.MaxPriceCents))
+		}
 	}
 	if f.RevenueVerified {
 		conds = append(conds, verifiedSQL(models.VerificationRevenue))
@@ -302,4 +312,36 @@ func TopTechStacks(ctx context.Context, db DBTX, earlyAccess bool, limit int) ([
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// PriceBounds limits a price in one currency. A nil bound is unlimited.
+type PriceBounds struct {
+	Min *int64
+	Max *int64
+}
+
+// priceRangesSQL matches a listing when its currency has a range and its price is inside it.
+// A currency with no range is left out, so a listing that cannot be converted never matches.
+func priceRangesSQL(ranges map[string]PriceBounds, arg func(any) string) string {
+	currencies := make([]string, 0, len(ranges))
+	for c := range ranges {
+		currencies = append(currencies, c)
+	}
+	sort.Strings(currencies)
+	parts := make([]string, 0, len(currencies))
+	for _, c := range currencies {
+		b := ranges[c]
+		terms := []string{"l.currency = " + arg(c)}
+		if b.Min != nil {
+			terms = append(terms, priceSQL+" >= "+arg(*b.Min))
+		}
+		if b.Max != nil {
+			terms = append(terms, priceSQL+" <= "+arg(*b.Max))
+		}
+		parts = append(parts, "("+strings.Join(terms, " AND ")+")")
+	}
+	if len(parts) == 0 {
+		return "FALSE"
+	}
+	return "(" + strings.Join(parts, " OR ") + ")"
 }

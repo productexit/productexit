@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
 import { longDate, money } from '../../lib/format'
+import { SignatureFields } from '../deals/signature-field'
+import { useSigning } from '../deals/signing'
 import { useDealStructure, useStructureMutation, type DealStructure } from './api'
 
 type Role = 'buyer' | 'seller'
@@ -69,6 +71,16 @@ function DisclosureBlock({ dealId, role, current, editable }: { dealId: string; 
   )
 }
 
+/** The exact text a signature is recorded against. */
+function DocumentToSign({ label, text }: { label: string; text: string }) {
+  return (
+    // Focusable so a keyboard user can scroll the whole document.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <pre tabIndex={0} role="region" aria-label={`${label} text`}
+      className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 font-sans text-sm leading-relaxed text-slate-700">{text}</pre>
+  )
+}
+
 function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Role; structure: DealStructure }) {
   const propose = useStructureMutation<FormData>(dealId, (form) => ({
     path: `/api/v1/deals/${dealId}/seller-note`,
@@ -80,15 +92,17 @@ function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Ro
       frequency: field(form, 'frequency'),
     },
   }))
-  const accept = useStructureMutation<FormData>(dealId, (form) => ({
+  // Only one party's signing form shows at a time.
+  const signing = useSigning()
+  const accept = useStructureMutation<void>(dealId, () => ({
     path: `/api/v1/deals/${dealId}/seller-note/accept`,
     method: 'POST',
-    body: { signedName: field(form, 'signedName') },
+    body: signing.body,
   }))
-  const countersign = useStructureMutation<FormData>(dealId, (form) => ({
+  const countersign = useStructureMutation<void>(dealId, () => ({
     path: `/api/v1/deals/${dealId}/seller-note/countersign`,
     method: 'POST',
-    body: { signedName: field(form, 'signedName') },
+    body: signing.body,
   }))
   const note = structure.sellerNote
 
@@ -107,12 +121,10 @@ function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Ro
         {note.buyerSignedAt ? (
           <p className="text-slate-600">Countersigned by {note.buyerSignedName}. Escrow can open.</p>
         ) : role === 'buyer' ? (
-          <form onSubmit={(e) => { e.preventDefault(); countersign.mutate(new FormData(e.currentTarget)) }} className="space-y-3">
+          <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) countersign.mutate() }} className="space-y-3">
             <p>Escrow opens once you countersign the note.</p>
-            <label className="block font-medium text-slate-700">
-              Type your full name to countersign
-              <input name="signedName" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" />
-            </label>
+            <DocumentToSign label="Seller note" text={note.documentText} />
+            <SignatureFields signing={signing} label="Type your full name to countersign" />
             <FormError error={countersign.error} />
             <SubmitButton pending={countersign.isPending}>Countersign the note</SubmitButton>
           </form>
@@ -125,16 +137,14 @@ function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Ro
 
   if (note && note.status === 'proposed' && role === 'seller') {
     return (
-      <form onSubmit={(e) => { e.preventDefault(); accept.mutate(new FormData(e.currentTarget)) }} className="space-y-3 rounded-xl border border-slate-200 p-5">
+      <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) accept.mutate() }} className="space-y-3 rounded-xl border border-slate-200 p-5">
         <h3 className="font-semibold">Seller note offered</h3>
         <p className="text-sm">
           The buyer proposes {money(note.principalCents)} over {note.termMonths} months ({note.frequency}) at {(note.rateBps / 100).toFixed(2)}% a year.
           {' '}{money(note.upfrontCents)} is paid through escrow at close.
         </p>
-        <label className="block text-sm font-medium text-slate-700">
-          Type your full name to accept
-          <input name="signedName" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" />
-        </label>
+        <DocumentToSign label="Seller note" text={note.documentText} />
+        <SignatureFields signing={signing} label="Type your full name to accept" />
         <FormError error={accept.error} />
         <SubmitButton pending={accept.isPending}>Accept the note</SubmitButton>
       </form>
@@ -207,7 +217,8 @@ function EarnoutBlock({ dealId, role, structure, locked }: { dealId: string; rol
       },
     }
   })
-  const accept = useStructureMutation<void>(dealId, () => ({ path: `/api/v1/deals/${dealId}/earnout/accept`, method: 'POST' }))
+  const signing = useSigning()
+  const accept = useStructureMutation<void>(dealId, () => ({ path: `/api/v1/deals/${dealId}/earnout/accept`, method: 'POST', body: signing.body }))
   const confirm = useStructureMutation<string>(dealId, (id) => ({ path: `/api/v1/deals/${dealId}/earnout-measurements/${id}/confirm`, method: 'POST' }))
   const e = structure.earnout
 
@@ -225,9 +236,14 @@ function EarnoutBlock({ dealId, role, structure, locked }: { dealId: string; rol
         <p className="text-sm text-slate-600">An earnout pays part of the price on the business's results after close.</p>
       )}
       {e && e.status === 'proposed' && role === 'seller' && !locked && (
-        <button type="button" onClick={() => accept.mutate(undefined)} className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft">
-          Accept the earnout
-        </button>
+        <form onSubmit={(ev) => { ev.preventDefault(); if (signing.ready) accept.mutate() }} className="space-y-3">
+          <DocumentToSign label="Earnout" text={e.documentText} />
+          <SignatureFields signing={signing} label="Type your full name to accept" />
+          <button type="submit" disabled={accept.isPending || !signing.ready}
+            className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+            Accept the earnout
+          </button>
+        </form>
       )}
       {role === 'buyer' && !locked && (!e || e.status === 'proposed') && (
         <form onSubmit={(ev) => { ev.preventDefault(); propose.mutate(new FormData(ev.currentTarget)) }} className="grid gap-3 sm:grid-cols-2">
@@ -287,7 +303,7 @@ function TransitionBlock({ dealId, role, structure, completed }: { dealId: strin
     body: { hours: Number(form.get('hours')), sessionOn: field(form, 'on'), notes: field(form, 'notes') },
   }))
   const confirm = useStructureMutation<string>(dealId, (id) => ({ path: `/api/v1/deals/${dealId}/support-sessions/${id}/confirm`, method: 'POST' }))
-  const channels = ['email', 'call', 'video', 'chat']
+  const channels = ['email', 'call', 'video', 'chat'] as const
 
   return (
     <div className="space-y-5 rounded-xl border border-slate-200 p-5">
@@ -336,7 +352,12 @@ function TransitionBlock({ dealId, role, structure, completed }: { dealId: strin
         </ul>
       )}
       {role === 'seller' && completed && (
-        <form onSubmit={(e) => { e.preventDefault(); log.mutate(new FormData(e.currentTarget), { onSuccess: () => e.currentTarget.reset() }) }} className="grid gap-3 sm:grid-cols-3">
+        <form onSubmit={(e) => {
+          e.preventDefault()
+          // React clears currentTarget after the handler returns, so keep the form.
+          const form = e.currentTarget
+          log.mutate(new FormData(form), { onSuccess: () => form.reset() })
+        }} className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm font-medium text-slate-700">Hours<input name="hours" type="number" min={0.25} max={24} step="0.25" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
           <label className="text-sm font-medium text-slate-700">Date<input name="on" type="date" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
           <label className="text-sm font-medium text-slate-700">What you covered<input name="notes" maxLength={1000} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>

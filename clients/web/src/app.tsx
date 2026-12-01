@@ -1,70 +1,90 @@
+import { lazy, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
-import { Layout } from './components/layout'
-import { StudioLayout } from './components/studio-layout'
-import { RequireAdmin } from './features/auth/require-admin'
-import { RequireStaff } from './features/auth/require-staff'
-import { useAuth } from './features/auth/auth-context'
-import { RequireAuth } from './features/auth/require-auth'
-import { GitHubCallbackPage } from './pages/github-callback-page'
-import { SoldPage } from './pages/sold-page'
-import { SoldSalePage } from './pages/sold-sale-page'
-import { CaseStudyPage } from './pages/case-study-page'
-import { GuidesPage } from './pages/guides-page'
-import { GuidePage } from './pages/guide-page'
-import { AdminCaseStudiesPage } from './pages/admin-case-studies-page'
 import { AdminLayout } from './components/admin-layout'
-import { AdminBillingPage } from './pages/admin/billing-page'
-import { AdminBillingReportPage } from './pages/admin/billing-report-page'
-import { AdminEmailsPage } from './pages/admin/emails-page'
-import { AdminProofOfFundsPage } from './pages/admin/proof-of-funds-page'
-import { AdminIntegrationsPage } from './pages/admin/integrations-page'
-import { AdminDisputePage } from './pages/admin/dispute-page'
-import { AdminDisputesPage } from './pages/admin/disputes-page'
-import { AdminLegalPage } from './pages/admin/legal-page'
-import { AdminListingPage } from './pages/admin/listing-page'
-import { AdminReportsPage } from './pages/admin/reports-page'
-import { AdminReviewReportsPage } from './pages/admin/review-reports-page'
-import { AdminListingsPage } from './pages/admin/listings-page'
-import { AdminUserPage } from './pages/admin/user-page'
-import { AdminValuationLeadsPage } from './pages/admin/valuation-leads-page'
-import { AdminUsersPage } from './pages/admin/users-page'
+import { Layout } from './components/layout'
+import { RouteErrorOutlet, RoutedErrorBoundary } from './components/route-error-boundary'
+import { StudioLayout } from './components/studio-layout'
+import { useAuth } from './features/auth/auth-context'
+import { RequireAdmin } from './features/auth/require-admin'
+import { RequireAuth } from './features/auth/require-auth'
+import { RequireStaff } from './features/auth/require-staff'
+import { CaseStudyPage } from './pages/case-study-page'
 import { CategoryPage } from './pages/category-page'
-import { DealPage } from './pages/deal-page'
-import { DealsPage } from './pages/deals-page'
-import { ListingPage } from './pages/listing-page'
 import { ForgotPasswordPage } from './pages/forgot-password-page'
+import { GitHubCallbackPage } from './pages/github-callback-page'
+import { GuidePage } from './pages/guide-page'
+import { GuidesPage } from './pages/guides-page'
+import { HelpPage } from './pages/help-page'
 import { LegalPage } from './pages/legal-page'
+import { ListingPage } from './pages/listing-page'
 import { LoginPage } from './pages/login-page'
-import { ResetPasswordPage } from './pages/reset-password-page'
-import { AccountBillingPage } from './pages/account-billing-page'
-import { BillingReturnPage } from './pages/billing-return-page'
-import { SavedSearchesPage } from './pages/saved-searches-page'
-import { ValuationPage } from './pages/valuation-page'
-import { PricingPage } from './pages/pricing-page'
-import { VerifyEmailPage } from './pages/verify-email-page'
-import { WatchlistPage } from './pages/watchlist-page'
 import { MarketplacePage } from './pages/marketplace-page'
 import { MessagesPage } from './pages/messages-page'
+import { NewsletterConfirmPage } from './pages/newsletter-confirm-page'
+import { NewsletterPage } from './pages/newsletter-page'
 import { NotFoundPage } from './pages/not-found-page'
-import { BuyerProfilePage } from './pages/buyer-profile-page'
-import { SecurityPage } from './pages/security-page'
-import { AccountDataPage } from './pages/account-data-page'
-import { AccountReferralsPage } from './pages/account-referrals-page'
-import { AdminReferralsPage } from './pages/admin-referrals-page'
-import { AdminLeadsPage } from './pages/admin-leads-page'
-import { AdminManagedPage } from './pages/admin-managed-page'
-import { AdminReviewsPage } from './pages/admin-reviews-page'
-import { ValuationReportPage } from './pages/valuation-report-page'
+import { PricingPage } from './pages/pricing-page'
 import { ProfilePage } from './pages/profile-page'
 import { PublicProfilePage } from './pages/public-profile-page'
+import { ResetPasswordPage } from './pages/reset-password-page'
 import { SignupPage } from './pages/signup-page'
-import { StudioDealsPage } from './pages/studio-deals-page'
-import { StudioNdasPage } from './pages/studio-ndas-page'
-import { StudioOffersPage } from './pages/studio-offers-page'
-import { StudioListingPage } from './pages/studio-listing-page'
-import { StudioNewListingPage } from './pages/studio-new-listing-page'
-import { StudioPage } from './pages/studio-page'
-import { StudioSettingsPage } from './pages/studio-settings-page'
+import { SoldPage } from './pages/sold-page'
+import { SoldSalePage } from './pages/sold-sale-page'
+import { VerifyEmailPage } from './pages/verify-email-page'
+import { WatchlistPage } from './pages/watchlist-page'
+
+/** Named page export, in its own chunk the first time its route renders. */
+function lazyPage<T extends ComponentType>(load: () => Promise<T>) {
+  return lazy(() => load().then((component) => ({ default: component })))
+}
+
+const AdminListingsPage = lazyPage(() => import('./pages/admin/listings-page').then((m) => m.AdminListingsPage))
+const AdminListingPage = lazyPage(() => import('./pages/admin/listing-page').then((m) => m.AdminListingPage))
+const AdminDisputesPage = lazyPage(() => import('./pages/admin/disputes-page').then((m) => m.AdminDisputesPage))
+const AdminDisputePage = lazyPage(() => import('./pages/admin/dispute-page').then((m) => m.AdminDisputePage))
+const AdminReportsPage = lazyPage(() => import('./pages/admin/reports-page').then((m) => m.AdminReportsPage))
+const AdminReviewReportsPage = lazyPage(() => import('./pages/admin/review-reports-page').then((m) => m.AdminReviewReportsPage))
+const AdminLegalPage = lazyPage(() => import('./pages/admin/legal-page').then((m) => m.AdminLegalPage))
+const AdminUsersPage = lazyPage(() => import('./pages/admin/users-page').then((m) => m.AdminUsersPage))
+const AdminAuditPage = lazyPage(() => import('./pages/admin/audit-page').then((m) => m.AdminAuditPage))
+const AdminUserPage = lazyPage(() => import('./pages/admin/user-page').then((m) => m.AdminUserPage))
+const AdminIntegrationsPage = lazyPage(() => import('./pages/admin/integrations-page').then((m) => m.AdminIntegrationsPage))
+const AdminApiKeysPage = lazyPage(() => import('./pages/admin/api-keys-page').then((m) => m.AdminApiKeysPage))
+const AdminBillingPage = lazyPage(() => import('./pages/admin/billing-page').then((m) => m.AdminBillingPage))
+const AdminBillingReportPage = lazyPage(() => import('./pages/admin/billing-report-page').then((m) => m.AdminBillingReportPage))
+const AdminEmailsPage = lazyPage(() => import('./pages/admin/emails-page').then((m) => m.AdminEmailsPage))
+const AdminValuationLeadsPage = lazyPage(() => import('./pages/admin/valuation-leads-page').then((m) => m.AdminValuationLeadsPage))
+const AdminReferralsPage = lazyPage(() => import('./pages/admin-referrals-page').then((m) => m.AdminReferralsPage))
+const AdminLeadsPage = lazyPage(() => import('./pages/admin-leads-page').then((m) => m.AdminLeadsPage))
+const AdminManagedPage = lazyPage(() => import('./pages/admin-managed-page').then((m) => m.AdminManagedPage))
+const AdminReviewsPage = lazyPage(() => import('./pages/admin-reviews-page').then((m) => m.AdminReviewsPage))
+const AdminProofOfFundsPage = lazyPage(() => import('./pages/admin/proof-of-funds-page').then((m) => m.AdminProofOfFundsPage))
+const AdminCaseStudiesPage = lazyPage(() => import('./pages/admin-case-studies-page').then((m) => m.AdminCaseStudiesPage))
+
+const InvitationsPage = lazyPage(() => import('./pages/invitations-page').then((m) => m.InvitationsPage))
+const SavedSearchesPage = lazyPage(() => import('./pages/saved-searches-page').then((m) => m.SavedSearchesPage))
+const AccountBillingPage = lazyPage(() => import('./pages/account-billing-page').then((m) => m.AccountBillingPage))
+const SecurityPage = lazyPage(() => import('./pages/security-page').then((m) => m.SecurityPage))
+const AccountDataPage = lazyPage(() => import('./pages/account-data-page').then((m) => m.AccountDataPage))
+const AccountReferralsPage = lazyPage(() => import('./pages/account-referrals-page').then((m) => m.AccountReferralsPage))
+const BillingReturnPage = lazyPage(() => import('./pages/billing-return-page').then((m) => m.BillingReturnPage))
+const BuyerProfilePage = lazyPage(() => import('./pages/buyer-profile-page').then((m) => m.BuyerProfilePage))
+
+const DealsPage = lazyPage(() => import('./pages/deals-page').then((m) => m.DealsPage))
+const DealPage = lazyPage(() => import('./pages/deal-page').then((m) => m.DealPage))
+
+const ValuationPage = lazyPage(() => import('./pages/valuation-page').then((m) => m.ValuationPage))
+const ValuationReportPage = lazyPage(() => import('./pages/valuation-report-page').then((m) => m.ValuationReportPage))
+
+const StudioPage = lazyPage(() => import('./pages/studio-page').then((m) => m.StudioPage))
+const StudioNewListingPage = lazyPage(() => import('./pages/studio-new-listing-page').then((m) => m.StudioNewListingPage))
+const StudioListingPage = lazyPage(() => import('./pages/studio-listing-page').then((m) => m.StudioListingPage))
+const StudioOffersPage = lazyPage(() => import('./pages/studio-offers-page').then((m) => m.StudioOffersPage))
+const StudioNdasPage = lazyPage(() => import('./pages/studio-ndas-page').then((m) => m.StudioNdasPage))
+const StudioDealsPage = lazyPage(() => import('./pages/studio-deals-page').then((m) => m.StudioDealsPage))
+const StudioArchivePage = lazyPage(() => import('./pages/studio-archive-page').then((m) => m.StudioArchivePage))
+const StudioArchiveProductPage = lazyPage(() => import('./pages/studio-archive-page').then((m) => m.StudioArchiveProductPage))
+const StudioSettingsPage = lazyPage(() => import('./pages/studio-settings-page').then((m) => m.StudioSettingsPage))
 
 /** Send an old address somewhere new, keeping its query (filters, ?product=). */
 function Redirect({ to }: { to: string }) {
@@ -89,82 +109,98 @@ function AdminIndex() {
 
 export function App() {
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<MarketplacePage />} />
-        <Route path="listings" element={<Redirect to="/" />} />
-        <Route path="listings/:listingId" element={<ListingPage />} />
-        <Route path="login" element={<LoginPage />} />
-        <Route path="signup" element={<SignupPage />} />
-        <Route path="valuation" element={<ValuationPage />} />
-        <Route path="pricing" element={<PricingPage />} />
-        <Route path="forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="reset-password" element={<ResetPasswordPage />} />
-        <Route path="verify-email" element={<VerifyEmailPage />} />
-        <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-        <Route path="admin" element={<RequireAuth><RequireStaff><AdminLayout /></RequireStaff></RequireAuth>}>
-          <Route index element={<AdminIndex />} />
-          <Route path="listings" element={<AdminListingsPage />} />
-          <Route path="listings/:listingId" element={<AdminListingPage />} />
-          <Route path="disputes" element={<AdminDisputesPage />} />
-          <Route path="disputes/:disputeId" element={<AdminDisputePage />} />
-          <Route path="reports" element={<AdminReportsPage />} />
-          <Route path="review-reports" element={<AdminReviewReportsPage />} />
-          <Route path="legal" element={<RequireAdmin><AdminLegalPage /></RequireAdmin>} />
-          <Route path="users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
-          <Route path="users/:userId" element={<RequireAdmin><AdminUserPage /></RequireAdmin>} />
-          <Route path="integrations" element={<RequireAdmin><AdminIntegrationsPage /></RequireAdmin>} />
-          <Route path="billing/catalog" element={<RequireAdmin><AdminBillingPage /></RequireAdmin>} />
-          <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
-          <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
-          <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
-          <Route path="referrals" element={<RequireAdmin><AdminReferralsPage /></RequireAdmin>} />
-          <Route path="leads" element={<RequireAdmin><AdminLeadsPage /></RequireAdmin>} />
-          <Route path="managed/:listingId" element={<AdminManagedPage />} />
-          <Route path="reviews" element={<AdminReviewsPage />} />
-          <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
-          <Route path="case-studies" element={<RequireAdmin><AdminCaseStudiesPage /></RequireAdmin>} />
+    <RoutedErrorBoundary>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route element={<RouteErrorOutlet />}>
+            <Route index element={<MarketplacePage />} />
+            <Route path="listings" element={<Redirect to="/" />} />
+            <Route path="listings/:listingId" element={<ListingPage />} />
+            <Route path="login" element={<LoginPage />} />
+            <Route path="signup" element={<SignupPage />} />
+            <Route path="valuation" element={<ValuationPage />} />
+            <Route path="newsletter" element={<NewsletterPage />} />
+            <Route path="newsletter/confirm" element={<NewsletterConfirmPage />} />
+            <Route path="pricing" element={<PricingPage />} />
+            <Route path="forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="reset-password" element={<ResetPasswordPage />} />
+            <Route path="verify-email" element={<VerifyEmailPage />} />
+            <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+            <Route path="c/:category" element={<CategoryPage />} />
+            <Route path="sold" element={<SoldPage />} />
+            <Route path="sold/stories/:storyId" element={<CaseStudyPage />} />
+            <Route path="sold/:saleId" element={<SoldSalePage />} />
+            <Route path="guides" element={<GuidesPage />} />
+            <Route path="guides/:slug" element={<GuidePage />} />
+            <Route path="help" element={<HelpPage />} />
+            <Route path="legal/:kind" element={<LegalPage />} />
+            <Route path="legal/:kind/v/:version" element={<LegalPage />} />
+            <Route path="terms" element={<Redirect to="/legal/terms" />} />
+            <Route path="privacy" element={<Redirect to="/legal/privacy" />} />
+            <Route path="u/:userId" element={<PublicProfilePage />} />
+            <Route path="dashboard" element={<Navigate to="/studio" replace />} />
+            <Route path="watchlist" element={<RequireAuth><WatchlistPage /></RequireAuth>} />
+            <Route path="account/invitations" element={<RequireAuth><InvitationsPage /></RequireAuth>} />
+            <Route path="account/saved-searches" element={<RequireAuth><SavedSearchesPage /></RequireAuth>} />
+            <Route path="account/billing" element={<RequireAuth><AccountBillingPage /></RequireAuth>} />
+            <Route path="account/security" element={<RequireAuth><SecurityPage /></RequireAuth>} />
+            <Route path="account/data" element={<RequireAuth><AccountDataPage /></RequireAuth>} />
+            <Route path="account/referrals" element={<RequireAuth><AccountReferralsPage /></RequireAuth>} />
+            <Route path="billing/return" element={<RequireAuth><BillingReturnPage /></RequireAuth>} />
+            <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
+            <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
+            <Route path="messages/:conversationId" element={<RequireAuth><MessagesPage /></RequireAuth>} />
+            <Route path="github/callback" element={<RequireAuth><GitHubCallbackPage /></RequireAuth>} />
+            <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
+            <Route path="deals/:dealId" element={<RequireAuth><DealPage /></RequireAuth>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+          <Route path="admin" element={<RequireAuth><RequireStaff><AdminLayout /></RequireStaff></RequireAuth>}>
+            <Route element={<RouteErrorOutlet />}>
+              <Route index element={<AdminIndex />} />
+              <Route path="listings" element={<AdminListingsPage />} />
+              <Route path="listings/:listingId" element={<AdminListingPage />} />
+              <Route path="disputes" element={<AdminDisputesPage />} />
+              <Route path="disputes/:disputeId" element={<AdminDisputePage />} />
+              <Route path="reports" element={<AdminReportsPage />} />
+              <Route path="review-reports" element={<AdminReviewReportsPage />} />
+              <Route path="legal" element={<RequireAdmin><AdminLegalPage /></RequireAdmin>} />
+              <Route path="users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
+              <Route path="audit" element={<RequireAdmin><AdminAuditPage /></RequireAdmin>} />
+              <Route path="users/:userId" element={<RequireAdmin><AdminUserPage /></RequireAdmin>} />
+              <Route path="integrations" element={<RequireAdmin><AdminIntegrationsPage /></RequireAdmin>} />
+              <Route path="api-keys" element={<RequireAdmin><AdminApiKeysPage /></RequireAdmin>} />
+              <Route path="billing/catalog" element={<RequireAdmin><AdminBillingPage /></RequireAdmin>} />
+              <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
+              <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+              <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
+              <Route path="referrals" element={<RequireAdmin><AdminReferralsPage /></RequireAdmin>} />
+              <Route path="leads" element={<RequireAdmin><AdminLeadsPage /></RequireAdmin>} />
+              <Route path="managed/:listingId" element={<AdminManagedPage />} />
+              <Route path="reviews" element={<AdminReviewsPage />} />
+              <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
+              <Route path="case-studies" element={<RequireAdmin><AdminCaseStudiesPage /></RequireAdmin>} />
+            </Route>
+          </Route>
         </Route>
-        <Route path="c/:category" element={<CategoryPage />} />
-        <Route path="sold" element={<SoldPage />} />
-        <Route path="sold/stories/:storyId" element={<CaseStudyPage />} />
-        <Route path="sold/:saleId" element={<SoldSalePage />} />
-        <Route path="guides" element={<GuidesPage />} />
-        <Route path="guides/:slug" element={<GuidePage />} />
-        <Route path="legal/:kind" element={<LegalPage />} />
-        <Route path="legal/:kind/v/:version" element={<LegalPage />} />
-        <Route path="terms" element={<Redirect to="/legal/terms" />} />
-        <Route path="privacy" element={<Redirect to="/legal/privacy" />} />
-        <Route path="u/:userId" element={<PublicProfilePage />} />
-        <Route path="dashboard" element={<Navigate to="/studio" replace />} />
-        <Route path="watchlist" element={<RequireAuth><WatchlistPage /></RequireAuth>} />
-        <Route path="account/saved-searches" element={<RequireAuth><SavedSearchesPage /></RequireAuth>} />
-        <Route path="account/billing" element={<RequireAuth><AccountBillingPage /></RequireAuth>} />
-        <Route path="account/security" element={<RequireAuth><SecurityPage /></RequireAuth>} />
-        <Route path="account/data" element={<RequireAuth><AccountDataPage /></RequireAuth>} />
-        <Route path="account/referrals" element={<RequireAuth><AccountReferralsPage /></RequireAuth>} />
-        <Route path="billing/return" element={<RequireAuth><BillingReturnPage /></RequireAuth>} />
-        <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
-        <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
-        <Route path="messages/:conversationId" element={<RequireAuth><MessagesPage /></RequireAuth>} />
-        <Route path="github/callback" element={<RequireAuth><GitHubCallbackPage /></RequireAuth>} />
-        <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
-        <Route path="deals/:dealId" element={<RequireAuth><DealPage /></RequireAuth>} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-      <Route element={<RequireAuth><StudioLayout /></RequireAuth>}>
-        <Route path="studio" element={<StudioIndex />} />
-        <Route path="studio/listings" element={<Redirect to="/studio" />} />
-        <Route path="studio/listings/new" element={<StudioNewListingPage />} />
-        <Route path="studio/listings/:productId" element={<StudioListingPage />} />
-        <Route path="studio/listings/:productId/valuation-report" element={<ValuationReportPage />} />
-        <Route path="studio/messages" element={<MessagesPage base="/studio/messages" />} />
-        <Route path="studio/messages/:conversationId" element={<MessagesPage base="/studio/messages" />} />
-        <Route path="studio/offers" element={<StudioOffersPage />} />
-        <Route path="studio/ndas" element={<StudioNdasPage />} />
-        <Route path="studio/deals" element={<StudioDealsPage />} />
-        <Route path="studio/settings" element={<StudioSettingsPage />} />
-      </Route>
-    </Routes>
+        <Route element={<RequireAuth><StudioLayout /></RequireAuth>}>
+          <Route element={<RouteErrorOutlet />}>
+            <Route path="studio" element={<StudioIndex />} />
+            <Route path="studio/listings" element={<Redirect to="/studio" />} />
+            <Route path="studio/listings/new" element={<StudioNewListingPage />} />
+            <Route path="studio/listings/:productId" element={<StudioListingPage />} />
+            <Route path="studio/listings/:productId/valuation-report" element={<ValuationReportPage />} />
+            <Route path="studio/messages" element={<MessagesPage base="/studio/messages" />} />
+            <Route path="studio/messages/:conversationId" element={<MessagesPage base="/studio/messages" />} />
+            <Route path="studio/offers" element={<StudioOffersPage />} />
+            <Route path="studio/ndas" element={<StudioNdasPage />} />
+            <Route path="studio/deals" element={<StudioDealsPage />} />
+            <Route path="studio/archive" element={<StudioArchivePage />} />
+            <Route path="studio/archive/:productId" element={<StudioArchiveProductPage />} />
+            <Route path="studio/settings" element={<StudioSettingsPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </RoutedErrorBoundary>
   )
 }

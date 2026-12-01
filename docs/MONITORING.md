@@ -1,0 +1,179 @@
+# Monitoring
+
+Error tracking, metrics, alert rules and uptime checks (O-6 in
+`launch-readiness.md`). The code and rules are in the repository. **No Sentry
+project, Prometheus, alert route or uptime monitor has been created**; the steps
+below are for whoever operates the deployment.
+
+Everything is off until configured.
+
+| Setting | Where | Effect when empty |
+|---|---|---|
+| `SENTRY_DSN` | API | Errors are only logged |
+| `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | API | Environment is `APP_ENV` |
+| `VITE_SENTRY_DSN` | SPA, **at build time** | The SDK is never loaded |
+| `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE` | SPA, at build time | Environment is the Vite mode |
+| `METRICS_TOKEN` | API | `/metrics` answers 404 |
+
+These are environment settings only; the admin portal can't change them. A bad
+`SENTRY_DSN` is logged and ignored. In production a `METRICS_TOKEN` that is
+short (under 32 characters), a placeholder or equal to another key stops startup.
+
+## Error tracking (Sentry)
+
+1. Create two Sentry projects, one Go and one browser JavaScript.
+2. In each project turn on **Prevent Storing of IP Addresses** and keep data
+   scrubbing on. Choose the data region (US or EU), sign Sentry's DPA, and set
+   retention.
+3. Set the DSNs:
+   * Compose: `SENTRY_DSN` and `VITE_SENTRY_DSN` in the root `.env`, then rebuild
+     both images.
+   * Cloudflare: `SENTRY_DSN` as a variable or secret on the Worker (staging
+     already sets `SENTRY_ENVIRONMENT=staging`). `VITE_SENTRY_DSN` is read by
+     `scripts/deploy.sh`; for GitHub deploys set it as an environment variable.
+4. Add Sentry alert rules for new issues, and check an event arrives from each.
+
+The CSP allows `*.ingest.sentry.io`, `*.ingest.us.sentry.io` and
+`*.ingest.de.sentry.io`. A self-hosted or relayed Sentry needs its host added to
+`connect-src` in both `clients/web/security-headers.conf` and
+`deploy/cloudflare/src/headers.ts`.
+
+**Reported:** panics in request handlers and background work, unexpected 500s,
+errors in background loops and fire-and-forget emails; in the browser, unhandled
+errors, unhandled rejections and render errors caught by the route boundary (not
+refused API requests below 500). The same error is sent at most once a minute
+(requests) or every 15 minutes (loops) per API process, and a browser tab sends
+at most 20.
+
+**Not sent:** request and response bodies, headers, cookies, query strings, full
+paths (route patterns only), users, IP addresses, breadcrumbs, local variables,
+source lines and host names. Events are rebuilt from an allowlist, and error
+messages are scrubbed of email addresses, tokens, keys, URL credentials, IP
+addresses and long quoted text (`server/internal/errtrack`,
+`clients/web/src/lib/error-scrub.ts`). Free text can't be scrubbed perfectly: a
+person's name inside an error message could get through, so never put user input
+into error messages.
+
+Not covered: the Cloudflare Worker itself and the container entrypoint (use
+Cloudflare's logs), and startup failures that stop the process (they are in the
+logs, and the uptime check catches them). Source maps aren't built or uploaded,
+so browser stack traces are minified.
+
+## Metrics
+
+`GET /metrics` serves Prometheus text format to a request with
+`Authorization: Bearer $METRICS_TOKEN`. Generate it with
+`openssl rand -base64 48`. Without the token it answers 401; with none
+configured, 404.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `productexit_loop_runs_total` | `loop` | Finished iterations |
+| `productexit_loop_errors_total` | `loop` | Errors and panics, including ones the loop carried on from |
+| `productexit_loop_last_run_timestamp_seconds` | `loop` | Last finished iteration (0 before the first) |
+| `productexit_loop_last_success_timestamp_seconds` | `loop` | Last iteration with no errors |
+| `productexit_loop_interval_seconds`, `..._registered_timestamp_seconds` | `loop` | Expected cadence, and when the loop started |
+| `productexit_http_requests_total` | `method`, `route`, `status` | Requests. `route` is the pattern or `unmatched`; webhooks are `/api/v1/webhooks/...` |
+| `productexit_http_request_duration_seconds` | `method`, `route` | Latency histogram |
+| `productexit_email_outbox_rows` | `status` | `pending` and `failed` rows |
+| `productexit_email_outbox_due_rows`, `..._oldest_due_age_seconds` | | Backlog |
+| `productexit_email_outbox_up` | | 0 when the outbox query fails |
+| `productexit_email_delivery_failures_total` | `outcome` | `retry` or `gave_up` |
+| `productexit_escrow_sync_failures_total` | | Failed syncs, webhooks and refreshes, and mismatches |
+
+Plus the standard `go_*` and `process_*` metrics. The loops are
+`account_deleter`, `analytics_scheduler`, `auction_closer`, `data_exporter`,
+`deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
+`executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
+`promotion_scheduler`, `proof_of_funds_maintainer`, `rate_limit_janitor`,
+`referral_approver`, `revenue_importer`, `review_scheduler` and
+`watch_scheduler`. A new loop needs `metrics.NewLoop` and `loop.Run` (a test
+checks `app.go`).
+
+Counters restart at zero with the process. Each instance reports its own loops
+and requests; the outbox gauges are the same on every instance.
+
+### How a scraper reaches it
+
+* **Compose:** nginx does not proxy `/metrics` (on `:3000` that path is just the
+  SPA). Run Prometheus on the compose network and scrape `server:8080/metrics`.
+  Don't publish the API's port to do it. In development use
+  `localhost:8080/metrics`.
+* **Cloudflare:** there is one container and no private network to it, so the
+  Worker exposes `https://<host>/_edge/metrics`, which forwards to the
+  container's `/metrics` with `Cache-Control: no-store`. It is reachable from the
+  internet and protected only by the token (plus Cloudflare Access, if you add a
+  policy with a service token for it). Set `METRICS_TOKEN` with
+  `npx wrangler secret put METRICS_TOKEN --env <environment>`. If WAF or bot
+  rules challenge the scraper, exempt that path. Worker invocation logs stay off.
+
+Rotate the token by setting a new value (this restarts the API) and updating the
+scraper.
+
+## Alerts
+
+1. Run Prometheus (or a hosted service that accepts its rules and can scrape a
+   bearer-token target) with `deploy/monitoring/prometheus.example.yml` and
+   `alerts.yml`. The rules expect the job name `productexit-api`. Use one
+   Prometheus, or an extra label, per environment.
+2. Run Alertmanager and route on `severity`: `page` to whoever is on call (phone
+   or paging service), `ticket` to a team channel or inbox. For example:
+
+   ```yaml
+   route:
+     receiver: team
+     group_by: [alertname, loop, route]
+     repeat_interval: 12h
+     routes:
+       - matchers: ['severity="page"']
+         receiver: oncall
+         repeat_interval: 2h
+   receivers:
+     - name: team      # email_configs or slack_configs
+     - name: oncall    # pagerduty_configs, opsgenie_configs, ...
+   ```
+
+   Send alerts by a path that doesn't depend on Product Exit's own SMTP account.
+3. Fire a test alert and confirm it arrives.
+
+Check rule changes with
+`promtool check rules alerts.yml && promtool test rules alerts.test.yml` in
+`deploy/monitoring/`. The thresholds are starting points; tune them after launch.
+
+| Alert | First things to check |
+|---|---|
+| `APIScrapeFailing`, `APIMetricsMissing` | Is the API up? Does the token match? |
+| `HighServerErrorRate` | Sentry, API logs, database |
+| `WebhookServerErrors` / `WebhookClientErrors` | The signing secret or token in Admin, Integrations; the sender's delivery log, and redeliver |
+| `BackgroundLoopStalled` | A hung database or partner call; restart the API |
+| `BackgroundLoopFailing`, `BackgroundLoopErrors` | Sentry issues tagged with the `loop` |
+| `AuctionCloserErrors` | `close auction` log lines; auctions past `ends_at` |
+| `EscrowSyncErrors` | Escrow.com status and credentials; `escrow` log lines; mismatched transactions need a person |
+| `EmailOutboxFailedRows` | Admin, Emails: the stored error |
+| `EmailOutboxStuck`, `EmailDeliveryRetries` | SMTP settings and the provider |
+| `EmailOutboxUnreadable` | Database |
+
+An escrow transaction that stays mismatched, or a permanently failing item, keeps
+its alert firing until someone fixes it.
+
+## Uptime checks
+
+Use an outside service (so it still works when the host is down), from two or
+more regions, every minute, alerting after two or three failures:
+
+| Check | Expect |
+|---|---|
+| `https://<host>/health/ready` | 200 and `"ready"`. 503 means the API can't reach the database |
+| `https://<host>/` | 200 and the body contains `og:title` |
+| TLS certificate | More than 14 days left |
+
+Match the body as well as the status. If the API is down, `/` still answers 200
+with the plain app shell, which has no `og:title`. nginx and the Worker both
+route `/health/ready` to the API (the Worker also keeps `/_edge/ready`). `GET`
+and `HEAD` are both accepted by the API. A Prometheus-only setup can use the
+blackbox exporter, but run it somewhere else.
+
+## Logs
+
+API logs are JSON on stdout. This work adds no log shipping or retention: choose
+that with the host (Cloudflare keeps seven days).

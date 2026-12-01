@@ -123,6 +123,8 @@ func (s *DataRoomService) Listing(ctx context.Context, userID, listingID uuid.UU
 }
 
 // Deal returns the room for a party of the deal. Non-parties get 404.
+// The disclosing party is the deal's seller, including after the product
+// belongs to the buyer.
 func (s *DataRoomService) Deal(ctx context.Context, userID, dealID uuid.UUID) (models.DataRoom, error) {
 	productID, owner, buyer, status, mode, err := repos.DealProduct(ctx, s.pool, dealID, userID)
 	if errors.Is(err, repos.ErrNotFound) {
@@ -155,6 +157,18 @@ func (s *DataRoomService) viewer(ctx context.Context, productID, userID, owner u
 	a := access{userID: userID, ownerID: owner, ndaMode: mode, studio: studio, grants: map[uuid.UUID]struct{}{}}
 	if userID == owner {
 		return a, nil
+	}
+	// Studio follows products.owner_id (the buyer, after a sale). Everywhere
+	// else, the original deal seller remains the disclosing party.
+	if !studio {
+		seller, err := repos.IsProductDealSeller(ctx, s.pool, productID, userID)
+		if err != nil {
+			return a, err
+		}
+		if seller {
+			a.ownerID = userID
+			return a, nil
+		}
 	}
 	unlocked, err := repos.BuyerNDAUnlocked(ctx, s.pool, productID, userID)
 	if err != nil {
@@ -679,7 +693,16 @@ func (s *DataRoomService) OpenFile(ctx context.Context, userID, fileID uuid.UUID
 	if err != nil {
 		return nil, "", "", err
 	}
+	// The current owner and the original deal seller both open files as the
+	// disclosing party: no watermark, and the open is not logged as a buyer's.
 	ownerView := userID == owner
+	if !ownerView {
+		seller, err := repos.IsProductDealSeller(ctx, s.pool, productID, userID)
+		if err != nil {
+			return nil, "", "", err
+		}
+		ownerView = seller
+	}
 	if !ownerView {
 		a, err := s.viewer(ctx, productID, userID, owner, mode, false)
 		if err != nil {

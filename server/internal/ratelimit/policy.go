@@ -47,6 +47,10 @@ var Defaults = map[string]Rule{
 	"referral_user":        {60, time.Hour},
 	"export_user":          {1, 24 * time.Hour},
 	"delete_user":          {5, time.Hour},
+	"newsletter_ip":        {10, time.Hour},
+	"newsletter_email":     {3, 24 * time.Hour},
+	"newsletter_token_ip":  {60, time.Hour},
+	"invite_user":          {10, time.Hour},
 }
 
 type override struct {
@@ -104,6 +108,15 @@ func (p *Policy) overrides(ctx context.Context) map[string]Rule {
 	}
 	p.cached, p.cachedAt = out, time.Now()
 	return out
+}
+
+// Allow records a hit for key against a limit the caller holds, such as an API
+// key's own rate limit.
+func (p *Policy) Allow(ctx context.Context, key string, limit int, window time.Duration) (ok bool, retryAfter time.Duration) {
+	if p == nil || p.limiter == nil {
+		return true, 0
+	}
+	return p.limiter.Allow(ctx, key, limit, window)
 }
 
 // Check records a hit for key under the named rule. Unknown names are allowed.

@@ -3,6 +3,7 @@ import { Field, FormError, SubmitButton } from '../components/form'
 import { ApiError } from '../lib/api'
 import { fetchExport, useDeleteAccount, useRequestExport } from '../features/account/api'
 import { longDateTime } from '../lib/format'
+import { MySignedDocuments } from '../features/signed-documents/list'
 
 /** Settings → Your data: export a copy of it, or delete the account. */
 export function AccountDataPage() {
@@ -12,6 +13,7 @@ export function AccountDataPage() {
         <h1 className="text-3xl font-bold">Your data</h1>
         <p className="mt-2 text-slate-600">Get a copy of what we hold about you, or close your account.</p>
       </header>
+      <MySignedDocuments />
       <ExportSection />
       <DeleteSection />
     </div>

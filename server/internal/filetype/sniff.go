@@ -98,7 +98,7 @@ func readZip(f *zip.File, limit int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	buf, err := io.ReadAll(io.LimitReader(rc, limit))
 	return string(buf), err
 }

@@ -50,15 +50,14 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		return h.deps.Deals.Get(r.Context(), u, id[0])
 	}))
 	r.Post("/deals/{dealId}/agreements/{kind}/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
-		var in struct {
-			SignedName string `json:"signedName"`
-		}
+		var in service.Signing
 		if r.ContentLength != 0 {
 			if err := decodeJSON(w, r, &in); err != nil {
 				return models.Deal{}, err
 			}
 		}
-		return h.deps.Deals.SignAgreement(r.Context(), u, id[0], chi.URLParam(r, "kind"), in.SignedName)
+		h.stampSigning(r, &in)
+		return h.deps.Deals.SignAgreement(r.Context(), u, id[0], chi.URLParam(r, "kind"), in)
 	}))
 	r.Post("/deals/{dealId}/escrow", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
 		escrow, err := h.escrowService()
@@ -118,13 +117,12 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		return h.deps.Deals.EditLOI(r.Context(), u, id[0], in)
 	}))
 	r.Post("/deals/{dealId}/loi/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
-		var in struct {
-			SignedName string `json:"signedName"`
-		}
+		var in service.Signing
 		if err := decodeJSON(w, r, &in); err != nil {
 			return models.Deal{}, err
 		}
-		return h.deps.Deals.SignLOI(r.Context(), u, id[0], in.SignedName)
+		h.stampSigning(r, &in)
+		return h.deps.Deals.SignLOI(r.Context(), u, id[0], in)
 	}))
 	r.Post("/deals/{dealId}/loi/proceed", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
 		return h.deps.Deals.Proceed(r.Context(), u, id[0])
@@ -146,16 +144,16 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		if err := decodeJSON(w, r, &in); err != nil {
 			return models.Deal{}, err
 		}
+		h.stampSigning(r, &in.Signing)
 		return h.deps.Deals.ProposeExclusivity(r.Context(), u, id[0], in)
 	}))
 	r.Post("/deals/{dealId}/exclusivity/sign", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
-		var in struct {
-			SignedName string `json:"signedName"`
-		}
+		var in service.Signing
 		if err := decodeJSON(w, r, &in); err != nil {
 			return models.Deal{}, err
 		}
-		return h.deps.Deals.SignExclusivity(r.Context(), u, id[0], in.SignedName)
+		h.stampSigning(r, &in)
+		return h.deps.Deals.SignExclusivity(r.Context(), u, id[0], in)
 	}))
 }
 

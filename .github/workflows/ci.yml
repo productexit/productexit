@@ -39,6 +39,8 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v8
         with:
+          # Pinned so a new linter release can't turn CI red on its own.
+          version: v2.11.4
           working-directory: server
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -65,7 +67,9 @@ jobs:
           git diff --exit-code src/lib/generated
       - run: npm test
       - run: npm run build
-      # Public pages must stay crawlable: SEO score of 95 or above.
+      # Public pages must stay crawlable: SEO score of 95 or above. The
+      # robots.txt audit is skipped: the API serves that file (tested in Go), and
+      # the preview server used here answers with index.html.
       - name: Lighthouse SEO
         run: npx --yes @lhci/cli@0.15.x autorun
 
@@ -76,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Start the stack (prod images, dev seeds)
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml up --build -d
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
       - name: Wait for the marketplace API
         run: |
           for i in $(seq 1 90); do
@@ -105,4 +109,30 @@ jobs:
         run: docker compose logs --tail=300
       - name: Stop the stack
         if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml down -v
+
+  # The Cloudflare deployment (docs/DEPLOYMENT.md): Worker types and tests
+  # (including drift from nginx.conf), the container image, and the config.
+  # Nothing here talks to a Cloudflare account.
+  cloudflare:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/cloudflare
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: deploy/cloudflare/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: shellcheck scripts/*.sh ../../server/cloudflare/entrypoint.sh
+      - name: Build the Worker and container (dry run)
+        run: |
+          mkdir -p ../../clients/web/dist
+          echo '<!doctype html>' > ../../clients/web/dist/index.html
+          npx wrangler deploy --env staging --dry-run
+          npx wrangler deploy --env production --dry-run

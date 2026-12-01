@@ -27,7 +27,6 @@ type NewDeal struct {
 	InspectionDays   int
 	SupportDays      int
 	NonCompeteMonths int
-	ContractBody     string
 	// UsesLOI opens the deal on a letter of intent instead of the binding agreements.
 	UsesLOI         bool
 	LOIAssets       string
@@ -44,7 +43,8 @@ type NewHandoverItem struct {
 	Kind, Code, Title, Detail string
 }
 
-// CreateDeal inserts a deal with its agreements and handover checklist.
+// CreateDeal inserts a deal with its agreements and handover checklist. The
+// agreements start without text; they can't be signed until it is written.
 func CreateDeal(ctx context.Context, db DBTX, d NewDeal, items []NewHandoverItem) (uuid.UUID, error) {
 	var id uuid.UUID
 	if d.SaleType == "" {
@@ -75,12 +75,8 @@ func CreateDeal(ctx context.Context, db DBTX, d NewDeal, items []NewHandoverItem
 		return id, translate(err)
 	}
 	for _, kind := range models.AgreementKindsFor(d.SaleType) {
-		body := ""
-		if kind == models.AgreementNonCompeteSupport {
-			body = d.ContractBody
-		}
 		if _, err := db.Exec(ctx,
-			`INSERT INTO deal_agreements (deal_id, kind, body) VALUES ($1, $2, $3)`, id, kind, body); err != nil {
+			`INSERT INTO deal_agreements (deal_id, kind) VALUES ($1, $2)`, id, kind); err != nil {
 			return id, err
 		}
 	}
@@ -259,35 +255,52 @@ func Agreements(ctx context.Context, db DBTX, dealID uuid.UUID) ([]models.Agreem
 }
 
 // SignAgreement records a party's signature and the name they typed.
-// Returns false if that party already signed.
+// Returns false if that party already signed or the agreement has no text.
 func SignAgreement(ctx context.Context, db DBTX, dealID uuid.UUID, kind string, asBuyer bool, signedName string) (bool, error) {
 	at, nameCol := "seller_signed_at", "seller_signed_name"
 	if asBuyer {
 		at, nameCol = "buyer_signed_at", "buyer_signed_name"
 	}
 	tag, err := db.Exec(ctx, `UPDATE deal_agreements SET `+at+` = now(), `+nameCol+` = $3
-		WHERE deal_id = $1 AND kind = $2 AND `+at+` IS NULL`, dealID, kind, signedName)
+		WHERE deal_id = $1 AND kind = $2 AND body <> '' AND `+at+` IS NULL`, dealID, kind, signedName)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
-// EitherPartySigned reports whether either party has signed this agreement.
-func EitherPartySigned(ctx context.Context, db DBTX, dealID uuid.UUID, kind string) (bool, error) {
-	var n int
-	err := db.QueryRow(ctx, `SELECT count(*)::int FROM deal_agreements
-		WHERE deal_id = $1 AND kind = $2 AND (buyer_signed_at IS NOT NULL OR seller_signed_at IS NOT NULL)`,
-		dealID, kind).Scan(&n)
-	return n > 0, err
-}
-
-// AllAgreementsSigned reports whether both parties signed every agreement.
+// AllAgreementsSigned reports whether both parties signed every agreement. A
+// signature on an agreement with no text doesn't count.
 func AllAgreementsSigned(ctx context.Context, db DBTX, dealID uuid.UUID) (bool, error) {
 	var n int
 	err := db.QueryRow(ctx, `SELECT count(*)::int FROM deal_agreements
-		WHERE deal_id = $1 AND (buyer_signed_at IS NULL OR seller_signed_at IS NULL)`, dealID).Scan(&n)
+		WHERE deal_id = $1 AND (body = '' OR buyer_signed_at IS NULL OR seller_signed_at IS NULL)`, dealID).Scan(&n)
 	return n == 0, err
+}
+
+// EmptyAgreementCount counts the deal's agreements that have no text.
+func EmptyAgreementCount(ctx context.Context, db DBTX, dealID uuid.UUID) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `SELECT count(*)::int FROM deal_agreements WHERE deal_id = $1 AND body = ''`, dealID).Scan(&n)
+	return n, err
+}
+
+// VoidEmptyAgreementSignatures removes signatures made on agreements that have
+// no text. The caller records them first.
+func VoidEmptyAgreementSignatures(ctx context.Context, db DBTX, dealID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE deal_agreements SET buyer_signed_at = NULL, seller_signed_at = NULL,
+		    buyer_signed_name = '', seller_signed_name = ''
+		WHERE deal_id = $1 AND body = ''`, dealID)
+	return err
+}
+
+// ReopenSignatures moves a deal that has not been funded back to signing.
+func ReopenSignatures(ctx context.Context, db DBTX, dealID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE deals SET status = 'awaiting_signatures', agreements_signed_at = NULL, updated_at = now()
+		WHERE id = $1 AND status = 'awaiting_funding'`, dealID)
+	return err
 }
 
 // DealUpdate sets deal columns. Nil fields are left unchanged; Clear* fields set NULL.

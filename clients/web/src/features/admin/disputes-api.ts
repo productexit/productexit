@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { dealSchema } from '../deals/schemas'
+import { signedDocumentSchema } from '../signed-documents/schemas'
 
 const time = z.iso.datetime({ offset: true })
 const party = z.object({ id: z.uuid(), displayName: z.string() })
@@ -46,6 +47,7 @@ const adminDisputeDetailSchema = adminDisputeRowSchema.extend({
   sellerCheck: partyCheckSchema,
   canResolve: z.boolean(),
   funded: z.boolean(),
+  documents: z.array(signedDocumentSchema),
 })
 export type AdminDisputeDetail = z.infer<typeof adminDisputeDetailSchema>
 

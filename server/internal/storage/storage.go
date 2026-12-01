@@ -1,6 +1,8 @@
-// Package storage saves data-room files outside Postgres. A local disk beside
-// the avatar directory is the default. An S3-compatible bucket is used when
-// the storage settings say so.
+// Package storage saves files outside Postgres: data-room documents, account
+// exports, and (through Images) avatars, logos, gallery images and Open Graph
+// cards. Local disk is the default. An S3-compatible bucket is used when the
+// storage settings say so, and both kinds of object share that one bucket.
+// Image keys use a prefix. Switching drivers does not copy objects.
 package storage
 
 import (

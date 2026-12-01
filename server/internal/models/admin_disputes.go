@@ -81,6 +81,8 @@ type AdminDisputeDetail struct {
 	SellerCheck PartyCheck    `json:"sellerCheck"`
 	CanResolve  bool          `json:"canResolve"`
 	Funded      bool          `json:"funded"`
+	// Documents are both parties' executed copies of what was signed on the deal.
+	Documents []ExecutedDocument `json:"documents"`
 }
 
 // ReportedMessage is one reported message with the thread around it.

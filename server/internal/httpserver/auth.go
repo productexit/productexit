@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/service"
+	"github.com/productexit/productexit/server/internal/turnstile"
 )
 
 const (
@@ -31,16 +33,24 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 		Password    string `json:"password"`
 		DisplayName string `json:"displayName"`
 		// The versions of the Terms and Privacy Policy the person agreed to.
-		AcceptedTermsVersion   int `json:"acceptedTermsVersion"`
-		AcceptedPrivacyVersion int `json:"acceptedPrivacyVersion"`
+		AcceptedTermsVersion   int    `json:"acceptedTermsVersion"`
+		AcceptedPrivacyVersion int    `json:"acceptedPrivacyVersion"`
+		Country                string `json:"country"`
+		EligibilityAttested    bool   `json:"eligibilityAttested"`
+		TurnstileToken         string `json:"turnstileToken"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.verifyTurnstile(r, req.TurnstileToken, turnstile.ActionSignup); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
 	sess, err := h.deps.Auth.SignupWith(r.Context(), service.SignupInput{
 		Email: req.Email, Password: req.Password, DisplayName: req.DisplayName,
 		AcceptedTerms: req.AcceptedTermsVersion, AcceptedPrivacy: req.AcceptedPrivacyVersion,
+		Country: req.Country, EligibilityAttested: req.EligibilityAttested,
 		IP: h.clientIP(r), UserAgent: truncate(r.UserAgent(), 300),
 		Referral: referralCodeFromCookie(r),
 	})
@@ -53,10 +63,18 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Email          string `json:"email"`
+		Password       string `json:"password"`
+		TurnstileToken string `json:"turnstileToken"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	// The MFA step that follows is not checked again: it only accepts a
+	// short-lived challenge from a login that already passed this one, and a
+	// Turnstile token cannot be reused.
+	if err := h.verifyTurnstile(r, req.TurnstileToken, turnstile.ActionLogin); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
@@ -86,11 +104,22 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) refresh(w http.ResponseWriter, r *http.Request) {
 	sess, err := h.deps.Auth.Refresh(r.Context(), refreshCookie(r))
 	if err != nil {
-		h.clearRefreshCookie(w)
+		// Drop the cookie only when the session is really over. After a server
+		// error the browser keeps it, so a retry can still succeed.
+		if sessionEnded(err) {
+			h.clearRefreshCookie(w)
+		}
 		apierr.Write(w, r, err)
 		return
 	}
 	h.writeSession(w, http.StatusOK, sess)
+}
+
+// sessionEnded reports whether a refresh failed because the session is invalid
+// or the account may not sign in.
+func sessionEnded(err error) bool {
+	var apiErr *apierr.Error
+	return errors.As(err, &apiErr) && (apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden)
 }
 
 func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
@@ -139,19 +168,18 @@ func (h *handlers) confirmPasswordReset(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handlers) verifyEmail(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) verifyEmail(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	var req struct {
 		Token string `json:"token"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
-		apierr.Write(w, r, err)
-		return
+		return err
 	}
-	if err := h.deps.Auth.VerifyEmail(r.Context(), req.Token); err != nil {
-		apierr.Write(w, r, err)
-		return
+	if err := h.deps.Auth.VerifyEmail(r.Context(), userID, req.Token); err != nil {
+		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+	return nil
 }
 
 func (h *handlers) resendVerification(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

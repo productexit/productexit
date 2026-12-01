@@ -308,8 +308,8 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 	if err != nil {
 		return CheckoutResult{}, err
 	}
-	var autoTax bool
-	if err := repos.GetSetting(ctx, s.pool, "billing_automatic_tax", &autoTax); err != nil && !errors.Is(err, repos.ErrNotFound) {
+	autoTax, err := s.automaticTax(ctx)
+	if err != nil {
 		return CheckoutResult{}, err
 	}
 	meta := map[string]string{
@@ -737,4 +737,14 @@ func (s *BillingService) chargeRefunded(ctx context.Context, tx pgx.Tx, ch strip
 	return repos.AddSystemAudit(ctx, tx, "billing.purchase_refunded", "charge", uuid.NewSHA1(uuid.NameSpaceOID, []byte(ch.ID)), map[string]any{
 		"charge": ch.ID, "paymentIntent": ch.PaymentIntent,
 	})
+}
+
+// automaticTax reports whether Stripe Tax is on (platform_settings.billing_automatic_tax).
+// Turn it on only once Stripe Tax is set up on the account.
+func (s *BillingService) automaticTax(ctx context.Context) (bool, error) {
+	var on bool
+	if err := repos.GetSetting(ctx, s.pool, "billing_automatic_tax", &on); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return false, err
+	}
+	return on, nil
 }

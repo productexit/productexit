@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ var (
 	errDealNotFound = apierr.NotFound("Deal not found.")
 	errItemNotFound = apierr.NotFound("Handover item not found.")
 	errDealPaused   = apierr.Conflict("This deal is paused while an issue is open.")
+
+	errAgreementNoText = apierr.Conflict("This agreement has no text yet, so it can't be signed. Reload the deal room.")
 )
 
 // DealService runs the deal room. Every transition happens here, inside a
@@ -34,6 +37,8 @@ type DealService struct {
 	// escrow reports whether Escrow.com funding is configured and the site
 	// that transaction links point to. NewEscrowService sets it.
 	escrow func() (available bool, webBase string)
+	// blockPlaceholders refuses signatures on documents with template blanks.
+	blockPlaceholders bool
 }
 
 // NewDealService creates a DealService.
@@ -60,6 +65,20 @@ func (s *DealService) Get(ctx context.Context, userID, dealID uuid.UUID) (models
 	role, ok := partyRole(d, userID)
 	if !ok {
 		return d, errDealNotFound // non-parties can't learn the deal exists
+	}
+	if slices.Contains(repairableStatuses, d.Status) {
+		n, err := repos.EmptyAgreementCount(ctx, s.pool, dealID)
+		if err != nil {
+			return d, err
+		}
+		if n > 0 {
+			if err := s.repairAgreements(ctx, dealID); err != nil {
+				return d, err
+			}
+			if d, err = repos.GetDeal(ctx, s.pool, dealID); err != nil {
+				return d, err
+			}
+		}
 	}
 	d.ViewerRole = role
 	d.CaseStudyConsent = caseStudyConsentFor(d, role)
@@ -131,20 +150,22 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 }
 
 // SignAgreement records the caller's signature; when every agreement is
-// signed by both parties the deal moves to awaiting funding. The non-compete
-// and post-sale support contract requires the name they type.
-func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUID, kind, signedName string) (models.Deal, error) {
+// signed by both parties the deal moves to awaiting funding. Every agreement
+// requires the name they type and consent to sign electronically, and one with
+// no text can't be signed.
+func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUID, kind string, signing Signing) (models.Deal, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return models.Deal{}, err
+	}
 	if !models.Valid(kind, models.AllAgreementKinds) {
 		return models.Deal{}, apierr.NotFound("Agreement not found.")
 	}
-	if kind == models.AgreementNonCompeteSupport {
-		var err error
-		signedName, err = signatureName(signedName)
-		if err != nil {
-			return models.Deal{}, err
-		}
-	} else {
-		signedName = ""
+	if err := signing.checkConsent(); err != nil {
+		return models.Deal{}, err
+	}
+	signedName, err := signatureName(signing.SignedName)
+	if err != nil {
+		return models.Deal{}, err
 	}
 	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, role string) error {
 		if d.Status != models.DealAwaitingSignatures {
@@ -156,12 +177,28 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
 			return err
 		}
+		agreements, err := repos.Agreements(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(agreements, func(a models.Agreement) bool { return a.Kind == kind })
+		if i < 0 {
+			return apierr.NotFound("Agreement not found.")
+		}
+		if strings.TrimSpace(agreements[i].Body) == "" {
+			return errAgreementNoText
+		}
 		signed, err := repos.SignAgreement(ctx, tx, dealID, kind, role == "buyer", signedName)
 		if err != nil {
 			return err
 		}
 		if !signed {
 			return apierr.Conflict("You already signed this agreement.")
+		}
+		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, signedName, signing, signedDocument{
+			subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: kind, role: role, text: agreements[i].Body,
+		}); err != nil {
+			return err
 		}
 		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventAgreementSigned,
 			map[string]any{"agreement": kind, "role": role}); err != nil {

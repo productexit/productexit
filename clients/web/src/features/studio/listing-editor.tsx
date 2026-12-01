@@ -1,9 +1,11 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import { ProductLogo } from '../../components/product-logo'
 import { bpsToText, centsToText, moneyTextToCents, percentTextToBps } from '../../lib/format'
 import { billingModelLabel, billingModels } from '../marketplace/labels'
 import type { BillingModel, Category } from '../marketplace/schemas'
 import { CategoryField } from './category-field'
+import { ConnectedSources } from './connected-sources'
 import { useRemoveLogo, useUpdateProduct, useUpdateStats, useUploadLogo } from './api'
 import { EditorShell, inputClass, Labeled, ListingCopyEditor, ServicesEditor } from './editors'
 import { LinksEditor } from './links-editor'
@@ -296,7 +298,7 @@ function StatsEditor({ product, onDone }: Props) {
   )
 }
 
-type SectionKey = 'logo' | 'media' | 'links' | 'details' | 'infra' | 'stats' | 'copy' | 'nda'
+type SectionKey = 'logo' | 'media' | 'links' | 'details' | 'infra' | 'stats' | 'copy' | 'nda' | 'sources'
 
 function linksDetail(p: StudioProduct): string {
   const n = p.socials.length + p.links.length
@@ -318,12 +320,19 @@ function mediaDetail(p: StudioProduct): string {
   return have ? `${have} on your listing.` : 'Add a featured video and photos. Listings with visuals stand out.'
 }
 
+function sourcesDetail(p: StudioProduct): string {
+  const n = p.sources.filter((s) => !s.disconnectedAt).length
+  return n > 0 ? `${n} source${n === 1 ? '' : 's'} connected.` : 'Connect your revenue and other services to verify your numbers.'
+}
+
 /**
  * Edit everything buyers see about a product: logo, name and details, the stat
  * boxes, and the description. Available on drafts and on live listings.
  */
 export function ListingContentPanel({ product }: { product: StudioProduct }) {
-  const [open, setOpen] = useState<SectionKey | null>(null)
+  const [params] = useSearchParams()
+  // Coming back from Stripe (?stripe=…), start on the sources so the outcome is visible.
+  const [open, setOpen] = useState<SectionKey | null>(() => (params.has('stripe') ? 'sources' : null))
   const close = () => setOpen(null)
   const live = product.listing?.status === 'published'
 
@@ -336,6 +345,7 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
     { key: 'stats', title: 'Stats', detail: 'The numbers at the top of your listing, and its age.', editor: <StatsEditor product={product} onDone={close} /> },
     { key: 'copy', title: 'About and what’s included', detail: 'The description, why you’re selling, and what comes with the sale.', editor: <ListingCopyEditor product={product} onDone={close} /> },
     { key: 'nda', title: 'NDA', detail: ndaDetail(product), editor: <NdaEditor product={product} onDone={close} /> },
+    { key: 'sources', title: 'Connected sources', detail: sourcesDetail(product), editor: <ConnectedSources product={product} /> },
   ]
 
   return (
@@ -343,7 +353,9 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
       <h2 className="text-2xl font-bold tracking-tight">{live ? 'Edit your listing' : 'Listing details'}</h2>
       <p className="mt-1 text-[15px] text-slate-600">
         {!product.contentEditable
-          ? 'A deal is in progress or the auction has ended, so the listing is frozen for now.'
+          ? product.listing?.status === 'sold'
+            ? "This product was sold, so it can't be edited or relisted."
+            : 'A deal is in progress or the auction has ended, so the listing is frozen for now.'
           : live
             ? 'Changes go live as soon as you save. Price, format and handover terms are locked while you’re listed.'
             : 'Everything buyers will see. You can keep editing after you list.'}
@@ -359,7 +371,7 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
               </div>
               <button
                 type="button"
-                disabled={!product.contentEditable}
+                disabled={!product.contentEditable && row.key !== 'sources'}
                 aria-label={`Edit ${row.title.toLowerCase()}`}
                 aria-expanded={open === row.key}
                 onClick={() => setOpen(open === row.key ? null : row.key)}

@@ -38,6 +38,9 @@ func TestUnsubscribeTokenRejectsForgeries(t *testing.T) {
 	if strings.ContainsAny(good, "+/= ") {
 		t.Fatalf("token isn't URL safe: %q", good)
 	}
+	if cat, err := a.ParseUnsubscribe(good); err != nil || cat != emailtpl.CategoryOffers {
+		t.Fatalf("ParseUnsubscribe = %q %v", cat, err)
+	}
 	for name, token := range map[string]string{
 		"other secret": b.unsubscribeToken(user, emailtpl.CategoryOffers),
 		"empty":        "",
@@ -48,11 +51,17 @@ func TestUnsubscribeTokenRejectsForgeries(t *testing.T) {
 		if _, err := a.Unsubscribe(context.Background(), token); err == nil {
 			t.Errorf("%s: forged token accepted", name)
 		}
+		if _, err := a.ParseUnsubscribe(token); err == nil {
+			t.Errorf("%s: forged token parsed", name)
+		}
 	}
 	// A validly signed token for a category that doesn't exist is still refused.
 	bad := a.unsubscribeToken(user, "everything")
 	if _, err := a.Unsubscribe(context.Background(), bad); err == nil {
 		t.Error("unknown category accepted")
+	}
+	if _, err := a.ParseUnsubscribe(bad); err == nil {
+		t.Error("unknown category parsed")
 	}
 }
 
@@ -167,7 +176,7 @@ func TestOfferNotifications(t *testing.T) {
 
 	// A decision the buyer must hear about is sent whatever they chose.
 	exec(t, pool, `UPDATE users SET notify_offers = FALSE, notify_deals = FALSE WHERE id = $1`, buyer)
-	accepted, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{SignedName: "Priya Seller"})
+	accepted, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{Signing: esigned("Priya Seller")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +261,43 @@ func TestEmailRetriesThenFails(t *testing.T) {
 	// A failed row is final.
 	if n, _ := notes.sendDueTo(ctx, []uuid.UUID{user}); n != 0 {
 		t.Fatal("a failed email was retried")
+	}
+}
+
+// A row that panics while being rendered must not stop the emails behind it, or
+// be retried at once forever.
+func TestPanickingEmailDoesNotBlockTheQueue(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	smtp := mailertest.Start(t)
+	live := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
+	notes := NewNotificationService(pool, nil, live, "https://productexit.test", "test-secret")
+	bad, good := newUser(t, pool, "Poison"), newUser(t, pool, "Healthy")
+	cleanupUsers(t, pool, bad, good)
+	for _, user := range []uuid.UUID{bad, good} {
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			return enqueue(ctx, tx, notice{userID: user, key: emailtpl.NDADeclined, dedupe: "panic-test:" + user.String(), path: "/x",
+				data: map[string]string{"Listing": "L", "Seller": "S"}})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// JSON null decodes to a nil map, which panics when the sender adds to it.
+	exec(t, pool, `UPDATE email_outbox SET data = 'null', send_after = now() - interval '1 hour' WHERE user_id = $1`, bad)
+
+	if n, err := notes.sendDueTo(ctx, []uuid.UUID{bad, good}); err != nil || n != 1 {
+		t.Fatalf("sent %d, %v; want the healthy email only", n, err)
+	}
+	var status, lastErr string
+	var attempts int
+	var later bool
+	if err := pool.QueryRow(ctx, `SELECT status, attempts, last_error, send_after > now() FROM email_outbox WHERE user_id = $1`, bad).
+		Scan(&status, &attempts, &lastErr, &later); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || attempts != 1 || !later || !strings.Contains(lastErr, "panic") {
+		t.Fatalf("poisoned row: status=%q attempts=%d later=%v error=%q", status, attempts, later, lastErr)
 	}
 }
 

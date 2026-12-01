@@ -1,16 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 136" role="img" aria-label="Product Exit logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 120" role="img" aria-label="Product Exit logo">
   <title>Product Exit</title>
-  <g transform="translate(6 18) scale(0.476)">
-    <g>
-      <path d="M86 105H70A30 30 0 0 1 40 75V62A30 30 0 0 1 70 32H130" fill="none" stroke="#14162E" stroke-width="26"/>
-      <path d="M85 92H105L89 118H85Z" fill="#14162E"/>
-      <path d="M128 8L172 32L128 56Z" fill="#14162E"/>
-    </g>
-    <g transform="rotate(180 100 105)">
-      <path d="M86 105H70A30 30 0 0 1 40 75V62A30 30 0 0 1 70 32H130" fill="none" stroke="#14162E" stroke-width="26"/>
-      <path d="M85 92H105L89 118H85Z" fill="#14162E"/>
-      <path d="M128 8L172 32L128 56Z" fill="#14162E"/>
-    </g>
+  <g transform="translate(2 12) scale(0.571)">
+    <path fill="#16141f" fill-rule="evenodd" d="
+      M141.77 120.3 H287.8 V71.5 H272.1 V99 H258.4 V76 H243.7 V99 H230.2 V71.5 H214.8 V105.2 H149.47
+      A62.6 64.5 0 1 0 141.77 120.3 Z
+      M70.1 105.2 H149.47 A62.6 64.5 0 0 1 141.77 120.3 H55.4 V77.7
+      A34.2 34.2 0 0 1 123.8 77.7 V91.9 H108.7 V78
+      A19.3 19.3 0 0 0 70.1 78 Z"/>
   </g>
-  <text x="118" y="84" fill="#14162E" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="46" font-weight="700" letter-spacing="-0.035em">Product Exit</text>
+  <text x="198" y="78" fill="#16141f" font-family="Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="52" font-weight="700" letter-spacing="-0.035em">Product Exit</text>
 </svg>

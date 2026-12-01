@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 )
@@ -13,17 +14,17 @@ const userColumns = `id, email, password_hash, display_name, platform_role, kyc_
 	first_name, last_name, about, expertise, avatar_file, background_check_status,
 	checkr_candidate_id, checkr_invitation_id, checkr_invitation_url, checkr_invitation_expires_at, checkr_report_id,
 	stripe_identity_session_id, identity_error_code, identity_verified_at, suspended_at, suspension_reason, email_verified_at,
-	deletion_scheduled_for, deleted_at`
+	deletion_scheduled_for, deleted_at, residence_country, eligibility_attested_at`
 
 func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 	var u models.User
-	var candidateID, invitationID, reportID, identitySessionID *string
+	var candidateID, invitationID, reportID, identitySessionID, country *string
 	err := row.Scan(
 		&u.ID, &u.Email, &u.PasswordHash, &u.DisplayName, &u.PlatformRole, &u.KYCStatus, &u.CreatedAt, &u.UpdatedAt,
 		&u.FirstName, &u.LastName, &u.About, &u.Expertise, &u.AvatarFile, &u.BackgroundCheckStatus,
 		&candidateID, &invitationID, &u.CheckrInvitationURL, &u.CheckrInvitationExpiresAt, &reportID,
 		&identitySessionID, &u.IdentityErrorCode, &u.IdentityVerifiedAt, &u.SuspendedAt, &u.SuspensionReason, &u.EmailVerifiedAt,
-		&u.DeletionScheduledFor, &u.DeletedAt,
+		&u.DeletionScheduledFor, &u.DeletedAt, &country, &u.EligibilityAttestedAt,
 	)
 	if err != nil {
 		return models.User{}, translate(err)
@@ -40,6 +41,9 @@ func scanUser(row interface{ Scan(...any) error }) (models.User, error) {
 	if identitySessionID != nil {
 		u.StripeIdentitySessionID = *identitySessionID
 	}
+	if country != nil {
+		u.ResidenceCountry = *country
+	}
 	u.Finish()
 	return u, nil
 }
@@ -49,6 +53,33 @@ func CreateUser(ctx context.Context, db DBTX, email, passwordHash, displayName s
 	return scanUser(db.QueryRow(ctx,
 		`INSERT INTO users (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING `+userColumns,
 		email, passwordHash, displayName))
+}
+
+// SetSignupEligibility stores the country of residence and, when attested is
+// true, the time the person confirmed they are 18 or older and eligible.
+// An empty country leaves the stored country unchanged.
+func SetSignupEligibility(ctx context.Context, db DBTX, id uuid.UUID, country string, attested bool) (models.User, error) {
+	return scanUser(db.QueryRow(ctx, `
+		UPDATE users
+		SET residence_country = CASE WHEN $2 = '' THEN residence_country ELSE $2 END,
+		    eligibility_attested_at = CASE WHEN $3 THEN COALESCE(eligibility_attested_at, now()) ELSE eligibility_attested_at END,
+		    updated_at = now()
+		WHERE id = $1
+		RETURNING `+userColumns, id, country, attested))
+}
+
+// UserResidenceCountry returns the account's ISO country code, or empty when
+// none is stored. ErrNotFound when the account does not exist.
+func UserResidenceCountry(ctx context.Context, db DBTX, id uuid.UUID) (string, error) {
+	var country *string
+	err := db.QueryRow(ctx, `SELECT residence_country FROM users WHERE id = $1`, id).Scan(&country)
+	if err != nil {
+		return "", translate(err)
+	}
+	if country == nil {
+		return "", nil
+	}
+	return *country, nil
 }
 
 // GetUserByEmail looks up a user by (case-insensitive) email.
@@ -88,39 +119,51 @@ func UpdatePasswordHash(ctx context.Context, db DBTX, id uuid.UUID, hash string)
 	return nil
 }
 
-// GetAccountSettings loads the owner's notification preferences.
-func GetAccountSettings(ctx context.Context, db DBTX, id uuid.UUID) (models.AccountSettings, error) {
+// accountSettingsColumns reads models.AccountSettings from users.
+const accountSettingsColumns = `notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist,
+	notify_reports, ` + digestWantedSQL + `, timezone, COALESCE(display_currency, '')`
+
+func scanAccountSettings(row pgx.Row) (models.AccountSettings, error) {
 	var s models.AccountSettings
-	err := db.QueryRow(ctx, `
-		SELECT notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, notify_reports, timezone
-		FROM users WHERE id = $1`, id).
-		Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals, &s.NotifyMessages, &s.NotifyMarketing, &s.NotifyWatchlist, &s.NotifyReports, &s.Timezone)
+	err := row.Scan(&s.NotifyOffers, &s.NotifyBids, &s.NotifyDeals, &s.NotifyMessages, &s.NotifyMarketing, &s.NotifyWatchlist,
+		&s.NotifyReports, &s.NotifyDigest, &s.Timezone, &s.DisplayCurrency)
 	return s, translate(err)
 }
 
-// UpdateAccountSettings saves the owner's notification preferences.
+// GetAccountSettings loads the owner's notification preferences.
+func GetAccountSettings(ctx context.Context, db DBTX, id uuid.UUID) (models.AccountSettings, error) {
+	return scanAccountSettings(db.QueryRow(ctx, `SELECT `+accountSettingsColumns+` FROM users WHERE id = $1`, id))
+}
+
+// UpdateAccountSettings saves the owner's notification preferences. The digest
+// choice is stored only when it changes, so saving other settings doesn't
+// freeze the default.
 func UpdateAccountSettings(ctx context.Context, db DBTX, id uuid.UUID, s models.AccountSettings) (models.AccountSettings, error) {
-	var out models.AccountSettings
-	err := db.QueryRow(ctx, `
+	return scanAccountSettings(db.QueryRow(ctx, `
 		UPDATE users
 		SET notify_offers = $2, notify_bids = $3, notify_deals = $4, notify_messages = $5, notify_marketing = $6,
-		    notify_watchlist = $7, notify_reports = $9, timezone = COALESCE(NULLIF($8, ''), timezone), updated_at = now()
+		    notify_watchlist = $7, notify_reports = $9, timezone = COALESCE(NULLIF($8, ''), timezone),
+		    display_currency = NULLIF($10, ''),
+		    notify_digest = CASE WHEN $11::boolean = `+digestWantedSQL+` THEN users.notify_digest ELSE $11::boolean END,
+		    updated_at = now()
 		WHERE id = $1
-		RETURNING notify_offers, notify_bids, notify_deals, notify_messages, notify_marketing, notify_watchlist, notify_reports, timezone`,
-		id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals, s.NotifyMessages, s.NotifyMarketing, s.NotifyWatchlist, s.Timezone, s.NotifyReports).
-		Scan(&out.NotifyOffers, &out.NotifyBids, &out.NotifyDeals, &out.NotifyMessages, &out.NotifyMarketing, &out.NotifyWatchlist, &out.NotifyReports, &out.Timezone)
-	return out, translate(err)
+		RETURNING `+accountSettingsColumns,
+		id, s.NotifyOffers, s.NotifyBids, s.NotifyDeals, s.NotifyMessages, s.NotifyMarketing, s.NotifyWatchlist, s.Timezone,
+		s.NotifyReports, s.DisplayCurrency, s.NotifyDigest))
 }
 
 // UpdateProfile saves the profile fields the owner edits. displayName is the
-// first and last name joined, so listings keep showing a single name.
+// first and last name joined, so listings keep showing a single name. A
+// different email clears its confirmation: AuthService.ChangeEmail runs first,
+// but the address can move again between the two writes.
 func UpdateProfile(ctx context.Context, db DBTX, id uuid.UUID, first, last, display, email, about string, expertise []string) (models.User, error) {
 	if expertise == nil {
 		expertise = []string{}
 	}
 	return scanUser(db.QueryRow(ctx, `
 		UPDATE users
-		SET first_name = $2, last_name = $3, display_name = $4, email = $5, about = $6, expertise = $7, updated_at = now()
+		SET first_name = $2, last_name = $3, display_name = $4, email = $5, about = $6, expertise = $7, updated_at = now(),
+		    email_verified_at = CASE WHEN email = $5 THEN email_verified_at END
 		WHERE id = $1
 		RETURNING `+userColumns, id, first, last, display, email, about, expertise))
 }

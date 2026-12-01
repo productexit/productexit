@@ -13,5 +13,5 @@ func (h *handlers) publicSettings(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, settings)
+	writeJSON(w, http.StatusOK, publicSettingsBody{PublicSettings: settings, TurnstileSiteKey: h.turnstileSiteKey()})
 }

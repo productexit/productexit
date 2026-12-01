@@ -45,6 +45,8 @@ const adminUserDetailSchema = adminUserSchema.extend({
   dealsAsBuyer: z.number(),
   dealsAsSeller: z.number(),
   activity: z.array(auditEntrySchema),
+  emailSuppressedAt: dateTime.nullable(),
+  emailSuppressedReason: z.enum(['hard_bounce', 'complaint']).nullable(),
 })
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>
 
@@ -119,6 +121,17 @@ export function useReinstateUser() {
   return useMutation({
     mutationFn: (userId: string) =>
       apiFetch(`/api/v1/admin/users/${userId}/reinstate`, suspensionResultSchema, { method: 'POST' }),
+    onSuccess: refresh,
+  })
+}
+
+export function useClearEmailSuppression() {
+  const refresh = useRefreshAdminUsers()
+  return useMutation({
+    mutationFn: (userId: string) =>
+      apiFetch(`/api/v1/admin/users/${userId}/email-suppression/clear`, adminUserDetailResponseSchema, {
+        method: 'POST',
+      }).then((body) => body.user),
     onSuccess: refresh,
   })
 }

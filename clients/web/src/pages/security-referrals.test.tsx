@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { signedIn } from '../test/mocks/handlers'
+import { signedIn, testSession } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
 
@@ -38,6 +38,20 @@ describe('security settings', () => {
     await user.click(screen.getByRole('button', { name: "I've saved them" }))
     await waitFor(() => expect(screen.getByText('Two-factor is on')).toBeInTheDocument())
     expect(screen.getByText(/10 recovery codes left/)).toBeInTheDocument()
+  })
+
+  it('keeps two-factor setup closed until the email is confirmed', async () => {
+    server.use(
+      http.post('*/api/v1/auth/refresh', () =>
+        HttpResponse.json({ ...testSession, user: { ...testSession.user, emailVerified: false } }),
+      ),
+      http.get('*/api/v1/me/mfa', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesLeft: 0, stepUpFresh: false, adminMustEnableMfa: false }),
+      ),
+    )
+    renderApp('/account/security')
+    expect(await screen.findByText('Confirm your email before turning on two-factor authentication.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn on two-factor' })).toBeDisabled()
   })
 })
 

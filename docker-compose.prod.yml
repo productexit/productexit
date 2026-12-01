@@ -1,15 +1,99 @@
-# Prod-style overlay: compiled API binary + nginx serving the built SPA on :3000.
+# Production overlay: compiled API binary + nginx serving the built SPA on :3000,
+# with APP_ENV=production. Put a TLS terminator in front of :3000.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+# Not for the dev overlay: use docker-compose.smoke.yml to try the prod images
+# with demo data.
+#
+# Required, from the shell or a git-ignored .env beside this file:
+#   JWT_SECRET, SETTINGS_ENCRYPTION_KEY  different values: openssl rand -base64 48
+#   PUBLIC_WEB_ORIGIN                    https://your.domain (no trailing slash)
+#   TRUSTED_PROXIES                      IPs/CIDRs of nginx (the compose network's
+#                                        subnet) and of any load balancer
+#   POSTGRES_PASSWORD                    openssl rand -hex 32 (it goes in a URL).
+#                                        Applied only when the database volume is
+#                                        first created, so don't reuse a dev one.
+# DATABASE_URL overrides the bundled Postgres, e.g. with a managed database
+# (use sslmode=require).
 services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    # Only the API needs the database, over the compose network.
+    ports: !reset []
+    restart: unless-stopped
+
   server:
     build:
       target: prod
     environment:
-      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:3000}
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-postgres://productexit:${POSTGRES_PASSWORD}@postgres:5432/productexit?sslmode=disable}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?set SETTINGS_ENCRYPTION_KEY}
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN to your https origin}
+      COOKIE_SECURE: "true"
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?set TRUSTED_PROXIES to the proxy IPs or CIDRs}
+      # Local driver only: photos, logos, gallery images, the OG cache and
+      # (in ../dataroom) data-room files and exports. The volume is mounted
+      # one level up. STORAGE_DRIVER=s3 stores all of those in the bucket
+      # and does not use this directory.
+      AVATAR_DIR: /data/avatars
+
+      # Email. Set these for the first deploy: admin rights need a confirmed
+      # address, and the confirmation link can't be sent without them.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      # Made admin at startup, if there is no admin yet and the account exists
+      # with a confirmed address. See server/.env.example.
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+
+      # Optional integrations (or set them in the admin portal, which wins).
+      # Checkr, Stripe, Escrow.com, Turnstile and ADMIN_EMAIL are in docker-compose.yml.
+      STRIPE_CONNECT_CLIENT_ID: ${STRIPE_CONNECT_CLIENT_ID:-}
+      STRIPE_CONNECT_WEBHOOK_SECRET: ${STRIPE_CONNECT_WEBHOOK_SECRET:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_API_BASE: ${GITHUB_API_BASE:-}
+      GITHUB_WEB_BASE: ${GITHUB_WEB_BASE:-}
+      # local (default) or s3. s3 also stores avatars, logos, gallery images and the OG cache.
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-}
+      # Monitoring (docs/MONITORING.md). Empty turns each off. METRICS_TOKEN:
+      # openssl rand -base64 48; the scraper reads server:8080/metrics.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - uploads:/data
+    # Reach the API through nginx only: a direct request could arrive from a
+    # trusted address and forge X-Forwarded-For.
+    ports: !reset []
     restart: unless-stopped
 
   web:
     build:
       target: prod
+      args:
+        # Browser error tracking, built into the bundle (docs/MONITORING.md).
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-}
+        VITE_SENTRY_RELEASE: ${VITE_SENTRY_RELEASE:-}
     ports:
       - "3000:3000"
     restart: unless-stopped
+
+volumes:
+  uploads:

@@ -1,0 +1,64 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { afterEach, describe, expect, it } from 'vitest'
+import { testSession } from '../../test/mocks/handlers'
+import { server } from '../../test/mocks/server'
+import { renderApp } from '../../test/render'
+
+const settings = {
+  successFeeBps: 500,
+  auctionDurationsDays: [7],
+  loiThresholdCents: 5_000_000,
+  earlyAccessHours: 48,
+  freeSavedSearchLimit: 3,
+  freeWatchlistLimit: 25,
+  supportedCurrencies: ['USD'],
+  fxRatesAsOf: '2026-11-24',
+  turnstileSiteKey: '0xpublic',
+}
+
+describe('Turnstile', () => {
+  afterEach(() => {
+    delete window.turnstile
+  })
+
+  it('sends the widget token with signup', async () => {
+    let rendered: { action: string; sitekey: string } | undefined
+    window.turnstile = {
+      render(_el, options) {
+        rendered = { action: options.action, sitekey: options.sitekey }
+        options.callback('tok-signup')
+        return 'widget'
+      },
+      remove() {},
+    }
+    let body: unknown
+    server.use(
+      http.get('*/api/v1/settings', () => HttpResponse.json(settings)),
+      http.post('*/api/v1/auth/signup', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(testSession, { status: 201 })
+      }),
+    )
+    renderApp('/signup')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Display name'), 'Ada')
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com')
+    await user.type(screen.getByLabelText('Password'), 'correct-horse-battery')
+    await user.selectOptions(screen.getByLabelText('Country of residence'), 'US')
+    await user.click(screen.getByRole('checkbox', { name: /18 years old/ }))
+    await user.click(screen.getByRole('checkbox', { name: /I agree to the/ }))
+    await screen.findByTestId('turnstile')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await waitFor(() => expect(body).toMatchObject({ turnstileToken: 'tok-signup', email: 'ada@example.com' }))
+    expect(rendered).toEqual({ action: 'signup', sitekey: '0xpublic' })
+  })
+
+  it('stays off when the site key is empty', async () => {
+    renderApp('/login')
+    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+    expect(screen.queryByTestId('turnstile')).not.toBeInTheDocument()
+  })
+})

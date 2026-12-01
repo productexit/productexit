@@ -2,8 +2,10 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { Link, useNavigate } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { categories, categoryLabel } from '../features/marketplace/labels'
-import { savePrefill } from '../features/valuation/prefill'
+import { useTurnstileSiteKey } from '../features/platform/api'
+import { Turnstile } from '../features/security/turnstile'
 import { useCalculateValuation, useEmailValuationReport } from '../features/valuation/api'
+import { savePrefill } from '../features/valuation/prefill'
 import type { ValuationInputs, ValuationResult } from '../features/valuation/schemas'
 import { moneyTextToCents } from '../lib/format'
 
@@ -118,12 +120,23 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
   const report = useEmailValuationReport()
   const [email, setEmail] = useState('')
   const [consent, setConsent] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileKey, setTurnstileKey] = useState(0)
+  const siteKey = useTurnstileSiteKey()
   const emailId = useId()
   const signedIn = auth.status === 'authenticated'
 
   function sendReport(e: FormEvent) {
     e.preventDefault()
-    report.mutate({ email: email.trim(), consentMarketing: consent, inputs })
+    report.mutate(
+      { email: email.trim(), consentMarketing: consent, inputs, ...(turnstileToken ? { turnstileToken } : {}) },
+      {
+        onError: () => {
+          setTurnstileToken('')
+          setTurnstileKey((n) => n + 1)
+        },
+      },
+    )
   }
 
   function listIt() {
@@ -190,12 +203,13 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
                 <input type="checkbox" className="mt-1 accent-brand-600" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                 <span>Send me occasional tips and product updates from Product Exit. Optional.</span>
               </label>
+              <Turnstile key={turnstileKey} action="valuation_report" onToken={setTurnstileToken} />
               {report.error && (
                 <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
                   {report.error.message}
                 </p>
               )}
-              <button type="submit" disabled={report.isPending} className="mt-4 rounded-lg bg-ink px-5 py-2.5 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+              <button type="submit" disabled={report.isPending || (siteKey !== '' && turnstileToken === '')} className="mt-4 rounded-lg bg-ink px-5 py-2.5 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
                 {report.isPending ? 'Sending…' : 'Email me the report'}
               </button>
               <p className="mt-2 text-xs text-slate-500">
@@ -224,6 +238,9 @@ export function ValuationPage() {
   const [draft, setDraft] = useState<Draft>(blank)
   const [error, setError] = useState('')
   const [shown, setShown] = useState<{ inputs: ValuationInputs; result: ValuationResult } | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileKey, setTurnstileKey] = useState(0)
+  const siteKey = useTurnstileSiteKey()
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((prev) => ({ ...prev, [key]: value }))
 
   useEffect(() => {
@@ -238,7 +255,20 @@ export function ValuationPage() {
       setError(parsed.error)
       return
     }
-    calc.mutate(parsed.inputs, { onSuccess: (result) => setShown({ inputs: parsed.inputs, result }) })
+    calc.mutate(
+      { ...parsed.inputs, ...(turnstileToken ? { turnstileToken } : {}) },
+      {
+        onSuccess: (result) => {
+          setShown({ inputs: parsed.inputs, result })
+          setTurnstileToken('')
+          setTurnstileKey((n) => n + 1)
+        },
+        onError: () => {
+          setTurnstileToken('')
+          setTurnstileKey((n) => n + 1)
+        },
+      },
+    )
   }
 
   const money = (id: string, v: string, onChange: (v: string) => void) => (
@@ -295,12 +325,13 @@ export function ValuationPage() {
             My revenue is verified at the source (Stripe)
           </label>
         </div>
+        <Turnstile key={turnstileKey} action="valuation" onToken={setTurnstileToken} />
         {(error || calc.error) && (
           <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">
             {error || calc.error?.message}
           </p>
         )}
-        <button type="submit" disabled={calc.isPending} className="mt-6 rounded-xl bg-ink px-6 py-3 text-[17px] font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+        <button type="submit" disabled={calc.isPending || (siteKey !== '' && turnstileToken === '')} className="mt-6 rounded-xl bg-ink px-6 py-3 text-[17px] font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
           {calc.isPending ? 'Calculating…' : 'Estimate my value'}
         </button>
       </form>

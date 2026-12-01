@@ -16,9 +16,14 @@ const range = {
   factors: [{ label: 'Low churn', delta: 0.4 }],
 }
 
-function open(product: Record<string, unknown>) {
+function open(product: Record<string, unknown>, query = '') {
   server.use(signedIn, http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product })))
-  renderApp(`/studio/listings/${productId}`)
+  renderApp(`/studio/listings/${productId}${query}`)
+}
+
+async function openSources() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit connected sources' }))
+  return screen.getByRole('region', { name: 'Connected sources' })
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -55,7 +60,7 @@ describe('Stripe connection in Studio', () => {
     })
     ;(product.stats as Record<string, unknown>).discrepancy = { selfReportedMrrCents: 100_000, connectorMrrCents: 80_000, diffBps: 2500 }
     open(product)
-    const sources = (await screen.findByRole('heading', { name: 'Connected sources' })).closest('section')!
+    const sources = await openSources()
     expect(within(sources).getByText(/acct_1AbC · Syncing…/)).toBeInTheDocument()
     expect(within(sources).getByRole('alert')).toHaveTextContent('differs from Stripe')
     expect(within(sources).getByRole('alert')).toHaveTextContent('25%')
@@ -69,9 +74,15 @@ describe('Stripe connection in Studio', () => {
 
   it('shows the last sync time, and prompts after the sale', async () => {
     open(studioProduct({ sources: [{ ...stripe, promptDisconnect: true }] }))
-    const sources = (await screen.findByRole('heading', { name: 'Connected sources' })).closest('section')!
+    const sources = await openSources()
     expect(within(sources).getByText(/Last synced/)).toBeInTheDocument()
     expect(within(sources).getByRole('note')).toHaveTextContent('never receives your access')
+  })
+
+  it('opens the sources row when returning from Stripe', async () => {
+    open(studioProduct({ sources: [stripe] }), '?stripe=connected')
+    const sources = await screen.findByRole('region', { name: 'Connected sources' })
+    expect(within(sources).getByRole('status')).toHaveTextContent('Stripe is connected')
   })
 
   it('recommends connecting a revenue source without requiring it', async () => {
@@ -127,13 +138,14 @@ describe('Paddle and Lemon Squeezy connections in Studio', () => {
     )
     open(studioProduct({ sources: [] }))
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Connect Paddle' }))
+    await openSources()
+    await user.click(screen.getByRole('button', { name: 'Connect Paddle' }))
     const input = screen.getByLabelText('Paddle API key')
     expect(input).toHaveAttribute('type', 'password')
     await user.type(input, '  pdl_live_apikey_secret ')
     await user.click(screen.getByRole('button', { name: 'Save key' }))
     await waitFor(() => expect(sent).toEqual({ apiKey: 'pdl_live_apikey_secret' }))
-    const sources = (await screen.findByRole('heading', { name: 'Connected sources' })).closest('section')!
+    const sources = screen.getByRole('region', { name: 'Connected sources' })
     expect(await within(sources).findByText(/Read-only API key · Last synced/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Paddle API key')).not.toBeInTheDocument()
     expect(within(sources).queryByText(/pdl_live/)).not.toBeInTheDocument()
@@ -147,7 +159,8 @@ describe('Paddle and Lemon Squeezy connections in Studio', () => {
     )
     open(studioProduct({ sources: [] }))
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Connect Lemon Squeezy' }))
+    await openSources()
+    await user.click(screen.getByRole('button', { name: 'Connect Lemon Squeezy' }))
     await user.type(screen.getByLabelText('Lemon Squeezy API key'), 'nope')
     await user.click(screen.getByRole('button', { name: 'Save key' }))
     expect(await screen.findByText(/didn’t accept that key/)).toBeInTheDocument()
@@ -164,7 +177,7 @@ describe('Paddle and Lemon Squeezy connections in Studio', () => {
     )
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     open(studioProduct({ sources: [paddle] }))
-    const sources = (await screen.findByRole('heading', { name: 'Connected sources' })).closest('section')!
+    const sources = await openSources()
     const user = userEvent.setup()
     await user.click(within(sources).getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => expect(deleted).toBe(1))

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 
 	"github.com/google/uuid"
@@ -12,6 +11,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 	"github.com/productexit/productexit/server/internal/videolink"
 )
 
@@ -54,14 +54,14 @@ func (s *StudioService) AddImage(ctx context.Context, ownerID, productID uuid.UU
 		if len(existing) >= models.MaxGalleryImages {
 			return apierr.Validation("A gallery holds up to 12 images. Remove one to add another.")
 		}
-		if stored, err = storeImage(s.logoDir, imageBase(id), data); err != nil {
+		if stored, err = saveImage(ctx, s.images, storage.PrefixProductImages, imageBase(id), data); err != nil {
 			return err
 		}
 		return repos.InsertProductImage(ctx, tx, productID, id, stored)
 	})
 	if err != nil {
 		if stored != "" {
-			removeImages(s.logoDir, imageBase(id), "")
+			deleteImage(ctx, s.images, storage.PrefixProductImages, imageBase(id))
 		}
 		return models.StudioProduct{}, err
 	}
@@ -85,7 +85,7 @@ func (s *StudioService) DeleteImage(ctx context.Context, ownerID, productID, ima
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
-	removeImages(s.logoDir, imageBase(imageID), "")
+	deleteImage(ctx, s.images, storage.PrefixProductImages, imageBase(imageID))
 	return s.Product(ctx, ownerID, productID)
 }
 
@@ -139,9 +139,9 @@ func (s *StudioService) SetVideo(ctx context.Context, ownerID, productID uuid.UU
 	return s.Product(ctx, ownerID, productID)
 }
 
-// OpenImage opens a gallery image. Like logos, images are public and addressed
+// OpenImage returns a gallery image. Like logos, images are public and addressed
 // by an unguessable id.
-func (s *StudioService) OpenImage(ctx context.Context, imageID uuid.UUID) (*os.File, string, error) {
+func (s *StudioService) OpenImage(ctx context.Context, imageID uuid.UUID) ([]byte, string, error) {
 	file, err := repos.ProductImageFile(ctx, s.pool, imageID)
 	if err != nil {
 		if errors.Is(err, repos.ErrNotFound) {
@@ -149,5 +149,5 @@ func (s *StudioService) OpenImage(ctx context.Context, imageID uuid.UUID) (*os.F
 		}
 		return nil, "", err
 	}
-	return openImage(s.logoDir, file, "Image not found.")
+	return readImage(ctx, s.images, storage.PrefixProductImages, file, "Image not found.")
 }

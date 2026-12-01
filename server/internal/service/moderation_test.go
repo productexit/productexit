@@ -39,7 +39,7 @@ func readyDraft(t *testing.T, pool *pgxpool.Pool, seller uuid.UUID, name string)
 	}
 	reason, price, support, nonCompete := "Moving on.", int64(5_000_000), 30, 12
 	if _, err := studio.UpdateListing(ctx, seller, p.ID, UpdateListingInput{
-		AskingPriceCents: &price, SaleReason: &reason, SupportDays: &support, NonCompeteMonths: &nonCompete, SignedName: "Seller",
+		AskingPriceCents: &price, SaleReason: &reason, SupportDays: &support, NonCompeteMonths: &nonCompete, Signing: esigned("Seller"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestRemoveUnderOfferNeedsForce(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref, _ := offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000})
-	dealID, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{SignedName: "Seller"})
+	dealID, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{Signing: esigned("Seller")})
 	if err != nil {
 		t.Fatal(err)
 	}

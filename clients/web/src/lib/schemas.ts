@@ -33,6 +33,8 @@ export const userSchema = z.object({
   identityError: z.string(),
   identityVerifiedAt: z.iso.datetime({ offset: true }).nullable(),
   emailVerified: z.boolean(),
+  residenceCountry: z.string(),
+  eligibilityAttestedAt: z.iso.datetime({ offset: true }).nullable(),
 })
 export type User = z.infer<typeof userSchema>
 

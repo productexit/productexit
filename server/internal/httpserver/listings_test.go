@@ -28,9 +28,12 @@ func TestPrivateRoutesRequireAuth(t *testing.T) {
 		{http.MethodGet, "/api/v1/me/offers"},
 		{http.MethodPost, "/api/v1/offers/" + id + "/accept"},
 		{http.MethodGet, "/api/v1/studio/products"},
+		{http.MethodGet, "/api/v1/studio/archive"},
+		{http.MethodGet, "/api/v1/studio/archive/" + id},
 		{http.MethodPut, "/api/v1/studio/products/" + id + "/listing"},
 		{http.MethodGet, "/api/v1/deals/" + id},
 		{http.MethodPost, "/api/v1/deals/" + id + "/items/" + id + "/confirm"},
+		{http.MethodPost, "/api/v1/auth/verify-email"},
 	} {
 		if rec := do(h, route.method, route.path, nil); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s = %d, want 401", route.method, route.path, rec.Code)

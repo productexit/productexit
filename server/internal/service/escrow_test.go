@@ -144,7 +144,8 @@ func dealAwaitingFunding(t *testing.T, pool *pgxpool.Pool, seller, buyer uuid.UU
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, pool, `UPDATE deal_agreements SET buyer_signed_at = now(), seller_signed_at = now() WHERE deal_id = $1`, dealID)
+	exec(t, pool, `UPDATE deal_agreements SET body = 'Agreement text', buyer_signed_at = now(), seller_signed_at = now()
+		WHERE deal_id = $1`, dealID)
 	exec(t, pool, `UPDATE deals SET status = 'awaiting_funding', agreements_signed_at = now() WHERE id = $1`, dealID)
 	return dealID
 }

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { ArrowRightIcon, LockIcon } from '../../components/icons'
 import { ProductLogo } from '../../components/product-logo'
 import { timeLeft } from '../../lib/format'
+import { approxMoney, showsConversion } from '../../lib/currency'
 import { formatMoney } from '../../lib/money'
 import { useNow } from '../../lib/use-now'
 import { categoryLabel, stageLabel } from './labels'
@@ -66,6 +67,7 @@ function PriceBlock({ listing }: { listing: ListingSummary }) {
       <div>
         <p className="text-xs text-slate-500">Asking price</p>
         <p className="text-[26px] leading-tight font-extrabold tracking-tight">{price(listing.askingPriceCents)}</p>
+        {showsConversion(listing) && <p className="text-xs text-slate-500">{approxMoney(listing.displayPriceCents, listing.displayCurrency)}</p>}
       </div>
     )
   }
@@ -73,6 +75,7 @@ function PriceBlock({ listing }: { listing: ListingSummary }) {
     <div>
       <p className="text-xs text-slate-500">{a.currentBidCents === null ? 'Starting bid' : 'Current bid'}</p>
       <p className="text-[26px] leading-tight font-extrabold tracking-tight">{price(a.currentBidCents ?? a.startingBidCents)}</p>
+      {showsConversion(listing) && <p className="text-xs text-slate-500">{approxMoney(listing.displayPriceCents, listing.displayCurrency)}</p>}
       <p className="mt-1 text-xs text-slate-600">
         {a.bidCount} {a.bidCount === 1 ? 'bid' : 'bids'}
         {a.endsAt && <> · {timeLeft(a.endsAt, now) === 'Ended' ? 'Ended' : `${timeLeft(a.endsAt, now)} left`}</>}

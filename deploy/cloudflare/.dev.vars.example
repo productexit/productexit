@@ -1,0 +1,20 @@
+# Copy to .dev.vars (git-ignored) for `npx wrangler dev`. Local values only:
+# never put a staging or production secret here.
+# The database and the S3 service must be reachable from inside the container,
+# so use an address Docker can route to, not 127.0.0.1.
+DATABASE_URL="postgres://pe:<password>@<db-address>:5432/pe?sslmode=disable"
+# openssl rand -base64 48, once for each.
+JWT_SECRET=""
+SETTINGS_ENCRYPTION_KEY=""
+# One token for images, the data room and exports.
+S3_ACCESS_KEY_ID=""
+S3_SECRET_ACCESS_KEY=""
+# Optional monitoring (docs/MONITORING.md).
+# SENTRY_DSN=""
+# METRICS_TOKEN=""
+# Local only: serve plain http, and accept a database without TLS. Never set
+# either on a deployed environment.
+HTTPS_REDIRECT="false"
+ALLOW_INSECURE_DATABASE="true"
+# Overrides the address in wrangler.jsonc.
+R2_ENDPOINT="http://<s3-address>:9000"

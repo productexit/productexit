@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/productexit/productexit/server/internal/metrics"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // Limiter counts hits per key.
@@ -69,14 +72,20 @@ func (p *Postgres) DeleteExpired(ctx context.Context) error {
 func (p *Postgres) RunJanitor(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("rate_limit_janitor", interval)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := p.DeleteExpired(ctx); err != nil {
-				slog.ErrorContext(ctx, "rate limit janitor failed", "err", err)
-			}
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "rate limit janitor", func() {
+					if err := p.DeleteExpired(ctx); err != nil {
+						metrics.Fail(ctx, err)
+						slog.ErrorContext(ctx, "rate limit janitor failed", "err", err)
+					}
+				})
+			})
 		}
 	}
 }

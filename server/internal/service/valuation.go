@@ -16,9 +16,11 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/saasmetrics"
+	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/valuation"
 )
 
@@ -100,16 +102,25 @@ func (s *ValuationService) sendReport(ctx context.Context, email string, in valu
 	ctx = context.WithoutCancel(ctx)
 	data := ReportData(in, res, s.origin+"/valuation")
 	s.mailWG.Add(1)
-	go func() {
+	safego.Go(ctx, "valuation report email", func() {
 		defer s.mailWG.Done()
+		if skip, err := skipSuppressed(ctx, s.pool, email, emailtpl.ValuationReport); err != nil {
+			metrics.Fail(ctx, fmt.Errorf("valuation report email: %w", err))
+			slog.ErrorContext(ctx, "valuation report email failed", "err", err)
+			return
+		} else if skip {
+			logSkippedSuppressed(ctx, emailtpl.ValuationReport, uuid.Nil)
+			return
+		}
 		subject, body, err := renderEmail(ctx, s.pool, emailtpl.ValuationReport, data)
 		if err == nil {
 			err = s.mailer.Send(ctx, email, subject, body)
 		}
 		if err != nil {
+			metrics.Fail(ctx, fmt.Errorf("valuation report email: %w", err))
 			slog.ErrorContext(ctx, "valuation report email failed", "err", err)
 		}
-	}()
+	})
 }
 
 // Leads lists captured leads, newest first. Admin only: the handler checks.

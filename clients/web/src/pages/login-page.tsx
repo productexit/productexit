@@ -3,8 +3,10 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { useLogin } from '../features/auth/api'
-import { MfaChallengeForm } from '../features/security/mfa-challenge'
+import { useTurnstileSiteKey } from '../features/platform/api'
 import type { MfaChallenge } from '../features/security/api'
+import { MfaChallengeForm } from '../features/security/mfa-challenge'
+import { Turnstile } from '../features/security/turnstile'
 
 export function LoginPage() {
   const login = useLogin()
@@ -13,16 +15,27 @@ export function LoginPage() {
   const state = location.state as { from?: string; passwordUpdated?: boolean } | null
   const from = state?.from ?? '/studio'
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileKey, setTurnstileKey] = useState(0)
+  const siteKey = useTurnstileSiteKey()
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     login.mutate(
-      { email: String(form.get('email')), password: String(form.get('password')) },
+      {
+        email: String(form.get('email')),
+        password: String(form.get('password')),
+        ...(turnstileToken ? { turnstileToken } : {}),
+      },
       {
         onSuccess: (result) => {
           if (result.kind === 'mfa') setChallenge(result.challenge)
           else navigate(from, { replace: true })
+        },
+        onError: () => {
+          setTurnstileToken('')
+          setTurnstileKey((n) => n + 1)
         },
       },
     )
@@ -53,8 +66,9 @@ export function LoginPage() {
             Forgot password?
           </Link>
         </p>
+        <Turnstile key={turnstileKey} action="login" onToken={setTurnstileToken} />
         <FormError error={login.error} />
-        <SubmitButton pending={login.isPending}>Log in</SubmitButton>
+        <SubmitButton pending={login.isPending} disabled={siteKey !== '' && turnstileToken === ''}>Log in</SubmitButton>
       </form>
       <p className="mt-6 text-sm text-slate-600">
         New here?{' '}

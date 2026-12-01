@@ -80,7 +80,12 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("refresh: %v", err)
 	}
 
-	// Reusing the old token revokes the whole family, including the rotated one.
+	// Reusing the old token after the grace window revokes the whole family,
+	// including the rotated one.
+	if _, err := svc.pool.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() - interval '1 minute' WHERE token_hash = $1`,
+		auth.HashRefreshToken(login.RefreshToken)); err != nil {
+		t.Fatal(err)
+	}
 	_, err = svc.Refresh(ctx, login.RefreshToken)
 	wantCode(t, err, "UNAUTHORIZED")
 	_, err = svc.Refresh(ctx, rotated.RefreshToken)
@@ -143,13 +148,17 @@ func TestAccountSettingsAndPassword(t *testing.T) {
 	if err := svc.ChangePassword(ctx, sess.User.ID, "a-long-password", "another-long-pw", sess.RefreshToken); err != nil {
 		t.Fatalf("change password: %v", err)
 	}
-	if _, err := svc.Refresh(ctx, sess.RefreshToken); err != nil {
+	kept, err := svc.Refresh(ctx, sess.RefreshToken)
+	if err != nil {
 		t.Fatalf("kept session should still refresh: %v", err)
 	}
 	if _, err := svc.Refresh(ctx, other.RefreshToken); err == nil {
 		t.Fatal("other session should be revoked")
 	} else {
 		wantCode(t, err, "UNAUTHORIZED")
+	}
+	if _, err := svc.Refresh(ctx, kept.RefreshToken); err != nil {
+		t.Fatalf("rejected refresh must not end the kept session: %v", err)
 	}
 	if _, err := svc.Login(ctx, email, "a-long-password"); err == nil {
 		t.Fatal("old password should fail")

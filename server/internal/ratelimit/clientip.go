@@ -1,6 +1,8 @@
 package ratelimit
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"fmt"
 	"net"
 	"net/http"
@@ -65,4 +67,36 @@ func ClientIP(r *http.Request, proxies []netip.Prefix) string {
 		}
 	}
 	return peer.Unmap().String()
+}
+
+// Headers a proxy uses to pass the client address when it proves itself with a
+// shared secret (PROXY_SHARED_SECRET) rather than by its own address.
+const (
+	ProxySecretHeader   = "X-Proxy-Secret"
+	ProxyClientIPHeader = "X-Proxy-Client-Ip"
+)
+
+// ResolveClientIP returns the caller's address. A request that carries the
+// proxy secret takes the address from ProxyClientIPHeader, for proxies whose
+// own address isn't known in advance (the Cloudflare Worker in front of the API
+// container). Anything else, including a wrong secret or an unusable address,
+// falls back to ClientIP, so the headers alone never change the result.
+func ResolveClientIP(r *http.Request, proxies []netip.Prefix, secret string) string {
+	if secret != "" && sameSecret(r.Header.Values(ProxySecretHeader), secret) {
+		if v := r.Header.Values(ProxyClientIPHeader); len(v) == 1 {
+			if a, err := netip.ParseAddr(strings.TrimSpace(v[0])); err == nil && a.Zone() == "" {
+				return a.Unmap().String()
+			}
+		}
+	}
+	return ClientIP(r, proxies)
+}
+
+// sameSecret compares in constant time, and refuses a repeated header.
+func sameSecret(got []string, want string) bool {
+	if len(got) != 1 {
+		return false
+	}
+	a, b := sha256.Sum256([]byte(got[0])), sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
 }

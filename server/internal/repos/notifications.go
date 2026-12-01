@@ -21,14 +21,25 @@ const (
 
 // preferenceColumn maps a notification category to its users column.
 var preferenceColumn = map[string]string{
-	"offers":    "notify_offers",
-	"bids":      "notify_bids",
-	"deals":     "notify_deals",
-	"messages":  "notify_messages",
-	"marketing": "notify_marketing",
-	"watchlist": "notify_watchlist",
-	"reports":   "notify_reports",
+	"offers":      "notify_offers",
+	"bids":        "notify_bids",
+	"deals":       "notify_deals",
+	"messages":    "notify_messages",
+	"marketing":   "notify_marketing",
+	"watchlist":   "notify_watchlist",
+	"reports":     "notify_reports",
+	"digest":      digestWantedSQL,
+	"invitations": `COALESCE((SELECT bp.open_to_invitations FROM buyer_profiles bp WHERE bp.user_id = users.id), true)`,
 }
+
+// digestWantedSQL is whether the account (table users) gets the weekly digest:
+// their own choice, or else yes for anyone who has acted as a buyer.
+const digestWantedSQL = `COALESCE(users.notify_digest,
+	EXISTS (SELECT 1 FROM buyer_profiles x WHERE x.user_id = users.id)
+	OR EXISTS (SELECT 1 FROM saved_searches x WHERE x.user_id = users.id)
+	OR EXISTS (SELECT 1 FROM watchlist x WHERE x.user_id = users.id)
+	OR EXISTS (SELECT 1 FROM offers x WHERE x.buyer_id = users.id)
+	OR EXISTS (SELECT 1 FROM bids x WHERE x.bidder_id = users.id))`
 
 // UserWantsEmail reports whether the user's preference for category allows
 // email. An unknown category is always allowed.
@@ -47,6 +58,16 @@ func DisablePreference(ctx context.Context, db DBTX, userID uuid.UUID, category 
 	col, ok := preferenceColumn[category]
 	if !ok {
 		return fmt.Errorf("unknown notification category %q", category)
+	}
+	switch category {
+	case "invitations":
+		_, err := db.Exec(ctx, `UPDATE buyer_profiles SET open_to_invitations = FALSE, updated_at = now() WHERE user_id = $1`, userID)
+		return err
+	case "digest":
+		if err := UnsubscribeAccountEmail(ctx, db, userID); err != nil {
+			return err
+		}
+		col = "notify_digest"
 	}
 	_, err := db.Exec(ctx, `UPDATE users SET `+col+` = FALSE, updated_at = now() WHERE id = $1`, userID)
 	return err
@@ -83,16 +104,20 @@ func EnqueueEmail(ctx context.Context, db DBTX, e NewEmail) (bool, error) {
 	return tag.RowsAffected() == 1, nil
 }
 
-// OutboxEmail is a claimed outbox row with its recipient.
+// OutboxEmail is a claimed outbox row with its recipient: an account, or a
+// newsletter subscriber (SubscriberID set, UserID zero).
 type OutboxEmail struct {
-	ID          uuid.UUID
-	UserID      uuid.UUID
-	TemplateKey string
-	Data        map[string]string
-	Attempts    int
-	Email       string
-	DisplayName string
-	Suspended   bool
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	SubscriberID *uuid.UUID
+	// SubscriberActive is true while the subscriber is confirmed and subscribed.
+	SubscriberActive bool
+	TemplateKey      string
+	Data             map[string]string
+	Attempts         int
+	Email            string
+	DisplayName      string
+	Suspended        bool
 }
 
 // ClaimDueEmail locks the oldest pending email that is due. The lock lasts
@@ -104,17 +129,25 @@ func ClaimDueEmail(ctx context.Context, db DBTX, only []uuid.UUID) (OutboxEmail,
 		o    OutboxEmail
 		data []byte
 	)
+	var userID *uuid.UUID
 	err := db.QueryRow(ctx, `
-		SELECT o.id, o.user_id, o.template_key, o.data, o.attempts, u.email, u.display_name, u.suspended_at IS NOT NULL
-		FROM email_outbox o JOIN users u ON u.id = o.user_id
+		SELECT o.id, o.user_id, o.subscriber_id, o.template_key, o.data, o.attempts,
+		       COALESCE(u.email, s.email), COALESCE(u.display_name, 'there'), u.suspended_at IS NOT NULL,
+		       COALESCE(s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL, false)
+		FROM email_outbox o
+		LEFT JOIN users u ON u.id = o.user_id
+		LEFT JOIN newsletter_subscribers s ON s.id = o.subscriber_id
 		WHERE o.status = 'pending' AND o.send_after <= now()
-		  AND (cardinality($1::uuid[]) = 0 OR o.user_id = ANY($1))
+		  AND (cardinality($1::uuid[]) = 0 OR o.user_id = ANY($1) OR o.subscriber_id = ANY($1))
 		ORDER BY o.send_after
 		LIMIT 1
 		FOR UPDATE OF o SKIP LOCKED`, only).
-		Scan(&o.ID, &o.UserID, &o.TemplateKey, &data, &o.Attempts, &o.Email, &o.DisplayName, &o.Suspended)
+		Scan(&o.ID, &userID, &o.SubscriberID, &o.TemplateKey, &data, &o.Attempts, &o.Email, &o.DisplayName, &o.Suspended, &o.SubscriberActive)
 	if err != nil {
 		return o, translate(err)
+	}
+	if userID != nil {
+		o.UserID = *userID
 	}
 	o.Data = map[string]string{}
 	if err := json.Unmarshal(data, &o.Data); err != nil {
@@ -152,8 +185,10 @@ func MarkEmailFailed(ctx context.Context, db DBTX, id uuid.UUID, errText string,
 // RecentDeliveries lists the newest outbox rows, optionally for one template.
 func RecentDeliveries(ctx context.Context, db DBTX, templateKey string, limit int) ([]models.EmailDelivery, error) {
 	rows, err := db.Query(ctx, `
-		SELECT o.id, o.template_key, u.email, o.status, o.attempts, o.last_error, o.send_after, o.sent_at, o.created_at
-		FROM email_outbox o JOIN users u ON u.id = o.user_id
+		SELECT o.id, o.template_key, COALESCE(u.email, s.email), o.status, o.attempts, o.last_error, o.send_after, o.sent_at, o.created_at
+		FROM email_outbox o
+		LEFT JOIN users u ON u.id = o.user_id
+		LEFT JOIN newsletter_subscribers s ON s.id = o.subscriber_id
 		WHERE ($1 = '' OR o.template_key = $1)
 		ORDER BY o.created_at DESC, o.id DESC
 		LIMIT $2`, templateKey, limit)

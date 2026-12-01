@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { useStaffQueues } from '../features/admin/listings-api'
 import { useAuth } from '../features/auth/auth-context'
+import { RouteFallback } from './route-fallback'
 
 type NavItem = { to: string; label: string; hint: string; adminOnly: boolean; badge?: 'pendingReview' | 'openFlags' | 'openDisputes' | 'openReports' | 'openReviewReports' }
 
@@ -11,8 +13,10 @@ const nav: NavItem[] = [
   { to: '/admin/review-reports', label: 'Review reports', hint: 'Reported reviews', adminOnly: false, badge: 'openReviewReports' },
   { to: '/admin/legal', label: 'Legal', hint: 'Terms, privacy, fees', adminOnly: true },
   { to: '/admin/users', label: 'People', hint: 'Look up, suspend, grant roles', adminOnly: true },
+  { to: '/admin/audit', label: 'Audit log', hint: 'Money, roles, and other changes', adminOnly: true },
   { to: '/admin/proof-of-funds', label: 'Proof of funds', hint: 'Review buyer statements', adminOnly: true },
-  { to: '/admin/integrations', label: 'Integrations', hint: 'Stripe, Checkr, Escrow.com, email', adminOnly: true },
+  { to: '/admin/api-keys', label: 'API keys', hint: 'Partner access to listings', adminOnly: true },
+  { to: '/admin/integrations', label: 'Integrations', hint: 'Stripe, Checkr, Escrow.com, Turnstile, email', adminOnly: true },
   { to: '/admin/billing', label: 'Billing', hint: 'Revenue, catalog, review calls', adminOnly: true },
   { to: '/admin/emails', label: 'Email templates', hint: 'What people receive', adminOnly: true },
   { to: '/admin/valuation-leads', label: 'Valuation leads', hint: 'Calculator sign-ups', adminOnly: true },
@@ -64,7 +68,9 @@ export function AdminLayout() {
           </nav>
         </aside>
         <main className="min-w-0 flex-1">
-          <Outlet />
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

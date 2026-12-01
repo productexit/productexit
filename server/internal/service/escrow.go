@@ -17,8 +17,10 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // escrowSyncBatch caps how many transactions one sync pass fetches.
@@ -153,6 +155,12 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		} else if !errors.Is(err, repos.ErrNotFound) {
 			return err
 		}
+		// Deals opened before every agreement had text may hold signatures on nothing.
+		if n, err := repos.EmptyAgreementCount(ctx, tx, dealID); err != nil {
+			return err
+		} else if n > 0 {
+			return apierr.Conflict("Some agreements have no text, so escrow can't open. Reload the deal room to review and sign them.")
+		}
 		// Both parties sign a seller note before any money moves (epic 28.2).
 		if n, ok, err := repos.GetSellerNote(ctx, tx, dealID); err != nil {
 			return err
@@ -273,6 +281,7 @@ func (s *EscrowService) Refresh(ctx context.Context, userID, dealID uuid.UUID) (
 			return models.Deal{}, err
 		case e.Status == models.EscrowPending || e.Status == models.EscrowFunded:
 			if err := s.sync(ctx, client, e); err != nil {
+				countEscrowFailure(ctx, "refresh", err)
 				logEscrowError(ctx, "refresh", err)
 			}
 		}
@@ -312,6 +321,7 @@ func (s *EscrowService) HandleWebhook(ctx context.Context, token string, body []
 		return nil
 	}
 	if err := s.sync(ctx, client, e); err != nil {
+		countEscrowFailure(ctx, "webhook", err)
 		logEscrowError(ctx, "webhook", err)
 		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Couldn't read the transaction from Escrow.com.")
 	}
@@ -332,14 +342,23 @@ func (s *EscrowService) Kick() {
 func (s *EscrowService) RunSyncer(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
+	loop := metrics.NewLoop("escrow_syncer", every)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SyncOpen(ctx, time.Now().Add(-every/2))
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "escrow syncer", func() {
+					s.SyncOpen(ctx, time.Now().Add(-every/2))
+				})
+			})
 		case <-s.kick:
-			s.SyncOpen(ctx, time.Now())
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "escrow syncer kick", func() {
+					s.SyncOpen(ctx, time.Now())
+				})
+			})
 		}
 	}
 }
@@ -352,6 +371,8 @@ func (s *EscrowService) SyncOpen(ctx context.Context, before time.Time) {
 	}
 	rows, err := repos.OpenEscrows(ctx, s.pool, before, escrowSyncBatch)
 	if err != nil {
+		metrics.EscrowSyncFailed()
+		metrics.Fail(ctx, fmt.Errorf("escrow sync: list open transactions: %w", err))
 		slog.ErrorContext(ctx, "escrow sync: list open transactions", "err", err)
 		return
 	}
@@ -359,7 +380,8 @@ func (s *EscrowService) SyncOpen(ctx context.Context, before time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.sync(ctx, client, e); err != nil {
+		if err := safego.Call(ctx, "escrow sync", func() error { return s.sync(ctx, client, e) }); err != nil {
+			countEscrowFailure(ctx, "sync", err)
 			logEscrowError(ctx, "sync", err)
 		}
 	}
@@ -401,6 +423,8 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 	}
 	trusted := st.PartiesMatch && st.AmountCents == e.AmountCents
 	if !trusted && (st.Funded || st.Released) {
+		metrics.EscrowSyncFailed()
+		metrics.Fail(ctx, errors.New("escrow.com transaction no longer matches the deal"))
 		slog.ErrorContext(ctx, "escrow.com transaction no longer matches the deal; not moving it",
 			"deal", d.ID, "transaction", e.ProviderRef, "partiesMatch", st.PartiesMatch,
 			"amountMatch", st.AmountCents == e.AmountCents)
@@ -480,8 +504,14 @@ func (s *EscrowService) markFunded(ctx context.Context, tx pgx.Tx, d models.Deal
 }
 
 // markReleased completes the deal: Escrow.com paid the seller, either because
-// the buyer accepted or because the inspection period ran out.
+// the buyer accepted or because the inspection period ran out. The product
+// moves to the buyer in the same transaction.
 func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
+	// Lock the product before the listing so this cannot deadlock with a
+	// Studio edit, which locks the product and then the listing.
+	if err := repos.TransferProductOwnership(ctx, tx, d); err != nil {
+		return err
+	}
 	now := time.Now()
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCompleted, CompletedAt: &now}); err != nil {
 		return err
@@ -570,6 +600,21 @@ func itemDescription(d models.Deal, items []models.HandoverItem) string {
 		desc += " Includes: " + strings.Join(titles, ", ") + "."
 	}
 	return desc
+}
+
+// countEscrowFailure records a transaction that could not be mirrored. An
+// Escrow.com error response is not sent to error tracking whole: only its
+// status, because the body can describe the parties.
+func countEscrowFailure(ctx context.Context, op string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	metrics.EscrowSyncFailed()
+	var apiErr *escrowcom.APIError
+	if errors.As(err, &apiErr) {
+		err = fmt.Errorf("escrow.com answered %d", apiErr.Status)
+	}
+	metrics.Fail(ctx, fmt.Errorf("escrow %s: %w", op, err))
 }
 
 func logEscrowError(ctx context.Context, op string, err error) {

@@ -55,6 +55,7 @@ export function StudioSettingsPage() {
 
 function NotificationsForm({ settings }: { settings: AccountSettings }) {
   const update = useUpdateAccountSettings()
+  const currencySettings = usePublicSettings()
   const [draft, setDraft] = useState(settings)
   const [saved, setSaved] = useState(false)
 
@@ -115,6 +116,12 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
             detail="On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip."
           />
           <Preference
+            checked={draft.notifyDigest}
+            onChange={() => toggle('notifyDigest')}
+            label="Weekly digest"
+            detail="On Mondays, the best new listings, recent sales and one guide."
+          />
+          <Preference
             checked={draft.notifyMarketing}
             onChange={() => toggle('notifyMarketing')}
             label="Product updates"
@@ -135,6 +142,23 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
               <option key={tz} value={tz}>{tz}</option>
             ))}
           </select>
+        </label>
+        <label className="mt-4 block text-sm font-medium text-slate-700">
+          Show prices in
+          <select
+            value={draft.displayCurrency}
+            onChange={(e) => {
+              setSaved(false)
+              setDraft({ ...draft, displayCurrency: e.target.value })
+            }}
+            className="mt-1 block w-full max-w-sm rounded-md border border-slate-300 px-3 py-2 text-slate-900"
+          >
+            <option value="">Automatic (from your browser)</option>
+            {(currencySettings.data?.supportedCurrencies ?? []).map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-slate-500">Other prices are converted at the day's reference rate and marked approximate.</span>
         </label>
         <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
           <span className="font-semibold">Always sent:</span> your offer being accepted, an auction you won or
@@ -197,14 +221,12 @@ function PayoutsCard() {
   const settings = usePublicSettings()
   const fee = settings.data ? formatBps(settings.data.successFeeBps, 'en-US') : null
   return (
-    <section aria-labelledby="payouts-heading" className={cardClass}>
-      <div className="flex items-center gap-3">
-        <h2 id="payouts-heading" className="text-2xl font-bold tracking-tight">Payouts</h2>
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-500">Soon</span>
-      </div>
+    <section id="payouts" aria-labelledby="payouts-heading" className={cardClass}>
+      <h2 id="payouts-heading" className="text-2xl font-bold tracking-tight">Payouts</h2>
       <p className="mt-3 max-w-2xl text-slate-600">
-        Sale proceeds will go to a Stripe account in your name. Connecting that account is coming soon.
-        {fee ? <> The platform keeps a {fee} success fee on a closed deal.</> : null}
+        Sale proceeds are disbursed by Escrow.com. After a deal is funded, you and the buyer complete payment,
+        handover, and acceptance on Escrow.com; Product Exit is the broker and does not hold the funds.
+        {fee ? <> A {fee} success fee applies on a closed deal.</> : null}
       </p>
     </section>
   )

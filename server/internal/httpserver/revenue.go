@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -9,7 +10,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/service"
+	"github.com/productexit/productexit/server/internal/turnstile"
 	"github.com/productexit/productexit/server/internal/valuation"
 )
 
@@ -78,7 +81,7 @@ func (h *handlers) disconnectAPIKeySource(w http.ResponseWriter, r *http.Request
 	if err := h.deps.Revenue.DisconnectAPIKey(r.Context(), userID, productID, kind); err != nil {
 		return err
 	}
-	p, err := h.deps.Studio.Product(r.Context(), userID, productID)
+	p, err := h.productAfterDisconnect(r.Context(), userID, productID)
 	if err != nil {
 		return err
 	}
@@ -95,12 +98,26 @@ func (h *handlers) disconnectStripe(w http.ResponseWriter, r *http.Request, user
 	if err := h.deps.Revenue.DisconnectStripe(r.Context(), userID, productID); err != nil {
 		return err
 	}
-	p, err := h.deps.Studio.Product(r.Context(), userID, productID)
+	p, err := h.productAfterDisconnect(r.Context(), userID, productID)
 	if err != nil {
 		return err
 	}
 	writeProduct(w, http.StatusOK, p)
 	return nil
+}
+
+// productAfterDisconnect is the Studio product for the caller, or their
+// archive copy when a sale has already moved ownership to the buyer.
+func (h *handlers) productAfterDisconnect(ctx context.Context, userID, productID uuid.UUID) (models.StudioProduct, error) {
+	p, err := h.deps.Studio.Product(ctx, userID, productID)
+	if err == nil {
+		return p, nil
+	}
+	var apiErr *apierr.Error
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+		return h.deps.Studio.ArchiveProduct(ctx, userID, productID)
+	}
+	return models.StudioProduct{}, err
 }
 
 // stripeCallback serves GET /api/v1/oauth/stripe/callback. It has no bearer
@@ -140,17 +157,21 @@ func (h *handlers) stripeConnectWebhook(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusOK)
 }
 
-// valuationRequest is the public calculator's input.
-type valuationRequest = valuation.Inputs
-
 // calculateValuation serves POST /api/v1/valuation. Nothing is stored.
 func (h *handlers) calculateValuation(w http.ResponseWriter, r *http.Request) {
-	var in valuationRequest
+	var in struct {
+		valuation.Inputs
+		TurnstileToken string `json:"turnstileToken"`
+	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	res, err := h.deps.Valuation.Calculate(r.Context(), in)
+	if err := h.verifyTurnstile(r, in.TurnstileToken, turnstile.ActionValuation); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	res, err := h.deps.Valuation.Calculate(r.Context(), in.Inputs)
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
@@ -165,8 +186,13 @@ func (h *handlers) valuationReport(w http.ResponseWriter, r *http.Request) {
 		Email            string           `json:"email"`
 		ConsentMarketing bool             `json:"consentMarketing"`
 		Inputs           valuation.Inputs `json:"inputs"`
+		TurnstileToken   string           `json:"turnstileToken"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.verifyTurnstile(r, req.TurnstileToken, turnstile.ActionValuationReport); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}

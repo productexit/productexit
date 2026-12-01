@@ -4,6 +4,7 @@ import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
 import {
   useAdminUser,
+  useClearEmailSuppression,
   useReinstateUser,
   useSetPlatformRole,
   useSuspendUser,
@@ -47,6 +48,9 @@ function Detail({ user }: { user: AdminUserDetail }) {
           {user.suspendedAt && (
             <span className="ml-3 rounded-full bg-red-50 px-3 py-1 align-middle text-sm font-semibold text-red-700">Suspended</span>
           )}
+          {user.emailSuppressedAt && (
+            <span className="ml-3 rounded-full bg-amber-50 px-3 py-1 align-middle text-sm font-semibold text-amber-900">Email suppressed</span>
+          )}
         </h2>
         <p className="text-slate-600">{user.email}</p>
       </header>
@@ -75,10 +79,19 @@ function Detail({ user }: { user: AdminUserDetail }) {
       </section>
 
       <RoleCard user={user} isSelf={isSelf} />
+      <SuppressionCard user={user} />
       <SuspendCard user={user} isSelf={isSelf} onResult={setNotice} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6" aria-labelledby="activity-heading">
         <h3 id="activity-heading" className="text-xl font-bold">Admin activity</h3>
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <Link to={`/admin/audit?entity=user&entityId=${user.id}`} className="font-semibold text-brand-700 hover:text-brand-900">
+            Search the audit log
+          </Link>
+          <Link to={`/admin/audit?actorId=${user.id}`} className="font-semibold text-brand-700 hover:text-brand-900">
+            Actions by this person
+          </Link>
+        </p>
         {user.activity.length === 0 ? (
           <p className="mt-2 text-slate-600">Nothing yet.</p>
         ) : (
@@ -99,9 +112,48 @@ function Detail({ user }: { user: AdminUserDetail }) {
   )
 }
 
+function suppressionReason(reason: 'hard_bounce' | 'complaint'): string {
+  switch (reason) {
+    case 'hard_bounce':
+      return 'a hard bounce'
+    case 'complaint':
+      return 'a spam complaint'
+    default: {
+      const exhaustive: never = reason
+      return exhaustive
+    }
+  }
+}
+
+function SuppressionCard({ user }: { user: AdminUserDetail }) {
+  const clear = useClearEmailSuppression()
+  if (!user.emailSuppressedAt) return null
+  const why = user.emailSuppressedReason ? suppressionReason(user.emailSuppressedReason) : 'a hard bounce or spam complaint'
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6" aria-labelledby="suppression-heading">
+      <h3 id="suppression-heading" className="text-xl font-bold text-amber-950">Email suppressed</h3>
+      <p className="mt-1 text-amber-950">
+        Resend reported {why} on {longDate(user.emailSuppressedAt)}. Outbox mail, the newsletter and other notices are not sent.
+        Password reset, address confirmation and suspension notices still go out.
+      </p>
+      <button
+        type="button"
+        disabled={clear.isPending}
+        onClick={() => clear.mutate(user.id)}
+        className="press mt-3 rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60"
+      >
+        {clear.isPending ? 'Clearing…' : 'Clear suppression'}
+      </button>
+      <div className="mt-2"><FormError error={clear.error} /></div>
+    </section>
+  )
+}
+
 function Detailing({ data }: { data: Record<string, unknown> }) {
   const lines: string[] = []
-  if (typeof data.reason === 'string') lines.push(data.reason)
+  if (data.reason === 'hard_bounce') lines.push('Hard bounce')
+  else if (data.reason === 'complaint') lines.push('Spam complaint')
+  else if (typeof data.reason === 'string') lines.push(data.reason)
   if (typeof data.from === 'string' && typeof data.to === 'string') lines.push(`${data.from} → ${data.to}`)
   if (data.sent === false && typeof data.error === 'string') lines.push(data.error)
   if (data.sent === true) lines.push('Delivered to the mail server')

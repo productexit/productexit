@@ -1,4 +1,4 @@
-import type { z } from 'zod'
+import { z } from 'zod'
 import { apiErrorSchema, sessionSchema, type Session } from './schemas'
 
 /** Base URL for the API. Empty means same-origin (dev proxy / nginx). */
@@ -26,14 +26,146 @@ export class ApiError extends Error {
 
 // The access token lives only in memory; the refresh token is an httpOnly cookie.
 let accessToken: string | null = null
+let currentSession: Session | null = null
 let refreshInFlight: Promise<Session | null> | null = null
 const sessionListeners = new Set<(session: Session | null) => void>()
 
-export function setAccessToken(token: string | null): void {
-  accessToken = token
+// Every tab shares the one refresh cookie, which changes on each refresh. Tabs
+// take turns writing it (a Web Lock) and tell each other the outcome (a
+// BroadcastChannel). Where locks don't exist, the server's short reuse window
+// for a just-rotated token covers concurrent refreshes.
+const AUTH_LOCK = 'pe-refresh'
+const AUTH_CHANNEL = 'pe-auth'
+const AUTH_EPOCH_KEY = 'pe-auth-epoch'
+// A stuck request must not hold the lock for every tab. The refresh timeout also
+// leaves room for one retry inside the server's 30 second reuse window.
+const REFRESH_TIMEOUT_MS = 10_000
+const REFRESH_RETRY_DELAY_MS = 500
+const COOKIE_WRITE_TIMEOUT_MS = 30_000
+
+/** Requests besides refresh that read or replace the refresh cookie. */
+const cookiePaths = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/login/mfa',
+  '/api/v1/auth/signup',
+  '/api/v1/auth/logout',
+  '/api/v1/me/password',
+])
+
+/**
+ * The epoch counts sign-ins and sign-outs across tabs. Anything that began in an
+ * earlier epoch (a message, a refresh response) is stale and ignored, so it
+ * can't sign a logged-out tab back in. Only the number is kept in localStorage.
+ */
+let seenEpoch = 0
+/** The epoch currentSession belongs to. */
+let sessionEpoch = 0
+
+function currentEpoch(): number {
+  let stored = 0
+  try {
+    stored = Number(localStorage.getItem(AUTH_EPOCH_KEY)) || 0
+  } catch {
+    // Storage is blocked: rely on the epochs carried by messages.
+  }
+  seenEpoch = Math.max(seenEpoch, stored)
+  return seenEpoch
 }
 
-/** Notified when a background refresh succeeds or the session is lost. */
+function nextEpoch(): number {
+  seenEpoch = currentEpoch() + 1
+  try {
+    localStorage.setItem(AUTH_EPOCH_KEY, String(seenEpoch))
+  } catch {
+    // Storage is blocked: other tabs learn the epoch from the message.
+  }
+  return seenEpoch
+}
+
+const authMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('signed-in'), epoch: z.number(), session: sessionSchema }),
+  z.object({ type: z.literal('refreshed'), epoch: z.number(), session: sessionSchema }),
+  z.object({ type: z.literal('signed-out'), epoch: z.number() }),
+])
+type AuthMessage = z.infer<typeof authMessageSchema>
+
+/** The latest refresh another tab shared. seq tells whether it arrived during a wait. */
+let shared: { session: Session; epoch: number; seq: number } | null = null
+let sharedSeq = 0
+
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(AUTH_CHANNEL)
+
+function broadcast(message: AuthMessage): void {
+  channel?.postMessage(message)
+}
+
+function adopt(session: Session): void {
+  currentSession = session
+  accessToken = session.accessToken
+  sessionEpoch = currentEpoch()
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token
+  if (!token) {
+    currentSession = null
+    shared = null
+  }
+}
+
+/** The person signed in (or switched account) in this tab. Other tabs follow. */
+export function startSession(session: Session): void {
+  const epoch = nextEpoch()
+  shared = null
+  adopt(session)
+  broadcast({ type: 'signed-in', epoch, session })
+}
+
+/** The person signed out, or the account may no longer be used. Other tabs follow. */
+export function endSession(): void {
+  const epoch = nextEpoch()
+  setAccessToken(null)
+  broadcast({ type: 'signed-out', epoch })
+}
+
+if (channel) {
+  channel.onmessage = (event: MessageEvent<unknown>) => {
+    const parsed = authMessageSchema.safeParse(event.data)
+    if (!parsed.success) return
+    const message = parsed.data
+    if (message.epoch < currentEpoch()) return
+    seenEpoch = message.epoch
+    switch (message.type) {
+      case 'signed-in':
+        shared = null
+        adopt(message.session)
+        emitSession(message.session)
+        break
+      case 'signed-out':
+        setAccessToken(null)
+        emitSession(null)
+        break
+      case 'refreshed': {
+        shared = { session: message.session, epoch: message.epoch, seq: ++sharedSeq }
+        // A refresh only updates a tab already signed in to that account. It never signs one in.
+        if (
+          currentSession?.user.id === message.session.user.id &&
+          Date.parse(message.session.accessTokenExpiresAt) >= Date.parse(currentSession.accessTokenExpiresAt)
+        ) {
+          adopt(message.session)
+          emitSession(message.session)
+        }
+        break
+      }
+      default: {
+        const unknown: never = message
+        return unknown
+      }
+    }
+  }
+}
+
+/** Notified when the session changes in the background: a refresh, a lost session, or another tab. */
 export function onSessionChange(listener: (session: Session | null) => void): () => void {
   sessionListeners.add(listener)
   return () => sessionListeners.delete(listener)
@@ -94,25 +226,93 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, 'UNKNOWN', `Request failed with status ${res.status}.`)
 }
 
-/** Exchange the refresh cookie for a new session. Concurrent calls share one request. */
+/** Runs task while no other tab is writing the refresh cookie, where the browser can tell. */
+async function withAuthLock<T>(task: () => Promise<T>): Promise<T> {
+  // Older browsers and insecure origins have no Web Locks.
+  const locks = (navigator as { locks?: LockManager }).locks
+  if (!locks) return task()
+  let started = false
+  try {
+    return (await locks.request(AUTH_LOCK, () => {
+      started = true
+      return task()
+    })) as T
+  } catch (error) {
+    if (started) throw error
+    // The lock itself was refused (a sandboxed frame, for example).
+    return task()
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { signal: controller.signal, ...init })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Calls the refresh endpoint, trying once more after a network or server error.
+ * The server may have rotated the token before the response was lost; it accepts
+ * the same cookie again for a short while.
+ */
+async function postRefresh(): Promise<Response> {
+  const send = () =>
+    fetchWithTimeout(
+      `${apiBaseUrl()}/api/v1/auth/refresh`,
+      { method: 'POST', credentials: 'include' },
+      REFRESH_TIMEOUT_MS,
+    )
+  try {
+    const res = await send()
+    if (res.status < 500) return res
+  } catch {
+    // Retried below; a second failure reaches the caller.
+  }
+  await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_DELAY_MS))
+  return send()
+}
+
+/** Holds the lock. seqAtStart is sharedSeq from before this tab started waiting. */
+async function exchangeCookie(seqAtStart: number): Promise<Session | null> {
+  const epoch = currentEpoch()
+  // Another tab refreshed while this one waited: use its result.
+  if (
+    shared &&
+    shared.seq > seqAtStart &&
+    shared.epoch === epoch &&
+    (!currentSession || currentSession.user.id === shared.session.user.id)
+  ) {
+    adopt(shared.session)
+    return shared.session
+  }
+  const res = await postRefresh()
+  const session = res.ok ? sessionSchema.parse(await res.json()) : null
+  // Someone signed in or out while the request was in flight: its answer is stale.
+  if (currentEpoch() !== epoch) return sessionEpoch === currentEpoch() ? currentSession : null
+  if (!session) {
+    setAccessToken(null)
+    return null
+  }
+  adopt(session)
+  broadcast({ type: 'refreshed', epoch, session })
+  return session
+}
+
+/**
+ * Exchange the refresh cookie for a new session. Concurrent calls share one
+ * request, and tabs take turns.
+ */
 export function refreshSession(): Promise<Session | null> {
-  refreshInFlight ??= (async () => {
-    try {
-      const res = await fetch(`${apiBaseUrl()}/api/v1/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-      })
-      if (!res.ok) {
-        setAccessToken(null)
-        return null
-      }
-      const session = sessionSchema.parse(await res.json())
-      setAccessToken(session.accessToken)
-      return session
-    } finally {
+  if (!refreshInFlight) {
+    const seqAtStart = sharedSeq
+    refreshInFlight = withAuthLock(() => exchangeCookie(seqAtStart)).finally(() => {
       refreshInFlight = null
-    }
-  })()
+    })
+  }
   return refreshInFlight
 }
 
@@ -125,7 +325,12 @@ type ApiFetchOptions = Omit<RequestInit, 'body'> & {
 /** Send an authenticated request, refreshing the session once on 401. Throws ApiError on failure. */
 async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp = true): Promise<Response> {
   const { body, form, headers: headerInit, ...rest } = options
+  // The token on the latest attempt, and whose it was.
+  let sentToken: string | null = null
+  let sentUserId: string | undefined
   const send = () => {
+    sentToken = accessToken
+    sentUserId = currentSession?.user.id
     const headers = new Headers(headerInit)
     let payload: BodyInit | undefined
     if (form) {
@@ -135,26 +340,36 @@ async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp =
       payload = JSON.stringify(body)
     }
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-    return fetch(`${apiBaseUrl()}${path}`, {
-      ...rest,
-      headers,
-      credentials: 'include',
-      body: payload,
-    })
+    const url = `${apiBaseUrl()}${path}`
+    const init: RequestInit = { ...rest, headers, credentials: 'include', body: payload }
+    return cookiePaths.has(path)
+      ? fetchWithTimeout(url, init, COOKIE_WRITE_TIMEOUT_MS)
+      : fetch(url, init)
   }
+  // Only the request itself holds the lock: a refresh after a 401 takes it again.
+  const attempt = () => (cookiePaths.has(path) ? withAuthLock(send) : send())
 
-  let res = await send()
-  if (res.status === 401 && accessToken && !path.startsWith('/api/v1/auth/')) {
-    const session = await refreshSession()
-    emitSession(session)
-    if (session) res = await send()
+  let res = await attempt()
+  if (res.status === 401 && sentToken && accessToken && !path.startsWith('/api/v1/auth/')) {
+    const userId = sentUserId
+    let session: Session | null
+    if (currentSession && accessToken !== sentToken) {
+      // Another tab already supplied a newer token.
+      session = currentSession
+    } else {
+      session = await refreshSession()
+      emitSession(session)
+    }
+    // Never resend a request as a different account from the one that made it.
+    if (session && (userId === undefined || session.user.id === userId)) res = await attempt()
   }
 
   if (!res.ok) {
     const error = await toApiError(res)
     // An admin suspended this account mid-session: drop the session so the app returns to sign-in.
-    if (error.code === 'ACCOUNT_SUSPENDED' && accessToken) {
-      setAccessToken(null)
+    // A late answer about a token this tab no longer uses is ignored.
+    if (error.code === 'ACCOUNT_SUSPENDED' && accessToken && sentToken === accessToken) {
+      endSession()
       emitSession(null)
     }
     // The gated button explains itself instead of failing silently.

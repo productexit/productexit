@@ -4,15 +4,16 @@ import { CheckIcon, FileIcon } from '../components/icons'
 import { ApiError } from '../lib/api'
 import { activityTime, longDate, money, percentFromBps, shortDate } from '../lib/format'
 import { useDeal, useDealAction } from '../features/deals/api'
-import { handoverContract } from '../features/deals/contract'
 import { activityText, agreementLabel, dealStatusLabel } from '../features/deals/labels'
 import { LOIPanel } from '../features/deals/loi-panel'
 import { SoldPanel } from '../features/sold/sale-panel'
 import { DealDataRoom } from '../features/dataroom/room'
 import { DDReviewPanel } from '../features/addons/dd-review-panel'
 import { DealStructurePanel } from '../features/deal-structure/panel'
+import { DealSignedDocuments } from '../features/signed-documents/list'
 import { ReviewPanel } from '../features/reviews/review-panel'
-import { SignatureName, signatureReady } from '../features/deals/signature-field'
+import { SignatureFields } from '../features/deals/signature-field'
+import { useSigning, type SigningBody } from '../features/deals/signing'
 import { RepoTransferCheck } from '../features/github/repo-transfer'
 import type { AgreementKind, Deal, DealStatus, HandoverItem } from '../features/deals/schemas'
 
@@ -371,7 +372,7 @@ function AgreementsCard({ deal }: { deal: Deal }) {
           <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} buyerSignedAt={a.buyerSignedAt}
             sellerSignedAt={a.sellerSignedAt} buyerSignedName={a.buyerSignedName} sellerSignedName={a.sellerSignedName}
             pending={action.isPending}
-            onSign={(signedName) => action.mutate({ type: 'sign', kind: a.kind, signedName })} />
+            onSign={(signing) => action.mutate({ type: 'sign', kind: a.kind, signing })} />
         ))}
       </ul>
       {action.error && <p role="alert" className="mt-2 text-sm text-red-700">{action.error.message}</p>}
@@ -390,9 +391,9 @@ function AgreementRow({
   buyerSignedName: string
   sellerSignedName: string
   pending: boolean
-  onSign: (signedName?: string) => void
+  onSign: (signing: SigningBody) => void
 }) {
-  const [signedName, setSignedName] = useState('')
+  const signing = useSigning()
   const buyer = deal.viewerRole === 'buyer'
   const other = buyer ? deal.seller.displayName : deal.buyer.displayName
   const mine = buyer ? buyerSignedAt : sellerSignedAt
@@ -409,39 +410,55 @@ function AgreementRow({
       : theirs
         ? `${them} · waiting on you`
         : 'Awaiting signatures'
-  const contract = kind === 'non_compete_support'
-  const text = contract ? (body || handoverContract(deal.productName, deal.supportDays, deal.nonCompeteMonths)) : ''
-  const canSign = !mine && deal.status === 'awaiting_signatures'
+  const label = agreementLabel(kind, deal.supportDays)
+  // The server refuses to sign an agreement with no text, so don't offer it.
+  const hasText = body.trim() !== ''
+  const canSign = hasText && !mine && deal.viewerRole !== 'staff' && deal.status === 'awaiting_signatures'
+  const draft = deal.status === 'loi' || deal.status === 'due_diligence'
   return (
     <li className="py-4">
       <div className="flex items-center gap-3">
         <FileIcon className="size-6 shrink-0 text-slate-500" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{agreementLabel(kind, deal.supportDays)}</p>
+          <p className="font-medium">{label}</p>
           <p className="text-sm text-slate-500">{status}</p>
         </div>
-        {canSign && !contract && (
-          <button type="button" disabled={pending} onClick={() => onSign()}
-            className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
-            Sign
-          </button>
+      </div>
+      <div className="mt-3 space-y-3 pl-9">
+        {hasText ? (
+          // Focusable so a keyboard user can scroll the whole document.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          <pre tabIndex={0} role="region" aria-label={`${label} text`}
+            className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 font-sans text-sm leading-relaxed text-slate-700">{body}</pre>
+        ) : (
+          <p className="rounded-lg bg-orange-50 p-3 text-sm text-orange-800">
+            {mine || theirs
+              ? 'No document text was attached when this was signed. Contact Product Exit before relying on it.'
+              : "This agreement has no text yet, so it can't be signed."}
+          </p>
+        )}
+        {draft && hasText && !mine && !theirs && (
+          <p className="text-sm text-slate-500">Draft. It is rewritten with the letter of intent's final terms when you proceed.</p>
+        )}
+        {canSign && (
+          <form aria-label={`Sign ${label}`} className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (signing.ready) onSign(signing.body)
+            }}>
+            {/\[[A-Z]/.test(body) && (
+              <p className="text-sm text-orange-800">
+                This is a template draft. Text in square brackets is not filled in. Have a lawyer review it before you sign.
+              </p>
+            )}
+            <SignatureFields signing={signing} />
+            <button type="submit" disabled={pending || !signing.ready}
+              className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+              Sign agreement
+            </button>
+          </form>
         )}
       </div>
-      {contract && (
-        <div className="mt-3 space-y-3 pl-9">
-          <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">{text}</pre>
-          {canSign && (
-            <>
-              <SignatureName value={signedName} onChange={setSignedName} />
-              <button type="button" disabled={pending || !signatureReady(signedName)}
-                onClick={() => onSign(signedName.trim())}
-                className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
-                Sign contract
-              </button>
-            </>
-          )}
-        </div>
-      )}
     </li>
   )
 }
@@ -569,6 +586,7 @@ function DealRoom({ deal }: { deal: Deal }) {
           <SoldPanel deal={deal} />
           <DealStructurePanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DDReviewPanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
+          <DealSignedDocuments dealId={deal.id} role={deal.viewerRole} />
           <DealDataRoom dealId={deal.id} role={deal.viewerRole} />
         </div>
         <div className="space-y-6">

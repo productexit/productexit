@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/service"
 )
 
@@ -28,13 +29,13 @@ func (h *handlers) recordView(r *http.Request, listingID uuid.UUID) {
 	}
 	viewer := optionalUser(r)
 	ctx := context.WithoutCancel(r.Context())
-	go func() {
+	safego.Go(ctx, "record listing view", func() {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if err := h.deps.Analytics.RecordView(ctx, listingID, viewer, v); err != nil {
 			h.deps.Logger.WarnContext(ctx, "record listing view", "err", err)
 		}
-	}()
+	})
 }
 
 func clip(s string, n int) string {

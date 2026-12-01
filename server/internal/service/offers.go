@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,8 @@ var (
 // OfferService handles offers and turns an accepted offer into a deal.
 type OfferService struct {
 	pool *pgxpool.Pool
+	// blockPlaceholders refuses signatures on documents with template blanks.
+	blockPlaceholders bool
 }
 
 // NewOfferService creates an OfferService.
@@ -35,6 +38,8 @@ func NewOfferService(pool *pgxpool.Pool) *OfferService { return &OfferService{po
 type MakeOfferInput struct {
 	AmountCents int64  `json:"amountCents"`
 	Message     string `json:"message"`
+	// Currency, when given, must be the listing's. Empty means the listing currency.
+	Currency string `json:"currency"`
 	// SaleType is asset or share. Empty means asset.
 	SaleType string `json:"saleType"`
 }
@@ -67,6 +72,9 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if listing.ListingType == models.ListingTypeAuction {
 			return apierr.Conflict("This listing is an auction. Place a bid instead.")
 		}
+		if err := checkOfferCurrency(listing.Currency, in.Currency); err != nil {
+			return err
+		}
 		if listing.Status != models.ListingPublished {
 			return apierr.Conflict("This listing isn't accepting offers right now.")
 		}
@@ -92,6 +100,11 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 			return err
 		}
 		ref = models.OfferRef{ID: id, AmountCents: in.AmountCents, CreatedAt: time.Now(), ProposedBy: "buyer", Awaiting: "seller", Message: message, ExpiresAt: &expires, Round: 1}
+		// A linked second account is allowed through and flagged. See notePossibleShill.
+		if err := notePossibleShill(ctx, tx, "offer.possible_shill", "offer", listingID, listing.SellerID, buyerID,
+			map[string]any{"offerId": id}); err != nil {
+			return err
+		}
 		if err := repos.AddAudit(ctx, tx, buyerID, "offer.created", "offer", id,
 			map[string]any{"listingId": listingID, "amountCents": in.AmountCents}); err != nil {
 			return err
@@ -190,7 +203,7 @@ func (s *OfferService) Decline(ctx context.Context, actorID, offerID uuid.UUID) 
 // buyer accepting a seller's counter-offer sends none: the seller signs in the
 // deal room, as they do for an auction.
 type AcceptOfferInput struct {
-	SignedName string `json:"signedName"`
+	Signing
 }
 
 // Accept accepts the pending offer in a thread and opens a deal on its terms.
@@ -215,13 +228,18 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		if err := requireStepUp(ctx, tx, actorID, offer.AmountCents); err != nil {
 			return err
 		}
-		signedName := ""
+		var sellerSigning *Signing
 		loi := terms.usesLOI(listing, offer.AmountCents)
 		if role == "seller" {
-			if !loi {
-				if signedName, err = signatureName(in.SignedName); err != nil {
+			// A share sale always opens a letter of intent, so nothing is signed yet.
+			if !loi && saleTypeOf(offer.SaleType) != models.SaleShare {
+				if err := in.checkConsent(); err != nil {
 					return err
 				}
+				if in.SignedName, err = signatureName(in.SignedName); err != nil {
+					return err
+				}
+				sellerSigning = &in.Signing
 			}
 			if listing.Status != models.ListingPublished {
 				return apierr.Conflict("This listing already has a deal in progress.")
@@ -231,8 +249,8 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		}
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
 			buyerID: offer.BuyerID, amountCents: offer.AmountCents, offerID: &offer.ID, actorID: &actorID,
-			sellerSignedName: signedName, inspectionDays: offer.InspectionDays, supportDays: offer.SupportDays,
-			saleType: offer.SaleType,
+			sellerSigning: sellerSigning, blockPlaceholders: s.blockPlaceholders, inspectionDays: offer.InspectionDays, supportDays: offer.SupportDays,
+			saleType: offer.SaleType, auditPool: s.pool,
 		})
 		if err != nil {
 			return err
@@ -296,22 +314,32 @@ func (t dealTerms) forListing(l repos.ListingForOffer) dealTerms {
 
 // dealOrigin is the accepted offer or winning bid a deal comes from.
 type dealOrigin struct {
-	buyerID          uuid.UUID
-	amountCents      int64
-	offerID          *uuid.UUID // exactly one of offerID and bidID
-	bidID            *uuid.UUID
-	actorID          *uuid.UUID // who triggered it; nil for the auction closer
-	sellerSignedName string     // set when the seller signs at acceptance; empty for the auction closer
+	buyerID     uuid.UUID
+	amountCents int64
+	offerID     *uuid.UUID // exactly one of offerID and bidID
+	bidID       *uuid.UUID
+	actorID     *uuid.UUID // who triggered it; nil for the auction closer
+	// sellerSigning is set when the seller signs at acceptance (name already
+	// normalised); nil for the auction closer and a buyer accepting a counter.
+	sellerSigning     *Signing
+	blockPlaceholders bool
 	// Terms a counter-offer negotiated; nil keeps the platform's and the listing's.
 	inspectionDays, supportDays *int
 	// saleType is asset or share; empty means asset (auctions and high bids are asset sales).
 	saleType string
+	// auditPool records a sanctions refusal outside this deal transaction,
+	// which rolls back when the deal is refused.
+	auditPool *pgxpool.Pool
 }
 
 // openDeal creates a deal on a locked listing: agreements and a handover
 // checklist are generated, open offers are declined and the listing goes
-// under offer. Shared by accepted offers and closed auctions.
+// under offer. Shared by accepted offers and closed auctions. A letter of
+// intent pauses the other offers instead of declining them.
 func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.ListingForOffer, o dealOrigin) (uuid.UUID, error) {
+	if err := screenDealParties(ctx, tx, o.auditPool, listing.ID, o.buyerID, listing.SellerID, o.actorID); err != nil {
+		return uuid.Nil, err
+	}
 	terms = terms.forListing(listing)
 	items, err := handoverTemplate(ctx, tx, listing.ProductID)
 	if err != nil {
@@ -344,8 +372,8 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		ListingID: listing.ID, OfferID: o.offerID, BidID: o.bidID, BuyerID: o.buyerID, SellerID: listing.SellerID,
 		AmountCents: o.amountCents, AskingPriceCents: listing.AskingPriceCents, Currency: listing.Currency,
 		FeeBps: terms.feeBps, InspectionDays: terms.inspectionDays, SupportDays: support,
-		NonCompeteMonths: nonCompete, ContractBody: HandoverContract(listing.ProductName, support, nonCompete),
-		UsesLOI: usesLOI, LOIAssets: strings.Join(inclusions, "\n"),
+		NonCompeteMonths: nonCompete,
+		UsesLOI:          usesLOI, LOIAssets: strings.Join(inclusions, "\n"),
 		DDDays: defaultDDDays, ExclusivityDays: defaultDDDays,
 		TargetClose: time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 45), LOISupportDays: support,
 		SaleType: saleTypeOf(o.saleType),
@@ -356,13 +384,25 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if err != nil {
 		return uuid.Nil, err
 	}
+	if err := writeAgreements(ctx, tx, dealID, false); err != nil {
+		return uuid.Nil, err
+	}
 	keep := uuid.Nil
 	if o.offerID != nil {
 		keep = *o.offerID
 	}
 	if !usesLOI {
-		if err := repos.DeclineOtherOffers(ctx, tx, listing.ID, keep); err != nil {
+		declined, err := repos.DeclineOtherOffers(ctx, tx, listing.ID, keep)
+		if err != nil {
 			return uuid.Nil, err
+		}
+		for _, declinedOffer := range declined {
+			if err := notifyOffer(ctx, tx, offerEvent{
+				key: emailtpl.OfferDeclined, offerID: declinedOffer.ID, listingID: listing.ID, buyerID: declinedOffer.BuyerID,
+				sellerID: listing.SellerID, amountCents: declinedOffer.AmountCents,
+			}); err != nil {
+				return uuid.Nil, err
+			}
 		}
 	}
 	if err := repos.SetListingStatus(ctx, tx, listing.ID, models.ListingUnderOffer); err != nil {
@@ -371,13 +411,9 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if err := notifyWatchers(ctx, tx, listing.ID, WatchUnderOffer, "", "under_offer:"+dealID.String()); err != nil {
 		return uuid.Nil, err
 	}
-	if o.sellerSignedName != "" && !usesLOI {
-		ok, err := repos.SignAgreement(ctx, tx, dealID, models.AgreementNonCompeteSupport, false, o.sellerSignedName)
-		if err != nil {
+	if o.sellerSigning != nil && !usesLOI {
+		if err := signAtAcceptance(ctx, tx, dealID, listing.SellerID, *o.sellerSigning, o.blockPlaceholders); err != nil {
 			return uuid.Nil, err
-		}
-		if !ok {
-			return uuid.Nil, fmt.Errorf("handover contract was not signed")
 		}
 		if err := repos.AddDealEvent(ctx, tx, dealID, o.actorID, models.EventAgreementSigned, map[string]any{
 			"agreement": models.AgreementNonCompeteSupport, "role": "seller",
@@ -390,6 +426,30 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		kind, actor = models.EventAuctionWon, &o.buyerID
 	}
 	return dealID, repos.AddDealEvent(ctx, tx, dealID, actor, kind, map[string]any{"amountCents": o.amountCents})
+}
+
+// signAtAcceptance is the seller signing the non-compete and support contract
+// as a deal opens.
+func signAtAcceptance(ctx context.Context, tx pgx.Tx, dealID, sellerID uuid.UUID, signing Signing, blockPlaceholders bool) error {
+	kind := models.AgreementNonCompeteSupport
+	ok, err := repos.SignAgreement(ctx, tx, dealID, kind, false, signing.SignedName)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("handover contract was not signed")
+	}
+	agreements, err := repos.Agreements(ctx, tx, dealID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(agreements, func(a models.Agreement) bool { return a.Kind == kind })
+	if i < 0 {
+		return fmt.Errorf("handover contract is missing")
+	}
+	return recordSignature(ctx, tx, blockPlaceholders, sellerID, signing.SignedName, signing, signedDocument{
+		subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: kind, role: "seller", text: agreements[i].Body,
+	})
 }
 
 // handoverTemplate builds the transfer checklist from what the seller

@@ -13,8 +13,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -364,15 +366,18 @@ func (s *OfferService) ExpireDue(ctx context.Context) (int, error) {
 func (s *OfferService) RunExpirer(ctx context.Context, logger *slog.Logger, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("offer_expirer", interval)
 	for {
-		if n, err := s.ExpireDue(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			logger.ErrorContext(ctx, "expire offers", "err", err)
-		} else if n > 0 {
-			logger.InfoContext(ctx, "expired offers", "count", n)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "offer expirer", func() {
+				if n, err := s.ExpireDue(ctx); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					logger.ErrorContext(ctx, "expire offers", "err", err)
+				} else if n > 0 {
+					logger.InfoContext(ctx, "expired offers", "count", n)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return

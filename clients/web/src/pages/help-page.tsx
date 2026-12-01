@@ -1,0 +1,132 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+
+const SUPPORT_EMAIL = 'support@productexit.com'
+
+const faqs: { q: string; a: ReactNode }[] = [
+  {
+    q: 'How do I browse listings?',
+    a: (
+      <>
+        Anyone can search the marketplace without an account. Filter by category, price, metrics and more.
+        Some listings keep identity or figures behind an NDA until you sign and the seller approves.
+        For longer walkthroughs, see the <Link to="/guides" className="font-semibold text-brand-700">Guides</Link>.
+      </>
+    ),
+  },
+  {
+    q: 'How do offers and auctions work?',
+    a: (
+      <>
+        On a fixed-price listing you make an offer (or counter) after verifying your email. The seller can accept,
+        decline or counter. Auctions take bids until they close; the seller may accept the high bid if the reserve
+        was met. Once a price is agreed, both sides move into a deal room to sign agreements and fund escrow.
+      </>
+    ),
+  },
+  {
+    q: 'What is an NDA on a listing?',
+    a: (
+      <>
+        Sellers can hide name, description, financials, traction, media or tech until you sign their NDA.
+        Built-in and custom (PDF) NDAs are supported. Signing requests seller approval; once approved, the hidden
+        sections unlock for you. While a listing is under an exclusive letter of intent, only that buyer gets new NDAs approved.
+      </>
+    ),
+  },
+  {
+    q: 'Do I get a copy of what I sign?',
+    a: (
+      <>
+        Yes. Once everyone required has signed an agreement, letter of intent or NDA, we make a PDF with the signed
+        text and an audit certificate, and email it to both parties. Download your copy from the deal room or from{' '}
+        <Link to="/account/data" className="font-semibold text-brand-700">Settings → Your data</Link>. Your copy shows
+        your own IP address and browser, not the other party’s.
+      </>
+    ),
+  },
+  {
+    q: 'How do escrow and handover work?',
+    a: (
+      <>
+        Product Exit brokers the sale through Escrow.com. After agreements are signed, the buyer opens an Escrow.com
+        transaction from the deal room, funds it, and both parties complete pay, ship, receive and accept on Escrow.com.
+        Product Exit mirrors status into the deal room and the handover checklist. Money is held until the buyer accepts
+        (or a refund/dispute path is followed on Escrow.com).
+      </>
+    ),
+  },
+  {
+    q: 'What does Product Exit charge?',
+    a: (
+      <>
+        Success fees, escrow fee payer and listing plans are spelled out on the{' '}
+        <Link to="/legal/fees" className="font-semibold text-brand-700">Fees</Link> page. Buyer Pro membership
+        and featuring add-ons are optional; the success fee is collected through the Escrow.com transaction.
+      </>
+    ),
+  },
+  {
+    q: 'I want to sell — where do I start?',
+    a: (
+      <>
+        Create a listing in <Link to="/studio" className="font-semibold text-brand-700">Studio</Link>. Work through
+        the readiness checklist (details, price, handover terms, optional revenue connect and domain check), then
+        publish. You can edit live listing content; price and auction settings stay locked while it is listed.
+        Practical articles live under <Link to="/guides" className="font-semibold text-brand-700">Guides</Link>.
+      </>
+    ),
+  },
+  {
+    q: 'What if something goes wrong in a deal?',
+    a: (
+      <>
+        Either party can raise an issue from the deal room; that pauses the deal while Product Exit support reviews it.
+        Funded disputes that need escrow action are referred to Escrow.com — Product Exit never moves escrowed money itself.
+        For account or marketplace questions outside an open deal, email support (below).
+      </>
+    ),
+  },
+]
+
+/** /help: short FAQ and how to reach support. */
+export function HelpPage() {
+  return (
+    <div className="mx-auto max-w-3xl px-6 py-12 lg:px-10">
+      <nav aria-label="Breadcrumb">
+        <ol className="flex gap-2 text-[15px] text-slate-600">
+          <li><Link to="/" className="hover:text-ink">Marketplace</Link> /</li>
+          <li aria-current="page" className="text-ink">Help</li>
+        </ol>
+      </nav>
+      <h1 className="font-display mt-6 text-5xl">Help</h1>
+      <p className="mt-4 text-lg leading-relaxed text-slate-600">
+        Answers for buyers and sellers on Product Exit. Prefer a deeper read? Browse the{' '}
+        <Link to="/guides" className="font-semibold text-brand-700">Guides</Link>.
+      </p>
+
+      <section aria-labelledby="contact-heading" className="mt-10 rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 id="contact-heading" className="text-xl font-bold">Contact support</h2>
+        <p className="mt-2 text-slate-600">
+          Email{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-brand-700">
+            {SUPPORT_EMAIL}
+          </a>
+          . Include your account email and any listing or deal reference so we can find the right thread.
+        </p>
+      </section>
+
+      <section aria-labelledby="faq-heading" className="mt-12">
+        <h2 id="faq-heading" className="font-display text-2xl">Frequently asked</h2>
+        <dl className="mt-6 divide-y divide-slate-200 border-t border-slate-200">
+          {faqs.map((item) => (
+            <div key={item.q} className="py-6">
+              <dt className="text-lg font-semibold text-ink">{item.q}</dt>
+              <dd className="mt-2 leading-relaxed text-slate-600">{item.a}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  )
+}

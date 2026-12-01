@@ -34,6 +34,8 @@ type NDAService struct {
 	pool      *pgxpool.Pool
 	logger    *slog.Logger
 	webOrigin string
+	// blockPlaceholders refuses signatures on documents with template blanks.
+	blockPlaceholders bool
 }
 
 // NewNDAService creates an NDAService.
@@ -107,11 +109,14 @@ func (s *NDAService) Document(ctx context.Context, listingID uuid.UUID) (repos.N
 // Sign records a buyer's signature. It stays pending until the seller
 // approves it; the buyer is emailed their copy and the seller is told, both
 // through the outbox.
-func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, signedName string) error {
+func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, signing Signing) error {
 	if err := requireVerifiedEmail(ctx, s.pool, signerID); err != nil {
 		return err
 	}
-	signedName = strings.Join(strings.Fields(signedName), " ")
+	if err := signing.checkConsent(); err != nil {
+		return err
+	}
+	signedName := strings.Join(strings.Fields(signing.SignedName), " ")
 	if n := utf8.RuneCountInString(signedName); n < 2 || n > maxSignedNameRunes {
 		return apierr.Validation("Type your full legal name to sign.")
 	}
@@ -172,6 +177,15 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		sigID, _, err := repos.CreateNDASignature(ctx, tx, sig)
 		if err != nil {
+			return err
+		}
+		signed := signedDocument{
+			subject: models.SignatureNDA, ndaSignatureID: &sigID, role: "buyer", text: sig.AgreementText,
+		}
+		if doc != nil {
+			signed.file, signed.fileID = doc.Data, &doc.ID
+		}
+		if err := recordSignature(ctx, tx, s.blockPlaceholders, signerID, signedName, signing, signed); err != nil {
 			return err
 		}
 		if err := enqueue(ctx, tx, notice{

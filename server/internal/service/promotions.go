@@ -16,8 +16,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // CodePlanPaymentRequired is returned when publishing with a plan not yet paid for.
@@ -401,10 +403,16 @@ func (s *PromotionService) Studio(ctx context.Context, ownerID, productID uuid.U
 func (s *PromotionService) RunScheduler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("promotion_scheduler", interval)
 	for {
-		if err := s.Tick(ctx); err != nil && ctx.Err() == nil {
-			s.logger.ErrorContext(ctx, "promotion scheduler", "err", err)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "promotion scheduler", func() {
+				if err := s.Tick(ctx); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "promotion scheduler", "err", err)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return

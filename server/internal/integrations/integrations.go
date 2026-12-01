@@ -46,7 +46,9 @@ var Groups = []struct{ ID, Label, Help string }{
 	{"checkr", "Checkr", "Background checks through Checkr's hosted invitation."},
 	{"github", "GitHub", "A GitHub App (not an OAuth app) with read-only permissions: metadata, contents and administration. Set its setup URL and callback URL to <site>/github/callback, enable \"Request user authorization during installation\", and point its webhook at /api/v1/webhooks/github with the secret below."},
 	{"escrow", "Escrow.com", "Buyers fund deals through Escrow.com, with Product Exit as broker. Point an Escrow.com webhook at /api/v1/webhooks/escrowcom/<webhook token>."},
-	{"email", "Email (SMTP)", "Outgoing email, such as suspension notices. Without it, emails are not sent."},
+	{"email", "Email (SMTP)", "Outgoing email, such as suspension notices. Without it, emails are not sent. Hard bounces and spam complaints are handled by the Resend webhook below."},
+	{"resend", "Resend", "Bounce and complaint webhooks. Mail still goes out over SMTP. Point a Resend webhook at /api/v1/webhooks/resend so a hard bounce or a spam complaint stops further mail to that address. Soft bounces are ignored. Password reset, address confirmation and suspension notices still go out."},
+	{"turnstile", "Bot protection", "Cloudflare Turnstile on signup, login, the valuation calculator and the newsletter. Leave the secret empty in development to skip the check. Production refuses those requests until it is set."},
 	{"storage", "File storage", "Due-diligence files. Local disk is the default. Set the driver to s3 to use an S3-compatible bucket. Changing the driver does not move files already stored."},
 }
 
@@ -84,7 +86,12 @@ var Defs = []Def{
 	{Key: "SMTP_PASSWORD", Group: "email", Label: "Password", Secret: true},
 	{Key: "EMAIL_FROM", Group: "email", Label: "From address", Help: "e.g. Product Exit <no-reply@example.com>"},
 
-	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local, next to the avatar directory"},
+	{Key: "RESEND_WEBHOOK_SECRET", Group: "resend", Label: "Webhook signing secret", Help: "whsec_… from the Resend webhook (Svix). Verifies svix-id, svix-timestamp and svix-signature on POST /api/v1/webhooks/resend. Required in production; unsigned deliveries are accepted only outside production.", Secret: true},
+
+	{Key: "TURNSTILE_SITE_KEY", Group: "turnstile", Label: "Site key", Help: "Public site key (0x…). The web app reads it from GET /api/v1/settings. The secret is never sent to the browser."},
+	{Key: "TURNSTILE_SECRET_KEY", Group: "turnstile", Label: "Secret key", Help: "Secret key (0x…). Verifies tokens with Cloudflare. Required in production.", Secret: true},
+
+	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local. s3 stores images, data-room files and exports in one bucket (avatars/, logos/, product-images/, og/). Switching does not copy objects"},
 	{Key: "S3_ENDPOINT", Group: "storage", Label: "S3 endpoint", Help: "Leave empty for AWS. Set a full URL for MinIO or another S3-compatible service", URL: true},
 	{Key: "S3_REGION", Group: "storage", Label: "Region", Help: "Defaults to us-east-1"},
 	{Key: "S3_BUCKET", Group: "storage", Label: "Bucket"},
@@ -152,6 +159,23 @@ func NewStore(pool *pgxpool.Pool, secret string, production bool) (*Store, error
 	return &Store{pool: pool, aead: aead, production: production, env: os.Getenv}, nil
 }
 
+// stored reads key from the cache, reloading it when stale. The unlock is
+// deferred: callers recover panics, so the lock must not outlive one.
+func (s *Store) stored(key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cache == nil || time.Since(s.loadedAt) > refreshAfter {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := s.loadLocked(ctx); err != nil && s.cache == nil {
+			s.cache = map[string]string{} // fall back to the environment until the next try
+			s.loadedAt = time.Now().Add(-refreshAfter + time.Second)
+		}
+	}
+	v, ok := s.cache[key]
+	return v, ok
+}
+
 // Get returns the stored value for key, else the environment variable, else "".
 // Stored values are re-read every few seconds, so a change made on one API
 // instance reaches the others without a restart.
@@ -159,17 +183,7 @@ func (s *Store) Get(key string) string {
 	if s == nil {
 		return ""
 	}
-	s.mu.Lock()
-	if s.cache == nil || time.Since(s.loadedAt) > refreshAfter {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if err := s.loadLocked(ctx); err != nil && s.cache == nil {
-			s.cache = map[string]string{} // fall back to the environment until the next try
-			s.loadedAt = time.Now().Add(-refreshAfter + time.Second)
-		}
-		cancel()
-	}
-	v, ok := s.cache[key]
-	s.mu.Unlock()
+	v, ok := s.stored(key)
 	if ok {
 		return v
 	}

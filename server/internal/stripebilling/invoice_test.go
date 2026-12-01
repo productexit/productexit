@@ -32,7 +32,7 @@ func TestInvoiceCallsSendTheRightFormAndKeys(t *testing.T) {
 	c, calls := fakeStripe(t)
 	ctx := context.Background()
 
-	id, err := c.CreateInvoice(ctx, "cus_1", "usd", 14, map[string]string{"deal_id": "d1"}, "fee-invoice-d1")
+	id, err := c.CreateInvoice(ctx, "cus_1", "usd", 14, false, map[string]string{"deal_id": "d1"}, "fee-invoice-d1")
 	if err != nil || id != "in_123" {
 		t.Fatalf("CreateInvoice = %q, %v", id, err)
 	}

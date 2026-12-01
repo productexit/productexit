@@ -67,6 +67,75 @@ func TestDeletionRefusedWhileListingLive(t *testing.T) {
 	}
 }
 
+func TestLastAdminCannotScheduleDeletion(t *testing.T) {
+	acc, authSvc := newTestAccount(t)
+	ctx := context.Background()
+	const pw = "a-long-password"
+	keeper, err := authSvc.Signup(ctx, "last-admin-"+uuid.NewString()+"@example.com", pw, "Last Admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := authSvc.Signup(ctx, "other-admin-"+uuid.NewString()+"@example.com", pw, "Other Admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = acc.pool.Exec(context.Background(), `DELETE FROM users WHERE id = ANY($1)`, []uuid.UUID{keeper.User.ID, other.User.ID})
+	})
+	withoutOtherAdmins(t, authSvc, uuid.Nil)
+	exec(t, acc.pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, keeper.User.ID)
+
+	_, err = acc.RequestDeletion(ctx, keeper.User.ID, pw, "DELETE")
+	wantCode(t, err, "CONFLICT")
+	if !strings.Contains(err.Error(), "at least one admin") {
+		t.Fatalf("err = %v", err)
+	}
+	row, err := loadAccountRow(ctx, acc, keeper.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.DeletionScheduledFor != nil {
+		t.Fatal("last admin was scheduled for deletion")
+	}
+	if _, err := authSvc.Refresh(ctx, keeper.RefreshToken); err != nil {
+		t.Fatal("refusal revoked the session")
+	}
+
+	exec(t, acc.pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, other.User.ID)
+	if _, err := acc.RequestDeletion(ctx, keeper.User.ID, pw, "DELETE"); err != nil {
+		t.Fatalf("admin with a colleague: %v", err)
+	}
+	row, err = loadAccountRow(ctx, acc, keeper.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.DeletionScheduledFor == nil {
+		t.Fatal("deletion was not scheduled once another admin existed")
+	}
+
+	// The other admin is demoted during the grace period. Purging must keep the last one.
+	exec(t, acc.pool, `UPDATE users SET platform_role = 'user' WHERE id = $1`, other.User.ID)
+	// Due, and earlier than any other scheduled account, so one purge claims this row.
+	exec(t, acc.pool, `UPDATE users SET deletion_scheduled_for = LEAST(
+		now() - interval '1 minute',
+		COALESCE((SELECT MIN(deletion_scheduled_for) FROM users
+		           WHERE deletion_scheduled_for IS NOT NULL AND deleted_at IS NULL AND id <> $1),
+		         now()) - interval '1 second')
+		WHERE id = $1`, keeper.User.ID)
+	if _, err := acc.purgeOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var role string
+	var deletedAt *time.Time
+	if err := acc.pool.QueryRow(ctx, `SELECT platform_role, deleted_at, deletion_scheduled_for FROM users WHERE id = $1`, keeper.User.ID).
+		Scan(&role, &deletedAt, &row.DeletionScheduledFor); err != nil {
+		t.Fatal(err)
+	}
+	if role != "admin" || deletedAt != nil || row.DeletionScheduledFor != nil {
+		t.Fatalf("last admin after purge: role=%s deleted=%v scheduled=%v", role, deletedAt, row.DeletionScheduledFor)
+	}
+}
+
 func TestDeletionChecksPasswordAndConfirmation(t *testing.T) {
 	acc, authSvc := newTestAccount(t)
 	ctx := context.Background()

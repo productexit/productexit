@@ -76,6 +76,12 @@ type User struct {
 	// EmailVerifiedAt is when the address was confirmed; nil until then.
 	EmailVerifiedAt *time.Time `json:"-"`
 	EmailVerified   bool       `json:"emailVerified"`
+	// ResidenceCountry is the ISO 3166-1 alpha-2 country of residence.
+	// Empty when the account has not given one.
+	ResidenceCountry string `json:"residenceCountry"`
+	// EligibilityAttestedAt is when the person confirmed they are 18 or older
+	// and eligible to use Product Exit. Nil until they do.
+	EligibilityAttestedAt *time.Time `json:"eligibilityAttestedAt"`
 	// DeletionScheduledFor is set while a requested deletion waits out its grace period.
 	DeletionScheduledFor *time.Time `json:"-"`
 	// DeletedAt is set once the account has been anonymised.
@@ -136,6 +142,13 @@ type AdminUserDetail struct {
 	DealsAsBuyer          int               `json:"dealsAsBuyer"`
 	DealsAsSeller         int               `json:"dealsAsSeller"`
 	Activity              []AdminAuditEntry `json:"activity"`
+	// EmailSuppressedAt is set when Resend reports a hard bounce or a spam
+	// complaint for this address. The launch note called it email_bouncing_at;
+	// the reason distinguishes hard_bounce from complaint. Nil when mail may
+	// be sent. Password reset, address confirmation and suspension notices
+	// still go out.
+	EmailSuppressedAt     *time.Time `json:"emailSuppressedAt"`
+	EmailSuppressedReason *string    `json:"emailSuppressedReason"`
 }
 
 // PublicProfile is what other people see. It never includes email or Checkr ids.
@@ -221,6 +234,10 @@ type AccountSettings struct {
 	NotifyWatchlist bool `json:"notifyWatchlist"`
 	// NotifyReports emails the weekly report for each published listing. On by default.
 	NotifyReports bool `json:"notifyReports"`
+	// NotifyDigest emails the weekly digest. Until chosen, it is on for people who act as buyers.
+	NotifyDigest bool `json:"notifyDigest"`
+	// DisplayCurrency is the currency prices are shown in. Empty means the browser decides.
+	DisplayCurrency string `json:"displayCurrency"`
 	// Timezone is the IANA zone digests are timed in (09:00 there).
 	Timezone string `json:"timezone"`
 }
@@ -229,6 +246,14 @@ type AccountSettings struct {
 type RefreshToken struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
+	TokenHash string
 	ExpiresAt time.Time
 	RevokedAt *time.Time
+	// ReplacedBy is the successor issued when this token was rotated.
+	ReplacedBy *uuid.UUID
+	// GraceNonce re-derives the successor. Nil once reuse is no longer allowed.
+	GraceNonce []byte
+	GraceUses  int
+	// RotatedRecently reports whether RevokedAt falls inside the reuse window.
+	RotatedRecently bool
 }

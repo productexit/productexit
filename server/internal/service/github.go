@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -20,8 +21,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/githubapp"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // GitHubOptions configures GitHubService.
@@ -484,9 +487,13 @@ func (s *GitHubService) syncRepo(ctx context.Context, r repos.ProductRepoRow) {
 	msg := "GitHub could not be reached. It will retry."
 	if githubapp.IsNotFound(err) {
 		msg = "The Product Exit app can no longer see this repository."
+	} else {
+		// A repository the app lost access to is expected; anything else is not.
+		metrics.Fail(ctx, fmt.Errorf("github sync: %w", err))
 	}
 	slog.WarnContext(ctx, "github sync failed", "repoId", r.RepoID, "err", err)
 	if err := repos.SaveRepoSyncError(ctx, s.pool, r.RepoID, msg); err != nil {
+		metrics.Fail(ctx, err)
 		slog.ErrorContext(ctx, "github sync error not saved", "err", err)
 	}
 }
@@ -548,12 +555,17 @@ func (s *GitHubService) collect(ctx context.Context, r repos.ProductRepoRow) err
 func (s *GitHubService) RunSyncer(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("github_syncer", interval)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.SyncDue(ctx)
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "github syncer", func() {
+					s.SyncDue(ctx)
+				})
+			})
 		}
 	}
 }
@@ -565,11 +577,12 @@ func (s *GitHubService) SyncDue(ctx context.Context) {
 	}
 	due, err := repos.ClaimDueRepos(ctx, s.pool, statsMaxAge, 25)
 	if err != nil {
+		metrics.Fail(ctx, err)
 		slog.ErrorContext(ctx, "github sync claim failed", "err", err)
 		return
 	}
 	for _, r := range due {
-		s.syncRepo(ctx, r)
+		safego.Run(ctx, "github repo sync", func() { s.syncRepo(ctx, r) })
 	}
 }
 

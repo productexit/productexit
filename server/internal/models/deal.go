@@ -100,6 +100,8 @@ const (
 	EventProceedRequested     = "proceed_requested"
 	EventProceedConfirmed     = "proceed_confirmed"
 	EventDealWalkedAway       = "deal_walked_away"
+	// EventAgreementsReissued records signatures removed because their agreement had no text.
+	EventAgreementsReissued = "agreements_reissued"
 )
 
 // PaymentCashAtClose is the only payment structure until seller financing and
@@ -223,9 +225,9 @@ type HandoverItem struct {
 	ConfirmedAt *time.Time `json:"confirmedAt"`
 }
 
-// Agreement is a contract both parties sign. Body is the frozen text of the
-// non-compete and post-sale support contract; the other agreements have none.
-// A signature is the name the party typed.
+// Agreement is a contract both parties sign. Body is its frozen text; one with
+// no text (deals older than the templates) can't be signed. A signature is the
+// name the party typed.
 type Agreement struct {
 	Kind             string     `json:"kind"`
 	Body             string     `json:"body"`

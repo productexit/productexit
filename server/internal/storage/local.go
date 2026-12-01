@@ -37,7 +37,7 @@ func (l *Local) Put(_ context.Context, key string, body []byte, _ string) error 
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".upload-*")
@@ -59,11 +59,19 @@ func (l *Local) Put(_ context.Context, key string, body []byte, _ string) error 
 
 // Get reads an object. A missing key returns ErrNotFound.
 func (l *Local) Get(_ context.Context, key string) ([]byte, error) {
-	path, err := l.path(key)
+	if _, err := l.path(key); err != nil {
+		return nil, err
+	}
+	// Reading through a root also refuses symlinks that point outside dir.
+	root, err := os.OpenRoot(l.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	body, err := os.ReadFile(path)
+	defer func() { _ = root.Close() }()
+	body, err := root.ReadFile(filepath.FromSlash(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
 	}

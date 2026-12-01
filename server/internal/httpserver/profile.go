@@ -3,7 +3,6 @@ package httpserver
 import (
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -65,7 +64,7 @@ func (h *handlers) uploadAvatar(w http.ResponseWriter, r *http.Request, userID u
 	if err != nil {
 		return apierr.Validation("Choose a photo to upload.")
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := service.ReadAvatar(file)
 	if err != nil {
 		return err
@@ -131,18 +130,12 @@ func (h *handlers) avatar(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	file, contentType, err := profiles.OpenAvatar(r.Context(), id)
+	body, contentType, err := profiles.OpenAvatar(r.Context(), id)
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	defer file.Close()
-	mod := time.Time{}
-	if info, err := file.Stat(); err == nil {
-		mod = info.ModTime()
-	}
-	setImageHeaders(w, contentType, "public, max-age=86400", "avatar")
-	http.ServeContent(w, r, "", mod, file)
+	serveImage(w, r, body, contentType, "public, max-age=86400", "avatar")
 }
 
 func (h *handlers) checkrWebhook(w http.ResponseWriter, r *http.Request) {

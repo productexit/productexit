@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
+import { RouteFallback } from './route-fallback'
 import { UnreadBadge } from '../features/messages/unread-badge'
 import { NotificationBell } from '../features/notifications/bell'
 import { UserMenu } from './user-menu'
@@ -104,7 +105,7 @@ export function Layout() {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <nav aria-label="Main">
           <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5 xl:gap-6 xl:px-10">
-            <Link to="/" aria-label="Product Exit home" className="shrink-0">
+            <Link to="/" aria-label="Product Exit home" className="inline-flex shrink-0 items-center">
               <Logo />
             </Link>
 
@@ -164,7 +165,9 @@ export function Layout() {
 
       <PageTransition className="flex-1">
         <main>
-          <Outlet />
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
         </main>
       </PageTransition>
 
@@ -182,6 +185,9 @@ export function Layout() {
             </li>
             <li>
               <Link to="/guides" className="hover:text-ink">Guides</Link>
+            </li>
+            <li>
+              <Link to="/newsletter" className="hover:text-ink">Weekly digest</Link>
             </li>
             <li>
               <Link to={{ pathname: '/', hash: 'how-it-works' }} className="hover:text-ink">How escrow works</Link>

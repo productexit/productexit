@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { money } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
-import { SignatureName, signatureReady } from '../deals/signature-field'
+import { SignatureFields } from '../deals/signature-field'
+import { useSigning } from '../deals/signing'
 import { useCounterOffer } from '../offers/api'
 import { CounterDialog } from '../offers/counter-dialog'
 import { usePublicSettings } from '../platform/api'
@@ -34,12 +35,12 @@ export function OfferDecision({
   const settings = usePublicSettings()
   const [countering, setCountering] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [signedName, setSignedName] = useState('')
+  const signing = useSigning()
   const error = accept.error ?? decline.error
   const busy = accept.isPending || decline.isPending
   const threshold = settings.data?.loiThresholdCents
   const loi = useLoi || (threshold !== undefined && amountCents >= threshold)
-  const ready = loi || signatureReady(signedName)
+  const ready = loi || signing.ready
 
   return (
     <div>
@@ -48,7 +49,7 @@ export function OfferDecision({
           <button
             type="button"
             disabled={busy || !ready}
-            onClick={() => accept.mutate({ offerId, signedName: loi ? '' : signedName.trim() }, { onSuccess: (dealId) => navigate(`/deals/${dealId}`) })}
+            onClick={() => accept.mutate({ offerId, signing: loi ? {} : signing.body }, { onSuccess: (dealId) => navigate(`/deals/${dealId}`) })}
             className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
           >
             {accept.isPending ? 'Opening deal…' : loi ? 'Open letter of intent' : 'Accept and open deal'}
@@ -62,7 +63,7 @@ export function OfferDecision({
           <button
             type="button"
             disabled={busy}
-            onClick={() => { setConfirming(false); setSignedName('') }}
+            onClick={() => { setConfirming(false); signing.reset() }}
             className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:text-ink disabled:opacity-60"
           >
             Cancel
@@ -104,7 +105,7 @@ export function OfferDecision({
               <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {handoverContract(productName, supportDays, nonCompeteMonths)}
               </pre>
-              <SignatureName value={signedName} onChange={setSignedName} />
+              <SignatureFields signing={signing} />
             </>
           )}
         </div>

@@ -11,11 +11,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/ratelimit"
 	"github.com/productexit/productexit/server/internal/service"
+	"github.com/productexit/productexit/server/internal/turnstile"
 )
 
 // Pinger is satisfied by *pgxpool.Pool.
@@ -25,50 +27,77 @@ type Pinger interface {
 
 // Deps are the dependencies the HTTP layer needs.
 type Deps struct {
-	Logger          *slog.Logger
-	DB              Pinger
-	Auth            *service.AuthService
-	Listings        *service.ListingService
-	Settings        *service.SettingsService
-	Offers          *service.OfferService
-	Messages        *service.MessageService
-	Notifications   *service.NotificationService
-	Studio          *service.StudioService
-	Revenue         *service.RevenueService
-	Valuation       *service.ValuationService
-	Autofill        *service.AutofillService
-	Deals           *service.DealService
-	Escrow          *service.EscrowService
-	Auctions        *service.AuctionService
-	Profiles        *service.ProfileService
-	Identity        *service.IdentityService
-	NDAs            *service.NDAService
-	Admin           *service.AdminService
-	RateLimits      *ratelimit.Policy
-	SEO             *service.SEOService
-	Categories      *service.CategoryService
-	Legal           *service.LegalService
-	Watch           *service.WatchService
-	Buyers          *service.BuyerService
-	DataRoom        *service.DataRoomService
-	GitHub          *service.GitHubService
-	Billing         *service.BillingService
-	Entitlements    *service.EntitlementService
-	Promotions      *service.PromotionService
-	Analytics       *service.AnalyticsService
-	MFA             *service.MFAService
-	Account         *service.AccountService
-	Referrals       *service.ReferralService
-	AddOns          *service.AddOnService
-	DealStructures  *service.DealStructuresService
-	Sold            *service.SoldService
-	Guides          *service.GuideService
-	Reviews         *service.ReviewService
-	TrustedProxies  []netip.Prefix
+	Logger         *slog.Logger
+	DB             Pinger
+	Auth           *service.AuthService
+	Listings       *service.ListingService
+	Settings       *service.SettingsService
+	Offers         *service.OfferService
+	Messages       *service.MessageService
+	Notifications  *service.NotificationService
+	Executed       *service.ExecutedDocumentService
+	Studio         *service.StudioService
+	Revenue        *service.RevenueService
+	Valuation      *service.ValuationService
+	Autofill       *service.AutofillService
+	Deals          *service.DealService
+	Escrow         *service.EscrowService
+	Auctions       *service.AuctionService
+	Profiles       *service.ProfileService
+	Identity       *service.IdentityService
+	NDAs           *service.NDAService
+	Admin          *service.AdminService
+	RateLimits     *ratelimit.Policy
+	SEO            *service.SEOService
+	Categories     *service.CategoryService
+	Legal          *service.LegalService
+	Watch          *service.WatchService
+	Buyers         *service.BuyerService
+	DataRoom       *service.DataRoomService
+	GitHub         *service.GitHubService
+	Billing        *service.BillingService
+	Entitlements   *service.EntitlementService
+	Promotions     *service.PromotionService
+	Analytics      *service.AnalyticsService
+	MFA            *service.MFAService
+	Account        *service.AccountService
+	Referrals      *service.ReferralService
+	AddOns         *service.AddOnService
+	DealStructures *service.DealStructuresService
+	Sold           *service.SoldService
+	Guides         *service.GuideService
+	Reviews        *service.ReviewService
+	Newsletter     *service.NewsletterService
+	Matching       *service.MatchingService
+	PublicAPI      *service.PublicAPIService
+	// EmailSuppression applies Resend bounce and complaint webhooks.
+	EmailSuppression *service.EmailSuppressionService
+	// Turnstile verifies bot-check tokens. Nil skips the check (tests). The
+	// running server always sets it; production then fails closed when the
+	// secret key is empty.
+	Turnstile      *turnstile.Client
+	TrustedProxies []netip.Prefix
+	// ProxySecret lets a proxy that sends it name the client address.
+	ProxySecret     string
 	Signer          *auth.Signer
 	PublicWebOrigin string
 	CookieSecure    bool
 	OpenAPISpec     []byte
+	// PublicOpenAPISpec describes the partner API.
+	PublicOpenAPISpec []byte
+	// Metrics serves GET /metrics to callers with MetricsToken. An empty token
+	// turns the endpoint off.
+	Metrics      http.Handler
+	MetricsToken string
+}
+
+// activeAccount is the OptionalAuth check. A nil service (tests that do not
+// wire Auth) skips it and still attaches a verified token's claims.
+func activeAccount(authSvc *service.AuthService) func(context.Context, uuid.UUID) error {
+	if authSvc == nil {
+		return nil
+	}
+	return authSvc.EnsureActive
 }
 
 // NewHandler builds the root HTTP handler.
@@ -76,11 +105,15 @@ func NewHandler(d Deps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
+	// Chi does not route HEAD to GET. Uptime monitors and crawlers expect it.
+	r.Use(middleware.GetHead)
 	r.Use(accessLog(d.Logger))
+	r.Use(requestMetrics)
 	r.Use(middleware.Recoverer)
+	r.Use(reportPanics)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{d.PublicWebOrigin},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-Id"},
 		AllowCredentials: true,
 		MaxAge:           300,
@@ -99,11 +132,16 @@ func NewHandler(d Deps) http.Handler {
 	r.Get("/r/{code}", h.referralLanding)
 	r.Get("/health/ready", h.ready)
 	r.Get("/api/openapi.yaml", h.openAPI)
+	// For a Prometheus scraper, not browsers: nginx doesn't proxy it.
+	r.Get("/metrics", h.metrics)
 
 	// Search engines and link scrapers: nginx routes these paths here.
 	r.Get("/robots.txt", h.robots)
 	r.Get("/sitemap.xml", h.sitemapIndex)
 	r.Get("/sitemaps/{name}", h.sitemap)
+
+	// The read-only partner API has its own keys and its own contract.
+	h.publicAPIRoutes(r)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -113,20 +151,30 @@ func NewHandler(d Deps) http.Handler {
 			r.Post("/logout", h.logout)
 			r.With(h.limitIP("reset_ip")).Post("/password-reset", h.requestPasswordReset)
 			r.Post("/password-reset/confirm", h.confirmPasswordReset)
-			r.Post("/verify-email", h.verifyEmail)
 			r.With(h.limitIP("login_ip")).Post("/login/mfa", h.mfaLogin)
+			// Confirming an address needs the session of the account the link belongs to.
+			r.Group(func(r chi.Router) {
+				r.Use(RequireAuth(d.Signer))
+				r.Use(noStore)
+				r.Use(h.requireActive)
+				r.Post("/verify-email", withUser(h.verifyEmail))
+			})
 		})
 
-		// Public marketplace: browsing needs no account.
+		// Public marketplace: browsing needs no account. A bearer token adds the
+		// visitor's own state only while the account is still active.
+		browse := OptionalAuth(d.Signer, activeAccount(d.Auth))
 		r.Get("/settings", h.publicSettings)
 		h.billingPublicRoutes(r)
 		h.soldPublicRoutes(r)
-		r.With(OptionalAuth(d.Signer)).Get("/listings", h.listListings)
-		r.With(OptionalAuth(d.Signer)).Get("/listings/facets", h.listingFacets)
+		h.newsletterRoutes(r)
+		r.With(browse).Get("/listings", h.listListings)
+		r.With(browse).Get("/listings/facets", h.listingFacets)
 		r.Get("/listings/featured", h.featuredListings)
-		r.With(OptionalAuth(d.Signer)).Get("/listings/{listingId}", h.getListing)
+		r.With(browse).Get("/listings/{listingId}", h.getListing)
 		r.Get("/seo/render", h.seoRender)
 		r.Get("/legal", h.listLegal)
+		r.Get("/esign-consent", h.esignConsent)
 		r.Get("/legal/{kind}", h.getLegal)
 		r.Get("/legal/{kind}/versions/{version}", h.getLegal)
 		r.Get("/og/listings/{file}", h.ogImage)
@@ -137,6 +185,7 @@ func NewHandler(d Deps) http.Handler {
 		r.Get("/logos/{productId}", h.logo)
 		r.Get("/product-images/{imageId}", h.productImage)
 		r.Get("/nda/template", h.ndaTemplate)
+		// GET confirms; POST unsubscribes. Scanners prefetch GET.
 		r.Get("/email/unsubscribe", h.unsubscribe)
 		r.Post("/email/unsubscribe", h.unsubscribe)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
@@ -147,6 +196,7 @@ func NewHandler(d Deps) http.Handler {
 		r.With(h.limitIP("valuation_report_ip")).Post("/valuation/report", h.valuationReport)
 		r.Post("/webhooks/escrowcom/{token}", h.escrowWebhook)
 		r.Post("/webhooks/github", h.githubWebhook)
+		r.Post("/webhooks/resend", h.resendWebhook)
 		r.With(h.limitIP("csp_report_ip")).Post("/csp-report", h.cspReport)
 		r.Get("/managed-sale/threshold", h.managedSaleThreshold)
 
@@ -199,7 +249,9 @@ func NewHandler(d Deps) http.Handler {
 			h.ndaRoutes(r)
 			h.dealRoutes(r)
 			h.soldDealRoutes(r)
+			h.matchingRoutes(r)
 			h.dataRoomRoutes(r)
+			h.executedRoutes(r)
 			h.githubRoutes(r)
 			h.billingRoutes(r)
 			h.reviewRoutes(r)
@@ -219,6 +271,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/disputes", withUser(h.adminDisputes))
 					r.Get("/disputes/{disputeId}", withUser(h.adminDispute))
 					r.Post("/disputes/{disputeId}/notes", withUser(h.adminDisputeNote))
+					r.Get("/disputes/{disputeId}/documents/{documentId}", withUser(h.adminDisputeDocument))
 					r.Get("/message-reports", withUser(h.adminMessageReports))
 					r.Get("/review-reports", withUser(h.adminReviewReports))
 					h.addOnStaffRoutes(r)
@@ -247,14 +300,17 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/billing/report", withUser(h.adminBillingReport))
 					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
+					r.Get("/audit", withUser(h.listAuditLog))
 					r.Get("/users", withUser(h.listAdminUsers))
 					r.Get("/users/{userId}", withUser(h.getAdminUser))
 					r.Patch("/users/{userId}", withUser(h.setUserRole))
 					r.Post("/users/{userId}/suspend", withUser(h.suspendUser))
 					r.Post("/users/{userId}/reinstate", withUser(h.reinstateUser))
+					r.Post("/users/{userId}/email-suppression/clear", withUser(h.clearEmailSuppression))
 					r.Post("/users/{userId}/mfa/reset", withUser(h.resetUserMFA))
 					h.adminReferralRoutes(r)
 					h.addOnAdminRoutes(r)
+					h.apiKeyAdminRoutes(r)
 					r.Get("/integrations", withUser(h.listIntegrations))
 					r.Put("/integrations", withUser(h.updateIntegrations))
 					r.Get("/email-templates", withUser(h.listEmailTemplates))
@@ -271,6 +327,7 @@ func NewHandler(d Deps) http.Handler {
 		})
 	})
 
+	initWebhookMetrics(r)
 	return r
 }
 

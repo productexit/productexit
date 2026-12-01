@@ -70,10 +70,15 @@ func (s *ListingService) Search(ctx context.Context, f repos.ListingFilter, view
 	if f.EarlyAccess, err = isMember(ctx, s.pool, viewerID); err != nil {
 		return ListingPage{}, err
 	}
+	f, rates, err := resolveDisplayFilter(ctx, s.pool, f)
+	if err != nil {
+		return ListingPage{}, err
+	}
 	listings, total, err := repos.SearchPublishedListings(ctx, s.pool, f)
 	if err != nil {
 		return ListingPage{}, err
 	}
+	displaySummaries(rates, f.Currency, listings)
 	return ListingPage{Listings: listings, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
 }
 
@@ -183,6 +188,12 @@ func (s *ListingService) SharedDetail(ctx context.Context, listingID uuid.UUID, 
 // NormalizeListingFilter validates a marketplace filter and fills defaults.
 func NormalizeListingFilter(f repos.ListingFilter) (repos.ListingFilter, error) {
 	f.Query = strings.TrimSpace(f.Query)
+	if f.Currency != "" {
+		f.Currency = strings.ToUpper(strings.TrimSpace(f.Currency))
+		if len(f.Currency) != 3 {
+			return f, apierr.Validation("Currency must be a three-letter code.")
+		}
+	}
 	if utf8.RuneCountInString(f.Query) > maxSearchQueryLen {
 		return f, apierr.Validation(fmt.Sprintf("Search must be at most %d characters.", maxSearchQueryLen))
 	}

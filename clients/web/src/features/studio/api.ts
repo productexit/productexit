@@ -18,10 +18,13 @@ import {
 } from './schemas'
 import { promotionKey } from '../promotions/api'
 import type { ListingPlan } from '../promotions/schemas'
+import type { SigningBody } from '../deals/signing'
 
 export const studioKeys = {
   products: ['studio', 'products'] as const,
   product: (id: string) => ['studio', 'product', id] as const,
+  archive: ['studio', 'archive'] as const,
+  archiveProduct: (id: string) => ['studio', 'archive', id] as const,
   listings: ['studio', 'listings'] as const,
   offers: ['studio', 'offers'] as const,
 }
@@ -37,6 +40,23 @@ export function useStudioProducts() {
   return useQuery({
     queryKey: studioKeys.products,
     queryFn: async ({ signal }) => (await apiFetch('/api/v1/studio/products', productsResponseSchema, { signal })).products,
+  })
+}
+
+/** Products a completed sale transferred to the buyer. Read-only. */
+export function useStudioArchive() {
+  return useQuery({
+    queryKey: studioKeys.archive,
+    queryFn: async ({ signal }) => (await apiFetch('/api/v1/studio/archive', productsResponseSchema, { signal })).products,
+  })
+}
+
+export function useStudioArchiveProduct(id: string | null) {
+  return useQuery({
+    queryKey: studioKeys.archiveProduct(id ?? ''),
+    queryFn: async ({ signal }) =>
+      (await apiFetch(`/api/v1/studio/archive/${id}`, productResponseSchema, { signal })).product,
+    enabled: id !== null,
   })
 }
 
@@ -175,6 +195,8 @@ export function useReplaceServices(productId: string) {
 
 export type ListingPatch = {
   listingType?: ListingType
+  /** Listing currency; only while the listing is a draft. */
+  currency?: string
   reservePriceCents?: number
   auctionDays?: number
   askingPriceCents?: number
@@ -183,6 +205,9 @@ export type ListingPatch = {
   supportDays?: number
   nonCompeteMonths?: number
   signedName?: string
+  /** Sent with signedName: saving handover terms signs that contract. */
+  electronicRecordsConsent?: boolean
+  consentVersion?: string
   requireVerifiedIdentity?: boolean
   requireProofOfFunds?: boolean
   useLoi?: boolean
@@ -275,10 +300,11 @@ export function useOfferDecision(productId?: string) {
     void qc.invalidateQueries({ queryKey: ['deals'] })
   }
   const accept = useMutation({
-    mutationFn: async (input: { offerId: string; signedName: string }) =>
+    // signing is empty when the offer opens a letter of intent.
+    mutationFn: async (input: { offerId: string; signing: Partial<SigningBody> }) =>
       (await apiFetch(`/api/v1/offers/${input.offerId}/accept`, acceptOfferResponseSchema, {
         method: 'POST',
-        body: { signedName: input.signedName },
+        body: input.signing,
       })).dealId,
     onSuccess: refresh,
   })
@@ -293,10 +319,11 @@ export function useOfferDecision(productId?: string) {
 export function useEndedAuctionActions(productId: string) {
   const qc = useQueryClient()
   const acceptHighBid = useMutation({
-    mutationFn: async (signedName: string) =>
+    // Empty when the sale opens a letter of intent: nothing is signed yet.
+    mutationFn: async (signing: Partial<SigningBody>) =>
       (await apiFetch(`/api/v1/studio/products/${productId}/listing/accept-high-bid`, acceptOfferResponseSchema, {
         method: 'POST',
-        body: { signedName },
+        body: signing,
       })).dealId,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: studioKeys.product(productId) })
@@ -343,6 +370,30 @@ export function useConnectApiKeySource(productId: string, kind: ApiKeySourceKind
 /** Wipe the stored key and stop syncing. Past months stay, marked as no longer verified. */
 export function useDisconnectApiKeySource(productId: string, kind: ApiKeySourceKind) {
   return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/${kind}`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
+/** Disconnect from the sold-product archive. The product cache stays the archive copy. */
+function useArchiveDisconnect(productId: string, request: () => Promise<{ product: StudioProduct }>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => (await request()).product,
+    onSuccess: (product) => {
+      qc.setQueryData(studioKeys.archiveProduct(productId), product)
+      void qc.invalidateQueries({ queryKey: studioKeys.archive })
+    },
+  })
+}
+
+export function useArchiveDisconnectStripe(productId: string) {
+  return useArchiveDisconnect(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/stripe`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
+export function useArchiveDisconnectApiKey(productId: string, kind: ApiKeySourceKind) {
+  return useArchiveDisconnect(productId, () =>
     apiFetch(`/api/v1/studio/products/${productId}/sources/${kind}`, productResponseSchema, { method: 'DELETE' }),
   )
 }

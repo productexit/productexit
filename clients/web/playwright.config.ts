@@ -1,14 +1,20 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// The smoke test runs against a running stack, not a dev server it starts:
-// the CSP lives in nginx (clients/web/security-headers.conf), so Vite on :5173
-// would not exercise it. Bring the stack up with the dev seeds and the prod
-// web image, then run the tests:
+// Tests run against a stack that is already up. Nothing here starts a server.
 //
-//   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml up --build -d
+// CSP smoke (CI job `csp-smoke`, `npm run test:e2e`) needs the prod web image,
+// because the Content-Security-Policy lives in nginx:
+//
+//   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
 //   cd clients/web && npm run test:e2e
 //
-// E2E_BASE_URL defaults to the prod web container on :3000.
+// Money flows (`npm run test:e2e:money`) are not part of that job. Run them
+// against `make dev` (Vite on :5173). See e2e/README.md.
+//
+// E2E_BASE_URL overrides the CSP target (default http://localhost:3000).
+// Money uses E2E_MONEY_URL, then E2E_BASE_URL, then http://localhost:5173.
+const sharedURL = process.env.E2E_BASE_URL
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -16,8 +22,23 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'csp',
+      testMatch: /csp-smoke\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: sharedURL ?? 'http://localhost:3000' },
+    },
+    {
+      // Tagged @money. `npm run test:e2e` does not select this project.
+      name: 'money',
+      grep: /@money/,
+      timeout: 240_000,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: process.env.E2E_MONEY_URL ?? sharedURL ?? 'http://localhost:5173',
+      },
+    },
+  ],
 })

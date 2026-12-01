@@ -6,7 +6,10 @@ import { BrowserRouter } from 'react-router'
 import { App } from './app'
 import { AuthProvider } from './features/auth/auth-provider'
 import { ApiError } from './lib/api'
+import { initErrorTracking } from './lib/error-tracking'
 import './index.css'
+
+initErrorTracking()
 
 const queryClient = new QueryClient({
   defaultOptions: {

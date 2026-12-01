@@ -16,6 +16,8 @@ export type MarketplaceFilters = {
   maxPrice: number | null
   revenueVerified: boolean
   codeScanPassed: boolean
+  /** The currency prices are shown in and price bounds are typed in. Null means the page default. */
+  currency: string | null
   /** SaaS metric filters, in percent. Listings that hide their financials never match. */
   maxChurn: number | null
   minNrr: number | null
@@ -35,6 +37,7 @@ export const emptyFilters: MarketplaceFilters = {
   maxPrice: null,
   revenueVerified: false,
   codeScanPassed: false,
+  currency: null,
   maxChurn: null,
   minNrr: null,
   minGrowth: null,
@@ -65,6 +68,11 @@ export function parseDollars(value: string | null): number | null {
   return Number.isSafeInteger(n) && n <= maxPriceDollars ? n : null
 }
 
+/** An ISO currency code such as "EUR"; anything else is dropped. */
+export function parseCurrency(value: string | null): string | null {
+  return value !== null && /^[A-Z]{3}$/.test(value) ? value : null
+}
+
 /** A percentage such as "2.5" or "-5"; anything else is dropped. */
 export function parsePercent(value: string | null): number | null {
   if (value === null || value.trim() === '') return null
@@ -87,6 +95,7 @@ export function readFilters(params: URLSearchParams): MarketplaceFilters {
     maxPrice: parseDollars(params.get('max')),
     revenueVerified: params.get('revenueVerified') === '1',
     codeScanPassed: params.get('codeScan') === '1',
+    currency: parseCurrency(params.get('cur')),
     maxChurn: parsePercent(params.get('maxChurn')),
     minNrr: parsePercent(params.get('minNrr')),
     minGrowth: parsePercent(params.get('minGrowth')),
@@ -108,6 +117,7 @@ export function writeFilters(f: MarketplaceFilters): URLSearchParams {
   if (f.maxPrice !== null) params.set('max', String(f.maxPrice))
   if (f.revenueVerified) params.set('revenueVerified', '1')
   if (f.codeScanPassed) params.set('codeScan', '1')
+  if (f.currency) params.set('cur', f.currency)
   if (f.maxChurn !== null) params.set('maxChurn', String(f.maxChurn))
   if (f.minNrr !== null) params.set('minNrr', String(f.minNrr))
   if (f.minGrowth !== null) params.set('minGrowth', String(f.minGrowth))
@@ -129,6 +139,7 @@ export function toApiQuery(f: MarketplaceFilters, limit: number): string {
   if (f.maxPrice !== null && f.maxPrice > 0) params.set('maxPriceCents', String(f.maxPrice * 100))
   if (f.revenueVerified) params.set('revenueVerified', 'true')
   if (f.codeScanPassed) params.set('codeScanPassed', 'true')
+  if (f.currency) params.set('currency', f.currency)
   if (f.maxChurn !== null) params.set('maxChurn', String(f.maxChurn))
   if (f.minNrr !== null) params.set('minNrr', String(f.minNrr))
   if (f.minGrowth !== null) params.set('minGrowth', String(f.minGrowth))

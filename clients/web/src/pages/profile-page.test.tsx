@@ -23,6 +23,8 @@ describe('profile', () => {
     await user.type(await screen.findByLabelText('Display name'), 'Ada Lovelace')
     await user.type(screen.getByLabelText('Email'), 'ada@example.com')
     await user.type(screen.getByLabelText('Password'), 'correct-horse-battery')
+    await user.selectOptions(screen.getByLabelText('Country of residence'), 'US')
+    await user.click(screen.getByRole('checkbox', { name: /18 years old/ }))
     await user.click(screen.getByRole('checkbox', { name: /I agree to the/ }))
     await user.click(await screen.findByRole('button', { name: 'Create account' }))
 

@@ -23,6 +23,10 @@ func (h *handlers) getListing(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
+	if err := h.deps.Listings.ApplyDisplay(r.Context(), &d, r.URL.Query().Get("currency")); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"listing": d})
 	h.recordView(r, id)
 }
@@ -86,6 +90,7 @@ func (h *handlers) acceptOffer(w http.ResponseWriter, r *http.Request, userID uu
 	if err := decodeJSON(w, r, &in); err != nil {
 		return err
 	}
+	h.stampSigning(r, &in.Signing)
 	dealID, err := h.deps.Offers.Accept(r.Context(), userID, id, in)
 	if err != nil {
 		return err
@@ -102,16 +107,21 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request, userID uuid.
 		return err
 	}
 	var in struct {
-		AmountCents int64 `json:"amountCents"`
+		AmountCents int64  `json:"amountCents"`
+		Currency    string `json:"currency"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	if err := h.deps.Auctions.PlaceBid(r.Context(), userID, listingID, in.AmountCents); err != nil {
+	if err := h.deps.Auctions.PlaceBidIn(r.Context(), userID, listingID, in.AmountCents, in.Currency); err != nil {
 		return err
 	}
 	d, err := h.deps.Listings.Detail(r.Context(), listingID, &userID)
 	if err != nil {
+		return err
+	}
+	// The refreshed listing is shown in the same display currency as the page that bid.
+	if err := h.deps.Listings.ApplyDisplay(r.Context(), &d, r.URL.Query().Get("currency")); err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"listing": d})

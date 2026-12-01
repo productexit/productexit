@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { usePublicSettings } from '../platform/api'
 import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
 import { billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
 
@@ -6,6 +7,8 @@ type Props = {
   filters: MarketplaceFilters
   onChange: (next: MarketplaceFilters) => void
   techStacks: string[]
+  /** The currency used when the URL names none: the viewer's, or a guess from their locale. */
+  displayCurrency?: string
 }
 
 function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
@@ -110,7 +113,7 @@ function PercentInput({ label, value, onCommit }: { label: string; value: number
   )
 }
 
-export function FilterSidebar({ filters, onChange, techStacks }: Props) {
+export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }: Props) {
   const set = (patch: Partial<MarketplaceFilters>) => onChange({ ...filters, ...patch })
   const [categoryQuery, setCategoryQuery] = useState('')
 
@@ -165,7 +168,8 @@ export function FilterSidebar({ filters, onChange, techStacks }: Props) {
       </FilterGroup>
 
       <FilterGroup title="Price">
-        <div className="flex gap-2">
+        <CurrencyChoice value={filters.currency ?? displayCurrency ?? ''} onChange={(currency) => set({ currency })} />
+        <div className="mt-2 flex gap-2">
           {/* key resets the draft when the URL changes (e.g. "Clear all"). */}
           <PriceInput
             key={`min-${filters.minPrice}`}
@@ -245,5 +249,28 @@ export function FilterSidebar({ filters, onChange, techStacks }: Props) {
         </button>
       )}
     </div>
+  )
+}
+
+/** Which currency the price bounds are typed in. Only currencies listings can use are offered. */
+function CurrencyChoice({ value, onChange }: { value: string; onChange: (currency: string) => void }) {
+  const id = useId()
+  const settings = usePublicSettings()
+  const options = settings.data?.supportedCurrencies ?? []
+  return (
+    <label htmlFor={id} className="block text-sm text-slate-600">
+      Prices in
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900"
+      >
+        {value !== '' && !options.includes(value) && <option value={value}>{value}</option>}
+        {options.map((c) => (
+          <option key={c} value={c}>{c}</option>
+        ))}
+      </select>
+    </label>
   )
 }

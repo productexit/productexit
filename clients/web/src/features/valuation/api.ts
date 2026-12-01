@@ -5,7 +5,7 @@ import { valuationLeadsResponseSchema, valuationResponseSchema, type ValuationIn
 /** Value a business. Nothing is stored unless the visitor asks for the report. */
 export function useCalculateValuation() {
   return useMutation({
-    mutationFn: async (inputs: ValuationInputs) =>
+    mutationFn: async (inputs: ValuationInputs & { turnstileToken?: string }) =>
       (await apiFetch('/api/v1/valuation', valuationResponseSchema, { method: 'POST', body: inputs })).result,
   })
 }
@@ -13,7 +13,7 @@ export function useCalculateValuation() {
 /** Email the report. This is the only call that stores the inputs. */
 export function useEmailValuationReport() {
   return useMutation({
-    mutationFn: async (input: { email: string; consentMarketing: boolean; inputs: ValuationInputs }) =>
+    mutationFn: async (input: { email: string; consentMarketing: boolean; inputs: ValuationInputs; turnstileToken?: string }) =>
       (await apiFetch('/api/v1/valuation/report', valuationResponseSchema, { method: 'POST', body: input })).result,
   })
 }

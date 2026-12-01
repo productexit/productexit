@@ -34,6 +34,8 @@ type SellerNote struct {
 	// opens only once both are set.
 	BuyerSignedName string `json:"buyerSignedName"`
 	BuyerSignedAt   string `json:"buyerSignedAt"`
+	// DocumentText is the note the next signer reads and signs.
+	DocumentText string `json:"documentText"`
 }
 
 // Installment is one scheduled payment of a seller note.
@@ -59,6 +61,9 @@ type Earnout struct {
 	IntervalMonths int     `json:"intervalMonths"`
 	Status         string  `json:"status"`
 	AcceptedAt     *string `json:"acceptedAt"`
+	AcceptedName   string  `json:"acceptedName"`
+	// DocumentText is the earnout as the seller reads and signs it.
+	DocumentText string `json:"documentText"`
 }
 
 // EarnoutMeasurement is one measurement date and the payment it produced.

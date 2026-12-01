@@ -2,12 +2,15 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// production is the APP_ENV value that turns on the production rules.
+const production = "production"
 
 // Config holds infrastructure settings and secrets. Product toggles live in
 // the platform_settings table instead.
@@ -50,14 +53,44 @@ type Config struct {
 	// TrustedProxies lists the proxies (IPs or CIDRs, comma separated) whose
 	// X-Forwarded-For header is believed. Empty trusts none.
 	TrustedProxies string
+	// ProxySecret is the secret a proxy sends to have its client-address header
+	// believed, whatever address it connects from. Empty turns that off.
+	ProxySecret string
 	// WebShellURL is where the API fetches the SPA's index.html to inject page
 	// meta into. Empty uses PublicWebOrigin + /index.html.
 	WebShellURL string
-	// AvatarDir stores profile photos. Empty uses a directory under the temp dir.
+	// AvatarDir is the local directory for photos, logos, gallery images and the
+	// OG cache when STORAGE_DRIVER is local, with the data-room directory beside
+	// it. Empty uses a directory under the temp dir. Production requires a
+	// durable path unless STORAGE_DRIVER=s3, which does not use this directory.
 	AvatarDir string
+	// StorageDriver is "local" or "s3" from the environment. Empty means local.
+	// The admin portal can override it after startup; this value is only what
+	// startup validation sees.
+	StorageDriver string
+	// SentryDSN turns error tracking on. Empty leaves it off.
+	SentryDSN string
+	// SentryEnvironment labels error reports. Empty uses Env.
+	SentryEnvironment string
+	SentryRelease     string
+	// MetricsToken is the bearer token for GET /metrics. Empty turns it off.
+	MetricsToken string
+	// Warnings are settings that are accepted but worth logging at startup.
+	Warnings []string
 }
 
-// Load reads configuration from the environment and validates it.
+// ValidationError lists everything wrong with the configuration, so one start
+// shows it all. It never contains secret values.
+type ValidationError struct {
+	Problems []string
+}
+
+func (e *ValidationError) Error() string {
+	return fmt.Sprintf("%d configuration problem(s):\n- %s", len(e.Problems), strings.Join(e.Problems, "\n- "))
+}
+
+// Load reads configuration from the environment and validates it. Every
+// problem is collected into one *ValidationError.
 func Load() (Config, error) {
 	cfg := Config{
 		Env:                 getenv("APP_ENV", "development"),
@@ -77,47 +110,44 @@ func Load() (Config, error) {
 		StripeAPIBase:       os.Getenv("STRIPE_API_BASE"),
 		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
 		AvatarDir:           os.Getenv("AVATAR_DIR"),
+		StorageDriver:       os.Getenv("STORAGE_DRIVER"),
 		WebShellURL:         os.Getenv("WEB_SHELL_URL"),
 		TrustedProxies:      os.Getenv("TRUSTED_PROXIES"),
+		ProxySecret:         os.Getenv("PROXY_SHARED_SECRET"),
 
 		SettingsEncryptionKey: os.Getenv("SETTINGS_ENCRYPTION_KEY"),
+
+		SentryDSN:         os.Getenv("SENTRY_DSN"),
+		SentryEnvironment: os.Getenv("SENTRY_ENVIRONMENT"),
+		SentryRelease:     os.Getenv("SENTRY_RELEASE"),
+		MetricsToken:      os.Getenv("METRICS_TOKEN"),
 	}
 
+	var problems []string
+	invalid := func(err error) {
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
 	var err error
-	if cfg.RunMigrations, err = getbool("RUN_MIGRATIONS", true); err != nil {
-		return Config{}, err
-	}
-	if cfg.CookieSecure, err = getbool("COOKIE_SECURE", cfg.Env == "production"); err != nil {
-		return Config{}, err
-	}
-	if cfg.SeedDemoData, err = getbool("SEED_DEMO_DATA", false); err != nil {
-		return Config{}, err
-	}
-	if cfg.SkipEmailVerification, err = getbool("SKIP_EMAIL_VERIFICATION", false); err != nil {
-		return Config{}, err
-	}
-	if cfg.AccessTokenTTL, err = getduration("ACCESS_TOKEN_TTL", 15*time.Minute); err != nil {
-		return Config{}, err
-	}
-	if cfg.RefreshTokenTTL, err = getduration("REFRESH_TOKEN_TTL", 30*24*time.Hour); err != nil {
-		return Config{}, err
-	}
+	cfg.RunMigrations, err = getbool("RUN_MIGRATIONS", true)
+	invalid(err)
+	cfg.CookieSecure, err = getbool("COOKIE_SECURE", cfg.Env == production)
+	invalid(err)
+	cfg.SeedDemoData, err = getbool("SEED_DEMO_DATA", false)
+	invalid(err)
+	cfg.SkipEmailVerification, err = getbool("SKIP_EMAIL_VERIFICATION", false)
+	invalid(err)
+	cfg.AccessTokenTTL, err = getduration("ACCESS_TOKEN_TTL", 15*time.Minute)
+	invalid(err)
+	cfg.RefreshTokenTTL, err = getduration("REFRESH_TOKEN_TTL", 30*24*time.Hour)
+	invalid(err)
 
-	if cfg.DatabaseURL == "" {
-		return Config{}, errors.New("DATABASE_URL is required")
+	found, warnings := cfg.validate()
+	if problems = append(problems, found...); len(problems) > 0 {
+		return Config{}, &ValidationError{Problems: problems}
 	}
-	if cfg.SeedDemoData && cfg.Env == "production" {
-		return Config{}, errors.New("SEED_DEMO_DATA must not be enabled when APP_ENV=production")
-	}
-	if cfg.SkipEmailVerification && cfg.Env == "production" {
-		return Config{}, errors.New("SKIP_EMAIL_VERIFICATION must not be enabled when APP_ENV=production")
-	}
-	if cfg.SettingsEncryptionKey != "" && len(cfg.SettingsEncryptionKey) < 32 {
-		return Config{}, errors.New("SETTINGS_ENCRYPTION_KEY must be at least 32 characters")
-	}
-	if len(cfg.JWTSecret) < 32 {
-		return Config{}, errors.New("JWT_SECRET must be at least 32 characters")
-	}
+	cfg.Warnings = warnings
 	return cfg, nil
 }
 
@@ -135,7 +165,7 @@ func getbool(key string, fallback bool) (bool, error) {
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		return false, fmt.Errorf("%s: invalid boolean %q", key, v)
+		return fallback, fmt.Errorf("%s: invalid boolean %q", key, v)
 	}
 	return b, nil
 }
@@ -147,7 +177,7 @@ func getduration(key string, fallback time.Duration) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil {
-		return 0, fmt.Errorf("%s: invalid duration %q", key, v)
+		return fallback, fmt.Errorf("%s: invalid duration %q", key, v)
 	}
 	return d, nil
 }

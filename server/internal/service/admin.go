@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,11 +14,13 @@ import (
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 const (
 	adminPageSize    = 50
 	adminPageMax     = 100
+	auditPageMax     = 50
 	maxAdminQueryLen = 100
 )
 
@@ -28,6 +31,7 @@ type AdminService struct {
 	dedicatedKey bool
 	mailer       *mailer.Mailer
 	deals        *DealService
+	documents    storage.Store // executed copies, for disputes
 }
 
 // NewAdminService creates an AdminService.
@@ -56,6 +60,9 @@ func (s *AdminService) ListUsers(ctx context.Context, actorID uuid.UUID, query s
 }
 
 // SetRole grants user, support, or admin. It refuses to remove the last admin.
+// Support and admin use the same eligibility as an environment promotion
+// (adminIneligibility): a confirmed address, and not suspended, deleted, or
+// pending deletion. Demoting to user does not, so a bad grant can be removed.
 func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID, role string) (models.AdminUser, error) {
 	if !models.ValidPlatformRole(role) {
 		return models.AdminUser{}, apierr.Validation("Role must be user, support, or admin.")
@@ -96,6 +103,11 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 				return apierr.Conflict("Product Exit needs at least one admin.")
 			}
 		}
+		if role != models.RoleUser {
+			if reason := adminIneligibility(target); reason != "" {
+				return apierr.Validation("That account cannot hold a staff role: " + reason + ".")
+			}
+		}
 		out, err = repos.SetPlatformRole(ctx, tx, targetID, role)
 		if errors.Is(err, repos.ErrNotFound) {
 			return apierr.NotFound("No account with that id.")
@@ -112,8 +124,9 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 }
 
 // EnsureFirstAdmin promotes email to admin when nobody is an admin yet.
-// A missing account is not an error: the person may sign up later.
-// promoted is false when an admin already exists or the account is missing.
+// A missing or ineligible account is not an error: the person may sign up or
+// confirm their email later, and the next startup tries again. promoted is
+// false then, and when an admin already exists.
 func (s *AdminService) EnsureFirstAdmin(ctx context.Context, email string) (bool, error) {
 	email = normalizeEmail(email)
 	if email == "" {
@@ -123,6 +136,14 @@ func (s *AdminService) EnsureFirstAdmin(ctx context.Context, email string) (bool
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		user, previous, err := repos.PromoteFirstAdmin(ctx, tx, email)
 		if errors.Is(err, repos.ErrNotFound) {
+			existing, lookupErr := repos.GetUserByEmail(ctx, tx, email)
+			if errors.Is(lookupErr, repos.ErrNotFound) {
+				return nil
+			}
+			if lookupErr != nil {
+				return lookupErr
+			}
+			warnIneligibleAdmin(ctx, "BOOTSTRAP_ADMIN_EMAIL", existing)
 			return nil
 		}
 		if err != nil {
@@ -144,10 +165,41 @@ const (
 	AdminGrantMissing   = "missing"
 	AdminGrantUnchanged = "unchanged"
 	AdminGrantPromoted  = "promoted"
+	// AdminGrantIneligible is an account that exists but may not be promoted.
+	AdminGrantIneligible = "ineligible"
 )
 
+// adminIneligibility says why an account may not be promoted from the
+// environment, or "" when it may. It mirrors the conditions in repos.promoteAdmin.
+func adminIneligibility(u models.User) string {
+	switch {
+	case u.DeletedAt != nil:
+		return "the account was deleted"
+	case u.SuspendedAt != nil:
+		return "the account is suspended"
+	case u.DeletionScheduledFor != nil:
+		return "the account is scheduled for deletion"
+	case u.EmailVerifiedAt == nil:
+		return "the email address is not confirmed"
+	}
+	return ""
+}
+
+// warnIneligibleAdmin logs why an address named in setting was passed over. It
+// reports false, and logs nothing, for an admin or an eligible account.
+func warnIneligibleAdmin(ctx context.Context, setting string, u models.User) bool {
+	reason := adminIneligibility(u)
+	if u.PlatformRole == models.RoleAdmin || reason == "" {
+		return false
+	}
+	slog.WarnContext(ctx, "account not promoted to admin", "setting", setting, "email", u.Email, "reason", reason)
+	return true
+}
+
 // GrantAdmin gives email the admin role. Another admin may already exist.
-// A missing account is AdminGrantMissing, not an error: they may sign up later.
+// A missing account is AdminGrantMissing, and one that is unconfirmed,
+// suspended, deleted or pending deletion is AdminGrantIneligible. Neither is an
+// error: the next startup tries again.
 func (s *AdminService) GrantAdmin(ctx context.Context, email string) (string, error) {
 	email = normalizeEmail(email)
 	if email == "" {
@@ -157,13 +209,17 @@ func (s *AdminService) GrantAdmin(ctx context.Context, email string) (string, er
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		user, previous, err := repos.GrantAdminByEmail(ctx, tx, email)
 		if errors.Is(err, repos.ErrNotFound) {
-			_, lookupErr := repos.GetUserByEmail(ctx, tx, email)
+			existing, lookupErr := repos.GetUserByEmail(ctx, tx, email)
 			if errors.Is(lookupErr, repos.ErrNotFound) {
 				result = AdminGrantMissing
 				return nil
 			}
 			if lookupErr != nil {
 				return lookupErr
+			}
+			if warnIneligibleAdmin(ctx, "ADMIN_EMAIL", existing) {
+				result = AdminGrantIneligible
+				return nil
 			}
 			result = AdminGrantUnchanged
 			return nil

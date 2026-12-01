@@ -15,15 +15,17 @@ function price(cents: number, currency: string): string {
 function benefits(o: PlanOption): string[] {
   const fee = `${formatBps(o.feeBps, 'en-US')} success fee when it sells`
   const priority = 'Listed ahead of basic listings published the same day'
+  const digest = 'In the weekly digest'
   switch (o.plan) {
     case 'basic':
       return ['Your listing on the marketplace', fee]
     case 'plus':
-      return ['Plus badge', priority, 'Valuation report included', fee]
+      return ['Plus badge', priority, digest, 'Valuation report included', fee]
     case 'premium':
       return [
         'Premium badge',
         priority,
+        digest,
         'Valuation report included',
         ...(o.homepageDays > 0 ? [`Featured on the homepage for ${o.homepageDays} days`] : []),
         ...(o.reviewCall ? ['A listing review call with our team'] : []),

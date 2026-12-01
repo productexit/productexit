@@ -10,16 +10,19 @@ export const accountSettingsSchema = z.object({
   notifyMarketing: z.boolean(),
   notifyWatchlist: z.boolean(),
   notifyReports: z.boolean(),
+  notifyDigest: z.boolean(),
   timezone: z.string(),
+  displayCurrency: z.string(),
 })
 export type AccountSettings = z.infer<typeof accountSettingsSchema>
 
 export const accountSettingsKey = ['account', 'settings'] as const
 
-export function useAccountSettings() {
+export function useAccountSettings({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: accountSettingsKey,
     queryFn: ({ signal }) => apiFetch('/api/v1/me/settings', accountSettingsSchema, { signal }),
+    enabled,
   })
 }
 

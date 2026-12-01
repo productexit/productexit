@@ -65,12 +65,12 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	if err := svc.ProposeSellerNote(ctx, buyer, dealID, SellerNoteInput{PrincipalCents: 400_000, RateBps: 800, TermMonths: 12, Frequency: "monthly"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.AcceptSellerNote(ctx, seller, dealID, "Seller Name"); err != nil {
+	if err := svc.AcceptSellerNote(ctx, seller, dealID, esigned("Seller Name")); err != nil {
 		t.Fatal(err)
 	}
 
 	// Only the buyer countersigns, once.
-	if err := svc.CountersignSellerNote(ctx, seller, dealID, "Seller Name"); err == nil {
+	if err := svc.CountersignSellerNote(ctx, seller, dealID, esigned("Seller Name")); err == nil {
 		t.Fatal("the seller countersigned the note")
 	}
 
@@ -80,10 +80,10 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	_, err := escrow.Start(ctx, buyer, dealID)
 	wantCode(t, err, "CONFLICT")
 
-	if err := svc.CountersignSellerNote(ctx, buyer, dealID, "Buyer Name"); err != nil {
+	if err := svc.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CountersignSellerNote(ctx, buyer, dealID, "Buyer Name"); err == nil {
+	if err := svc.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err == nil {
 		t.Fatal("the note was countersigned twice")
 	}
 	sum, err := svc.Structures(ctx, buyer, dealID)

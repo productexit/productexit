@@ -35,7 +35,8 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		       u.id, u.display_name, u.headline, u.created_at, u.kyc_status, u.background_check_status,
 		       u.avatar_file, u.updated_at,
 		       (SELECT count(*)::int FROM listings sl JOIN products sp ON sp.id = sl.product_id
-		         WHERE sp.owner_id = u.id AND sl.status = 'sold'),
+		         WHERE sl.status = 'sold'
+		           AND ((sp.former_owner_id IS NULL AND sp.owner_id = u.id) OR sp.former_owner_id = u.id)),
 		       `+ratingAvgSQL("u.id")+`, `+ratingCountSQL("u.id")+`,
 		       `+effectivePlanSQL+`
 		FROM listings l

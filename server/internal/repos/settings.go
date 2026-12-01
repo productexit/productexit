@@ -14,3 +14,17 @@ func GetSetting(ctx context.Context, db DBTX, key string, dst any) error {
 	}
 	return json.Unmarshal(raw, dst)
 }
+
+// SetSettingIfMissing stores value under key unless the key already has one.
+// It reports whether this call stored it.
+func SetSettingIfMissing(ctx context.Context, db DBTX, key string, value any) (bool, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return false, err
+	}
+	tag, err := db.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, key, raw)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}

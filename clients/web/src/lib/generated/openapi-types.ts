@@ -94,7 +94,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create an account */
+        /**
+         * Create an account
+         * @description When Turnstile is configured, send turnstileToken from the signup widget. See TurnstileToken.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -120,6 +123,7 @@ export interface paths {
                 400: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -137,7 +141,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log in with email and password */
+        /**
+         * Log in with email and password
+         * @description When Turnstile is configured, send turnstileToken from the login widget. The following MFA step is not checked again. See TurnstileToken.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -162,6 +169,7 @@ export interface paths {
                 };
                 401: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -269,9 +277,10 @@ export interface paths {
         put?: never;
         /**
          * Set a new password from a reset link
-         * @description Spends the link, stores the new password, and signs out every session.
-         *     It does not sign the person in. A link that is unknown, expired or
-         *     already used fails with `RESET_TOKEN_INVALID`.
+         * @description Spends the link, stores the new password, signs out every session, and
+         *     turns off two-factor authentication (the TOTP secret and recovery codes
+         *     are deleted). It does not sign the person in. A link that is unknown,
+         *     expired or already used fails with `RESET_TOKEN_INVALID`.
          */
         post: {
             parameters: {
@@ -313,10 +322,12 @@ export interface paths {
         put?: never;
         /**
          * Confirm an email address from the emailed link
-         * @description Marks the account's email as verified and spends the link. It needs no
-         *     session. A link that is unknown, expired (48 hours), already used, or
-         *     issued for an address the account no longer has fails with
-         *     `VERIFY_TOKEN_INVALID`.
+         * @description Marks the signed-in account's email as verified and spends the link.
+         *     The session must be the user the link was issued to. Logged out is
+         *     `401`. A session for a different account fails with `403
+         *     VERIFY_ACCOUNT_MISMATCH` and leaves the link unused. A link that is
+         *     unknown, expired (48 hours), already used, or issued for an address the
+         *     account no longer has fails with `VERIFY_TOKEN_INVALID`.
          */
         post: {
             parameters: {
@@ -344,6 +355,8 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -393,7 +406,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public platform settings (no account needed) */
+        /**
+         * Public platform settings (no account needed)
+         * @description turnstileSiteKey is the public Cloudflare Turnstile site key, or empty when the widget is off. The secret key is never included.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -444,6 +460,8 @@ export interface paths {
                     listingType?: components["schemas"]["ListingType"];
                     minPriceCents?: number;
                     maxPriceCents?: number;
+                    /** @description The viewer's currency. Prices are returned in it as displayPriceCents (approximate), and minPriceCents and maxPriceCents are read in it and converted per listing with the day's rate. Omit it to get listing prices unconverted. */
+                    currency?: string;
                     revenueVerified?: boolean;
                     codeScanPassed?: boolean;
                     /** @description Gross monthly MRR churn at or below this percent (2.5 = 2.5%). Listings that hide their financials behind an NDA never match. */
@@ -589,6 +607,8 @@ export interface paths {
                     ref?: string;
                     /** @description Campaign tag from an email link, e.g. `email` */
                     src?: string;
+                    /** @description Viewer's currency; the response then carries displayPriceCents */
+                    currency?: string;
                     /** @description `0` marks a refetch (polling, after a mutation) that must not count as a new view */
                     view?: "0";
                 };
@@ -714,7 +734,7 @@ export interface paths {
         put?: never;
         /**
          * Sign a listing's NDA
-         * @description Records the typed name, the date and the exact agreement, and emails the buyer a copy (a custom NDA is attached). The seller is notified and decides; the hidden details show only after they approve.
+         * @description signedName is the buyer's full legal name. Records the typed name, the date and the exact agreement, with the signature audit trail, and emails the buyer a copy (a custom NDA is attached). The seller is notified and decides; the hidden details show only after they approve.
          */
         post: {
             parameters: {
@@ -727,10 +747,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        /** @description The buyer's full legal name */
-                        signedName: string;
-                    };
+                    "application/json": components["schemas"]["SignRequest"];
                 };
             };
             responses: {
@@ -746,6 +763,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -829,6 +847,8 @@ export interface paths {
                     "application/json": {
                         /** Format: int64 */
                         amountCents: number;
+                        /** @description Optional. Must be the listing's currency; otherwise 422 CURRENCY_MISMATCH. */
+                        currency?: string;
                     };
                 };
             };
@@ -978,7 +998,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept the pending offer; a deal opens on its terms and other open offers are declined. The seller signs the handover contract here; a buyer accepting a counter-offer sends an empty signedName and the seller signs in the deal room. */
+        /** Accept the pending offer; a deal opens on its terms and other open offers are declined. The seller signs the handover contract here; a buyer accepting a counter-offer, or an offer that opens a letter of intent, signs nothing here (send an empty object). */
         post: {
             parameters: {
                 query?: never;
@@ -990,7 +1010,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["SignRequest"];
+                    "application/json": components["schemas"]["AcceptSignRequest"];
                 };
             };
             responses: {
@@ -1006,10 +1026,86 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Products you sold, as a read-only archive
+         * @description After a sale the product belongs to the buyer. This lists the ones you used to own. Nothing here can be edited or relisted.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sold products */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            products: components["schemas"]["StudioProductCard"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/archive/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One sold product, read-only, for the seller who transferred it */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2161,7 +2257,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["SignRequest"];
+                    "application/json": components["schemas"]["AcceptSignRequest"];
                 };
             };
             responses: {
@@ -2177,6 +2273,8 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -2448,7 +2546,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign an agreement. The non-compete and post-sale support contract requires signedName. Once both parties sign all of them, the deal awaits funding. */
+        /** Sign an agreement by typing your name. An agreement with no text can't be signed (409). Once both parties sign all of them, the deal awaits funding. */
         post: {
             parameters: {
                 query?: never;
@@ -2459,13 +2557,15 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: {
+            requestBody: {
                 content: {
                     "application/json": components["schemas"]["SignRequest"];
                 };
             };
             responses: {
                 200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -2759,6 +2859,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -2903,6 +3004,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -2942,6 +3044,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -3269,9 +3372,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One-click unsubscribe from a category of email
-         * @description The link in the footer of every optional email. The token is an HMAC of the user id and the category
-         *     and never expires, so it works without signing in. Returns a small HTML confirmation page.
+         * Show an unsubscribe confirmation page
+         * @description The link in the footer of every optional email, including the newsletter.
+         *     Shows a confirmation page and does not change preferences: mail scanners prefetch GET.
+         *     The page's button POSTs back to this URL. The token is an HMAC of the user id
+         *     (or the newsletter subscriber id) and the category and never expires, so it works without signing in.
          */
         get: {
             parameters: {
@@ -3284,7 +3389,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Unsubscribed (HTML page) */
+                /** @description Confirmation page (HTML). Preferences are unchanged. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3306,21 +3411,34 @@ export interface paths {
         };
         put?: never;
         /**
-         * One-click unsubscribe for mail clients (RFC 8058)
-         * @description Mail clients send this for the List-Unsubscribe-Post header. Same token and effect as GET.
+         * Unsubscribe from a category of email
+         * @description Switches the category off and returns a small HTML page. The confirmation button posts
+         *     the token in the query and in the form body. Mail clients send this for List-Unsubscribe-Post
+         *     (RFC 8058) with the body List-Unsubscribe=One-Click and the token still in the query.
+         *     Repeating it is harmless. A newsletter token unsubscribes that subscriber.
          */
         post: {
             parameters: {
-                query: {
-                    token: string;
+                query?: {
+                    /** @description Signed token. Required when it is not in the form body. */
+                    token?: string;
                 };
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        /** @description Signed token */
+                        token?: string;
+                        /** @description RFC 8058 one-click value: One-Click. */
+                        "List-Unsubscribe"?: string;
+                    };
+                };
+            };
             responses: {
-                /** @description Unsubscribed */
+                /** @description Unsubscribed (HTML page) */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3329,7 +3447,7 @@ export interface paths {
                         "text/html": string;
                     };
                 };
-                /** @description The token is not valid */
+                /** @description The token is not valid (HTML page) */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5389,6 +5507,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend bounce and complaint webhook
+         * @description Svix-signed with RESEND_WEBHOOK_SECRET (headers svix-id, svix-timestamp, svix-signature; unsigned only outside production). A hard bounce (bounce.type Permanent) or email.complained sets users.email_suppressed_at and newsletter_subscribers.suppressed_at for each recipient. The launch note called the user column email_bouncing_at; email_suppressed_reason is hard_bounce or complaint so both are covered. Soft bounces are ignored. The same svix-id is applied once. Password reset, address confirmation and suspension notices still send. Other outbox and direct mail to that address is skipped and never handed to SMTP.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/escrowcom/{token}": {
         parameters: {
             query?: never;
@@ -5836,7 +5997,7 @@ export interface paths {
         put?: never;
         /**
          * Value a SaaS business (public, 30 per hour per IP)
-         * @description Runs the versioned model (ModelV1) with the coefficients in platform_settings.valuation_model. Nothing is stored. An estimate, not financial advice.
+         * @description Runs the versioned model (ModelV1) with the coefficients in platform_settings.valuation_model. Nothing is stored. An estimate, not financial advice. When Turnstile is configured, include turnstileToken. See TurnstileToken.
          */
         post: {
             parameters: {
@@ -5847,7 +6008,9 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ValuationInputs"];
+                    "application/json": components["schemas"]["ValuationInputs"] & {
+                        turnstileToken?: components["schemas"]["TurnstileToken"];
+                    };
                 };
             };
             responses: {
@@ -5864,6 +6027,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -5883,7 +6047,7 @@ export interface paths {
         put?: never;
         /**
          * Email the valuation report (public, 10 per hour per IP)
-         * @description Stores the inputs and result with the email as a lead (visible to admins) and emails the valuation_report template. The only call that stores anything.
+         * @description Stores the inputs and result with the email as a lead (visible to admins) and emails the valuation_report template. The only call that stores anything. When Turnstile is configured, include turnstileToken. See TurnstileToken.
          */
         post: {
             parameters: {
@@ -5898,6 +6062,7 @@ export interface paths {
                         email: string;
                         consentMarketing: boolean;
                         inputs: components["schemas"]["ValuationInputs"];
+                        turnstileToken?: components["schemas"]["TurnstileToken"];
                     };
                 };
             };
@@ -5915,6 +6080,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -5955,6 +6121,64 @@ export interface paths {
                         };
                     };
                 };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the audit log (admin only)
+         * @description Newest entries first, by id. Support staff cannot read this: entries record money movement, role changes, and sign-in addresses. from is inclusive and to is exclusive. action and entity match exactly. Pass nextCursor back as cursor for the next page.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Account that did it. Omit for every account */
+                    actorId?: string;
+                    /** @description Exact action */
+                    action?: string;
+                    /** @description Exact record type */
+                    entity?: string;
+                    /** @description Id of that record */
+                    entityId?: string;
+                    /** @description Include entries at or after this time */
+                    from?: string;
+                    /** @description Exclude entries at or after this time */
+                    to?: string;
+                    /** @description Id of the last entry already shown */
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of audit entries */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditLogPage"];
+                    };
+                };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
             };
@@ -6175,6 +6399,53 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["SuspensionResult"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{userId}/email-suppression/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear an email suppression (admin only)
+         * @description Lifts users.email_suppressed_at and the same flag on a newsletter signup that shares the address, so outbox and marketing mail can be sent again. Password reset, address confirmation and suspension notices were never stopped.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Suppression cleared */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            user: components["schemas"]["AdminUserDetail"];
+                        };
                     };
                 };
                 401: components["responses"]["Error"];
@@ -8267,6 +8538,219 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/signed-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's executed copies of signed documents
+         * @description One entry per fully signed agreement, letter of intent, exclusivity amendment, seller note, earnout or NDA the caller is a party to, newest first (at most 500). The copy is the caller's own; its certificate shows their IP address and browser, never the other party's. A background job makes the PDFs, normally within a minute of the last signature.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The documents */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExecutedDocumentList"];
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/signed-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's executed copies for a deal
+         * @description The documents signed on the deal, plus the NDA its buyer signed for the same product. Parties only; anyone else, staff included, gets 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The documents */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExecutedDocumentList"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/signed-documents/{documentId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the caller's executed copy as a PDF
+         * @description The bytes are checked against the stored SHA-256. 404 for anyone but a party to the document, and while it is still being prepared.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: components["parameters"]["DocumentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The PDF, as an attachment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/disputes/{disputeId}/documents/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download one party's executed copy from a disputed deal (support and admin)
+         * @description Every download writes a deal.staff_viewed entry to the audit log.
+         */
+        get: {
+            parameters: {
+                query: {
+                    party: "buyer" | "seller";
+                };
+                header?: never;
+                path: {
+                    disputeId: components["parameters"]["DisputeId"];
+                    documentId: components["parameters"]["DocumentId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The PDF, as an attachment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/esign-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The consent to electronic records and signatures that every signer gives
+         * @description Show text beside the signing control and send version back as consentVersion with the signature. The wording is a draft awaiting legal review.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The current wording */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ESignConsent"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/legal": {
         parameters: {
             query?: never;
@@ -10015,7 +10499,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start two-factor setup: returns the secret and otpauth URL */
+        /**
+         * Start two-factor setup: returns the secret and otpauth URL
+         * @description Requires a confirmed email address (`403 EMAIL_NOT_VERIFIED` until then).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -10035,6 +10522,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -10053,7 +10541,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm setup with a code; returns the recovery codes once */
+        /**
+         * Confirm setup with a code; returns the recovery codes once
+         * @description Requires a confirmed email address (`403 EMAIL_NOT_VERIFIED` until then).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -10080,6 +10571,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -11537,7 +12029,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": components["schemas"]["DealStructure"];
                     };
                 };
                 401: components["responses"]["Error"];
@@ -11672,9 +12164,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        signedName: string;
-                    };
+                    "application/json": components["schemas"]["SignRequest"];
                 };
             };
             responses: {
@@ -11687,6 +12177,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -11718,9 +12209,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        signedName: string;
-                    };
+                    "application/json": components["schemas"]["SignRequest"];
                 };
             };
             responses: {
@@ -11733,6 +12222,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -11847,7 +12337,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Seller accepts the earnout */
+        /** Seller accepts the earnout by signing it */
         post: {
             parameters: {
                 query?: never;
@@ -11857,7 +12347,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
             responses: {
                 /** @description Done */
                 204: {
@@ -11866,7 +12360,9 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -12059,10 +12555,455 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/newsletter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign up for the weekly digest (double opt-in)
+         * @description Emails a confirmation link; nothing else is sent until it is opened. Answers 202 whether or not the address is already subscribed. When Turnstile is configured, include turnstileToken. See TurnstileToken.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        email: string;
+                        /** @description Where the signup came from */
+                        source?: string;
+                        turnstileToken?: components["schemas"]["TurnstileToken"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Status"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/newsletter/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a digest signup */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Subscribed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["parameters"]["ProductId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many buyers match the product's published listing
+         * @description Counts only. Sellers never learn who matched or who was invited.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Match summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ListingMatchSummary"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["parameters"]["ProductId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite the best matched buyers to look at the listing
+         * @description At most 20 invitations per listing, and a buyer receives at most 5 a week. While the listing is in early access only Pro buyers are invited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        count: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated match summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ListingMatchSummary"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listings sellers have invited the caller to look at */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitations, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            invitations: components["schemas"]["Invitation"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark an invitation "not interested" */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    invitationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: components["schemas"]["DeclineReason"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Recorded */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Partner API keys (admins) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Keys, live ones first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            keys: components["schemas"]["ApiKey"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Issue a partner API key (admins)
+         * @description The secret is returned once and only its hash is stored. The public API is described in public-openapi.yaml.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        owner: string;
+                        /** @description Requests per hour; 0 means 600 */
+                        rateLimit?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Issued */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            key: components["schemas"]["ApiKey"];
+                            secret: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/api-keys/{keyId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a partner API key (admins) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    keyId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Revoked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        DeclineReason: "price" | "category" | "revenue" | "tech" | "not_buying" | "other";
+        ListingMatchSummary: {
+            /** Format: uuid */
+            listingId: string;
+            /** @description Buyers whose profile or saved search fits */
+            matched: number;
+            /** @description Of those */
+            invitable: number;
+            invited: number;
+            /** @description Invitations this listing may still send */
+            remaining: number;
+            declined: number;
+            declineReasons: {
+                reason: components["schemas"]["DeclineReason"];
+                count: number;
+            }[];
+            /** @description Only Pro buyers can be invited yet */
+            earlyAccess: boolean;
+        };
+        Invitation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            declinedAt: string | null;
+            declineReason: components["schemas"]["DeclineReason"] | null;
+            listing: components["schemas"]["ListingSummary"];
+        };
+        ApiKey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner: string;
+            /** @description The start of the key */
+            prefix: string;
+            scopes: string[];
+            /** @description Requests per hour */
+            rateLimit: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            revokedAt: string | null;
+        };
         BillingProduct: {
             key: string;
             name: string;
@@ -12231,6 +13172,8 @@ export interface components {
                 missing?: ("identity" | "proof_of_funds")[];
             };
         };
+        /** @description Cloudflare Turnstile token for this form (widget action signup, login, valuation, valuation_report or newsletter). Required when TURNSTILE_SECRET_KEY is set: a missing token is 400 TURNSTILE_REQUIRED and a rejected one is 400 TURNSTILE_FAILED. With the secret unset, development skips the check and production answers 503 UNAVAILABLE. */
+        TurnstileToken: string;
         SignupRequest: {
             /** Format: email */
             email: string;
@@ -12240,11 +13183,17 @@ export interface components {
             acceptedTermsVersion: number;
             /** @description The Privacy Policy version the person agreed to. Must be the current one. */
             acceptedPrivacyVersion: number;
+            /** @description ISO 3166-1 alpha-2 country of residence. Required. A comprehensively sanctioned country can create an account; opening a deal is refused with 403 SANCTIONS_CHECK_FAILED. */
+            country: string;
+            /** @description Must be true. The person confirms they are 18 or older and eligible to use Product Exit. The server stores the time of that attestation. */
+            eligibilityAttested: boolean;
+            turnstileToken?: components["schemas"]["TurnstileToken"];
         };
         LoginRequest: {
             /** Format: email */
             email: string;
             password: string;
+            turnstileToken?: components["schemas"]["TurnstileToken"];
         };
         User: {
             /** Format: uuid */
@@ -12253,6 +13202,13 @@ export interface components {
             email: string;
             /** @description Whether the email is confirmed. Unverified accounts get `403 EMAIL_NOT_VERIFIED` on market actions. */
             emailVerified: boolean;
+            /** @description ISO 3166-1 alpha-2 country of residence. Empty when the account has not given one. */
+            residenceCountry: string;
+            /**
+             * Format: date-time
+             * @description When the person confirmed they are 18 or older and eligible to use Product Exit.
+             */
+            eligibilityAttestedAt: string | null;
             displayName: string;
             /** @enum {string} */
             platformRole: "user" | "support" | "admin";
@@ -12301,6 +13257,29 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /** @description One audit_log row. data is whatever was recorded with the change and may include an IP address. */
+        AuditLogEntry: {
+            id: number;
+            /**
+             * Format: uuid
+             * @description Null when the change came from the system, or the account has since been deleted.
+             */
+            actorId: string | null;
+            actorName: string;
+            action: string;
+            entity: string;
+            entityId: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditLogPage: {
+            entries: components["schemas"]["AuditLogEntry"][];
+            /** @description Empty on the last page. */
+            nextCursor: string;
+        };
         AdminUserDetail: components["schemas"]["AdminUser"] & {
             firstName: string;
             lastName: string;
@@ -12314,6 +13293,16 @@ export interface components {
             dealsAsBuyer: number;
             dealsAsSeller: number;
             activity: components["schemas"]["AdminAuditEntry"][];
+            /**
+             * Format: date-time
+             * @description When Resend reported a hard bounce or a spam complaint for this address. The launch note called this email_bouncing_at. emailSuppressedReason says which. Null when mail may be sent.
+             */
+            emailSuppressedAt: string | null;
+            /**
+             * @description hard_bounce or complaint. Null when the address is not suppressed.
+             * @enum {string|null}
+             */
+            emailSuppressedReason: "hard_bounce" | "complaint" | null;
         };
         SuspensionResult: {
             user: components["schemas"]["AdminUser"];
@@ -12507,6 +13496,8 @@ export interface components {
             /** @description Offers this buyer has proposed. Used for the first-offer nudge. */
             offerCount: number;
             proof: components["schemas"]["ProofState"];
+            /** @description Sellers whose listing matches may invite this buyer. On by default. */
+            openToInvitations: boolean;
         };
         BuyerProfileResponse: {
             profile: components["schemas"]["BuyerProfile"];
@@ -12533,6 +13524,8 @@ export interface components {
             linkedinUrl: string;
             /** @description Empty */
             websiteUrl: string;
+            /** @description Omit to keep the current choice */
+            openToInvitations?: boolean;
         };
         PublicBuyer: {
             buyerType: components["schemas"]["BuyerType"];
@@ -12660,8 +13653,12 @@ export interface components {
             notifyWatchlist: boolean;
             /** @description Email the weekly report for each published listing (Mondays, 09:00 in your time zone). On by default. */
             notifyReports: boolean;
+            /** @description Monday's digest of new and sold listings. Until you choose, it is on if you have acted as a buyer. */
+            notifyDigest: boolean;
             /** @description IANA time zone name. Saved-search digests go out at 09:00 here. An empty value on update leaves it unchanged. */
             timezone: string;
+            /** @description Currency prices are shown in, one of the supported currencies. Empty clears it (the browser decides). An update replaces the whole object, so send the current value back. */
+            displayCurrency: string;
         };
         PasswordResetRequest: {
             email: string;
@@ -12675,6 +13672,12 @@ export interface components {
             newPassword: string;
         };
         PublicSettings: {
+            /** @description Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. */
+            turnstileSiteKey: string;
+            /** @description Currencies a listing can be priced in (what Escrow.com settles) */
+            supportedCurrencies: string[];
+            /** @description Date (YYYY-MM-DD) of the reference rates behind converted prices; empty until the first refresh */
+            fxRatesAsOf: string;
             /** @description How long new listings are shown to Pro buyers only */
             earlyAccessHours: number;
             freeSavedSearchLimit: number;
@@ -12869,6 +13872,13 @@ export interface components {
             plan: components["schemas"]["ListingPlan"];
             /** @description True only in the featured strip, where the card is labelled Featured */
             featured: boolean;
+            /**
+             * Format: int64
+             * @description Approximate price in the viewer's currency (when requested and a rate is known). Always marked approximate.
+             */
+            displayPriceCents?: number | null;
+            /** @description Currency of displayPriceCents */
+            displayCurrency?: string;
             revenueVerified: boolean;
             codeScanPassed: boolean;
             /** @description published for marketplace results; a watchlist also holds under_offer, ended, sold and withdrawn */
@@ -13130,6 +14140,13 @@ export interface components {
         };
         ListingDetail: {
             saleTypesAccepted: ("asset" | "share")[];
+            /**
+             * Format: int64
+             * @description Approximate price in the viewer's currency (when requested and a rate is known). Always marked approximate.
+             */
+            displayPriceCents?: number | null;
+            /** @description Currency of displayPriceCents */
+            displayCurrency?: string;
             /** Format: uuid */
             id: string;
             /** @description Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name. */
@@ -13277,6 +14294,8 @@ export interface components {
              * @enum {string}
              */
             saleType?: "asset" | "share";
+            /** @description Optional. Offers are always in the listing's currency; a different one is refused with 422 CURRENCY_MISMATCH. */
+            currency?: string;
         };
         /** @enum {string} */
         OfferStatus: "pending" | "accepted" | "declined" | "withdrawn" | "countered" | "expired";
@@ -13599,7 +14618,7 @@ export interface components {
             links: components["schemas"]["LabeledLink"][];
             nda: components["schemas"]["StudioNDA"];
             stats: components["schemas"]["ProductStats"];
-            /** @description False while a deal is in progress or after an auction has ended; text */
+            /** @description False while a deal is in progress, after an auction has ended, or after the product is sold. Text, stats and logo are frozen then. */
             contentEditable: boolean;
             tagline: string;
             description: string;
@@ -13738,9 +14757,11 @@ export interface components {
             startedOn?: string;
             traction?: components["schemas"]["TractionSignal"][];
         };
-        /** @description Changing the format, price, minimum price or duration clears the price confirmation. Switching to fixed price clears the auction settings. */
+        /** @description Changing the format, price, minimum price, duration or currency clears the price confirmation. Switching to fixed price clears the auction settings. The currency can change only while the listing is a draft. */
         UpdateListingRequest: {
             listingType?: components["schemas"]["ListingType"];
+            /** @description Listing currency: one of the platform's supported currencies (PublicSettings.supportedCurrencies) */
+            currency?: string;
             /**
              * Format: int64
              * @description The fixed price
@@ -13759,6 +14780,10 @@ export interface components {
             nonCompeteMonths?: number;
             /** @description Required when supportDays or nonCompeteMonths is sent. The seller's signature on the handover contract. */
             signedName?: string;
+            /** @description Required (true) with supportDays or nonCompeteMonths, which sign the contract. See SignRequest. */
+            electronicRecordsConsent?: boolean;
+            /** @description Required with supportDays or nonCompeteMonths. */
+            consentVersion?: string;
             /** @description Editable only while the listing is not live. */
             requireVerifiedIdentity?: boolean;
             /** @description Editable only while the listing is not live. The required tier follows the asking price. */
@@ -13766,9 +14791,24 @@ export interface components {
             /** @description Send every accepted offer through a letter of intent */
             useLoi?: boolean;
         };
+        /** @description One signature. The server records the time, the caller's IP address and browser, the consent version and the exact text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED, 409 ESIGN_CONSENT_OUTDATED, and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks. */
         SignRequest: {
             /** @description Full name typed as the signature */
             signedName: string;
+            /** @description Must be true. The signer agreed to the wording from /api/v1/esign-consent. */
+            electronicRecordsConsent: boolean;
+            /** @description The version of that wording the signer was shown */
+            consentVersion: string;
+        };
+        /** @description The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest. All three are required when this request signs; send none of them when it opens a letter of intent or a buyer accepts a counter-offer. */
+        AcceptSignRequest: {
+            signedName?: string;
+            electronicRecordsConsent?: boolean;
+            consentVersion?: string;
+        };
+        ESignConsent: {
+            version: string;
+            text: string;
         };
         LOIDraftRequest: {
             /** Format: int64 */
@@ -13782,10 +14822,13 @@ export interface components {
             conditions: string;
             governingLaw: string;
         };
+        /** @description The new end date and the proposer's signature (see SignRequest). */
         ExclusivityRequest: {
             /** @description YYYY-MM-DD. The new exclusivity end, after the current end and at most 60 days out. */
             endsOn: string;
             signedName: string;
+            electronicRecordsConsent: boolean;
+            consentVersion: string;
         };
         /** @enum {string} */
         DealStatus: "loi" | "due_diligence" | "awaiting_signatures" | "awaiting_funding" | "handover_in_progress" | "inspection" | "completed" | "disputed" | "cancelled" | "refunded";
@@ -13814,11 +14857,20 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /**
+         * @description How the business changes hands. A share sale transfers the company itself.
+         * @enum {string}
+         */
+        SaleType: "asset" | "share";
+        /**
+         * @description The last three appear only on share sales.
+         * @enum {string}
+         */
+        HandoverKind: "github_repo" | "domain" | "hosting" | "database" | "payment_processor" | "email_list" | "credentials" | "docs" | "social" | "other" | "share_transfer" | "register_update" | "director_resignations";
         HandoverItem: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            kind: "github_repo" | "domain" | "hosting" | "database" | "payment_processor" | "email_list" | "credentials" | "docs" | "social" | "other";
+            kind: components["schemas"]["HandoverKind"];
             code: string;
             title: string;
             detail: string;
@@ -13826,11 +14878,14 @@ export interface components {
             sellerNote: string;
             confirmedAt: components["schemas"]["NullableTime"];
         };
-        /** @enum {string} */
-        AgreementKind: "asset_purchase" | "ip_assignment" | "transition_services" | "non_compete_support" | "loi";
+        /**
+         * @description A share sale carries share_purchase in place of asset_purchase and ip_assignment.
+         * @enum {string}
+         */
+        AgreementKind: "asset_purchase" | "ip_assignment" | "transition_services" | "non_compete_support" | "loi" | "share_purchase";
         Agreement: {
             kind: components["schemas"]["AgreementKind"];
-            /** @description Frozen contract text. Set for non_compete_support; empty for the others. */
+            /** @description Frozen agreement text. Empty only on deals older than the templates, which can't be signed until it is written. */
             body: string;
             buyerSignedAt: components["schemas"]["NullableTime"];
             sellerSignedAt: components["schemas"]["NullableTime"];
@@ -13840,7 +14895,7 @@ export interface components {
             sellerSignedName: string;
         };
         /** @enum {string} */
-        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "repo_transfer_verified" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved" | "loi_edited" | "loi_signed" | "loi_executed" | "exclusivity_proposed" | "exclusivity_extended" | "exclusivity_reminder" | "proceed_requested" | "proceed_confirmed" | "deal_walked_away";
+        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "repo_transfer_verified" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved" | "loi_edited" | "loi_signed" | "loi_executed" | "exclusivity_proposed" | "exclusivity_extended" | "exclusivity_reminder" | "proceed_requested" | "proceed_confirmed" | "deal_walked_away" | "cancelled_by_staff" | "agreements_reissued";
         Activity: {
             id: string;
             /** @enum {string} */
@@ -13969,16 +15024,12 @@ export interface components {
             body: string;
         };
         Deal: {
-            /**
-             * @description How the business changes hands (epic 28.1).
-             * @enum {string}
-             */
-            saleType?: "asset" | "share";
+            saleType: components["schemas"]["SaleType"];
             /**
              * Format: int64
              * @description The part paid through escrow when there is a seller note; null means the whole price.
              */
-            upfrontCents?: number | null;
+            upfrontCents: number | null;
             /**
              * @description How a completed sale appears on /sold. Anonymous until the seller chooses.
              * @enum {string}
@@ -14068,6 +15119,114 @@ export interface components {
             text: string;
             textVersion: number;
         };
+        DealStructure: {
+            saleType: components["schemas"]["SaleType"];
+            disclosure: components["schemas"]["SaleDisclosure"] | null;
+            sellerNote: components["schemas"]["SellerNote"] | null;
+            installments: components["schemas"]["Installment"][];
+            earnout: components["schemas"]["Earnout"] | null;
+            measurements: components["schemas"]["EarnoutMeasurement"][];
+            transitionPlan: components["schemas"]["TransitionPlan"] | null;
+            supportSessions: components["schemas"]["SupportSession"][];
+        };
+        SaleDisclosure: {
+            jurisdiction: string;
+            /** Format: date-time */
+            confirmedAt: string;
+        };
+        SellerNote: {
+            /** Format: int64 */
+            principalCents: number;
+            rateBps: number;
+            termMonths: number;
+            /** @enum {string} */
+            frequency: "monthly" | "quarterly";
+            /** @enum {string} */
+            status: "proposed" | "accepted";
+            /** Format: int64 */
+            upfrontCents: number;
+            /** Format: int64 */
+            deferredFeeCents: number;
+            acceptedName: string;
+            /** @description Empty until the seller accepts */
+            acceptedAt: string;
+            buyerSignedName: string;
+            /** @description Empty until the buyer countersigns */
+            buyerSignedAt: string;
+            /** @description The note the next signer reads and signs */
+            documentText: string;
+        };
+        Installment: {
+            /** Format: uuid */
+            id: string;
+            seq: number;
+            /** Format: date */
+            dueOn: string;
+            /** Format: int64 */
+            principalCents: number;
+            /** Format: int64 */
+            interestCents: number;
+            /** Format: int64 */
+            amountCents: number;
+            buyerConfirmedAt: components["schemas"]["NullableTime"];
+            sellerConfirmedAt: components["schemas"]["NullableTime"];
+            paidAt: components["schemas"]["NullableTime"];
+        };
+        Earnout: {
+            /** @enum {string} */
+            kind: "revenue_share" | "mrr_target";
+            percentBps: number | null;
+            /** Format: int64 */
+            targetMrrCents: number | null;
+            /** Format: int64 */
+            amountCents: number | null;
+            months: number;
+            intervalMonths: number;
+            /** @enum {string} */
+            status: "proposed" | "accepted";
+            acceptedAt: components["schemas"]["NullableTime"];
+            /** @description Name the seller typed. Empty until they accept, and for earnouts accepted before signatures were taken. */
+            acceptedName: string;
+            /** @description The earnout as the seller reads and signs it */
+            documentText: string;
+        };
+        EarnoutMeasurement: {
+            /** Format: uuid */
+            id: string;
+            seq: number;
+            /** Format: date */
+            measureOn: string;
+            /** @enum {string} */
+            status: "due" | "measured";
+            /** Format: int64 */
+            mrrCents: number | null;
+            /** Format: int64 */
+            trailingRevenueCents: number | null;
+            achieved: boolean | null;
+            /** Format: int64 */
+            paymentCents: number | null;
+            buyerConfirmedAt: components["schemas"]["NullableTime"];
+            sellerConfirmedAt: components["schemas"]["NullableTime"];
+            paidAt: components["schemas"]["NullableTime"];
+        };
+        TransitionPlan: {
+            hoursPerWeek: number;
+            durationWeeks: number;
+            channels: ("email" | "call" | "video" | "chat")[];
+            tasks: string[];
+            hoursAgreed: number;
+            hoursUsed: number;
+            hoursLogged: number;
+        };
+        SupportSession: {
+            /** Format: uuid */
+            id: string;
+            hours: number;
+            /** Format: date */
+            sessionOn: string;
+            notes: string;
+            buyerConfirmedAt: components["schemas"]["NullableTime"];
+        };
         LOIAmendment: {
             /** Format: uuid */
             id: string;
@@ -14131,7 +15290,7 @@ export interface components {
             /** @enum {string} */
             source: "user" | "system";
             /** @enum {string} */
-            reason: "misleading" | "scam" | "prohibited" | "ip" | "other" | "price_high" | "mrr_mismatch" | "domain_unverified" | "new_seller";
+            reason: "misleading" | "scam" | "prohibited" | "ip" | "other" | "price_high" | "mrr_mismatch" | "domain_unverified" | "new_seller" | "possible_shill";
             detail: string;
             /** @enum {string} */
             status: "open" | "dismissed" | "actioned";
@@ -14248,6 +15407,8 @@ export interface components {
             backgroundCheckStatus: string;
         };
         AdminDisputeDetail: components["schemas"]["AdminDisputeRow"] & {
+            /** @description Both parties' executed copies of what was signed on the deal */
+            documents: components["schemas"]["ExecutedDocument"][];
             deal: components["schemas"]["Deal"];
             notes: components["schemas"]["DisputeNote"][];
             buyerCheck: components["schemas"]["PartyCheck"];
@@ -14256,6 +15417,48 @@ export interface components {
             canResolve: boolean;
             /** @description Money is */
             funded: boolean;
+        };
+        /** @description One party's executed copy of a signed document. The file fields are empty while status is preparing. */
+        ExecutedDocument: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "deal_agreement" | "loi_amendment" | "nda" | "seller_note" | "earnout";
+            /** @description The agreement's kind (loi for the letter of intent), or empty */
+            agreementKind: string;
+            title: string;
+            /** @description The deal reference; empty for an NDA */
+            reference: string;
+            /** Format: uuid */
+            dealId: string | null;
+            /** Format: uuid */
+            ndaSignatureId: string | null;
+            /** Format: uuid */
+            listingId: string;
+            /**
+             * @description Whose copy this is
+             * @enum {string}
+             */
+            role: "buyer" | "seller";
+            /** @enum {string} */
+            status: "preparing" | "ready";
+            /**
+             * Format: date-time
+             * @description The last required signature
+             */
+            signedAt: string;
+            /** Format: date-time */
+            generatedAt: string | null;
+            /** @description False when signed before audit records were kept */
+            auditRecorded: boolean;
+            filename: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description SHA-256 of the PDF */
+            sha256: string;
+        };
+        ExecutedDocumentList: {
+            documents: components["schemas"]["ExecutedDocument"][];
         };
         ReviewScore: number;
         ReviewInput: {
@@ -14458,6 +15661,8 @@ export interface components {
             minPriceCents?: number;
             /** Format: int64 */
             maxPriceCents?: number;
+            /** @description Currency the price bounds are in */
+            currency?: string;
             revenueVerified?: boolean;
             codeScanPassed?: boolean;
         };

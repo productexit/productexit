@@ -154,6 +154,19 @@ type ListingSummary struct {
 	Plan string `json:"plan"`
 	// Featured is true only in the featured strip, where the card must say so.
 	Featured bool `json:"featured"`
+	// DisplayPriceCents is PriceNow converted into the viewer's currency, set only when the
+	// request named one and a rate is known. Always approximate.
+	DisplayPriceCents *int64 `json:"displayPriceCents"`
+	DisplayCurrency   string `json:"displayCurrency,omitempty"`
+}
+
+// PriceNow is what a buyer would pay now: the fixed price, or an auction's current
+// bid (its starting bid before anyone bids). It matches the marketplace price SQL.
+func (s ListingSummary) PriceNow() int64 {
+	if s.Auction != nil && s.Auction.CurrentBidCents != nil {
+		return *s.Auction.CurrentBidCents
+	}
+	return s.AskingPriceCents
 }
 
 // TechStackCount is a marketplace facet: how many published listings use a technology.

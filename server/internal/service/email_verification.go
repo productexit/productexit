@@ -20,11 +20,12 @@ import (
 
 // Error codes for email verification.
 const (
-	CodeVerifyTokenInvalid = "VERIFY_TOKEN_INVALID" //nolint:gosec // an error code, not a credential
-	CodeEmailNotVerified   = "EMAIL_NOT_VERIFIED"
-	CodeEmailTaken         = "EMAIL_TAKEN"
-	CodeEmailLocked        = "EMAIL_LOCKED_BY_DEAL"
-	CodeRateLimited        = "RATE_LIMITED"
+	CodeVerifyTokenInvalid    = "VERIFY_TOKEN_INVALID" //nolint:gosec // an error code, not a credential
+	CodeVerifyAccountMismatch = "VERIFY_ACCOUNT_MISMATCH"
+	CodeEmailNotVerified      = "EMAIL_NOT_VERIFIED"
+	CodeEmailTaken            = "EMAIL_TAKEN"
+	CodeEmailLocked           = "EMAIL_LOCKED_BY_DEAL"
+	CodeRateLimited           = "RATE_LIMITED"
 )
 
 const (
@@ -37,6 +38,9 @@ const (
 
 var errVerifyTokenInvalid = apierr.New(http.StatusBadRequest, CodeVerifyTokenInvalid,
 	"This confirmation link is invalid or has expired. Request a new one.")
+
+var errVerifyAccountMismatch = apierr.New(http.StatusForbidden, CodeVerifyAccountMismatch,
+	"Sign in to the account this link was sent to, then confirm again.")
 
 var errEmailNotVerified = apierr.New(http.StatusForbidden, CodeEmailNotVerified,
 	"Confirm your email address to do this. We sent you a link when you signed up.")
@@ -83,10 +87,15 @@ func (s *AuthService) sendVerification(ctx context.Context, user models.User, ra
 	s.sendAsync(ctx, user, emailtpl.VerifyEmail, map[string]string{"URL": s.verifyLink(raw), "Hours": "48"})
 }
 
-// VerifyEmail confirms an address from a link. It does not need a session.
-func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) error {
+// VerifyEmail confirms an address from a link. userID must be the signed-in
+// account the link was issued to. A different session is refused and the link
+// stays unused, so opening the email cannot verify someone else's account.
+func (s *AuthService) VerifyEmail(ctx context.Context, userID uuid.UUID, rawToken string) error {
 	if rawToken == "" {
 		return errVerifyTokenInvalid
+	}
+	if userID == uuid.Nil {
+		return apierr.Unauthorized("Sign in to confirm this email address.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tok, err := repos.LockEmailVerification(ctx, tx, auth.HashRefreshToken(rawToken))
@@ -98,6 +107,11 @@ func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) error {
 		}
 		if tok.UsedAt != nil || time.Now().After(tok.ExpiresAt) {
 			return errVerifyTokenInvalid
+		}
+		// Checked before the link is spent, so the real owner can still use it
+		// after signing in to the right account.
+		if tok.UserID != userID {
+			return errVerifyAccountMismatch
 		}
 		user, err := repos.LockUser(ctx, tx, tok.UserID)
 		if err != nil {
@@ -237,6 +251,11 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 			if errors.Is(err, repos.ErrConflict) {
 				return apierr.New(http.StatusConflict, CodeEmailTaken, "An account with that email already exists.")
 			}
+			return err
+		}
+		// A bounce belonged to the old address. The new one is suppressed only
+		// when that address already is (a newsletter signup).
+		if err := repos.SyncUserSuppression(ctx, tx, userID, newEmail); err != nil {
 			return err
 		}
 		changed, err := repos.GetUserByID(ctx, tx, userID)

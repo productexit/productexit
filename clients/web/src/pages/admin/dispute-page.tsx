@@ -4,6 +4,7 @@ import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
 import { useAdminDispute, useDisputeActions, type AdminDisputeDetail } from '../../features/admin/disputes-api'
 import { activityText, dealStatusLabel } from '../../features/deals/labels'
+import { PdfDownload } from '../../features/signed-documents/list'
 import { activityTime, longDate, money } from '../../lib/format'
 
 const textareaClass =
@@ -117,6 +118,8 @@ function Detail({ d }: { d: AdminDisputeDetail }) {
         </ol>
       </Section>
 
+      {d.documents.length > 0 && <SignedCopies d={d} />}
+
       <Notes d={d} />
       {d.canResolve && <Resolve d={d} />}
     </div>
@@ -129,6 +132,31 @@ function PartyBlock({ name, id, kyc, bg }: { name: string; id: string; kyc: stri
       <dt className="font-semibold"><Link to={`/admin/users/${id}`} className="text-brand-700">{name}</Link></dt>
       <dd className="text-slate-600">Identity: {kyc} · Background check: {bg}</dd>
     </dl>
+  )
+}
+
+/** Both parties' executed copies. Each download is written to the audit log. */
+function SignedCopies({ d }: { d: AdminDisputeDetail }) {
+  return (
+    <Section title="Signed documents">
+      <ul className="divide-y divide-slate-200">
+        {d.documents.map((doc) => (
+          <li key={`${doc.id}-${doc.role}`} className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <span>{doc.title} · {doc.role}’s copy · signed {longDate(doc.signedAt)}</span>
+            {doc.status === 'ready' ? (
+              <PdfDownload
+                path={`/api/v1/admin/disputes/${d.id}/documents/${doc.id}?party=${doc.role}`}
+                filename={doc.filename}
+                label="Download PDF"
+                name={`Download the ${doc.role}’s copy of ${doc.title}`}
+              />
+            ) : (
+              <span className="text-sm text-slate-500">Preparing the PDF…</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 }
 

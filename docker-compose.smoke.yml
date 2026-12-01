@@ -1,0 +1,18 @@
+# Production images with development settings, for the CSP smoke test (CI and
+# `npm run test:e2e`). Layer it over the dev overlay, which supplies the demo
+# data. Never deploy this.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build
+services:
+  server:
+    build:
+      target: prod
+    environment:
+      PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:-http://localhost:3000}
+    restart: unless-stopped
+
+  web:
+    build:
+      target: prod
+    ports:
+      - "3000:3000"
+    restart: unless-stopped

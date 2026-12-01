@@ -13,6 +13,7 @@ const (
 	AuctionReserveNotMet      = "auction_reserve_not_met"
 	DealAgreementsReady       = "deal_agreements_ready"
 	DealAwaitingFunding       = "deal_awaiting_funding"
+	DealAgreementsReissued    = "deal_agreements_reissued"
 	DealFunded                = "deal_funded"
 	DealHandoverItemSent      = "deal_handover_item_sent"
 	DealHandoverItemConfirmed = "deal_handover_item_confirmed"
@@ -206,6 +207,21 @@ The Product Exit team
 			Body: `Hi {{.Name}},
 
 {{.Other}} has signed an agreement for {{.Listing}}. {{.Next}}
+
+Open the deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DealAgreementsReissued, Name: "Deal agreements need signing again (deal)", Always: true,
+			Description: "Sent to the buyer and the seller when signatures made on agreements with no text are removed. Always sent.",
+			Variables:   marketVars(Variable{"Other", "The other party's display name", "Marcus Lee"}),
+			Subject:     "Please sign your agreements for {{.Listing}} again",
+			Body: `Hi {{.Name}},
+
+Some signatures on your deal with {{.Other}} for {{.Listing}} were recorded before the agreement had any text. Those signatures have been removed. The agreement text is now in the deal room: read it and sign before the deal goes any further.
 
 Open the deal room:
 {{.URL}}

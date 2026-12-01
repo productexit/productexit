@@ -1,8 +1,8 @@
 package service
 
 import (
+	"bytes"
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
@@ -140,11 +140,10 @@ func TestEditLiveListing(t *testing.T) {
 	if err != nil || got.LogoURL == "" {
 		t.Fatalf("logo: %v %q", err, got.LogoURL)
 	}
-	f, ct, err := studio.OpenLogo(ctx, p.ID)
-	if err != nil || ct != "image/png" {
-		t.Fatalf("open logo: %v %q", err, ct)
+	body, ct, err := studio.OpenLogo(ctx, p.ID)
+	if err != nil || ct != "image/png" || !bytes.Equal(body, logoPNG) {
+		t.Fatalf("open logo: %v %q %d bytes", err, ct, len(body))
 	}
-	_ = f.Close()
 	if d, _, _ = repos.GetPublicListing(ctx, pool, listingID); d.LogoURL != got.LogoURL {
 		t.Fatalf("public logo %q != %q", d.LogoURL, got.LogoURL)
 	}
@@ -156,9 +155,6 @@ func TestEditLiveListing(t *testing.T) {
 	}
 	if _, _, err := studio.OpenLogo(ctx, p.ID); err == nil {
 		t.Fatal("logo still served")
-	}
-	if m, _ := filepath.Glob(filepath.Join(studio.logoDir, "logo-*")); len(m) != 0 {
-		t.Fatalf("files left: %v", m)
 	}
 
 	// Gallery: add, reorder, serve, publish to the listing page, delete.
@@ -179,11 +175,10 @@ func TestEditLiveListing(t *testing.T) {
 	if _, err := studio.AddImage(ctx, seller, p.ID, []byte("GIF89a....")); err == nil {
 		t.Fatal("gif added to gallery")
 	}
-	imgFile, ct, err := studio.OpenImage(ctx, first)
-	if err != nil || ct != "image/png" {
-		t.Fatalf("open image: %v %q", err, ct)
+	imgBody, ct, err := studio.OpenImage(ctx, first)
+	if err != nil || ct != "image/png" || !bytes.Equal(imgBody, logoPNG) {
+		t.Fatalf("open image: %v %q %d bytes", err, ct, len(imgBody))
 	}
-	_ = imgFile.Close()
 	if d, _, _ = repos.GetPublicListing(ctx, pool, listingID); len(d.Images) != 2 || d.Images[0].ID != second {
 		t.Fatalf("public gallery = %+v", d.Images)
 	}
@@ -231,8 +226,8 @@ func TestEditLiveListing(t *testing.T) {
 	if _, err := studio.DeleteImage(ctx, seller, p.ID, second); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := filepath.Glob(filepath.Join(studio.logoDir, "img-*")); len(m) != 0 {
-		t.Fatalf("image files left: %v", m)
+	if _, _, err := studio.OpenImage(ctx, second); err == nil {
+		t.Fatal("image files left")
 	}
 
 	// Other sellers can't touch it.

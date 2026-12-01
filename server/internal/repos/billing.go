@@ -241,6 +241,14 @@ func ListEntitlements(ctx context.Context, db DBTX, userID uuid.UUID, activeOnly
 	return out, rows.Err()
 }
 
+// startsAtSQL stores an immediate start ($5) as the transaction's now(). The
+// caller reads the app clock after the transaction began, so the raw value is
+// later than now() and the new right would not count as active
+// (activeEntitlementSQL) in the transaction that grants it. A minute of slack
+// covers an app clock that runs ahead of the database; later starts are kept.
+const startsAtSQL = `CASE WHEN $5::timestamptz <= clock_timestamp() + interval '1 minute'
+	THEN LEAST($5::timestamptz, now()) ELSE $5::timestamptz END`
+
 // InsertEntitlement grants a right. For a subscription, or a checkout payment,
 // a repeat of the same stripe_ref returns the row already there.
 func InsertEntitlement(ctx context.Context, db DBTX, e models.Entitlement, stripeRef string) (uuid.UUID, error) {
@@ -250,21 +258,21 @@ func InsertEntitlement(ctx context.Context, db DBTX, e models.Entitlement, strip
 	case stripeRef != "" && e.Source == models.EntitlementSubscription:
 		err = db.QueryRow(ctx, `
 			INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, starts_at, ends_at, source, stripe_ref)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			VALUES ($1, $2, $3, $4, `+startsAtSQL+`, $6, $7, $8)
 			ON CONFLICT (stripe_ref) WHERE source = 'subscription' AND stripe_ref <> ''
 			DO UPDATE SET ends_at = EXCLUDED.ends_at, grace_until = NULL RETURNING id`,
 			e.UserID, e.ProductKey, e.SubjectType, e.SubjectID, e.StartsAt, e.EndsAt, e.Source, stripeRef).Scan(&id)
 	case stripeRef != "" && e.Source == models.EntitlementCheckout:
 		err = db.QueryRow(ctx, `
 			INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, starts_at, ends_at, source, stripe_ref)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			VALUES ($1, $2, $3, $4, `+startsAtSQL+`, $6, $7, $8)
 			ON CONFLICT (stripe_ref, product_key) WHERE source = 'checkout' AND stripe_ref <> ''
 			DO UPDATE SET stripe_ref = entitlements.stripe_ref RETURNING id`,
 			e.UserID, e.ProductKey, e.SubjectType, e.SubjectID, e.StartsAt, e.EndsAt, e.Source, stripeRef).Scan(&id)
 	default:
 		err = db.QueryRow(ctx, `
 			INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, starts_at, ends_at, source, stripe_ref)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			VALUES ($1, $2, $3, $4, `+startsAtSQL+`, $6, $7, $8) RETURNING id`,
 			e.UserID, e.ProductKey, e.SubjectType, e.SubjectID, e.StartsAt, e.EndsAt, e.Source, stripeRef).Scan(&id)
 	}
 	return id, err

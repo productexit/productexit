@@ -93,7 +93,11 @@ function Editor({ kind, draft, base }: { kind: LegalKind; draft: AdminLegalDocum
           Text (Markdown)
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={14} required className={`${field} font-mono text-sm`} />
         </label>
-        {kind === 'fees' && <p className="text-sm text-slate-500">Use {'{{success_fee_percent}}'} and {'{{escrow_fee_payer}}'}: they are filled from the live platform settings.</p>}
+        {kind === 'fees' && (
+          <p className="text-sm text-slate-500">
+            Keep the {'{{…}}'} placeholders, such as {'{{success_fee_percent}}'} and {'{{listing_plans}}'}: they are filled from the live platform settings and billing catalog. Save the draft to preview them.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium text-slate-700">
             Takes effect

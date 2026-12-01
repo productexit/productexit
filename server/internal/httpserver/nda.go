@@ -47,17 +47,19 @@ func (h *handlers) ndaRoutes(r chi.Router) {
 		if err != nil {
 			return err
 		}
-		var in struct {
-			SignedName string `json:"signedName"`
-		}
+		var in service.Signing
 		if err := decodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		if err := h.deps.NDAs.Sign(r.Context(), id, u, in.SignedName); err != nil {
+		h.stampSigning(r, &in)
+		if err := h.deps.NDAs.Sign(r.Context(), id, u, in); err != nil {
 			return err
 		}
 		d, err := h.deps.Listings.Detail(r.Context(), id, &u)
 		if err != nil {
+			return err
+		}
+		if err := h.deps.Listings.ApplyDisplay(r.Context(), &d, r.URL.Query().Get("currency")); err != nil {
 			return err
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{"listing": d})

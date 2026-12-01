@@ -108,7 +108,7 @@ function Deliveries({ templates }: { templates: EmailTemplate[] }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 id="deliveries-heading" className="text-2xl font-bold tracking-tight">Recent deliveries</h3>
-          <p className="text-slate-600">The latest 100 emails. Failed ones were retried 6 times.</p>
+          <p className="text-slate-600">The latest 100 emails. Failed ones were retried 6 times. A hard bounce or spam complaint is skipped and not sent.</p>
         </div>
         <label className="text-sm font-medium text-slate-700">
           Template

@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -321,7 +322,7 @@ func DueDiligenceDeal(ctx context.Context, db DBTX, productID, buyerID uuid.UUID
 		JOIN listings l ON l.id = d.listing_id
 		WHERE l.product_id = $1 AND d.buyer_id = $2 AND d.status = 'due_diligence'
 		ORDER BY d.created_at DESC LIMIT 1`, productID, buyerID).Scan(&id))
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		return uuid.Nil, false, nil
 	}
 	return id, err == nil, err
@@ -382,7 +383,7 @@ func DataRoomCandidates(ctx context.Context, db DBTX, productID, ownerID uuid.UU
 func LastDataRoomVisit(ctx context.Context, db DBTX, productID, userID uuid.UUID) (time.Time, bool, error) {
 	var at time.Time
 	err := translate(db.QueryRow(ctx, `SELECT last_seen_at FROM data_room_visits WHERE product_id = $1 AND user_id = $2`, productID, userID).Scan(&at))
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		return time.Time{}, false, nil
 	}
 	return at, err == nil, err
@@ -625,10 +626,27 @@ func ListingProduct(ctx context.Context, db DBTX, listingID uuid.UUID) (productI
 	return productID, owner, status, ndaMode, translate(err)
 }
 
-// DealProduct resolves a deal the user is a party to.
+// IsProductDealSeller reports whether userID is the seller on a deal for the
+// product that was not cancelled or refunded. That person disclosed the data
+// room, including after the product itself has moved to the buyer.
+func IsProductDealSeller(ctx context.Context, db DBTX, productID, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `
+		SELECT EXISTS (
+		    SELECT 1 FROM deals d
+		    JOIN listings l ON l.id = d.listing_id
+		    WHERE l.product_id = $1 AND d.seller_id = $2
+		      AND d.status NOT IN ('cancelled', 'refunded')
+		)`, productID, userID).Scan(&ok)
+	return ok, err
+}
+
+// DealProduct resolves a deal the user is a party to. owner is the disclosing
+// party (deals.seller_id). It stays the original seller after products.owner_id
+// moves to the buyer, so a completed deal room does not flip with the sale.
 func DealProduct(ctx context.Context, db DBTX, dealID, userID uuid.UUID) (productID, owner, buyer uuid.UUID, status, ndaMode string, err error) {
 	err = db.QueryRow(ctx, `
-		SELECT p.id, p.owner_id, d.buyer_id, d.status, p.nda_mode
+		SELECT p.id, d.seller_id, d.buyer_id, d.status, p.nda_mode
 		FROM deals d
 		JOIN listings l ON l.id = d.listing_id
 		JOIN products p ON p.id = l.product_id
@@ -646,7 +664,7 @@ func ProductListingID(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.U
 		    WHEN 'published' THEN 0 WHEN 'under_offer' THEN 1 WHEN 'pending_review' THEN 2
 		    WHEN 'sold' THEN 3 WHEN 'ended' THEN 4 ELSE 5 END, created_at DESC
 		LIMIT 1`, productID).Scan(&id))
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		return uuid.Nil, nil
 	}
 	return id, err

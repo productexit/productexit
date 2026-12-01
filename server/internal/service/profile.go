@@ -10,8 +10,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
-	"path/filepath"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,6 +23,7 @@ import (
 	"github.com/productexit/productexit/server/internal/checkr"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 const (
@@ -36,6 +36,8 @@ const (
 
 // ProfileOptions configures photo storage and Checkr.
 type ProfileOptions struct {
+	// AvatarDir is the local directory for photos when Images is not set.
+	// Empty uses a directory under the system temp dir.
 	AvatarDir             string
 	Package               string
 	Node                  string
@@ -47,7 +49,7 @@ type ProfileOptions struct {
 type ProfileService struct {
 	pool                  *pgxpool.Pool
 	checkr                *checkr.Client
-	avatarDir             string
+	images                *storage.Images
 	pkg                   string
 	node                  string
 	webhookSecret         string
@@ -59,10 +61,6 @@ type ProfileService struct {
 // NewProfileService creates a ProfileService. A nil Checkr client disables
 // starting new checks; webhooks still apply when they arrive.
 func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOptions) *ProfileService {
-	dir := opts.AvatarDir
-	if dir == "" {
-		dir = defaultImageDir()
-	}
 	pkg := opts.Package
 	if pkg == "" {
 		pkg = "tasker_standard"
@@ -70,7 +68,7 @@ func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOp
 	return &ProfileService{
 		pool:                  pool,
 		checkr:                client,
-		avatarDir:             dir,
+		images:                storage.NewImages(opts.AvatarDir, nil),
 		pkg:                   pkg,
 		node:                  opts.Node,
 		webhookSecret:         opts.WebhookSecret,
@@ -82,6 +80,15 @@ func NewProfileService(pool *pgxpool.Pool, client *checkr.Client, opts ProfileOp
 // live settings, so an admin's change applies without a restart.
 func (s *ProfileService) WithSettings(settings Settings) *ProfileService {
 	s.settings = settings
+	return s
+}
+
+// WithImages stores photos through the shared image store, so S3 settings
+// apply without a restart. Nil keeps the store from NewProfileService.
+func (s *ProfileService) WithImages(images *storage.Images) *ProfileService {
+	if images != nil {
+		s.images = images
+	}
 	return s
 }
 
@@ -136,78 +143,15 @@ func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, la
 
 // SaveAvatar stores a JPEG, PNG, or WebP and points the profile at it.
 func (s *ProfileService) SaveAvatar(ctx context.Context, userID uuid.UUID, data []byte) (models.User, error) {
-	name, err := storeImage(s.avatarDir, userID.String(), data)
+	name, err := saveImage(ctx, s.images, storage.PrefixAvatars, userID.String(), data)
 	if err != nil {
 		return models.User{}, err
 	}
 	return repos.SetAvatarFile(ctx, s.pool, userID, name)
 }
 
-// defaultImageDir is where uploads go when no directory is configured.
-func defaultImageDir() string { return filepath.Join(os.TempDir(), "productexit-avatars") }
-
-// storeImage validates a JPEG, PNG, or WebP upload and writes it to
-// dir/<base>.<ext>, replacing any earlier file for base. It returns the file name.
-func storeImage(dir, base string, data []byte) (string, error) {
-	if len(data) == 0 || len(data) > maxAvatarBytes {
-		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
-	}
-	ext, ok := sniffImage(data)
-	if !ok {
-		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	name := base + ext
-	tmp, err := os.CreateTemp(dir, "upload-*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	_, writeErr := tmp.Write(data)
-	closeErr := tmp.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(tmpName)
-		if writeErr != nil {
-			return "", writeErr
-		}
-		return "", closeErr
-	}
-	if err := os.Rename(tmpName, filepath.Join(dir, name)); err != nil {
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	removeImages(dir, base, ext)
-	return name, nil
-}
-
-// removeImages deletes dir/<base>.<ext> for every supported extension except keep.
-func removeImages(dir, base, keep string) {
-	for _, other := range []string{".jpg", ".png", ".webp"} {
-		if other != keep {
-			_ = os.Remove(filepath.Join(dir, base+other))
-		}
-	}
-}
-
-// openImage opens a stored upload by its recorded file name.
-func openImage(dir, file, notFound string) (*os.File, string, error) {
-	if file == "" || strings.Contains(file, "/") || strings.Contains(file, "..") {
-		return nil, "", apierr.NotFound(notFound)
-	}
-	f, err := os.Open(filepath.Join(dir, file))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", apierr.NotFound(notFound)
-		}
-		return nil, "", err
-	}
-	return f, contentType(file), nil
-}
-
-// OpenAvatar opens the user's photo. The caller closes the file.
-func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) (*os.File, string, error) {
+// OpenAvatar returns the user's photo.
+func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) ([]byte, string, error) {
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return nil, "", apierr.NotFound("Profile photo not found.")
@@ -215,7 +159,7 @@ func (s *ProfileService) OpenAvatar(ctx context.Context, userID uuid.UUID) (*os.
 	if err != nil {
 		return nil, "", err
 	}
-	return openImage(s.avatarDir, user.AvatarFile, "Profile photo not found.")
+	return readImage(ctx, s.images, storage.PrefixAvatars, user.AvatarFile, "Profile photo not found.")
 }
 
 // StartBackgroundCheck opens a Checkr invitation. A clear result, delivered
@@ -452,7 +396,7 @@ func sniffImage(b []byte) (string, bool) {
 }
 
 func contentType(name string) string {
-	switch strings.ToLower(filepath.Ext(name)) {
+	switch strings.ToLower(path.Ext(name)) {
 	case ".png":
 		return "image/png"
 	case ".webp":

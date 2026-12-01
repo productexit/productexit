@@ -25,6 +25,7 @@ export type BuyerProfileUpdate = {
   acquisitionsCount: number | null
   linkedinUrl: string
   websiteUrl: string
+  openToInvitations: boolean
 }
 
 export function useBuyerProfile(enabled = true) {

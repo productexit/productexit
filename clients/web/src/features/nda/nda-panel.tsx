@@ -3,8 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { LockIcon } from '../../components/icons'
 import { useAuth } from '../auth/auth-context'
-import { SignatureName, signatureReady } from '../deals/signature-field'
+import { SignatureFields } from '../deals/signature-field'
+import { useSigning } from '../deals/signing'
 import type { ListingDetail } from '../listing/schemas'
+import { MyNdaCopy } from '../signed-documents/list'
 import { useBlobUrl, useNdaAgreement, useSignNda } from './api'
 import { ndaSectionLabel } from './labels'
 import type { ListingNDA } from './schemas'
@@ -27,14 +29,14 @@ function CustomDocument({ listingId, name }: { listingId: string; name: string }
 function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: () => void }) {
   const agreement = useNdaAgreement(listing.id, true)
   const sign = useSignNda(listing.id)
-  const [name, setName] = useState('')
+  const signing = useSigning()
   const [agreed, setAgreed] = useState(false)
   const agreeId = useId()
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!signatureReady(name) || !agreed) return
-    sign.mutate(name, { onSuccess: onClose })
+    if (!signing.ready || !agreed) return
+    sign.mutate(signing.body, { onSuccess: onClose })
   }
 
   return (
@@ -55,7 +57,7 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
               {agreement.data.text}
             </pre>
           )}
-          <SignatureName value={name} onChange={setName} />
+          <SignatureFields signing={signing} />
           <div className="flex items-start gap-3">
             <input id={agreeId} type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1 size-4 accent-brand-600" />
             <label htmlFor={agreeId} className="text-[15px] text-slate-700">
@@ -73,7 +75,7 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
             </button>
             <button
               type="submit"
-              disabled={sign.isPending || !signatureReady(name) || !agreed}
+              disabled={sign.isPending || !signing.ready || !agreed}
               className="rounded-xl bg-brand-600 px-5 py-2.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
             >
               {sign.isPending ? 'Signing…' : 'Sign NDA'}
@@ -123,10 +125,13 @@ export function NdaPanel({ listing }: { listing: ListingDetail }) {
 
   if (nda.unlocked) {
     return (
-      <p className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-[15px] text-emerald-900">
-        <LockIcon className="size-4 shrink-0" />
-        You’re seeing confidential details covered by the NDA you signed. Keep them to yourself.
-      </p>
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-[15px] text-emerald-900">
+        <p className="flex items-center gap-2">
+          <LockIcon className="size-4 shrink-0" />
+          You’re seeing confidential details covered by the NDA you signed. Keep them to yourself.
+        </p>
+        {nda.status === 'approved' && <MyNdaCopy listingId={listing.id} />}
+      </div>
     )
   }
 
@@ -182,6 +187,7 @@ export function NdaPanel({ listing }: { listing: ListingDetail }) {
       </p>
       <HiddenList nda={nda} />
       <div className="mt-4">{action}</div>
+      {auth.status === 'authenticated' && nda.status !== 'none' && <MyNdaCopy listingId={listing.id} />}
       {signing && <SignNdaDialog listing={listing} onClose={() => setSigning(false)} />}
     </section>
   )

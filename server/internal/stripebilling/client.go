@@ -187,7 +187,11 @@ func (c *Client) CreateCheckoutSession(ctx context.Context, p CheckoutParams) (C
 		}
 	}
 	if p.AutomaticTax {
+		// Stripe Tax needs a billing address to work out VAT or sales tax, and
+		// the buyer or seller may add a VAT ID, which Stripe validates.
 		form.Set("automatic_tax[enabled]", "true")
+		form.Set("billing_address_collection", "required")
+		form.Set("tax_id_collection[enabled]", "true")
 		form.Set("customer_update[address]", "auto")
 		form.Set("customer_update[name]", "auto")
 	}
@@ -239,13 +243,17 @@ func (c *Client) GetSubscription(ctx context.Context, id string) (Subscription, 
 // CreateInvoice makes a draft invoice that the customer pays from an emailed
 // link. Items are added with CreateInvoiceItem, then it is finalised and sent.
 // Stripe returns the same invoice for a repeated idempotency key.
-func (c *Client) CreateInvoice(ctx context.Context, customerID, currency string, daysUntilDue int, metadata map[string]string, idempotencyKey string) (string, error) {
+// CreateInvoice starts a draft invoice. autoTax asks Stripe Tax to work out tax on its items.
+func (c *Client) CreateInvoice(ctx context.Context, customerID, currency string, daysUntilDue int, autoTax bool, metadata map[string]string, idempotencyKey string) (string, error) {
 	form := url.Values{}
 	form.Set("customer", customerID)
 	form.Set("currency", currency)
 	form.Set("collection_method", "send_invoice")
 	form.Set("days_until_due", strconv.Itoa(daysUntilDue))
 	form.Set("auto_advance", "false")
+	if autoTax {
+		form.Set("automatic_tax[enabled]", "true")
+	}
 	for k, v := range metadata {
 		form.Set("metadata["+k+"]", v)
 	}
@@ -315,4 +323,12 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values, i
 		}
 	}
 	return nil
+}
+
+// PayInvoiceOutOfBand marks a finalised invoice paid without charging the
+// customer. Use it when the money was collected elsewhere, such as Escrow.com.
+func (c *Client) PayInvoiceOutOfBand(ctx context.Context, invoiceID, idempotencyKey string) error {
+	form := url.Values{}
+	form.Set("paid_out_of_band", "true")
+	return c.do(ctx, http.MethodPost, "/invoices/"+url.PathEscape(invoiceID)+"/pay", form, idempotencyKey, nil)
 }

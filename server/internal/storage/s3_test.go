@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,7 +65,7 @@ func TestS3RoundTrip(t *testing.T) {
 	if err := c.Delete(ctx, "prod/file"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Get(ctx, "prod/file"); err != ErrNotFound {
+	if _, err := c.Get(ctx, "prod/file"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted object: %v", err)
 	}
 }

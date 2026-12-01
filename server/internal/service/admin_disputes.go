@@ -57,6 +57,9 @@ func (s *AdminService) DisputeDetail(ctx context.Context, actorID, disputeID uui
 	if out.Deal, err = s.deals.StaffDeal(ctx, row.DealID); err != nil {
 		return out, err
 	}
+	if out.Documents, err = titled(repos.StaffExecutedDocuments(ctx, s.pool, row.DealID)); err != nil {
+		return out, err
+	}
 	if out.Notes, err = repos.DisputeNotes(ctx, s.pool, disputeID); err != nil {
 		return out, err
 	}

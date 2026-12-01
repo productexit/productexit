@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed openapi.yaml
 var OpenAPISpec []byte
+
+// PublicOpenAPISpec describes the read-only partner API.
+//
+//go:embed public-openapi.yaml
+var PublicOpenAPISpec []byte

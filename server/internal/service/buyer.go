@@ -15,8 +15,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/weblinks"
 )
 
@@ -56,13 +58,15 @@ type BuyerProfileInput struct {
 	AcquisitionsCount *int     `json:"acquisitionsCount"`
 	LinkedInURL       string   `json:"linkedinUrl"`
 	WebsiteURL        string   `json:"websiteUrl"`
+	// OpenToInvitations omitted keeps the current choice.
+	OpenToInvitations *bool `json:"openToInvitations"`
 }
 
 // Get returns the owner's buyer profile. A buyer who has not saved one gets an empty profile.
 func (s *BuyerService) Get(ctx context.Context, userID uuid.UUID) (models.BuyerProfile, error) {
 	p, err := repos.GetBuyerProfile(ctx, s.pool, userID)
 	if errors.Is(err, repos.ErrNotFound) {
-		p = models.BuyerProfile{Currency: "USD"}
+		p = models.BuyerProfile{Currency: "USD", OpenToInvitations: true}
 		p.Finish()
 	} else if err != nil {
 		return models.BuyerProfile{}, err
@@ -105,6 +109,7 @@ func cleanBuyerProfile(in BuyerProfileInput) (repos.BuyerProfileRow, error) {
 		return row, apierr.Validation("Choose whether you buy as an individual, a company, a fund, or a search fund.")
 	}
 	row.BuyerType = in.BuyerType
+	row.OpenToInvitations = in.OpenToInvitations
 	row.CompanyName = strings.TrimSpace(in.CompanyName)
 	if utf8.RuneCountInString(row.CompanyName) > maxCompanyName {
 		return row, apierr.Validation("Company name can be up to 120 characters.")
@@ -359,10 +364,16 @@ func (s *BuyerService) notifyExpiring(ctx context.Context) error {
 func (s *BuyerService) RunMaintainer(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("proof_of_funds_maintainer", interval)
 	for {
-		if err := s.Maintain(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			s.logger.Error("proof of funds maintenance failed", "err", err)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "proof of funds maintenance", func() {
+				if err := s.Maintain(ctx); err != nil && !errors.Is(err, context.Canceled) {
+					metrics.Fail(ctx, err)
+					s.logger.Error("proof of funds maintenance failed", "err", err)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return

@@ -6,6 +6,9 @@ import { BuyerCard } from '../features/buyers/buyer-card'
 import { downloadFile, useDecideNda, useSellerNdas } from '../features/nda/api'
 import { ndaStatusLabel, ndaStatusTone } from '../features/nda/labels'
 import type { NDASignature } from '../features/nda/schemas'
+import { useMySignedDocuments } from '../features/signed-documents/api'
+import { PdfDownload } from '../features/signed-documents/list'
+import type { SignedDocument } from '../features/signed-documents/schemas'
 
 const views = ['pending', 'decided', 'all'] as const
 type View = (typeof views)[number]
@@ -67,7 +70,7 @@ function AgreementDialog({ nda, onClose }: { nda: NDASignature; onClose: () => v
   )
 }
 
-function NdaRow({ nda }: { nda: NDASignature }) {
+function NdaRow({ nda, copy }: { nda: NDASignature; copy: SignedDocument | undefined }) {
   const decide = useDecideNda()
   const [viewing, setViewing] = useState(false)
   const s = nda.signer
@@ -95,6 +98,14 @@ function NdaRow({ nda }: { nda: NDASignature }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {copy?.status === 'ready' && (
+            <PdfDownload
+              path={`/api/v1/signed-documents/${copy.id}/file`}
+              filename={copy.filename}
+              label="Signed PDF"
+              name={`Download the NDA signed by ${nda.signedName}`}
+            />
+          )}
           <button type="button" onClick={() => setViewing(true)} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:text-ink">
             View NDA
           </button>
@@ -129,6 +140,7 @@ function NdaRow({ nda }: { nda: NDASignature }) {
 /** Studio → NDAs: buyers who signed an NDA on the seller's listings, and who sees the confidential details. */
 export function StudioNdasPage() {
   const ndas = useSellerNdas()
+  const copies = useMySignedDocuments()
   const [params, setParams] = useSearchParams()
   const view = parseView(params.get('status'))
   const all = ndas.data ?? []
@@ -178,7 +190,9 @@ export function StudioNdasPage() {
               </p>
             ) : (
               <ul className="divide-y divide-slate-200">
-                {shown.map((n) => <NdaRow key={n.id} nda={n} />)}
+                {shown.map((n) => (
+                  <NdaRow key={n.id} nda={n} copy={copies.data?.find((d) => d.ndaSignatureId === n.id && d.role === 'seller')} />
+                ))}
               </ul>
             )}
           </section>

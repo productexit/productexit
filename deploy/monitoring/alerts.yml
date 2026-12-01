@@ -1,0 +1,147 @@
+# Prometheus alerting rules for the Product Exit API. docs/MONITORING.md says
+# what to do about each. Test changes with:
+#   promtool check rules alerts.yml && promtool test rules alerts.test.yml
+# server/internal/metrics fails its tests if a rule names an unknown metric.
+groups:
+  - name: productexit-availability
+    rules:
+      - alert: APIScrapeFailing
+        expr: up{job="productexit-api"} == 0
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "The API's metrics can't be read"
+          description: "The API is down, restarting for more than 5 minutes, or METRICS_TOKEN doesn't match."
+
+      - alert: APIMetricsMissing
+        expr: absent(up{job="productexit-api"})
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Nothing is scraping the API"
+          description: "No target named productexit-api exists, so none of the other alerts can fire."
+
+      - alert: HighServerErrorRate
+        expr: |
+          (
+              sum by (job) (rate(productexit_http_requests_total{status=~"5.."}[5m]))
+            / sum by (job) (rate(productexit_http_requests_total[5m]))
+          ) > 0.05
+          and sum by (job) (increase(productexit_http_requests_total{status=~"5.."}[5m])) >= 5
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 5% of requests are failing"
+          description: "{{ $value | humanizePercentage }} of requests in the last 5 minutes answered 5xx."
+
+  - name: productexit-webhooks
+    rules:
+      - alert: WebhookServerErrors
+        expr: |
+          sum by (job, route) (increase(productexit_http_requests_total{route=~"/api/v1/webhooks/.*", status=~"5.."}[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A webhook is answering 5xx"
+          description: "{{ $labels.route }} failed in the last 15 minutes. The sender may stop retrying."
+
+      - alert: WebhookClientErrors
+        expr: |
+          sum by (job, route) (increase(productexit_http_requests_total{route=~"/api/v1/webhooks/.*", status=~"4.."}[30m])) > 5
+        labels: { severity: ticket }
+        annotations:
+          summary: "A webhook is being refused"
+          description: "{{ $labels.route }} answered 4xx more than 5 times in 30 minutes: check the signing secret or token. It can also be someone probing the URL."
+
+  - name: productexit-background
+    rules:
+      # No iteration finished for three intervals plus ten minutes. A loop that
+      # never ran is measured from when it started.
+      - alert: BackgroundLoopStalled
+        expr: |
+          (
+            time() - max by (job, instance, loop) (
+                label_replace(productexit_loop_registered_timestamp_seconds, "since", "start", "", "")
+              or productexit_loop_last_run_timestamp_seconds
+            )
+          )
+          > on (job, instance, loop) (3 * productexit_loop_interval_seconds + 600)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Background loop {{ $labels.loop }} has stopped"
+          description: "No iteration has finished for {{ $value | humanizeDuration }}."
+
+      # Errors, and no clean iteration for three intervals plus fifteen minutes.
+      - alert: BackgroundLoopFailing
+        expr: |
+          (
+            time() - max by (job, instance, loop) (
+                label_replace(productexit_loop_registered_timestamp_seconds, "since", "start", "", "")
+              or productexit_loop_last_success_timestamp_seconds
+            )
+          )
+          > on (job, instance, loop) (3 * productexit_loop_interval_seconds + 900)
+          and on (job, instance, loop) (increase(productexit_loop_errors_total[3h]) > 0)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Background loop {{ $labels.loop }} keeps failing"
+          description: "No iteration without errors for {{ $value | humanizeDuration }}."
+
+      # Some items fail while the loop as a whole carries on.
+      - alert: BackgroundLoopErrors
+        expr: increase(productexit_loop_errors_total[1h]) > 5
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Background loop {{ $labels.loop }} is logging errors"
+          description: "More than 5 errors in the last hour. See Sentry and the API logs."
+
+      - alert: AuctionCloserErrors
+        expr: increase(productexit_loop_errors_total{loop="auction_closer"}[10m]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "Auctions are failing to close"
+          description: "The auction closer recorded an error. Check for auctions past their end time."
+
+      - alert: EscrowSyncErrors
+        expr: increase(productexit_escrow_sync_failures_total[15m]) > 0
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Escrow.com transactions are not being mirrored"
+          description: "Syncs, webhooks or refreshes have been failing, or a transaction no longer matches its deal. Deals may not advance."
+
+  - name: productexit-email
+    rules:
+      - alert: EmailOutboxFailedRows
+        expr: |
+          max by (job, instance) (delta(productexit_email_outbox_rows{status="failed"}[1h])) > 0
+          or max by (job, instance) (increase(productexit_email_delivery_failures_total{outcome="gave_up"}[1h])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Emails were given up on"
+          description: "New email_outbox rows are marked failed. See Admin, Emails for the reason."
+
+      - alert: EmailOutboxStuck
+        expr: productexit_email_outbox_oldest_due_age_seconds > 900
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Emails are not going out"
+          description: "The oldest due email has waited {{ $value | humanizeDuration }}. Check the SMTP settings and the email_sender loop."
+
+      - alert: EmailDeliveryRetries
+        expr: increase(productexit_email_delivery_failures_total{outcome="retry"}[1h]) > 20
+        labels: { severity: ticket }
+        annotations:
+          summary: "Many email deliveries are failing"
+          description: "More than 20 retries in an hour: the SMTP provider may be refusing or throttling."
+
+      - alert: EmailOutboxUnreadable
+        expr: productexit_email_outbox_up == 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The email outbox can't be read for metrics"
+          description: "The database query behind the outbox gauges is failing, so the outbox alerts are blind."

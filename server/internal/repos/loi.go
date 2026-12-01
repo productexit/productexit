@@ -145,9 +145,11 @@ func ConfirmProceed(ctx context.Context, db DBTX, dealID uuid.UUID, supportDays 
 	return err
 }
 
-// SetAgreementBody replaces one agreement's frozen text.
+// SetAgreementBody sets the text of an agreement nobody has signed. Signed
+// text never changes.
 func SetAgreementBody(ctx context.Context, db DBTX, dealID uuid.UUID, kind, body string) error {
-	_, err := db.Exec(ctx, `UPDATE deal_agreements SET body = $3 WHERE deal_id = $1 AND kind = $2`, dealID, kind, body)
+	_, err := db.Exec(ctx, `UPDATE deal_agreements SET body = $3
+		WHERE deal_id = $1 AND kind = $2 AND buyer_signed_at IS NULL AND seller_signed_at IS NULL`, dealID, kind, body)
 	return err
 }
 
@@ -192,6 +194,12 @@ func OpenAmendment(ctx context.Context, db DBTX, dealID uuid.UUID) (models.LOIAm
 // ReplaceAmendment deletes any unsigned amendment and inserts a new one already
 // signed by the proposer.
 func ReplaceAmendment(ctx context.Context, db DBTX, dealID uuid.UUID, a models.LOIAmendment) (uuid.UUID, error) {
+	// The audit record of a signature on the replaced proposal is kept, marked as superseded.
+	if _, err := db.Exec(ctx, `UPDATE signature_records SET voided_at = now(), void_reason = 'replaced by a new proposal'
+		WHERE deal_id = $1 AND subject = 'loi_amendment' AND voided_at IS NULL
+		  AND amendment_id IN (SELECT id FROM loi_amendments WHERE deal_id = $1 AND applied_at IS NULL)`, dealID); err != nil {
+		return uuid.Nil, err
+	}
 	if _, err := db.Exec(ctx, `DELETE FROM loi_amendments WHERE deal_id = $1 AND applied_at IS NULL`, dealID); err != nil {
 		return uuid.Nil, err
 	}

@@ -62,6 +62,16 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestHeadFollowsGet(t *testing.T) {
+	h, _ := newTestHandler(fakeDB{})
+	if rec := do(h, http.MethodHead, "/health", nil); rec.Code != http.StatusOK {
+		t.Fatalf("HEAD /health = %d, want 200", rec.Code)
+	}
+	if rec := do(h, http.MethodHead, "/health/ready", nil); rec.Code != http.StatusOK {
+		t.Fatalf("HEAD /health/ready = %d, want 200", rec.Code)
+	}
+}
+
 func TestReadyFailsWhenDBDown(t *testing.T) {
 	h, _ := newTestHandler(fakeDB{err: errors.New("down")})
 	rec := do(h, http.MethodGet, "/health/ready", nil)

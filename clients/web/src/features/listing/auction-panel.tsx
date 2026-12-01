@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { dollarsToCents, money, shortDate, timeAgo, timeLeft } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useAuth } from '../auth/auth-context'
+import { useDisplayCurrency } from '../currency/use-display-currency'
 import { usePlaceBid } from './api'
 import type { AuctionDetail, ListingDetail } from './schemas'
 
@@ -16,7 +17,8 @@ export function AuctionPanel({ listing, auction: a }: Props) {
   const navigate = useNavigate()
   const location = useLocation()
   const now = useNow(1000)
-  const bid = usePlaceBid(listing.id)
+  const displayCurrency = useDisplayCurrency()
+  const bid = usePlaceBid(listing.id, listing.currency, displayCurrency ?? '')
   const inputId = useId()
   // Reset the input to the new minimum whenever someone outbids it.
   const [draft, setDraft] = useState<{ min: number; text: string }>({ min: a.minNextBidCents, text: '' })

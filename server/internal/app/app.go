@@ -13,23 +13,27 @@ import (
 	"strings"
 	"time"
 
+	"github.com/productexit/productexit/server/api"
 	"github.com/productexit/productexit/server/content"
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/checkr"
 	"github.com/productexit/productexit/server/internal/config"
 	"github.com/productexit/productexit/server/internal/db"
 	"github.com/productexit/productexit/server/internal/devseed"
+	"github.com/productexit/productexit/server/internal/errtrack"
 	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/httpserver"
 	"github.com/productexit/productexit/server/internal/integrations"
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/migrate"
 	"github.com/productexit/productexit/server/internal/ratelimit"
+	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/service"
 	"github.com/productexit/productexit/server/internal/siteinfo"
 	"github.com/productexit/productexit/server/internal/storage"
 	"github.com/productexit/productexit/server/internal/stripebilling"
 	"github.com/productexit/productexit/server/internal/stripeidentity"
+	"github.com/productexit/productexit/server/internal/turnstile"
 )
 
 // Run starts the API and blocks until ctx is cancelled.
@@ -41,6 +45,9 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+
+	startObservability(logger, cfg)
+	defer errtrack.Flush(2 * time.Second)
 
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -84,10 +91,34 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if !dedicatedKey {
 		logger.Warn("SETTINGS_ENCRYPTION_KEY is not set: portal-saved credentials are encrypted with JWT_SECRET")
 	}
+	reportStartup(ctx, logger, cfg, integrationStore)
 	appMailer := mailer.New(integrationStore)
 	adminSvc := service.NewAdminService(pool).
 		WithIntegrations(integrationStore, dedicatedKey).
 		WithMailer(appMailer)
+	signer := auth.NewSigner(cfg.JWTSecret, cfg.AccessTokenTTL)
+	authSvc, err := service.NewAuthService(pool, signer, cfg.RefreshTokenTTL)
+	if err != nil {
+		return err
+	}
+	mfaSvc := service.NewMFAService(pool, authSvc, integrationStore)
+	// One driver for both. Local files use two directories; S3 uses one bucket
+	// and image keys keep a prefix. Switching drivers does not copy objects.
+	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
+	images := storage.NewImages(cfg.AvatarDir, integrationStore)
+	accountSvc := service.NewAccountService(pool, authSvc, blobs, cfg.AvatarDir, cfg.PublicWebOrigin).WithImages(images)
+	referralSvc := service.NewReferralService(pool, cfg.PublicWebOrigin)
+	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)
+	if cfg.SkipEmailVerification {
+		authSvc.WithoutEmailVerification()
+		if err := authSvc.VerifyAllEmails(ctx); err != nil {
+			return fmt.Errorf("skip email verification: %w", err)
+		}
+		logger.Warn("SKIP_EMAIL_VERIFICATION is on: every email address counts as confirmed")
+	}
+
+	// Only a confirmed address is promoted, so this follows the dev seed and
+	// SKIP_EMAIL_VERIFICATION above.
 	if promoted, err := adminSvc.EnsureFirstAdmin(ctx, cfg.BootstrapAdminEmail); err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)
 	} else if cfg.BootstrapAdminEmail != "" {
@@ -99,23 +130,6 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		logger.Info("grant admin", "email", cfg.AdminEmail, "result", result)
 	}
 
-	signer := auth.NewSigner(cfg.JWTSecret, cfg.AccessTokenTTL)
-	authSvc, err := service.NewAuthService(pool, signer, cfg.RefreshTokenTTL)
-	if err != nil {
-		return err
-	}
-	mfaSvc := service.NewMFAService(pool, authSvc, integrationStore)
-	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
-	accountSvc := service.NewAccountService(pool, authSvc, blobs, cfg.AvatarDir, cfg.PublicWebOrigin)
-	referralSvc := service.NewReferralService(pool, cfg.PublicWebOrigin)
-	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)
-	if cfg.SkipEmailVerification {
-		authSvc.WithoutEmailVerification()
-		if err := authSvc.VerifyAllEmails(ctx); err != nil {
-			return fmt.Errorf("skip email verification: %w", err)
-		}
-		logger.Warn("SKIP_EMAIL_VERIFICATION is on: every email address counts as confirmed")
-	}
 	var checkrClient *checkr.Client
 	if cfg.CheckrAPIKey != "" {
 		checkrClient = checkr.New(cfg.CheckrAPIKey, cfg.CheckrAPIBase)
@@ -126,7 +140,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		Node:                  cfg.CheckrNode,
 		WebhookSecret:         cfg.CheckrWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
-	}).WithSettings(integrationStore)
+	}).WithSettings(integrationStore).WithImages(images)
 
 	var stripeClient *stripeidentity.Client
 	if cfg.StripeSecretKey != "" {
@@ -158,22 +172,35 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	// Emails wait in an outbox written by the services; this sends them with
 	// retries and prunes old in-app notifications. Every instance runs it.
-	notifications := service.NewNotificationService(pool, logger, appMailer, cfg.PublicWebOrigin, cfg.JWTSecret)
+	notifications := service.NewNotificationService(pool, logger, appMailer, cfg.PublicWebOrigin, cfg.JWTSecret).
+		WithDocuments(blobs)
 	go notifications.RunSender(closerCtx, 15*time.Second)
+
+	// Executed PDFs of signed documents, made once everyone required has signed.
+	executed := service.NewExecutedDocumentService(pool, logger, blobs)
+	go executed.RunGenerator(closerCtx, time.Minute)
+
+	// Reference rates for showing prices in the buyer's currency. The last good rates stay if the feed is down.
+	go service.NewFXService(pool, logger).RunRefresher(closerCtx, 6*time.Hour)
 
 	// Escrow.com funds deals. Credentials come from the admin portal or the
 	// environment; the syncer catches transactions whose webhook was missed.
-	deals := service.NewDealService(pool)
+	// In production nothing can be signed while a document still has template blanks.
+	blockPlaceholders := cfg.Env == "production"
+	deals := service.NewDealService(pool).WithPlaceholderBlock(blockPlaceholders)
 	soldSvc := service.NewSoldService(pool, deals)
 	shippedGuides, err := guides.Load(content.Guides, "guides")
 	if err != nil {
 		return fmt.Errorf("load guides: %w", err)
 	}
 	guideSvc := service.NewGuideService(shippedGuides)
+	// The Monday digest is queued here and delivered by the outbox sender.
+	newsletterSvc := service.NewNewsletterService(pool, logger, appMailer, cfg.PublicWebOrigin, shippedGuides)
+	go newsletterSvc.RunScheduler(closerCtx, 10*time.Minute)
 	escrow := service.NewEscrowService(pool, nil, deals, service.EscrowOptions{Production: cfg.Env == "production"}).
 		WithSettings(integrationStore)
 	go escrow.RunSyncer(closerCtx, 5*time.Minute)
-	adminSvc.WithDeals(deals)
+	adminSvc.WithDeals(deals).WithDocuments(blobs)
 
 	// Rate limits live in Postgres so they hold across instances.
 	trustedProxies, err := ratelimit.ParseProxies(cfg.TrustedProxies)
@@ -190,13 +217,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		shellURL = strings.TrimRight(cfg.PublicWebOrigin, "/") + "/index.html"
 	}
 	seoSvc := service.NewSEOService(pool, listingSvc, profiles, categorySvc, soldSvc, guideSvc, service.SEOOptions{
-		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, MediaDir: cfg.AvatarDir,
+		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, Images: images,
 	})
 
 	watchSvc := service.NewWatchService(pool, logger, cfg.PublicWebOrigin)
 	go watchSvc.RunScheduler(closerCtx, time.Minute)
 
-	offerSvc := service.NewOfferService(pool)
+	offerSvc := service.NewOfferService(pool).WithPlaceholderBlock(blockPlaceholders)
 	go offerSvc.RunExpirer(closerCtx, logger, time.Minute)
 	go deals.RunExclusivityReminders(closerCtx, logger, time.Hour)
 
@@ -208,6 +235,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		Secret: cfg.JWTSecret, Origin: cfg.PublicWebOrigin, AllowUnsignedWebhooks: cfg.Env != "production",
 	})
 	go githubSvc.RunSyncer(closerCtx, 15*time.Minute)
+
+	emailSuppression := service.NewEmailSuppressionService(pool, integrationStore, cfg.Env != "production")
 
 	// Featured placements: the strip is read live; this sends "ending soon" notices.
 	promotions := service.NewPromotionService(pool, logger)
@@ -229,60 +258,71 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	go accountSvc.RunDeleter(closerCtx, time.Hour)
 	go accountSvc.RunExporter(closerCtx, time.Minute)
 	go referralSvc.RunApprover(closerCtx, 10*time.Minute)
-	go revenueSvc.Backfill(closerCtx)
+	safego.Go(closerCtx, "metric summary backfill", func() { revenueSvc.Backfill(closerCtx) })
 	valuationSvc := service.NewValuationService(pool, appMailer, cfg.PublicWebOrigin)
 	dataRoomSvc := service.NewDataRoomService(pool, blobs)
 	addOnSvc := service.NewAddOnService(pool, valuationSvc, dataRoomSvc, authSvc)
-	dealStructuresSvc := service.NewDealStructuresService(pool, authSvc).WithDataRoom(dataRoomSvc).WithBilling(billing)
+	dealStructuresSvc := service.NewDealStructuresService(pool, authSvc).WithDataRoom(dataRoomSvc).WithBilling(billing).
+		WithPlaceholderBlock(blockPlaceholders)
 	go dealStructuresSvc.RunSchedules(closerCtx, 15*time.Minute)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpserver.NewHandler(httpserver.Deps{
-			Logger:          logger,
-			DB:              pool,
-			Auth:            authSvc,
-			Listings:        listingSvc,
-			SEO:             seoSvc,
-			Categories:      categorySvc,
-			Legal:           service.NewLegalService(pool),
-			Watch:           watchSvc,
-			Analytics:       analytics,
-			MFA:             mfaSvc,
-			Account:         accountSvc,
-			Referrals:       referralSvc,
-			AddOns:          addOnSvc,
-			DealStructures:  dealStructuresSvc,
-			Buyers:          buyers,
-			Settings:        service.NewSettingsService(pool),
-			Offers:          offerSvc,
-			Messages:        service.NewMessageService(pool),
-			Notifications:   notifications,
-			NDAs:            service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin),
-			Studio:          service.NewStudioService(pool).WithLogoDir(cfg.AvatarDir).WithBlobs(blobs).WithValuation(valuationSvc),
-			Revenue:         revenueSvc,
-			Valuation:       valuationSvc,
-			DataRoom:        dataRoomSvc,
-			GitHub:          githubSvc,
-			Reviews:         reviews,
-			Autofill:        service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
-			Deals:           deals,
-			Sold:            soldSvc,
-			Guides:          guideSvc,
-			Escrow:          escrow,
-			Auctions:        auctions,
-			Profiles:        profiles,
-			Identity:        identity,
-			Billing:         billing,
-			Entitlements:    service.NewEntitlementService(pool),
-			Promotions:      promotions,
-			Admin:           adminSvc,
-			RateLimits:      ratelimit.NewPolicy(limiter, pool),
-			TrustedProxies:  trustedProxies,
-			Signer:          signer,
-			PublicWebOrigin: cfg.PublicWebOrigin,
-			CookieSecure:    cfg.CookieSecure,
-			OpenAPISpec:     openAPISpec,
+			Logger:            logger,
+			DB:                pool,
+			Auth:              authSvc,
+			Listings:          listingSvc,
+			SEO:               seoSvc,
+			Categories:        categorySvc,
+			Legal:             service.NewLegalService(pool),
+			Watch:             watchSvc,
+			Analytics:         analytics,
+			MFA:               mfaSvc,
+			Account:           accountSvc,
+			Referrals:         referralSvc,
+			AddOns:            addOnSvc,
+			DealStructures:    dealStructuresSvc,
+			Buyers:            buyers,
+			Settings:          service.NewSettingsService(pool),
+			Offers:            offerSvc,
+			Messages:          service.NewMessageService(pool),
+			Notifications:     notifications,
+			Executed:          executed,
+			NDAs:              service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin).WithPlaceholderBlock(blockPlaceholders),
+			Studio:            service.NewStudioService(pool).WithImages(images).WithBlobs(blobs).WithValuation(valuationSvc).WithPlaceholderBlock(blockPlaceholders),
+			Revenue:           revenueSvc,
+			Valuation:         valuationSvc,
+			DataRoom:          dataRoomSvc,
+			GitHub:            githubSvc,
+			EmailSuppression:  emailSuppression,
+			Reviews:           reviews,
+			Newsletter:        newsletterSvc,
+			Matching:          service.NewMatchingService(pool),
+			PublicAPI:         service.NewPublicAPIService(pool, adminSvc, listingSvc, cfg.PublicWebOrigin),
+			Autofill:          service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),
+			Deals:             deals,
+			Sold:              soldSvc,
+			Guides:            guideSvc,
+			Escrow:            escrow,
+			Auctions:          auctions,
+			Profiles:          profiles,
+			Identity:          identity,
+			Billing:           billing,
+			Entitlements:      service.NewEntitlementService(pool),
+			Promotions:        promotions,
+			Admin:             adminSvc,
+			RateLimits:        ratelimit.NewPolicy(limiter, pool),
+			TrustedProxies:    trustedProxies,
+			ProxySecret:       cfg.ProxySecret,
+			Signer:            signer,
+			PublicWebOrigin:   cfg.PublicWebOrigin,
+			CookieSecure:      cfg.CookieSecure,
+			OpenAPISpec:       openAPISpec,
+			PublicOpenAPISpec: api.PublicOpenAPISpec,
+			Metrics:           metricsHandler(pool),
+			MetricsToken:      cfg.MetricsToken,
+			Turnstile:         turnstile.New(integrationStore, turnstile.Options{Production: cfg.Env == "production"}),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       120 * time.Second,

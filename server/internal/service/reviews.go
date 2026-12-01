@@ -16,8 +16,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -321,10 +323,16 @@ func (s *ReviewService) Report(ctx context.Context, userID, reviewID uuid.UUID, 
 func (s *ReviewService) RunScheduler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("review_scheduler", interval)
 	for {
-		if err := s.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.logger.ErrorContext(ctx, "review scheduler", "err", err)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "review scheduler", func() {
+				if err := s.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "review scheduler", "err", err)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return

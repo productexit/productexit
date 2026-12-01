@@ -183,6 +183,9 @@ type ListingDetail struct {
 	SaleTypesAccepted []string       `json:"saleTypesAccepted"`
 	Auction           *AuctionDetail `json:"auction"`
 	Currency          string         `json:"currency"`
+	// DisplayPriceCents and DisplayCurrency are the asking price in the viewer's currency, when requested.
+	DisplayPriceCents *int64         `json:"displayPriceCents"`
+	DisplayCurrency   string         `json:"displayCurrency,omitempty"`
 	PublishedAt       time.Time      `json:"publishedAt"`
 	AgeMonths         int            `json:"ageMonths"`
 	Metrics           ListingMetrics `json:"metrics"`

@@ -32,11 +32,11 @@ export function FormError({ error }: { error: Error | null }) {
   )
 }
 
-export function SubmitButton({ pending, children }: { pending: boolean; children: string }) {
+export function SubmitButton({ pending, disabled = false, children }: { pending: boolean; disabled?: boolean; children: string }) {
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       className="w-full rounded-md bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
     >
       {pending ? 'Please wait…' : children}

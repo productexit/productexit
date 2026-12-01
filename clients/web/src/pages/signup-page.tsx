@@ -2,7 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { useSignup } from '../features/auth/api'
+import { residenceCountries } from '../features/auth/countries'
 import { useLegalList } from '../features/legal/api'
+import { useTurnstileSiteKey } from '../features/platform/api'
+import { Turnstile } from '../features/security/turnstile'
 
 export function SignupPage() {
   const signup = useSignup()
@@ -13,6 +16,9 @@ export function SignupPage() {
   const after = next && next.startsWith('/') && !next.startsWith('//') ? next : '/profile'
   const legal = useLegalList()
   const [agreed, setAgreed] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileKey, setTurnstileKey] = useState(0)
+  const siteKey = useTurnstileSiteKey()
   const terms = legal.data?.find((d) => d.kind === 'terms')
   const privacy = legal.data?.find((d) => d.kind === 'privacy')
 
@@ -20,6 +26,9 @@ export function SignupPage() {
     e.preventDefault()
     if (!terms || !privacy) return
     const form = new FormData(e.currentTarget)
+    const country = String(form.get('country') ?? '')
+    const eligibilityAttested = form.get('eligibility') === 'on'
+    if (!country || !eligibilityAttested) return
     signup.mutate(
       {
         displayName: String(form.get('displayName')),
@@ -27,8 +36,17 @@ export function SignupPage() {
         password: String(form.get('password')),
         acceptedTermsVersion: terms.version,
         acceptedPrivacyVersion: privacy.version,
+        country,
+        eligibilityAttested,
+        ...(turnstileToken ? { turnstileToken } : {}),
       },
-      { onSuccess: () => navigate(after, { replace: true }) },
+      {
+        onSuccess: () => navigate(after, { replace: true }),
+        onError: () => {
+          setTurnstileToken('')
+          setTurnstileKey((n) => n + 1)
+        },
+      },
     )
   }
 
@@ -40,6 +58,25 @@ export function SignupPage() {
         <Field label="Display name" name="displayName" autoComplete="nickname" maxLength={80} required />
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={12} required />
+        <label className="block text-sm font-medium text-slate-700">
+          Country of residence
+          <select
+            name="country"
+            required
+            defaultValue=""
+            autoComplete="country"
+            className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+          >
+            <option value="" disabled>Select a country</option>
+            {residenceCountries.map((c) => (
+              <option key={c.code} value={c.code}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" name="eligibility" className="mt-1" required />
+          <span>I confirm that I am at least 18 years old and eligible to use Product Exit.</span>
+        </label>
         <label className="flex items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" className="mt-1" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} required />
           <span>
@@ -48,8 +85,9 @@ export function SignupPage() {
             <Link to="/legal/privacy" target="_blank" className="font-semibold text-brand-700 underline underline-offset-2">Privacy Policy</Link>
           </span>
         </label>
+        <Turnstile key={turnstileKey} action="signup" onToken={setTurnstileToken} />
         <FormError error={signup.error} />
-        <SubmitButton pending={signup.isPending || !terms || !privacy}>Create account</SubmitButton>
+        <SubmitButton pending={signup.isPending || !terms || !privacy} disabled={siteKey !== '' && turnstileToken === ''}>Create account</SubmitButton>
       </form>
       <p className="mt-6 text-sm text-slate-600">
         Already have an account?{' '}

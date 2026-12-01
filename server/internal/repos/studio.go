@@ -89,8 +89,17 @@ const studioSelect = `
 
 // StudioProducts lists an owner's products (or one product when productID is set).
 func StudioProducts(ctx context.Context, db DBTX, ownerID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
-	sql := studioSelect + ` WHERE p.owner_id = $1`
-	args := []any{ownerID}
+	return studioProductRows(ctx, db, "p.owner_id = $1", ownerID, productID)
+}
+
+// ArchiveProducts lists products a completed sale transferred away from userID.
+func ArchiveProducts(ctx context.Context, db DBTX, userID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
+	return studioProductRows(ctx, db, "p.former_owner_id = $1", userID, productID)
+}
+
+func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
+	sql := studioSelect + ` WHERE ` + where
+	args := []any{userID}
 	if productID != nil {
 		sql += ` AND p.id = $2`
 		args = append(args, *productID)
@@ -335,6 +344,8 @@ type ListingPatch struct {
 	RequireVerifiedIdentity *bool
 	RequireProofOfFunds     *bool
 	UseLOI                  *bool
+	// Currency is the listing currency. Nil leaves it.
+	Currency *string
 }
 
 // UpdateListing applies a patch to a listing.
@@ -354,10 +365,11 @@ func UpdateListing(ctx context.Context, db DBTX, listingID uuid.UUID, p ListingP
 		    require_verified_identity = COALESCE($13, require_verified_identity),
 		    require_proof_of_funds = COALESCE($14, require_proof_of_funds),
 		    use_loi = COALESCE($15, use_loi),
+		    currency = COALESCE($16, currency),
 		    updated_at = now()
 		WHERE id = $1`, listingID, p.AskingPriceCents, p.SaleReason, p.SupportDays, p.NonCompeteMonths,
 		p.ConfirmPrice, p.ClearPriceConfirmation, p.ListingType, p.ReservePriceCents, p.AuctionDays, p.ClearAuction,
-		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds, p.UseLOI)
+		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds, p.UseLOI, p.Currency)
 	return err
 }
 
@@ -428,4 +440,11 @@ func DeleteProduct(ctx context.Context, db DBTX, productID uuid.UUID) error {
 	}
 	_, err := db.Exec(ctx, `DELETE FROM products WHERE id = $1`, productID)
 	return err
+}
+
+// ProductName returns the name of a listing's product.
+func ProductName(ctx context.Context, db DBTX, listingID uuid.UUID) (string, error) {
+	var name string
+	err := db.QueryRow(ctx, `SELECT p.name FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1`, listingID).Scan(&name)
+	return name, translate(err)
 }

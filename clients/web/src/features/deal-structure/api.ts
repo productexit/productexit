@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
+import type { components } from '../../lib/generated/openapi-types'
+import { dealKeys } from '../deals/api'
+import { saleTypeSchema } from '../deals/schemas'
 
 const time = z.iso.datetime({ offset: true }).nullable()
 
 export const structureSchema = z.object({
-  saleType: z.enum(['asset', 'share']),
+  saleType: saleTypeSchema,
   disclosure: z.object({ jurisdiction: z.string(), confirmedAt: z.string() }).nullable(),
   sellerNote: z
     .object({
@@ -20,6 +23,7 @@ export const structureSchema = z.object({
       acceptedAt: z.string(),
       buyerSignedName: z.string(),
       buyerSignedAt: z.string(),
+      documentText: z.string(),
     })
     .nullable(),
   installments: z.array(
@@ -45,6 +49,8 @@ export const structureSchema = z.object({
       intervalMonths: z.number().int(),
       status: z.enum(['proposed', 'accepted']),
       acceptedAt: time,
+      acceptedName: z.string(),
+      documentText: z.string(),
     })
     .nullable(),
   measurements: z.array(
@@ -66,7 +72,7 @@ export const structureSchema = z.object({
     .object({
       hoursPerWeek: z.number(),
       durationWeeks: z.number().int(),
-      channels: z.array(z.string()),
+      channels: z.array(z.enum(['email', 'call', 'video', 'chat'])),
       tasks: z.array(z.string()),
       hoursAgreed: z.number(),
       hoursUsed: z.number(),
@@ -78,6 +84,11 @@ export const structureSchema = z.object({
   ),
 })
 export type DealStructure = z.infer<typeof structureSchema>
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+export const contractMatches = {
+  structure: true satisfies Same<DealStructure, components['schemas']['DealStructure']>,
+}
 
 export const structureKey = (dealId: string) => ['deal-structure', dealId] as const
 
@@ -94,11 +105,12 @@ export function useStructureMutation<TInput>(dealId: string, run: (input: TInput
   return useMutation({
     mutationFn: (input: TInput) => {
       const { path, method, body } = run(input)
-      return apiFetch(path, z.undefined(), { method, body })
+      // Most answer 204; logging a support session answers 201 with its id.
+      return apiFetch(path, z.unknown(), { method, body })
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: structureKey(dealId) })
-      void qc.invalidateQueries({ queryKey: ['deal', dealId] })
+      void qc.invalidateQueries({ queryKey: dealKeys.detail(dealId) })
     },
   })
 }

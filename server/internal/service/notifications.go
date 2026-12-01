@@ -20,8 +20,11 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 // Delivery limits.
@@ -40,6 +43,7 @@ const (
 
 // NotificationService sends the outbox and serves the notification centre.
 type NotificationService struct {
+	documents storage.Store // executed copies attached to emails
 	pool      *pgxpool.Pool
 	logger    *slog.Logger
 	mailer    *mailer.Mailer
@@ -58,6 +62,35 @@ func NewNotificationService(pool *pgxpool.Pool, logger *slog.Logger, m *mailer.M
 	}
 }
 
+// WithDocuments gives the sender the storage that executed copies are attached from.
+func (s *NotificationService) WithDocuments(blobs storage.Store) *NotificationService {
+	s.documents = blobs
+	return s
+}
+
+// attachExecutedCopy loads the recipient's own copy of the document the email
+// is about, at send time. The copy is looked up by the recipient, so an email
+// can only ever carry that person's file.
+func (s *NotificationService) attachExecutedCopy(ctx context.Context, tx repos.DBTX, userID, documentID uuid.UUID, data map[string]string) ([]mailer.Attachment, error) {
+	c, err := repos.GetExecutedCopy(ctx, tx, documentID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if c.SizeBytes > maxEmailedCopy {
+		data["CopyNote"] = "The signed PDF is too large to attach, so download it with the link below."
+		return nil, nil
+	}
+	if s.documents == nil {
+		return nil, errors.New("no document storage is set")
+	}
+	file, err := readExecutedCopy(ctx, s.documents, c)
+	if err != nil {
+		return nil, err
+	}
+	data["CopyNote"] = "The signed PDF is attached to this email."
+	return []mailer.Attachment{{Filename: file.Filename, ContentType: file.ContentType, Data: file.Data}}, nil
+}
+
 // RunSender delivers due emails and prunes old notifications until ctx is
 // cancelled. It runs in every API instance: SKIP LOCKED keeps two instances
 // from sending the same row.
@@ -65,25 +98,31 @@ func (s *NotificationService) RunSender(ctx context.Context, interval time.Durat
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var lastPrune time.Time
+	loop := metrics.NewLoop("email_sender", interval)
 	for {
-		if n, err := s.SendDue(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			s.logger.ErrorContext(ctx, "send notification emails", "err", err)
-		} else if n > 0 {
-			s.logger.InfoContext(ctx, "sent notification emails", "count", n)
-		}
-		if time.Since(lastPrune) > time.Hour {
-			if n, err := repos.DeleteOldNotifications(ctx, s.pool, time.Now().Add(-notificationRetention)); err != nil {
-				s.logger.ErrorContext(ctx, "prune notifications", "err", err)
-			} else {
-				lastPrune = time.Now()
-				if n > 0 {
-					s.logger.InfoContext(ctx, "pruned notifications", "count", n)
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "email sender", func() {
+				if n, err := s.SendDue(ctx); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "send notification emails", "err", err)
+				} else if n > 0 {
+					s.logger.InfoContext(ctx, "sent notification emails", "count", n)
 				}
-			}
-		}
+			})
+			safego.Run(ctx, "notification pruning", func() {
+				if time.Since(lastPrune) > time.Hour {
+					if n, err := repos.DeleteOldNotifications(ctx, s.pool, time.Now().Add(-notificationRetention)); err != nil {
+						metrics.Fail(ctx, err)
+						s.logger.ErrorContext(ctx, "prune notifications", "err", err)
+					} else {
+						lastPrune = time.Now()
+						if n > 0 {
+							s.logger.InfoContext(ctx, "pruned notifications", "count", n)
+						}
+					}
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return
@@ -133,25 +172,46 @@ func (s *NotificationService) sendNext(ctx context.Context, only []uuid.UUID) (c
 			return err
 		}
 		claimed = true
-		delivered, err = s.deliver(ctx, tx, row)
+		delivered, err = s.deliverSafely(ctx, tx, row)
 		return err
 	})
 	return claimed, delivered, err
 }
 
+// deliverSafely runs deliver in a savepoint. A row that panics is rolled back
+// and retried or given up on like any failed send, so it can't hold up the queue.
+func (s *NotificationService) deliverSafely(ctx context.Context, tx pgx.Tx, row repos.OutboxEmail) (delivered bool, err error) {
+	failure := safego.Call(ctx, "send email "+row.TemplateKey, func() error {
+		return pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+			delivered, err = s.deliver(ctx, sp, row)
+			return err
+		})
+	})
+	if failure == nil || err != nil { // otherwise deliver panicked
+		return delivered, failure
+	}
+	return s.failEmail(ctx, tx, row, failure)
+}
+
+// failEmail schedules a retry, or gives up after the last attempt.
+func (s *NotificationService) failEmail(ctx context.Context, tx pgx.Tx, row repos.OutboxEmail, err error) (bool, error) {
+	msg := truncate(err.Error(), 500)
+	var retryAt *time.Time
+	if row.Attempts+1 < maxEmailAttempts {
+		at := time.Now().Add(emailRetryBase << row.Attempts)
+		retryAt = &at
+		metrics.EmailFailed(metrics.EmailRetry)
+	} else {
+		metrics.EmailFailed(metrics.EmailGaveUp)
+		metrics.Fail(ctx, fmt.Errorf("giving up on email %s: %w", row.TemplateKey, err))
+		s.logger.ErrorContext(ctx, "giving up on email", "template", row.TemplateKey, "outbox_id", row.ID, "err", err)
+	}
+	return false, repos.MarkEmailFailed(ctx, tx, row.ID, msg, retryAt)
+}
+
 func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.OutboxEmail) (bool, error) {
 	skip := func(reason string) (bool, error) { return false, repos.MarkEmailSkipped(ctx, tx, row.ID, reason) }
-	fail := func(err error) (bool, error) {
-		msg := truncate(err.Error(), 500)
-		var retryAt *time.Time
-		if row.Attempts+1 < maxEmailAttempts {
-			at := time.Now().Add(emailRetryBase << row.Attempts)
-			retryAt = &at
-		} else {
-			s.logger.ErrorContext(ctx, "giving up on email", "template", row.TemplateKey, "outbox_id", row.ID, "err", err)
-		}
-		return false, repos.MarkEmailFailed(ctx, tx, row.ID, msg, retryAt)
-	}
+	fail := func(err error) (bool, error) { return s.failEmail(ctx, tx, row, err) }
 
 	def, ok := emailtpl.Lookup(row.TemplateKey)
 	if !ok {
@@ -160,9 +220,21 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 	if row.Suspended {
 		return skip("The account is suspended.")
 	}
+	// Hard bounces and spam complaints suppress the address. Every outbox email
+	// stops, including ones marked always. Password reset, address confirmation
+	// and suspension notices are sent directly and are not in this queue.
+	if on, err := repos.AddressSuppressed(ctx, tx, row.Email); err != nil {
+		return false, err
+	} else if on {
+		return skip(emailSuppressedSkip)
+	}
 	// The preference may have changed while the email waited (a message is held
 	// for ten minutes, and an unsubscribe link works at any time).
-	if !def.Always && def.Category != "" {
+	if row.SubscriberID != nil {
+		if !row.SubscriberActive {
+			return skip("The address is no longer subscribed.")
+		}
+	} else if !def.Always && def.Category != "" {
 		want, err := repos.UserWantsEmail(ctx, tx, row.UserID, def.Category)
 		if err != nil {
 			return false, err
@@ -192,12 +264,22 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 		}
 		files = append(files, mailer.Attachment{Filename: doc.Filename, ContentType: doc.ContentType, Data: doc.Data})
 	}
+	if id, err := uuid.Parse(data[attachExecutedKey]); err == nil {
+		copies, err := s.attachExecutedCopy(ctx, tx, row.UserID, id, data)
+		if err != nil {
+			return fail(fmt.Errorf("load the signed copy: %w", err))
+		}
+		files = append(files, copies...)
+	}
 
 	subject, body, err := renderEmail(ctx, tx, row.TemplateKey, data)
 	if err != nil {
 		return fail(fmt.Errorf("render: %w", err))
 	}
 	footer, headers := s.footer(def, row.UserID)
+	if row.SubscriberID != nil {
+		footer, headers = s.subscriberFooter(*row.SubscriberID)
+	}
 	err = s.mailer.SendMessage(ctx, mailer.Message{
 		To: row.Email, Subject: subject, Body: strings.TrimRight(body, "\n") + "\n" + footer, Files: files, Headers: headers,
 	})
@@ -246,14 +328,27 @@ func (s *NotificationService) footer(def emailtpl.Def, userID uuid.UUID) (string
 	}
 	unsub := s.UnsubscribeURL(userID, def.Category)
 	return "\n--\nUnsubscribe from " + emailtpl.CategoryLabel(def.Category) + " emails: " + unsub + "\n" +
-			"Manage your emails: " + manage + "\n", map[string]string{
-			"List-Unsubscribe":      "<" + unsub + ">",
-			"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-		}
+		"Manage your emails: " + manage + "\n", oneClickHeaders(unsub)
 }
 
-// UnsubscribeURL is the link that switches off one category for one person,
-// without signing in. It never expires, so it keeps working in old emails.
+// subscriberFooter is the footer for a newsletter subscriber, who has no
+// settings page: only the one-click unsubscribe.
+func (s *NotificationService) subscriberFooter(subscriberID uuid.UUID) (string, map[string]string) {
+	unsub := s.UnsubscribeURL(subscriberID, emailtpl.CategoryNewsletter)
+	return "\n--\nYou asked for this weekly email. Unsubscribe: " + unsub + "\n", oneClickHeaders(unsub)
+}
+
+func oneClickHeaders(unsub string) map[string]string {
+	return map[string]string{
+		"List-Unsubscribe":      "<" + unsub + ">",
+		"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+	}
+}
+
+// UnsubscribeURL is the confirmation link for one category and one person,
+// without signing in. Opening it does not change preferences; the POST from
+// that page, or a mail client's one-click POST, does. It never expires, so
+// it keeps working in old emails.
 func (s *NotificationService) UnsubscribeURL(userID uuid.UUID, category string) string {
 	return s.webOrigin + "/api/v1/email/unsubscribe?token=" + s.unsubscribeToken(userID, category)
 }
@@ -271,25 +366,47 @@ func (s *NotificationService) unsubscribeToken(userID uuid.UUID, category string
 
 var errBadUnsubscribe = apierr.Validation("This unsubscribe link isn't valid.")
 
-// Unsubscribe switches off the category named by a signed token and returns it.
-// Running it again is harmless.
-func (s *NotificationService) Unsubscribe(ctx context.Context, token string) (string, error) {
+// ParseUnsubscribe checks a signed unsubscribe token and returns its category.
+// It does not change a preference, so prefetching the link is safe. A
+// newsletter token names a subscriber, not a user.
+func (s *NotificationService) ParseUnsubscribe(token string) (string, error) {
+	_, category, err := s.parseUnsubscribe(token)
+	return category, err
+}
+
+// parseUnsubscribe checks the signature and returns the subject and category.
+func (s *NotificationService) parseUnsubscribe(token string) (uuid.UUID, string, error) {
 	p, sig, ok := strings.Cut(token, ".")
 	if !ok {
-		return "", errBadUnsubscribe
+		return uuid.Nil, "", errBadUnsubscribe
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(p)
 	if err != nil {
-		return "", errBadUnsubscribe
+		return uuid.Nil, "", errBadUnsubscribe
 	}
 	got, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil || !hmac.Equal(got, s.sign(string(raw))) {
-		return "", errBadUnsubscribe
+		return uuid.Nil, "", errBadUnsubscribe
 	}
 	id, category, ok := strings.Cut(string(raw), "|")
 	userID, perr := uuid.Parse(id)
 	if !ok || perr != nil || !emailtpl.ValidCategory(category) {
-		return "", errBadUnsubscribe
+		return uuid.Nil, "", errBadUnsubscribe
+	}
+	return userID, category, nil
+}
+
+// Unsubscribe switches off the category named by a signed token and returns it.
+// Running it again is harmless. Callers that only display the link must use
+// ParseUnsubscribe instead: this writes.
+func (s *NotificationService) Unsubscribe(ctx context.Context, token string) (string, error) {
+	userID, category, err := s.parseUnsubscribe(token)
+	if err != nil {
+		return "", err
+	}
+	if category == emailtpl.CategoryNewsletter {
+		// The id in the token is a subscriber, not a user.
+		return category, repos.UnsubscribeSubscriber(ctx, s.pool, userID)
 	}
 	if err := repos.DisablePreference(ctx, s.pool, userID, category); err != nil {
 		return "", err

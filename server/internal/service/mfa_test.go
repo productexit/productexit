@@ -72,6 +72,7 @@ func TestMFAEnrolLoginAndReplay(t *testing.T) {
 	}
 	userID := sess.User.ID
 	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
+	markEmailVerified(t, mfa, userID)
 
 	// Use a controllable clock so the test can move between 30-second steps.
 	base := time.Now().Truncate(30 * time.Second).Add(-10 * time.Minute)
@@ -180,6 +181,7 @@ func TestMFAStepUpAndThreshold(t *testing.T) {
 	}
 	userID := sess.User.ID
 	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
+	markEmailVerified(t, mfa, userID)
 
 	// Without two-factor, nothing is gated, unless a deal is over the threshold.
 	if err := requireStepUp(ctx, mfa.pool, userID, 0); err != nil {
@@ -266,6 +268,44 @@ func TestRecoveryCodeFormat(t *testing.T) {
 	}
 }
 
+func markEmailVerified(t *testing.T, mfa *MFAService, userID uuid.UUID) {
+	t.Helper()
+	if _, err := mfa.pool.Exec(context.Background(), `UPDATE users SET email_verified_at = now() WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMFASetupRequiresVerifiedEmail(t *testing.T) {
+	mfa, authSvc := newTestMFA(t)
+	ctx := context.Background()
+	sess, err := authSvc.Signup(ctx, "mfa-unverified-"+uuid.NewString()+"@example.com", "a-long-password", "Unverified")
+	if err != nil {
+		t.Fatal(err)
+	}
+	userID := sess.User.ID
+	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
+
+	_, err = mfa.StartSetup(ctx, userID)
+	wantCode(t, err, CodeEmailNotVerified)
+	_, err = mfa.ConfirmSetup(ctx, userID, "123456")
+	wantCode(t, err, CodeEmailNotVerified)
+
+	// A secret stored before the address is confirmed still cannot be turned on.
+	markEmailVerified(t, mfa, userID)
+	setup, err := mfa.StartSetup(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mfa.pool.Exec(ctx, `UPDATE users SET email_verified_at = NULL WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = mfa.ConfirmSetup(ctx, userID, codeAt(t, setup.Secret, time.Now()))
+	wantCode(t, err, CodeEmailNotVerified)
+	if status, _ := mfa.Status(ctx, userID); status.Enabled {
+		t.Fatal("unverified confirm turned two-factor on")
+	}
+}
+
 func cleanupMFAUser(t *testing.T, mfa *MFAService, userID uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
@@ -303,6 +343,7 @@ func TestMFAResetNeedsFreshVerification(t *testing.T) {
 	}
 	userID := user.User.ID
 	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
+	markEmailVerified(t, mfa, userID)
 	setup, err := mfa.StartSetup(ctx, userID)
 	if err != nil {
 		t.Fatal(err)

@@ -194,6 +194,7 @@ const item = (n: number, title: string, code: string, sent: boolean, confirmed: 
 export function deal(overrides: Record<string, unknown> = {}) {
   return {
     id: dealId, reference: 'SLB-2041', status: 'handover_in_progress', source: 'offer', viewerRole: 'buyer', listingId,
+    saleType: 'asset', upfrontCents: null,
     productName: 'ShipLog',
     buyer: { id: '00000000-0000-4000-8000-00000000d3e1', displayName: 'Marcus R.' },
     seller: { id: '00000000-0000-4000-8000-00000000d3e0', displayName: 'Priya N.' },
@@ -207,9 +208,9 @@ export function deal(overrides: Record<string, unknown> = {}) {
       item(3, 'Domain: shiplog.app', 'DNS', false, false),
     ],
     agreements: [
-      { kind: 'asset_purchase', body: '', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: '' },
-      { kind: 'ip_assignment', body: '', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: '' },
-      { kind: 'transition_services', body: '', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: '' },
+      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
+      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
+      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
       { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
     ],
     activity: [

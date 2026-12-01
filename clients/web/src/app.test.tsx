@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
-import { testSession } from './test/mocks/handlers'
+import { afterEach, describe, expect, it } from 'vitest'
+import { signedIn, testSession } from './test/mocks/handlers'
 import { server } from './test/mocks/server'
 import { renderApp } from './test/render'
 
@@ -90,9 +90,12 @@ describe('password reset', () => {
 describe('email verification', () => {
   const unverified = { ...testSession, user: { ...testSession.user, emailVerified: false } }
 
-  it('confirms the address from the link', async () => {
+  afterEach(() => sessionStorage.clear())
+
+  it('confirms the address from the link when that account is signed in', async () => {
     const bodies: unknown[] = []
     server.use(
+      signedIn,
       http.post('*/api/v1/auth/verify-email', async ({ request }) => {
         bodies.push(await request.json())
         return HttpResponse.json({ status: 'verified' })
@@ -103,8 +106,44 @@ describe('email verification', () => {
     expect(bodies).toEqual([{ token: 'tok123' }])
   })
 
+  it('does not confirm a link until the visitor signs in, then confirms after they do', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.post('*/api/v1/auth/verify-email', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ status: 'verified' })
+      }),
+    )
+    renderApp('/verify-email?token=tok123')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('link', { name: 'Sign in to confirm' }))
+    expect(bodies).toHaveLength(0)
+    await user.type(await screen.findByLabelText('Email'), 'seller@example.com')
+    await user.type(screen.getByLabelText('Password'), 'correct-password')
+    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    expect(await screen.findByText(/Your email is confirmed/)).toBeInTheDocument()
+    expect(bodies).toEqual([{ token: 'tok123' }])
+  })
+
+  it('refuses a link opened in a different account and keeps it for the right one', async () => {
+    server.use(
+      signedIn,
+      http.post('*/api/v1/auth/verify-email', () =>
+        HttpResponse.json(
+          { error: { code: 'VERIFY_ACCOUNT_MISMATCH', message: 'Sign in to the account this link was sent to, then confirm again.' } },
+          { status: 403 },
+        ),
+      ),
+    )
+    renderApp('/verify-email?token=tok123')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in to the account this link was sent to')
+    expect(screen.getByRole('button', { name: 'Sign out and switch account' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('productexit.verifyEmailToken')).toBe('tok123')
+  })
+
   it('says so when the link is dead', async () => {
     server.use(
+      signedIn,
       http.post('*/api/v1/auth/verify-email', () =>
         HttpResponse.json({ error: { code: 'VERIFY_TOKEN_INVALID', message: 'bad' } }, { status: 400 }),
       ),

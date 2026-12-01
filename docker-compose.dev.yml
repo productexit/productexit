@@ -24,6 +24,8 @@ services:
       target: dev
     environment:
       VITE_PROXY_TARGET: http://server:8080
+      # Bind mounts on Docker Desktop miss inotify; Vite polls instead (see vite.config.ts).
+      VITE_DOCKER_DEV: "1"
     ports:
       - "5173:5173"
     volumes:

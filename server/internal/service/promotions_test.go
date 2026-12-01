@@ -90,6 +90,8 @@ func TestListingPlans(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	b := NewBillingService(pool, stripebilling.New("sk_test_x", srv.URL), BillingOptions{Origin: "https://productexit.test", AllowUnsignedWebhooks: true})
+	// An app clock ahead of the database must not stop a payment from publishing.
+	b.now = func() time.Time { return time.Now().Add(5 * time.Second) }
 	studio, offers, ents := NewStudioService(pool), NewOfferService(pool), NewEntitlementService(pool)
 	promos := NewPromotionService(pool, slog.New(slog.DiscardHandler))
 	admin := newStaff(t, pool, models.RoleAdmin)
@@ -174,7 +176,7 @@ func TestListingPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dealID, err := offers.Accept(ctx, seller, offer.ID, AcceptOfferInput{SignedName: "Seller Person"})
+	dealID, err := offers.Accept(ctx, seller, offer.ID, AcceptOfferInput{Signing: esigned("Seller Person")})
 	if err != nil {
 		t.Fatal(err)
 	}

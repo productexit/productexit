@@ -32,20 +32,32 @@ var errProductNotFound = apierr.NotFound("Product not found.")
 type StudioService struct {
 	pool      *pgxpool.Pool
 	lookupTXT TXTLookup // nil uses the system resolver
-	logoDir   string    // product logos; shares the profile photo directory
+	images    *storage.Images
 	blobs     storage.Store
 	valuation *ValuationService // suggested price ranges; nil builds one per call
+	// blockPlaceholders refuses signatures on documents with template blanks.
+	blockPlaceholders bool
 }
 
 // NewStudioService creates a StudioService.
 func NewStudioService(pool *pgxpool.Pool) *StudioService {
-	return &StudioService{pool: pool, logoDir: defaultImageDir()}
+	return &StudioService{pool: pool, images: storage.NewImages("", nil)}
 }
 
-// WithLogoDir sets where product logos are stored. An empty dir keeps the default.
+// WithLogoDir stores logos and gallery images on local disk in dir. An empty
+// dir keeps the current store. The running app uses WithImages so the storage
+// driver applies.
 func (s *StudioService) WithLogoDir(dir string) *StudioService {
 	if dir != "" {
-		s.logoDir = dir
+		s.images = storage.NewImages(dir, nil)
+	}
+	return s
+}
+
+// WithImages stores logos and gallery images. Nil keeps the current store.
+func (s *StudioService) WithImages(images *storage.Images) *StudioService {
+	if images != nil {
+		s.images = images
 	}
 	return s
 }
@@ -96,6 +108,20 @@ func (s *StudioService) Products(ctx context.Context, ownerID uuid.UUID) ([]mode
 	return out, nil
 }
 
+// Archive lists products a completed sale transferred away from the seller.
+// The rows are read-only: the buyer owns the product.
+func (s *StudioService) Archive(ctx context.Context, userID uuid.UUID) ([]models.StudioProductCard, error) {
+	rows, err := repos.ArchiveProducts(ctx, s.pool, userID, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.StudioProductCard, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, cardFrom(r))
+	}
+	return out, nil
+}
+
 // Listings lists every listing the owner has made, live ones first.
 func (s *StudioService) Listings(ctx context.Context, ownerID uuid.UUID) ([]models.StudioListingRow, error) {
 	return repos.SellerListings(ctx, s.pool, ownerID)
@@ -103,7 +129,28 @@ func (s *StudioService) Listings(ctx context.Context, ownerID uuid.UUID) ([]mode
 
 // Product returns the Studio detail panel for one of the owner's products.
 func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
-	rows, err := repos.StudioProducts(ctx, s.pool, ownerID, &productID)
+	return s.loadProduct(ctx, ownerID, productID, false)
+}
+
+// ArchiveProduct is the former seller's read-only copy of a product a sale
+// transferred to the buyer. Anyone else, including the buyer, gets 404.
+func (s *StudioService) ArchiveProduct(ctx context.Context, userID, productID uuid.UUID) (models.StudioProduct, error) {
+	p, err := s.loadProduct(ctx, userID, productID, true)
+	if err != nil {
+		return p, err
+	}
+	p.ContentEditable = false
+	return p, nil
+}
+
+func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.UUID, archive bool) (models.StudioProduct, error) {
+	var rows []repos.StudioRow
+	var err error
+	if archive {
+		rows, err = repos.ArchiveProducts(ctx, s.pool, userID, &productID)
+	} else {
+		rows, err = repos.StudioProducts(ctx, s.pool, userID, &productID)
+	}
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
@@ -129,6 +176,17 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
 		return p, err
 	}
+	if !archive {
+		former, err := repos.ProductFormerOwner(ctx, s.pool, productID)
+		if err != nil {
+			return p, err
+		}
+		// The seller's processor account stays on their archive. The buyer
+		// does not see it and cannot use the token (F-19).
+		if former != uuid.Nil {
+			p.Sources = omitSellerRevenueSources(p.Sources)
+		}
+	}
 	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID); err != nil {
 		return p, err
 	}
@@ -139,9 +197,12 @@ func (s *StudioService) Product(ctx context.Context, ownerID, productID uuid.UUI
 	if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
 		return p, err
 	}
-	p.ContentEditable = card.ListingStatus == nil ||
-		(*card.ListingStatus != models.ListingUnderOffer && *card.ListingStatus != models.ListingEnded &&
-			*card.ListingStatus != models.ListingRemoved)
+	sold, err := repos.ProductSold(ctx, s.pool, productID)
+	if err != nil {
+		return p, err
+	}
+	// A newer draft is the "current" listing, so the status alone can hide a sale.
+	p.ContentEditable = listingContentEditable(card.ListingStatus, sold)
 	if err := s.attachDomainChallenge(ctx, productID, &p); err != nil {
 		return p, err
 	}
@@ -354,15 +415,18 @@ func (s *StudioService) ReplaceServices(ctx context.Context, ownerID, productID 
 type UpdateListingInput struct {
 	// ListingType is fixed_price or auction. For auctions, AskingPriceCents
 	// is the starting bid and ReservePriceCents the minimum price.
-	ListingType       *string   `json:"listingType"`
-	ReservePriceCents *int64    `json:"reservePriceCents"`
-	AuctionDays       *int      `json:"auctionDays"`
-	AskingPriceCents  *int64    `json:"askingPriceCents"`
-	SaleReason        *string   `json:"saleReason"`
-	Inclusions        *[]string `json:"inclusions"`
-	SupportDays       *int      `json:"supportDays"`
-	NonCompeteMonths  *int      `json:"nonCompeteMonths"`
-	SignedName        string    `json:"signedName"`
+	ListingType       *string `json:"listingType"`
+	ReservePriceCents *int64  `json:"reservePriceCents"`
+	AuctionDays       *int    `json:"auctionDays"`
+	// Currency is the listing currency, one the platform supports. Locked once the listing is live.
+	Currency         *string   `json:"currency"`
+	AskingPriceCents *int64    `json:"askingPriceCents"`
+	SaleReason       *string   `json:"saleReason"`
+	Inclusions       *[]string `json:"inclusions"`
+	SupportDays      *int      `json:"supportDays"`
+	NonCompeteMonths *int      `json:"nonCompeteMonths"`
+	// Signing is needed with SupportDays or NonCompeteMonths: saving them signs the handover contract.
+	Signing
 	// Buyer requirements follow lockOwnedEditable: they cannot change on a live listing.
 	RequireVerifiedIdentity *bool `json:"requireVerifiedIdentity"`
 	RequireProofOfFunds     *bool `json:"requireProofOfFunds"`
@@ -393,6 +457,14 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			return models.StudioProduct{}, err
 		}
 	}
+	var currency *string
+	if in.Currency != nil {
+		code, err := checkCurrency(ctx, s.pool, *in.Currency)
+		if err != nil {
+			return models.StudioProduct{}, err
+		}
+		currency = &code
+	}
 	reason := trimPtr(in.SaleReason)
 	if reason != nil {
 		if err := checkLen("Why you are selling", *reason, 0, 4000); err != nil {
@@ -422,6 +494,12 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 	// Saving the handover terms signs that contract. The typed name is the signature.
 	var signedName *string
 	if in.SupportDays != nil || in.NonCompeteMonths != nil {
+		if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
+			return models.StudioProduct{}, err
+		}
+		if err := in.checkConsent(); err != nil {
+			return models.StudioProduct{}, err
+		}
 		name, err := signatureName(in.SignedName)
 		if err != nil {
 			return models.StudioProduct{}, err
@@ -436,7 +514,7 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		}
 		if live {
 			// Buyers may have seen or bid on the price and terms, so only the copy changes.
-			if in.ListingType != nil || in.ReservePriceCents != nil || in.AuctionDays != nil ||
+			if in.ListingType != nil || in.ReservePriceCents != nil || in.AuctionDays != nil || in.Currency != nil ||
 				in.AskingPriceCents != nil || in.SupportDays != nil || in.NonCompeteMonths != nil {
 				return apierr.Conflict("Price, format and handover terms can't change while the listing is live.")
 			}
@@ -481,8 +559,12 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		if in.AuctionDays != nil && (listing.AuctionDays == nil || *in.AuctionDays != *listing.AuctionDays) {
 			patch.AuctionDays = in.AuctionDays
 		}
+		if currency != nil && *currency != listing.Currency {
+			patch.Currency = currency
+		}
 		patch.ClearPriceConfirmation = patch.AskingPriceCents != nil || patch.ListingType != nil ||
 			patch.ReservePriceCents != nil || patch.AuctionDays != nil
+		patch.ClearPriceConfirmation = patch.ClearPriceConfirmation || patch.Currency != nil
 
 		// Check the merged values: a fixed price carries no auction settings,
 		// and an auction's minimum price can't sit below its starting bid.
@@ -505,6 +587,11 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		if err := repos.UpdateListing(ctx, tx, listing.ID, patch); err != nil {
 			return err
 		}
+		if signedName != nil {
+			if err := s.recordHandoverSignature(ctx, tx, ownerID, listing, in, *signedName); err != nil {
+				return err
+			}
+		}
 		if in.Inclusions != nil {
 			return repos.ReplaceInclusions(ctx, tx, listing.ID, inclusions)
 		}
@@ -514,6 +601,34 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+// recordHandoverSignature records the seller signing the handover contract
+// with the terms as this save leaves them. It replaces any earlier signature on
+// the listing. listing is the draft as it was before the save.
+func (s *StudioService) recordHandoverSignature(ctx context.Context, tx pgx.Tx, ownerID uuid.UUID,
+	listing models.StudioListing, in UpdateListingInput, name string) error {
+	value := func(next, current *int) int {
+		if next != nil {
+			return *next
+		}
+		if current != nil {
+			return *current
+		}
+		return 0
+	}
+	product, err := repos.ProductName(ctx, tx, listing.ID)
+	if err != nil {
+		return err
+	}
+	if err := repos.VoidHandoverSignatures(ctx, tx, listing.ID, "handover terms signed again"); err != nil {
+		return err
+	}
+	return recordSignature(ctx, tx, s.blockPlaceholders, ownerID, name, in.Signing, signedDocument{
+		subject: models.SignatureHandoverContract, listingID: &listing.ID, role: "seller",
+		text: HandoverContract(product, value(in.SupportDays, listing.SupportDays),
+			value(in.NonCompeteMonths, listing.NonCompeteMonths)),
+	})
 }
 
 // ConfirmPrice confirms the draft listing's price and format. An auction
@@ -540,12 +655,8 @@ func (s *StudioService) ConfirmPrice(ctx context.Context, ownerID, productID uui
 
 // AcceptHighBid sells an auction that ended below its minimum price to the
 // highest bidder, at their bid.
-func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uuid.UUID, signedName string) (uuid.UUID, error) {
+func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uuid.UUID, signing Signing) (uuid.UUID, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
-		return uuid.Nil, err
-	}
-	name, err := signatureName(signedName)
-	if err != nil {
 		return uuid.Nil, err
 	}
 	terms, err := loadDealTerms(ctx, s.pool)
@@ -568,9 +679,20 @@ func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uu
 		if err := requireStepUp(ctx, tx, ownerID, top.AmountCents); err != nil {
 			return err
 		}
+		// A letter of intent opens unsigned, so consent is asked for when it is signed.
+		var sellerSigning *Signing
+		if !terms.usesLOI(listing, top.AmountCents) {
+			if err := signing.checkConsent(); err != nil {
+				return err
+			}
+			if signing.SignedName, err = signatureName(signing.SignedName); err != nil {
+				return err
+			}
+			sellerSigning = &signing
+		}
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
 			buyerID: top.BidderID, amountCents: top.AmountCents, bidID: &top.ID, actorID: &ownerID,
-			sellerSignedName: name,
+			sellerSigning: sellerSigning, blockPlaceholders: s.blockPlaceholders, auditPool: s.pool,
 		})
 		if err != nil {
 			return err
@@ -624,6 +746,9 @@ func lockEndedAuction(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 	if err != nil {
 		return repos.ListingForOffer{}, err
 	}
+	if err := refuseIfSold(ctx, tx, productID); err != nil {
+		return repos.ListingForOffer{}, err
+	}
 	current, err := repos.CurrentListing(ctx, tx, productID, false)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && current.Status != models.ListingEnded) {
 		return repos.ListingForOffer{}, apierr.Conflict("Only an auction that has ended can be accepted or relisted.")
@@ -665,6 +790,7 @@ func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.
 	if err := requireVerifiedEmail(ctx, tx, ownerID); err != nil {
 		return none, err
 	}
+	// Sold products are refused here. publishTx has no other listing insert.
 	if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
 		return none, err
 	}
@@ -741,7 +867,8 @@ func publishTx(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID, pla
 }
 
 // lockOwnedEditable locks the product and rejects it unless the caller owns it
-// and it is not currently listed or in a deal.
+// and the listing is still a draft, in review, or withdrawn. A sold product
+// cannot be edited or listed again. Publish goes through this lock.
 func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) error {
 	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
@@ -750,12 +877,18 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 	if err != nil {
 		return err
 	}
+	if err := refuseIfSold(ctx, tx, productID); err != nil {
+		return err
+	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if err == nil && listing.Status == models.ListingSold {
+		return soldProductConflict()
+	}
 	if err == nil && listing.Status == models.ListingRemoved {
 		return apierr.Conflict("Product Exit removed this listing, so it can't be edited. See the reason on the listing page.")
 	}
 	if err == nil && listing.Status != models.ListingDraft && listing.Status != models.ListingPendingReview &&
-		listing.Status != models.ListingWithdrawn && listing.Status != models.ListingSold {
+		listing.Status != models.ListingWithdrawn {
 		return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
 	}
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
@@ -766,14 +899,17 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 
 // lockOwnedContent locks the product for an edit to its text, stats or logo.
 // Unlike lockOwnedEditable it allows a published listing (live = true), since
-// sellers can fix their copy after posting. It still refuses once a deal is in
-// progress or an auction has ended, when buyers are relying on what they saw.
+// sellers can fix their copy after posting. It still refuses a sale, a deal in
+// progress, an ended auction, and a removal.
 func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) (live bool, err error) {
 	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
 		return false, errProductNotFound
 	}
 	if err != nil {
+		return false, err
+	}
+	if err := refuseIfSold(ctx, tx, productID); err != nil {
 		return false, err
 	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
@@ -792,14 +928,77 @@ func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 		return false, apierr.Conflict("This auction has ended. Relist it before editing.")
 	case models.ListingRemoved:
 		return false, apierr.Conflict("Product Exit removed this listing, so it can't be edited. See the reason on the listing page.")
+	case models.ListingSold:
+		return false, soldProductConflict()
 	default:
 		return false, nil
 	}
 }
 
+// omitSellerRevenueSources drops the seller's processor links from the buyer's
+// Studio. The sealed token stays in the database for earnouts and for the
+// seller's disconnect; it is not part of the product the buyer was given.
+func omitSellerRevenueSources(in []models.Source) []models.Source {
+	out := make([]models.Source, 0, len(in))
+	for _, src := range in {
+		switch src.Kind {
+		case "stripe", "paddle", "lemon_squeezy":
+			continue
+		default:
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
+// soldProductConflict refuses edits and relists of a product that has sold.
+func soldProductConflict() *apierr.Error {
+	return apierr.Conflict("This product was sold, so it can't be edited or relisted.")
+}
+
+// refuseIfSold rejects Studio changes after a sale. The product may now
+// belong to the buyer; either way it cannot be edited or sold again.
+// Sold is not a live status, so CurrentListing prefers a newer draft; this
+// looks at every listing.
+func refuseIfSold(ctx context.Context, db repos.DBTX, productID uuid.UUID) error {
+	sold, err := repos.ProductSold(ctx, db, productID)
+	if err != nil {
+		return err
+	}
+	if sold {
+		return soldProductConflict()
+	}
+	return nil
+}
+
+// listingContentEditable reports whether the seller can change listing copy.
+// sold wins even when a newer draft is the current listing.
+func listingContentEditable(status *string, sold bool) bool {
+	if sold {
+		return false
+	}
+	if status == nil {
+		return true
+	}
+	switch *status {
+	case models.ListingUnderOffer, models.ListingEnded, models.ListingRemoved, models.ListingSold:
+		return false
+	default:
+		return true
+	}
+}
+
 // draftListing returns the product's draft, creating one at the suggested price.
+// A sold product never gets another listing. Callers must already have locked
+// the product for its owner.
 func draftListing(ctx context.Context, tx pgx.Tx, productID uuid.UUID) (models.StudioListing, error) {
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if err == nil && listing.Status == models.ListingSold {
+		return listing, soldProductConflict()
+	}
+	if err := refuseIfSold(ctx, tx, productID); err != nil {
+		return listing, err
+	}
 	if err == nil && listing.Status == models.ListingDraft {
 		return listing, nil
 	}
@@ -929,9 +1128,9 @@ func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uu
 			_ = s.blobs.Delete(ctx, key)
 		}
 	}
-	removeImages(s.logoDir, logoBase(productID), "")
+	deleteImage(ctx, s.images, storage.PrefixLogos, logoBase(productID))
 	for _, i := range imgs {
-		removeImages(s.logoDir, imageBase(i.ID), "")
+		deleteImage(ctx, s.images, storage.PrefixProductImages, imageBase(i.ID))
 	}
 	return nil
 }

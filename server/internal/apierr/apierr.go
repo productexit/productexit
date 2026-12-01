@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/productexit/productexit/server/internal/errtrack"
 )
 
 // Error is an error that maps to an HTTP status and stable error code.
@@ -95,7 +97,10 @@ func formatWait(secs int) string {
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	var apiErr *Error
 	if !errors.As(err, &apiErr) {
-		slog.ErrorContext(r.Context(), "internal error", "err", err, "path", r.URL.Path)
+		// The route pattern, not the path: some paths carry a credential.
+		slog.ErrorContext(r.Context(), "internal error", "err", err,
+			"method", r.Method, "route", errtrack.RequestTags(r)["route"])
+		errtrack.CaptureRequest(r, err)
 		apiErr = New(http.StatusInternalServerError, "INTERNAL", "Something went wrong.")
 	}
 	w.Header().Set("Content-Type", "application/json")

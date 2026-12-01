@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 const (
@@ -134,7 +134,7 @@ func (s *StudioService) SaveLogo(ctx context.Context, ownerID, productID uuid.UU
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
-		name, err := storeImage(s.logoDir, logoBase(productID), data)
+		name, err := saveImage(ctx, s.images, storage.PrefixLogos, logoBase(productID), data)
 		if err != nil {
 			return err
 		}
@@ -155,7 +155,7 @@ func (s *StudioService) RemoveLogo(ctx context.Context, ownerID, productID uuid.
 		if err := repos.SetProductLogo(ctx, tx, productID, ""); err != nil {
 			return err
 		}
-		removeImages(s.logoDir, logoBase(productID), "")
+		deleteImage(ctx, s.images, storage.PrefixLogos, logoBase(productID))
 		return nil
 	})
 	if err != nil {
@@ -164,8 +164,8 @@ func (s *StudioService) RemoveLogo(ctx context.Context, ownerID, productID uuid.
 	return s.Product(ctx, ownerID, productID)
 }
 
-// OpenLogo opens a product's logo. Like profile photos, logos are public.
-func (s *StudioService) OpenLogo(ctx context.Context, productID uuid.UUID) (*os.File, string, error) {
+// OpenLogo returns a product's logo. Like profile photos, logos are public.
+func (s *StudioService) OpenLogo(ctx context.Context, productID uuid.UUID) ([]byte, string, error) {
 	file, err := repos.ProductLogo(ctx, s.pool, productID)
 	if err != nil {
 		if errors.Is(err, repos.ErrNotFound) {
@@ -173,7 +173,7 @@ func (s *StudioService) OpenLogo(ctx context.Context, productID uuid.UUID) (*os.
 		}
 		return nil, "", err
 	}
-	return openImage(s.logoDir, file, "Logo not found.")
+	return readImage(ctx, s.images, storage.PrefixLogos, file, "Logo not found.")
 }
 
 func logoBase(productID uuid.UUID) string { return "logo-" + productID.String() }

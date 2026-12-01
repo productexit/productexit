@@ -7,6 +7,9 @@ entrypoint = ["./tmp/server"]
 include_ext = ["go", "sql", "yaml"]
 exclude_dir = ["tmp", "bin"]
 delay = 500
+# Docker Desktop bind mounts often skip fsnotify; poll so `make dev` reloads.
+poll = true
+poll_interval = 500
 
 [log]
 time = false

@@ -39,8 +39,11 @@ This is a statement made by the seller for the buyer's due diligence. Product Ex
 func promissoryNoteDocument(c repos.DealLegalContext, n repos.SellerNoteRow, installments []repos.InstallmentRow, accepted time.Time) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Promissory note (seller financing)\n\n")
-	fmt.Fprintf(&b, "Deal: %s\nSeller: %s\nBuyer: %s\nAccepted by the seller as: %s\nAccepted on: %s\n",
-		c.Reference, c.SellerName, c.BuyerName, n.AcceptedName, accepted.Format("2 January 2006"))
+	fmt.Fprintf(&b, "Deal: %s\nSeller: %s\nBuyer: %s\n", c.Reference, c.SellerName, c.BuyerName)
+	// A proposal not yet signed by the seller has no acceptance to show.
+	if n.AcceptedName != "" {
+		fmt.Fprintf(&b, "Accepted by the seller as: %s\nAccepted on: %s\n", n.AcceptedName, accepted.Format("2 January 2006"))
+	}
 	if n.BuyerSignedAt != nil {
 		fmt.Fprintf(&b, "Countersigned by the buyer as: %s\nCountersigned on: %s\n",
 			n.BuyerSignedName, n.BuyerSignedAt.Format("2 January 2006"))
@@ -53,6 +56,28 @@ func promissoryNoteDocument(c repos.DealLegalContext, n repos.SellerNoteRow, ins
 		fmt.Fprintf(&b, "%2d. due %s  principal %s  interest %s  total %s\n", r.Seq, r.DueOn.Format("2006-01-02"),
 			money(r.PrincipalCents), money(r.InterestCents), money(r.PrincipalCents+r.InterestCents))
 	}
+	b.WriteString("\nProduct Exit does not collect these payments. The parties pay each other directly and confirm each payment in the deal room.\n")
+	b.WriteString("This record is not legal advice. Have counsel review it before you rely on it.\n")
+	return []byte(b.String())
+}
+
+// earnoutDocument is the earnout's terms as the seller signs them. It records
+// the terms only; the sale agreements say an accepted earnout is part of them.
+func earnoutDocument(c repos.DealLegalContext, e repos.EarnoutRow) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Earnout\n\nDeal: %s\nSeller: %s\nBuyer: %s\n", c.Reference, c.SellerName, c.BuyerName)
+	if e.AcceptedName != "" && e.AcceptedAt != nil {
+		fmt.Fprintf(&b, "Accepted by the seller as: %s\nAccepted on: %s\n", e.AcceptedName, e.AcceptedAt.UTC().Format("2 January 2006"))
+	}
+	b.WriteString("\n")
+	switch {
+	case e.PercentBps != nil:
+		fmt.Fprintf(&b, "Payment: a revenue share of %d.%02d%% of the revenue in each measurement period.\n", *e.PercentBps/100, *e.PercentBps%100)
+	case e.TargetMRRCents != nil && e.AmountCents != nil:
+		fmt.Fprintf(&b, "Payment: %s at each measurement where monthly recurring revenue is at least %s.\n",
+			formatMoneyIn(*e.AmountCents, c.Currency), formatMoneyIn(*e.TargetMRRCents, c.Currency))
+	}
+	fmt.Fprintf(&b, "Measured every %s over %s from the completion of the sale.\n", plural(e.IntervalMonths, "month"), plural(e.Months, "month"))
 	b.WriteString("\nProduct Exit does not collect these payments. The parties pay each other directly and confirm each payment in the deal room.\n")
 	b.WriteString("This record is not legal advice. Have counsel review it before you rely on it.\n")
 	return []byte(b.String())

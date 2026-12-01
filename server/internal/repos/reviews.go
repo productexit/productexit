@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -165,7 +166,7 @@ func LockReview(ctx context.Context, db DBTX, id uuid.UUID) (reviewerID, reviewe
 // DealReviewsBy returns the review one reviewer wrote on a deal, nil if none.
 func DealReviewBy(ctx context.Context, db DBTX, dealID, reviewerID uuid.UUID) (*models.Review, error) {
 	r, err := scanReview(db.QueryRow(ctx, reviewSelect+` WHERE r.deal_id = $1 AND r.reviewer_id = $2`, dealID, reviewerID))
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {

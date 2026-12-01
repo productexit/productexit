@@ -75,6 +75,33 @@ func (s *AdminService) UserDetail(ctx context.Context, actorID, targetID uuid.UU
 	return d, err
 }
 
+// ClearEmailSuppression lets mail to the account resume, and clears the same
+// flag on a newsletter signup that shares the address. Password reset, address
+// confirmation and suspension notices were never stopped.
+func (s *AdminService) ClearEmailSuppression(ctx context.Context, actorID, targetID uuid.UUID) (models.AdminUserDetail, error) {
+	var reason string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.lockActorAndTarget(ctx, tx, actorID, targetID); err != nil {
+			return err
+		}
+		var err error
+		reason, err = repos.ClearEmailSuppression(ctx, tx, targetID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.Conflict("This address isn't suppressed.")
+		}
+		if err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "email.suppression_cleared", "user", targetID, map[string]any{
+			"reason": reason,
+		})
+	})
+	if err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	return s.UserDetail(ctx, actorID, targetID)
+}
+
 // Suspend blocks an account and emails the person the reason. The suspension
 // is saved even when the email can't be sent; the result says which happened.
 func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID, reason string) (models.SuspensionResult, error) {
@@ -190,16 +217,26 @@ func (s *AdminService) notify(ctx context.Context, actorID uuid.UUID, user model
 }
 
 func emailFailureMessage(err error) string {
-	if errors.Is(err, mailer.ErrNotConfigured) {
+	switch {
+	case errors.Is(err, mailer.ErrNotConfigured):
 		return "Email isn't set up, so no message was sent. Add SMTP details under Integrations."
+	case errors.Is(err, ErrSuppressedAddress):
+		return "This address is suppressed after a hard bounce or complaint, so the email was not sent."
+	default:
+		return "The email could not be sent: " + err.Error()
 	}
-	return "The email could not be sent: " + err.Error()
 }
 
 // sendTemplate renders the current version of a template and sends it.
 func (s *AdminService) sendTemplate(ctx context.Context, to, key string, data map[string]string) error {
 	if s.mailer == nil {
 		return mailer.ErrNotConfigured
+	}
+	if skip, err := skipSuppressed(ctx, s.pool, to, key); err != nil {
+		return err
+	} else if skip {
+		logSkippedSuppressed(ctx, key, uuid.Nil)
+		return ErrSuppressedAddress
 	}
 	subject, body, err := s.renderTemplate(ctx, key, data)
 	if err != nil {
@@ -421,6 +458,12 @@ func (s *AdminService) SendTestEmail(ctx context.Context, actorID uuid.UUID, key
 	}
 	if s.mailer == nil || !s.mailer.Configured() {
 		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(mailer.ErrNotConfigured))
+	}
+	if skip, err := skipSuppressed(ctx, s.pool, actor.Email, ""); err != nil {
+		return models.TestEmailResult{}, err
+	} else if skip {
+		logSkippedSuppressed(ctx, key, actor.ID)
+		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(ErrSuppressedAddress))
 	}
 	if err := s.mailer.Send(ctx, actor.Email, "[Test] "+preview.Subject, preview.Body); err != nil {
 		slog.WarnContext(ctx, "test email failed", "err", err)

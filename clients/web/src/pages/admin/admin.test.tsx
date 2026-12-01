@@ -35,6 +35,8 @@ const detail = (u: typeof buyer) => ({
   dealsAsBuyer: 0,
   dealsAsSeller: 0,
   activity: [],
+  emailSuppressedAt: null as string | null,
+  emailSuppressedReason: null as 'hard_bounce' | 'complaint' | null,
 })
 
 describe('admin portal', () => {
@@ -75,6 +77,8 @@ describe('admin portal', () => {
     await user.click(await screen.findByRole('link', { name: 'Buyer' }))
     expect(await screen.findByRole('heading', { name: 'Buyer' })).toBeInTheDocument()
     expect(screen.getByText('2')).toBeInTheDocument() // listings
+    expect(screen.getByRole('link', { name: 'Search the audit log' })).toHaveAttribute('href', `/admin/audit?entity=user&entityId=${buyerId}`)
+    expect(screen.getByRole('link', { name: 'Actions by this person' })).toHaveAttribute('href', `/admin/audit?actorId=${buyerId}`)
   })
 
   it('suspends with a reason and warns when the email did not go out', async () => {
@@ -100,6 +104,31 @@ describe('admin portal', () => {
     await waitFor(() => expect(bodies).toEqual([{ reason: 'Spam listings' }]))
     expect(await screen.findByRole('alert')).toHaveTextContent(/was not emailed/)
     expect(await screen.findByRole('button', { name: 'Reinstate account' })).toBeInTheDocument()
+  })
+
+  it('shows an email suppression and clears it', async () => {
+    let current: ReturnType<typeof detail> = {
+      ...detail(buyer),
+      emailSuppressedAt: '2026-11-01T00:00:00Z',
+      emailSuppressedReason: 'hard_bounce',
+    }
+    const calls: string[] = []
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: current })),
+      http.post('*/api/v1/admin/users/:id/email-suppression/clear', () => {
+        calls.push('clear')
+        current = { ...current, emailSuppressedAt: null, emailSuppressedReason: null }
+        return HttpResponse.json({ user: current })
+      }),
+    )
+    renderApp(`/admin/users/${buyerId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: 'Email suppressed' })).toBeInTheDocument()
+    expect(screen.getByText(/hard bounce/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear suppression' }))
+    await waitFor(() => expect(calls).toEqual(['clear']))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Email suppressed' })).not.toBeInTheDocument())
   })
 
   it('never shows a stored secret and saves only what was typed', async () => {
@@ -214,5 +243,48 @@ describe('admin portal', () => {
 
     await user.selectOptions(screen.getByLabelText('Template'), 'offer_received')
     await waitFor(() => expect(urls).toContain('?template=offer_received'))
+  })
+
+  it('searches the audit log from the address and loads the next page', async () => {
+    const urls: string[] = []
+    const entry = {
+      id: 10,
+      actorId: admin.id,
+      actorName: 'Test Seller',
+      action: 'user.role_changed',
+      entity: 'user',
+      entityId: buyerId,
+      data: { from: 'user', to: 'admin', ip: '203.0.113.4' },
+      createdAt: '2026-11-01T15:04:00Z',
+    }
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/audit', ({ request }) => {
+        urls.push(request.url)
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        if (cursor) {
+          return HttpResponse.json({
+            entries: [{ ...entry, id: 9, action: 'deal.escrow_funded', data: {} }],
+            nextCursor: '',
+          })
+        }
+        return HttpResponse.json({ entries: [entry], nextCursor: '10' })
+      }),
+    )
+    renderApp(`/admin/audit?entity=user&entityId=${buyerId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByText('user.role_changed')).toBeInTheDocument()
+    expect(screen.getByText(/203\.0\.113\.4/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Entity id')).toHaveValue(buyerId)
+    expect(screen.getByLabelText('Entity')).toHaveValue('user')
+    await waitFor(() => expect(urls.some((u) => u.includes('entity=user') && u.includes(`entityId=${buyerId}`))).toBe(true))
+
+    await user.type(screen.getByLabelText('Action'), 'deal.escrow_funded')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    await waitFor(() => expect(urls.some((u) => u.includes('action=deal.escrow_funded') && !u.includes('cursor='))).toBe(true))
+
+    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(urls.some((u) => u.includes('cursor=10'))).toBe(true))
+    expect(await screen.findByText('deal.escrow_funded')).toBeInTheDocument()
   })
 })

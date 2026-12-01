@@ -21,9 +21,11 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/lemonsqueezy"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/paddle"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/revenue"
+	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/stripeconnect"
 	"github.com/productexit/productexit/server/internal/stripeidentity"
 )
@@ -127,6 +129,9 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
 		return err
 	}
+	if err := s.heldSellerRevenue(ctx, productID, kind); err != nil {
+		return err
+	}
 	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" || len(apiKey) > 2048 || strings.ContainsAny(apiKey, " \t\r\n") {
 		return apierr.New(400, "INVALID_API_KEY", "Paste the "+name+" API key exactly as it was created.")
@@ -168,7 +173,7 @@ func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productI
 	if kind != "paddle" && kind != "lemon_squeezy" {
 		return apierr.NotFound("That source can't be disconnected here.")
 	}
-	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
+	if err := s.canDisconnect(ctx, ownerID, productID); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, kind)
@@ -195,6 +200,43 @@ func (s *RevenueService) ownedProduct(ctx context.Context, ownerID, productID uu
 		return errProductNotFound
 	}
 	return err
+}
+
+// canDisconnect allows the owner to disconnect, or the former owner after a
+// sale. The buyer must not wipe the seller's token; earnouts may still read it.
+func (s *RevenueService) canDisconnect(ctx context.Context, userID, productID uuid.UUID) error {
+	own, err := repos.LockProductOwnership(ctx, s.pool, productID)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && !mayDisconnectRevenue(own, userID)) {
+		return errProductNotFound
+	}
+	return err
+}
+
+func mayDisconnectRevenue(own repos.ProductOwnership, userID uuid.UUID) bool {
+	if own.FormerOwnerID != uuid.Nil {
+		return userID == own.FormerOwnerID
+	}
+	return userID == own.OwnerID
+}
+
+// heldSellerRevenue refuses a new connection while the seller's token is still
+// on the product. Replacing it would hand the buyer the connector (F-19).
+func (s *RevenueService) heldSellerRevenue(ctx context.Context, productID uuid.UUID, kind string) error {
+	former, err := repos.ProductFormerOwner(ctx, s.pool, productID)
+	if err != nil || former == uuid.Nil {
+		return err
+	}
+	src, err := repos.RevenueSource(ctx, s.pool, productID, kind)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if src.DisconnectedAt == nil && src.TokenEnc != "" {
+		return apierr.Conflict("The seller still has a revenue connection on this product. They disconnect it from their archive before you connect your own.")
+	}
+	return nil
 }
 
 // signState binds an OAuth round trip to a product, a user and a moment.
@@ -247,6 +289,9 @@ func (s *RevenueService) StripeAuthorizeURL(ctx context.Context, ownerID, produc
 	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
 		return "", err
 	}
+	if err := s.heldSellerRevenue(ctx, productID, "stripe"); err != nil {
+		return "", err
+	}
 	u, err := s.client.AuthorizeURL(s.signState(productID, ownerID, s.now()))
 	if errors.Is(err, stripeconnect.ErrNotConfigured) {
 		return "", apierr.Unavailable("Connecting Stripe isn't set up on this site yet.")
@@ -264,6 +309,9 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 	}
 	if err := s.ownedProduct(ctx, userID, productID); err != nil {
 		return uuid.Nil, err
+	}
+	if err := s.heldSellerRevenue(ctx, productID, "stripe"); err != nil {
+		return productID, err
 	}
 	if strings.TrimSpace(code) == "" {
 		return productID, apierr.BadRequest("Stripe didn't send an authorization code.")
@@ -293,7 +341,7 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 // marked with the date the feed stopped. A failure to revoke on Stripe's side
 // is logged but doesn't keep the token: it is wiped locally either way.
 func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productID uuid.UUID) error {
-	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
+	if err := s.canDisconnect(ctx, ownerID, productID); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, "stripe")
@@ -359,12 +407,17 @@ func (s *RevenueService) HandleConnectWebhook(ctx context.Context, body []byte, 
 func (s *RevenueService) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	loop := metrics.NewLoop("revenue_importer", every)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.SyncDue(ctx)
+			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "revenue importer", func() {
+					s.SyncDue(ctx)
+				})
+			})
 		}
 	}
 }
@@ -375,6 +428,7 @@ func (s *RevenueService) SyncDue(ctx context.Context) int {
 	for n < revenueMaxSyncsPerTick {
 		src, ok, err := repos.ClaimDueSource(ctx, s.pool, revenueSyncLease)
 		if err != nil {
+			metrics.Fail(ctx, err)
 			s.logger.ErrorContext(ctx, "revenue sync: claim failed", "err", err)
 			return n
 		}
@@ -382,7 +436,8 @@ func (s *RevenueService) SyncDue(ctx context.Context) int {
 			return n
 		}
 		n++
-		s.syncSource(ctx, src)
+		// The claim leased this source, so after a panic the next one is picked up.
+		safego.Run(ctx, "revenue sync", func() { s.syncSource(ctx, src) })
 	}
 	return n
 }
@@ -392,11 +447,13 @@ func (s *RevenueService) SyncDue(ctx context.Context) int {
 func (s *RevenueService) Backfill(ctx context.Context) {
 	ids, err := repos.ProductsMissingSummary(ctx, s.pool, 500)
 	if err != nil {
+		metrics.Fail(ctx, err)
 		s.logger.ErrorContext(ctx, "metric summary backfill failed", "err", err)
 		return
 	}
 	for _, id := range ids {
 		if err := repos.RefreshMetricSummary(ctx, s.pool, id); err != nil {
+			metrics.Fail(ctx, err)
 			s.logger.ErrorContext(ctx, "metric summary backfill failed", "product", id, "err", err)
 		}
 	}
@@ -404,8 +461,10 @@ func (s *RevenueService) Backfill(ctx context.Context) {
 
 func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 	fail := func(public string, err error) {
+		metrics.Fail(ctx, fmt.Errorf("revenue sync %s: %w", src.Kind, err))
 		s.logger.WarnContext(ctx, "revenue sync failed", "product", src.ProductID, "source", src.Kind, "err", err)
 		if ferr := repos.FinishSync(ctx, s.pool, src.ID, public, "", s.now().Add(revenueSyncRetry)); ferr != nil {
+			metrics.Fail(ctx, ferr)
 			s.logger.ErrorContext(ctx, "revenue sync: could not record failure", "err", ferr)
 		}
 	}
@@ -438,13 +497,18 @@ func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 	since := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -revenueHistoryMonths, 0)
 	res, err := conn.Compute(ctx, since)
 	if errors.Is(err, stripeconnect.ErrRevoked) || errors.Is(err, revenue.ErrRevoked) {
-		_ = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		derr := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			if err := repos.DisconnectRevenueSource(ctx, tx, src.ProductID, src.Kind); err != nil {
 				return err
 			}
 			return repos.RefreshMetricSummary(ctx, tx, src.ProductID)
 		})
-		_ = repos.FinishSync(ctx, s.pool, src.ID, name+" access was revoked. Connect again to resume syncing.", "", now.Add(revenueSyncEvery))
+		ferr := repos.FinishSync(ctx, s.pool, src.ID, name+" access was revoked. Connect again to resume syncing.", "", now.Add(revenueSyncEvery))
+		// A revoked key is the seller's choice; failing to act on it is ours.
+		if err := errors.Join(derr, ferr); err != nil {
+			metrics.Fail(ctx, err)
+			s.logger.ErrorContext(ctx, "revenue sync: could not disconnect a revoked source", "product", src.ProductID, "err", err)
+		}
 		return
 	}
 	if err != nil {

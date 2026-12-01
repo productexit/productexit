@@ -2,7 +2,6 @@ package httpserver
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -70,7 +69,31 @@ func (h *handlers) productAction(fn func(r *http.Request, w http.ResponseWriter,
 	})
 }
 
+func (h *handlers) studioArchive(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	products, err := h.deps.Studio.Archive(r.Context(), userID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"products": products})
+	return nil
+}
+
+func (h *handlers) studioArchiveProduct(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	productID, err := uuidParam(r, "productId")
+	if err != nil {
+		return err
+	}
+	p, err := h.deps.Studio.ArchiveProduct(r.Context(), userID, productID)
+	if err != nil {
+		return err
+	}
+	writeProduct(w, http.StatusOK, p)
+	return nil
+}
+
 func (h *handlers) studioRoutes(r chi.Router) {
+	r.Get("/studio/archive", withUser(h.studioArchive))
+	r.Get("/studio/archive/{productId}", withUser(h.studioArchiveProduct))
 	r.Get("/studio/products", withUser(h.studioProducts))
 	r.Post("/studio/products", withUser(h.createProduct))
 	r.Get("/studio/products/{productId}/analytics", withUser(h.listingAnalytics))
@@ -190,6 +213,7 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		if err := decodeJSON(w, r, &in); err != nil {
 			return models.StudioProduct{}, err
 		}
+		h.stampSigning(r, &in.Signing)
 		return h.deps.Studio.UpdateListing(r.Context(), u, p, in)
 	}))
 	r.Post("/studio/products/{productId}/listing/confirm-price", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
@@ -216,13 +240,12 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		if err != nil {
 			return err
 		}
-		var in struct {
-			SignedName string `json:"signedName"`
-		}
+		var in service.Signing
 		if err := decodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		dealID, err := h.deps.Studio.AcceptHighBid(r.Context(), u, productID, in.SignedName)
+		h.stampSigning(r, &in)
+		dealID, err := h.deps.Studio.AcceptHighBid(r.Context(), u, productID, in)
 		if err != nil {
 			return err
 		}
@@ -256,18 +279,12 @@ func (h *handlers) logo(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	file, contentType, err := h.deps.Studio.OpenLogo(r.Context(), id)
+	body, contentType, err := h.deps.Studio.OpenLogo(r.Context(), id)
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	defer file.Close()
-	mod := time.Time{}
-	if info, err := file.Stat(); err == nil {
-		mod = info.ModTime()
-	}
-	setImageHeaders(w, contentType, "public, max-age=86400", "logo")
-	http.ServeContent(w, r, "", mod, file)
+	serveImage(w, r, body, contentType, "public, max-age=86400", "logo")
 }
 
 func (h *handlers) uploadImage(r *http.Request, w http.ResponseWriter, userID, productID uuid.UUID) (models.StudioProduct, error) {
@@ -295,16 +312,10 @@ func (h *handlers) productImage(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	file, contentType, err := h.deps.Studio.OpenImage(r.Context(), id)
+	body, contentType, err := h.deps.Studio.OpenImage(r.Context(), id)
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	defer func() { _ = file.Close() }()
-	mod := time.Time{}
-	if info, err := file.Stat(); err == nil {
-		mod = info.ModTime()
-	}
-	setImageHeaders(w, contentType, "public, max-age=31536000, immutable", "image")
-	http.ServeContent(w, r, "", mod, file)
+	serveImage(w, r, body, contentType, "public, max-age=31536000, immutable", "image")
 }

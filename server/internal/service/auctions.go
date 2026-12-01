@@ -15,8 +15,10 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 // AuctionRules come from platform_settings.auction_rules.
@@ -81,6 +83,12 @@ func NewAuctionService(pool *pgxpool.Pool, logger *slog.Logger) *AuctionService 
 // row lock on the listing, so bids are strictly increasing and none can land
 // after the auction ends.
 func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.UUID, amountCents int64) error {
+	return s.PlaceBidIn(ctx, bidderID, listingID, amountCents, "")
+}
+
+// PlaceBidIn is PlaceBid with the currency the bidder names. Bids are in the
+// listing currency, so a different currency is refused. An empty currency means the listing currency.
+func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uuid.UUID, amountCents int64, currency string) error {
 	if err := requireVerifiedEmail(ctx, s.pool, bidderID); err != nil {
 		return err
 	}
@@ -102,6 +110,9 @@ func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.
 		if l.ListingType != models.ListingTypeAuction {
 			return apierr.Conflict("This listing has a fixed price. Make an offer instead.")
 		}
+		if err := checkOfferCurrency(l.Currency, currency); err != nil {
+			return err
+		}
 		if l.SellerID == bidderID {
 			return apierr.Forbidden("You can't bid on your own auction.")
 		}
@@ -120,6 +131,11 @@ func (s *AuctionService) PlaceBid(ctx context.Context, bidderID, listingID uuid.
 			return err
 		}
 		if err := repos.SetAuctionState(ctx, tx, listingID, amountCents, bidderID, rules.extendedEnd(*l.EndsAt, now)); err != nil {
+			return err
+		}
+		// A linked second account is allowed through and flagged. See notePossibleShill.
+		if err := notePossibleShill(ctx, tx, "bid.possible_shill", "bid", listingID, l.SellerID, bidderID,
+			map[string]any{"bidId": id}); err != nil {
 			return err
 		}
 		if err := repos.AddAudit(ctx, tx, bidderID, "bid.placed", "listing", listingID,
@@ -194,7 +210,8 @@ func (s *AuctionService) CloseDue(ctx context.Context) (int, error) {
 				return err
 			}
 			id = ids[0]
-			return closeAuction(ctx, tx, terms, id)
+			// A panic becomes an error, so this auction is skipped like any failure.
+			return safego.Call(ctx, "close auction", func() error { return closeAuction(ctx, tx, terms, id, s.pool) })
 		})
 		switch {
 		case err != nil && id == uuid.Nil:
@@ -214,7 +231,7 @@ func (s *AuctionService) CloseDue(ctx context.Context) (int, error) {
 	return closed, ctx.Err()
 }
 
-func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uuid.UUID) error {
+func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uuid.UUID, auditPool *pgxpool.Pool) error {
 	l, err := repos.LockListing(ctx, tx, listingID)
 	if err != nil {
 		return err
@@ -247,7 +264,18 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 	if err != nil {
 		return err
 	}
-	dealID, err := openDeal(ctx, tx, terms, l, dealOrigin{buyerID: top.BidderID, amountCents: top.AmountCents, bidID: &top.ID})
+	dealID, err := openDeal(ctx, tx, terms, l, dealOrigin{
+		buyerID: top.BidderID, amountCents: top.AmountCents, bidID: &top.ID, auditPool: auditPool,
+	})
+	if sanctionsRefusal(err) {
+		// The deal transaction would roll the refusal back into a retry on every
+		// closer pass. End the auction instead so it does not stay due forever.
+		if err := repos.SetListingStatus(ctx, tx, listingID, models.ListingEnded); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, l.SellerID, "auction.ended_ineligible", "listing", listingID,
+			map[string]any{"reason": CodeSanctionsCheckFailed})
+	}
 	if err != nil {
 		return err
 	}
@@ -282,15 +310,18 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 func (s *AuctionService) RunCloser(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	loop := metrics.NewLoop("auction_closer", interval)
 	for {
-		if n, err := s.CloseDue(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			s.logger.ErrorContext(ctx, "close auctions", "err", err)
-		} else if n > 0 {
-			s.logger.InfoContext(ctx, "closed auctions", "count", n)
-		}
+		loop.Run(ctx, func(ctx context.Context) {
+			safego.Run(ctx, "auction closer", func() {
+				if n, err := s.CloseDue(ctx); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "close auctions", "err", err)
+				} else if n > 0 {
+					s.logger.InfoContext(ctx, "closed auctions", "count", n)
+				}
+			})
+		})
 		select {
 		case <-ctx.Done():
 			return

@@ -86,6 +86,7 @@ export function PriceCard({ product }: { product: StudioProduct }) {
   const listing = product.listing
   const type: ListingType = listing?.listingType ?? 'fixed_price'
   const saved = listing?.askingPriceCents ?? product.suggestedPriceCents
+  const currency = listing?.currency ?? 'USD'
   // The parent keys this card on the saved listing, so a save resets the drafts.
   const [price, setPrice] = useState(saved)
   const sliderId = useId()
@@ -137,21 +138,23 @@ export function PriceCard({ product }: { product: StudioProduct }) {
         </div>
       )}
 
+      {editable && <CurrencyField value={currency} onChange={(code) => update.mutate({ currency: code })} />}
+
       <SuggestedRangeBlock product={product} price={type === 'fixed_price' ? price : (listing?.reservePriceCents ?? listing?.askingPriceCents ?? price)} />
 
       {type === 'fixed_price' ? (
         <>
-          <p className="font-display mt-5 text-5xl">{money(price)}</p>
+          <p className="font-display mt-5 text-5xl">{money(price, currency)}</p>
           {annual && <p className="mt-2 font-mono text-sm text-slate-600">≈ {(price / annual).toFixed(1)}× annualized revenue</p>}
           {editable ? (
             <>
               <label htmlFor={sliderId} className="mt-6 block text-[15px] text-slate-600">Drag to set a price</label>
               <input id={sliderId} type="range" min={min} max={max} step={STEP} value={Math.min(Math.max(price, min), max)}
                 onChange={(e) => setPrice(Number(e.target.value))} onPointerUp={savePrice} onKeyUp={savePrice} onBlur={savePrice}
-                aria-valuetext={money(price)} className="mt-3 w-full accent-brand-600" />
+                aria-valuetext={money(price, currency)} className="mt-3 w-full accent-brand-600" />
             </>
           ) : (
-            <p className="mt-4 text-sm text-slate-600">Listed at this price.</p>
+            <p className="mt-4 text-sm text-slate-600">{listing?.status === 'sold' ? 'Sold at this price.' : 'Listed at this price.'}</p>
           )}
         </>
       ) : editable && listing ? (
@@ -213,5 +216,28 @@ export function PriceCard({ product }: { product: StudioProduct }) {
         {type === 'fixed_price' ? 'You set the price; buyers can still make offers.' : 'Buyers bid against each other; the highest bid wins.'}
       </p>
     </section>
+  )
+}
+
+/** The listing currency. Settable while the listing is a draft; the platform lists what Escrow.com settles. */
+function CurrencyField({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const id = useId()
+  const settings = usePublicSettings()
+  const options = settings.data?.supportedCurrencies ?? [value]
+  return (
+    <label htmlFor={id} className="mt-5 block text-sm text-slate-600">
+      Listing currency
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 block w-full max-w-xs rounded-md border border-slate-300 px-3 py-2 text-slate-900"
+      >
+        {options.map((c) => (
+          <option key={c} value={c}>{c}</option>
+        ))}
+      </select>
+      <span className="mt-1 block text-xs text-slate-500">Buyers see this currency. Offers and bids are in it, and it locks once the listing is live.</span>
+    </label>
   )
 }

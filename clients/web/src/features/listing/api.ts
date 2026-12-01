@@ -18,18 +18,21 @@ export function listingShortId(ref: string): string {
 
 export const listingKeys = {
   // Includes auth status: signed-in responses carry the viewer's own offer.
-  detail: (id: string, signedIn: boolean) => ['listings', 'detail', listingShortId(id), signedIn] as const,
+  // The display currency is part of the key: a converted price is a different response.
+  detail: (id: string, signedIn: boolean, displayCurrency = '') =>
+    ['listings', 'detail', listingShortId(id), signedIn, displayCurrency] as const,
   myOffers: ['offers', 'mine'] as const,
 }
 
-export function useListing(id: string, share = '') {
+export function useListing(id: string, share = '', displayCurrency = '') {
   const { status } = useAuth()
   return useQuery({
-    queryKey: listingKeys.detail(id, status === 'authenticated'),
+    queryKey: listingKeys.detail(id, status === 'authenticated', displayCurrency),
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams(visitQuery(listingShortId(id)))
       // A seller's early-access link carries the token that opens the page.
       if (share) params.set('share', share)
+      if (displayCurrency) params.set('currency', displayCurrency)
       const query = params.size > 0 ? `?${params}` : ''
       return (await apiFetch(`/api/v1/listings/${id}${query}`, listingResponseSchema, { signal })).listing
     },
@@ -41,16 +44,25 @@ export function useListing(id: string, share = '') {
 }
 
 /** Place a bid; the response is the refreshed listing. */
-export function usePlaceBid(listingId: string) {
+/**
+ * Place a bid in the listing's currency. The response is the refreshed listing, in the same display
+ * currency as the page, so it can replace the cached view directly.
+ */
+export function usePlaceBid(listingId: string, listingCurrency: string, displayCurrency = '') {
   const qc = useQueryClient()
   const { status } = useAuth()
   return useMutation({
-    mutationFn: async (amountCents: number) =>
-      (await apiFetch(`/api/v1/listings/${listingId}/bids`, listingResponseSchema, { method: 'POST', body: { amountCents } }))
-        .listing,
+    mutationFn: async (amountCents: number) => {
+      const query = displayCurrency ? `?currency=${encodeURIComponent(displayCurrency)}` : ''
+      return (
+        await apiFetch(`/api/v1/listings/${listingId}/bids${query}`, listingResponseSchema, {
+          method: 'POST',
+          body: { amountCents, currency: listingCurrency },
+        })
+      ).listing
+    },
     onSuccess: (listing) => {
-      qc.setQueryData(listingKeys.detail(listingId, status === 'authenticated'), listing)
-      void qc.invalidateQueries({ queryKey: ['listings', 'search'] })
+      qc.setQueryData(listingKeys.detail(listingId, status === 'authenticated', displayCurrency), listing)
     },
   })
 }
@@ -58,7 +70,7 @@ export function usePlaceBid(listingId: string) {
 export function useMakeOffer(listingId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { amountCents: number; message: string; saleType?: 'asset' | 'share' }) =>
+    mutationFn: (input: { amountCents: number; message: string; saleType?: 'asset' | 'share'; currency?: string }) =>
       apiFetch(`/api/v1/listings/${listingId}/offers`, makeOfferResponseSchema, { method: 'POST', body: input }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['listings', 'detail', listingShortId(listingId)] })

@@ -25,6 +25,7 @@ const emptyProfile = {
   updatedAt: null,
   completeness: 20,
   offerCount: 0,
+  openToInvitations: true,
   proof: { status: 'none', tier: '', rejectionReason: '', expiresAt: null, pending: false },
 }
 

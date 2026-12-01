@@ -81,7 +81,7 @@ export function GitHubCard({ product }: { product: StudioProduct }) {
   if (settings.isPending) return null
   if (!data) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-7">
+      <section id="github" className="rounded-2xl border border-slate-200 bg-white p-7">
         <h2 className="text-2xl font-bold tracking-tight">GitHub</h2>
         <p role="alert" className="mt-3 text-sm text-red-700">{settings.error?.message ?? 'Could not load GitHub.'}</p>
       </section>
@@ -94,7 +94,7 @@ export function GitHubCard({ product }: { product: StudioProduct }) {
   const free = data.available.filter((r) => !r.linked)
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-7" aria-labelledby="github-heading">
+    <section id="github" className="rounded-2xl border border-slate-200 bg-white p-7" aria-labelledby="github-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="github-heading" className="text-2xl font-bold tracking-tight">GitHub</h2>

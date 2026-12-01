@@ -1,0 +1,215 @@
+// Package execdoc renders the executed copy of a signed document: the signed
+// text, a signature page and an audit certificate. It is pure Go and does no
+// I/O.
+//
+// The text, names and browser details are written by users. They are cleaned of
+// control and direction-changing characters, and every page says which section
+// it belongs to in a band that body text can't draw, so nothing a user types
+// can pass for a signature or certificate page.
+package execdoc
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+)
+
+func init() {
+	api.DisableConfigDir()
+}
+
+// How a signer's SHA-256 was taken.
+const (
+	HashOfText = "text"
+	HashOfFile = "pdf"
+)
+
+// NotRecorded is printed where no audit data exists for a signature.
+const NotRecorded = "Not recorded. This signature was made before Product Exit kept signature audit records."
+
+// Document is one party's executed copy.
+type Document struct {
+	Title     string // e.g. "Asset purchase agreement"
+	Reference string // deal reference or listing id
+	ID        string // the executed document's id, the same on both parties' copies
+	CopyFor   string // "Buyer" or "Seller"
+
+	// Text is the signed text, exactly. TextSHA256 is its hash.
+	Text       string
+	TextSHA256 string
+	// Variants are the texts a signer was shown that differ from Text, such as a
+	// letter whose signature lines were still blank.
+	Variants []Variant
+
+	Signers []Signer
+	Notes   []string // plain statements for the certificate
+
+	// Original is the seller's own NDA, when the signature is on a file. The
+	// certificate is added after its pages.
+	Original       []byte
+	OriginalName   string
+	OriginalSHA256 string
+
+	GeneratedAt time.Time
+}
+
+// Variant is a text a signer was shown that differs from the executed text.
+type Variant struct {
+	Label  string
+	Text   string
+	SHA256 string
+}
+
+// Signer is one required signature.
+type Signer struct {
+	Role     string // "Buyer" or "Seller"
+	Name     string // as typed
+	SignedAt time.Time
+
+	// Recorded is false when no audit record exists; the fields below are then empty.
+	Recorded       bool
+	ConsentVersion string
+	SHA256         string
+	HashOf         string // HashOfText or HashOfFile
+
+	// ShowNetwork prints the IP address and browser: only on the signer's own copy.
+	ShowNetwork bool
+	IP          string
+	UserAgent   string
+}
+
+// The largest original file kept inside the copy as an attachment, so the
+// recorded hash can be checked against it.
+const maxEmbeddedOriginal = 7 << 20
+
+// Render returns the PDF. The exact signed texts are also attached to it as
+// files, byte for byte, so their hashes can be checked.
+func Render(d Document) ([]byte, error) {
+	if len(d.Signers) == 0 {
+		return nil, errors.New("execdoc: a document needs a signer")
+	}
+	if d.Original != nil {
+		return renderOverFile(d)
+	}
+	if strings.TrimSpace(d.Text) == "" {
+		return nil, errors.New("execdoc: a document needs its text")
+	}
+	pdf, err := draw(d, layoutFull(d))
+	if err != nil {
+		return nil, err
+	}
+	return attach(pdf, textFiles(d), d.GeneratedAt)
+}
+
+type file struct {
+	name, desc string
+	data       []byte
+}
+
+func textFiles(d Document) []file {
+	files := []file{{"signed-text.txt", "The signed text, exactly. SHA-256 " + d.TextSHA256, []byte(d.Text)}}
+	for i, v := range d.Variants {
+		files = append(files, file{fmt.Sprintf("text-as-presented-%d.txt", i+1), v.Label + ". SHA-256 " + v.SHA256, []byte(v.Text)})
+	}
+	return files
+}
+
+// renderOverFile adds the certificate after the seller's own PDF. A file that
+// can't be combined (encrypted or damaged) is attached to the certificate
+// instead.
+func renderOverFile(d Document) ([]byte, error) {
+	var files []file
+	if d.Text != "" {
+		files = textFiles(d)
+	}
+	embed := len(d.Original) <= maxEmbeddedOriginal
+	pages, countErr := pageCount(d.Original)
+	if countErr == nil {
+		note := []string{fmt.Sprintf("The first %d page(s) of this PDF are the file as the seller uploaded it. "+
+			"Only the pages after page %d were written by Product Exit, whatever the earlier pages look like.", pages, pages)}
+		if embed {
+			note = append(note, "The uploaded file is also attached to this PDF, byte for byte, as signed-nda.pdf.")
+		}
+		cert, err := draw(d, layoutCertificate(d, note))
+		if err != nil {
+			return nil, err
+		}
+		attached := files
+		if embed {
+			attached = append(attached[:len(attached):len(attached)], originalFile(d))
+		}
+		if out, err := merge(d.Original, cert); err == nil {
+			if withFiles, err := attach(out, attached, d.GeneratedAt); err == nil {
+				return withFiles, nil
+			}
+		}
+	}
+	// The fallback never reads the seller's file, and always carries it.
+	cert, err := draw(d, layoutCertificate(d, []string{
+		"The seller's PDF could not be combined with this certificate, so it is attached to this PDF as signed-nda.pdf.",
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return attach(cert, append(files, originalFile(d)), d.GeneratedAt)
+}
+
+func originalFile(d Document) file {
+	return file{"signed-nda.pdf", "The signed file as uploaded. SHA-256 " + d.OriginalSHA256, d.Original}
+}
+
+// pageCount and merge read a user's file, so a panic in the PDF library is an
+// error here.
+func pageCount(pdf []byte) (n int, err error) {
+	defer recoverAs(&err)
+	n, err = api.PageCount(bytes.NewReader(pdf), conf())
+	if err == nil && n < 1 {
+		err = errors.New("execdoc: the file has no pages")
+	}
+	return n, err
+}
+
+func merge(first, second []byte) (out []byte, err error) {
+	defer recoverAs(&err)
+	var buf bytes.Buffer
+	if err := api.MergeRaw([]io.ReadSeeker{bytes.NewReader(first), bytes.NewReader(second)}, &buf, false, conf()); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func attach(pdf []byte, files []file, when time.Time) (out []byte, err error) {
+	if len(files) == 0 {
+		return pdf, nil
+	}
+	defer recoverAs(&err)
+	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(pdf), conf())
+	if err != nil {
+		return nil, fmt.Errorf("execdoc: read the PDF: %w", err)
+	}
+	for _, f := range files {
+		a := model.Attachment{Reader: bytes.NewReader(f.data), ID: f.name, FileName: f.name, Desc: f.desc, ModTime: &when}
+		if err := ctx.AddAttachment(a, false); err != nil {
+			return nil, fmt.Errorf("execdoc: attach %s: %w", f.name, err)
+		}
+	}
+	var buf bytes.Buffer
+	if err := api.WriteContext(ctx, &buf); err != nil {
+		return nil, fmt.Errorf("execdoc: write the PDF: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+func conf() *model.Configuration { return model.NewDefaultConfiguration() }
+
+func recoverAs(err *error) {
+	if v := recover(); v != nil {
+		*err = fmt.Errorf("execdoc: the PDF could not be processed: %v", v)
+	}
+}

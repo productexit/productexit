@@ -101,7 +101,8 @@ func (m *Mailer) SendMessage(ctx context.Context, in Message) error {
 		return fmt.Errorf("connect to the mail server: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(m.timeout))
+	// Attachments take longer to upload than a plain message.
+	_ = conn.SetDeadline(time.Now().Add(m.timeout + time.Duration(len(msg)>>20)*5*time.Second))
 
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {

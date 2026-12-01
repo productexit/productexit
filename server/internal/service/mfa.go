@@ -25,6 +25,7 @@ import (
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const (
@@ -99,8 +100,12 @@ func (s *MFAService) Status(ctx context.Context, userID uuid.UUID) (MFAStatus, e
 }
 
 // StartSetup creates a secret the user must confirm with a code. Starting
-// again replaces an unconfirmed secret.
+// again replaces an unconfirmed secret. The address must already be confirmed,
+// so a pre-registered account cannot put two-factor on before the owner does.
 func (s *MFAService) StartSetup(ctx context.Context, userID uuid.UUID) (MFASetup, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return MFASetup{}, err
+	}
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
 	if err != nil {
 		return MFASetup{}, err
@@ -133,8 +138,12 @@ func (s *MFAService) StartSetup(ctx context.Context, userID uuid.UUID) (MFASetup
 }
 
 // ConfirmSetup checks the first code and turns two-factor on. It returns the
-// recovery codes, which are shown once and never again.
+// recovery codes, which are shown once and never again. A pending secret
+// cannot be confirmed until the email is verified.
 func (s *MFAService) ConfirmSetup(ctx context.Context, userID uuid.UUID, code string) ([]string, error) {
+	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
+		return nil, err
+	}
 	var codes []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		row, err := repos.LockMFA(ctx, tx, userID)
@@ -292,7 +301,8 @@ func (s *MFAService) completeResetIfFresh(ctx context.Context, tx pgx.Tx, userID
 		return err
 	}
 	// Emailed after the identity change is saved, in the background.
-	go s.emailUser(context.WithoutCancel(ctx), userID, emailtpl.MFAReset)
+	bg := context.WithoutCancel(ctx)
+	safego.Go(bg, "two-factor reset email", func() { s.emailUser(bg, userID, emailtpl.MFAReset) })
 	return nil
 }
 

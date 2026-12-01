@@ -21,6 +21,7 @@ import (
 	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/storage"
 )
 
 // SEOOptions configures the SEO renderer.
@@ -29,7 +30,9 @@ type SEOOptions struct {
 	Origin string
 	// ShellURL is where the SPA's index.html can be fetched. The API injects meta tags into it.
 	ShellURL string
-	// MediaDir holds generated Open Graph images beside logos and photos.
+	// Images caches Open Graph cards and reads logos. Nil uses MediaDir on local disk.
+	Images *storage.Images
+	// MediaDir is the local directory for Open Graph cards when Images is nil.
 	MediaDir string
 }
 
@@ -43,6 +46,7 @@ type SEOService struct {
 	categories *CategoryService
 	sold       *SoldService
 	guides     *GuideService
+	images     *storage.Images
 	opts       SEOOptions
 	client     *http.Client
 
@@ -56,11 +60,13 @@ type SEOService struct {
 func NewSEOService(pool *pgxpool.Pool, listings *ListingService, profiles *ProfileService, categories *CategoryService,
 	sold *SoldService, guides *GuideService, opts SEOOptions) *SEOService {
 	opts.Origin = strings.TrimRight(opts.Origin, "/")
-	if opts.MediaDir == "" {
-		opts.MediaDir = defaultImageDir()
+	images := opts.Images
+	if images == nil {
+		images = storage.NewImages(opts.MediaDir, nil)
 	}
 	return &SEOService{
-		pool: pool, listings: listings, profiles: profiles, categories: categories, sold: sold, guides: guides, opts: opts,
+		pool: pool, listings: listings, profiles: profiles, categories: categories, sold: sold, guides: guides,
+		images: images, opts: opts,
 		client: &http.Client{Timeout: 3 * time.Second},
 	}
 }

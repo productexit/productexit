@@ -121,7 +121,7 @@ func TestShareSaleSellerNoteAndEarnout(t *testing.T) {
 	if err := svc.ProposeSellerNote(ctx, buyer.User.ID, dealID, note); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.AcceptSellerNote(ctx, seller.User.ID, dealID, "Seller Name"); err != nil {
+	if err := svc.AcceptSellerNote(ctx, seller.User.ID, dealID, esigned("Seller Name")); err != nil {
 		t.Fatal(err)
 	}
 	var upfront *int64
@@ -166,7 +166,7 @@ func TestShareSaleSellerNoteAndEarnout(t *testing.T) {
 	if err := svc.ProposeEarnout(ctx, buyer.User.ID, dealID, EarnoutInput{Kind: "revenue_share", PercentBps: &pct, Months: 6, IntervalMonths: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.AcceptEarnout(ctx, seller.User.ID, dealID); err != nil {
+	if err := svc.AcceptEarnout(ctx, seller.User.ID, dealID, esigned("Seller Name")); err != nil {
 		t.Fatal(err)
 	}
 	// Close the deal and create the measurement dates, as markReleased does.

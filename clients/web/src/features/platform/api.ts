@@ -10,6 +10,9 @@ export const publicSettingsSchema = z.object({
   earlyAccessHours: z.number().int().nonnegative(),
   freeSavedSearchLimit: z.number().int().nonnegative(),
   freeWatchlistLimit: z.number().int().nonnegative(),
+  supportedCurrencies: z.array(z.string()),
+  fxRatesAsOf: z.string(),
+  turnstileSiteKey: z.string().default(''),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
 
@@ -26,6 +29,11 @@ export function usePublicSettings() {
     queryFn: ({ signal }) => apiFetch('/api/v1/settings', publicSettingsSchema, { signal }),
     staleTime: 10 * 60_000,
   })
+}
+
+/** Public Cloudflare Turnstile site key. Empty when the widget is off. */
+export function useTurnstileSiteKey(): string {
+  return usePublicSettings().data?.turnstileSiteKey ?? ''
 }
 
 /** Format basis points as a percentage: 500 → "5%", 250 → "2.5%". */

@@ -12,6 +12,7 @@ import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listin
 import { listingSortSchema, type Stage } from '../features/marketplace/schemas'
 import { FeaturedStrip } from '../features/promotions/featured-strip'
 import { SaveSearchButton } from '../features/watch/save-search'
+import { WaitlistPanel } from '../features/waitlist/waitlist-panel'
 import { formatBps, usePublicSettings } from '../features/platform/api'
 
 const steps = [
@@ -289,6 +290,8 @@ function Features() {
 
 /** The public marketplace. Browsing needs no account. */
 export function MarketplacePage() {
+  const settings = usePublicSettings()
+  if (settings.data?.waitlistMode) return <WaitlistPanel />
   return (
     <>
       <Hero />

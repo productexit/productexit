@@ -43,6 +43,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
       period, mrrCents: mrr[i], verified: true, revenueCents: mrr[i],
       newMrrCents: 20_000, expansionMrrCents: 5_000, contractionMrrCents: 2_000, churnedMrrCents: 6_000,
     })),
+    mrrCaveats: [{ source: 'stripe', codes: ['rebuilt_from_current_subscriptions'], note: '' }],
     saasMetrics: [
       { key: 'gross_churn', unit: 'bps', value: 270, source: 'verified', na: false },
       { key: 'nrr', unit: 'bps', value: 11_200, source: 'verified', na: false },
@@ -157,7 +158,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     suggestedPriceCents: 950_000,
     offers: [],
@@ -176,7 +177,7 @@ export function listedProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     offers: [{
       id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
@@ -254,7 +255,7 @@ export function endedAuctionProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
   })
 }
@@ -318,7 +319,7 @@ const receivedOffer = (n: number, overrides: Record<string, unknown>) => {
     id: `40000000-0000-4000-8000-00000000001${n}`, listingId: '20000000-0000-4000-8000-000000000002', productId: '10000000-0000-4000-8000-000000000002',
     productName: 'Formwell', buyerName, amountCents: 13_200_000, currency: 'USD', message: '', status: 'pending',
     createdAt: '2026-11-21T00:00:00Z', decidedAt: null, dealId: null, askingPriceCents: 15_000_000, listingStatus: 'published',
-    supportDays: 14, nonCompeteMonths: 12, useLoi: false,
+    supportDays: 14, nonCompeteMonths: 12, useLoi: false, feeBps: 500, saleType: 'asset',
     ...thread(`40000000-0000-4000-8000-00000000001${n}`, 13_200_000, overrides.status === 'pending' || overrides.status === undefined ? {} : { awaiting: '' }),
     ...overrides,
     buyer: overrides.buyer ?? buyerSummary(typeof overrides.buyerName === 'string' ? overrides.buyerName : buyerName),

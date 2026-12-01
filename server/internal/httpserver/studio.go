@@ -146,6 +146,13 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.UpdateStats(r.Context(), u, p, in)
 	}))
+	r.Post("/studio/products/{productId}/listing/lower-price", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in service.LowerPriceInput
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.LowerPrice(r.Context(), u, p, in)
+	}))
 	r.With(h.limitUser("upload_user")).Post("/studio/products/{productId}/logo", h.productAction(h.uploadLogo))
 	r.Delete("/studio/products/{productId}/logo", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.RemoveLogo(r.Context(), u, p)

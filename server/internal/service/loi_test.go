@@ -250,3 +250,16 @@ func TestLOIAndExclusivity(t *testing.T) {
 		t.Fatalf("resumed offer = %s paused %v expires %v -> %v", otherStatus, paused, expiresBefore, expiresAfter)
 	}
 }
+
+func TestLOIPaymentDescribesSellerNote(t *testing.T) {
+	d := models.Deal{AmountCents: 10_000_000, Currency: "USD"}
+	if got := loiPayment(d); got != "Cash at close" {
+		t.Fatalf("no note: %q", got)
+	}
+	up := int64(6_000_000)
+	d.UpfrontCents = &up
+	got := loiPayment(d)
+	if !strings.Contains(got, formatMoneyIn(up, "USD")) || !strings.Contains(got, formatMoneyIn(4_000_000, "USD")) || !strings.Contains(got, "seller note") {
+		t.Fatalf("with note: %q", got)
+	}
+}

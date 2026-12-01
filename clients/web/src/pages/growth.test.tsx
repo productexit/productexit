@@ -72,3 +72,27 @@ describe('matched buyers', () => {
     expect(count).toEqual({ count: 4 })
   })
 })
+
+describe('waitlist mode', () => {
+  it('replaces the marketplace with the waitlist panel and accepts a signup', async () => {
+    let sent: unknown
+    server.use(
+      http.get('*/api/v1/settings', () =>
+        HttpResponse.json({
+          successFeeBps: 500, auctionDurationsDays: [3], loiThresholdCents: 5_000_000, earlyAccessHours: 48,
+          freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD'], fxRatesAsOf: '', waitlistMode: true, turnstileSiteKey: '', escrowFeePayer: 'buyer',
+        }),
+      ),
+      http.post('*/api/v1/waitlist', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ status: 'accepted' }, { status: 202 })
+      }),
+    )
+    renderApp('/')
+    await userEvent.type(await screen.findByLabelText('Email address'), 'early@example.com')
+    await userEvent.selectOptions(screen.getByLabelText('I want to'), 'seller')
+    await userEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('you are on the list')
+    expect(sent).toEqual({ email: 'early@example.com', role: 'seller', source: 'waitlist_panel' })
+  })
+})

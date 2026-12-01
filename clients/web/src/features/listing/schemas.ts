@@ -83,6 +83,13 @@ export const mrrPointSchema = z.object({
 })
 export type MrrPoint = z.infer<typeof mrrPointSchema>
 
+export const mrrCaveatSchema = z.object({
+  source: z.enum(['stripe', 'paddle', 'lemon_squeezy']),
+  codes: z.array(z.enum(['rebuilt_from_current_subscriptions', 'discounts_not_subtracted', 'current_variant_prices'])),
+  note: z.string().default(''),
+})
+export type MrrCaveat = z.infer<typeof mrrCaveatSchema>
+
 export const auctionDetailSchema = auctionSummarySchema.extend({
   open: z.boolean(),
   minNextBidCents: cents,
@@ -131,6 +138,7 @@ export const listingDetailSchema = z.object({
   }),
   mrrHistory: z.array(mrrPointSchema),
   saasMetrics: z.array(saasMetricSchema).default([]),
+  mrrCaveats: z.array(mrrCaveatSchema).default([]),
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
   verifications: z.array(verificationSchema),
   inclusions: z.array(z.string()),

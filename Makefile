@@ -2,7 +2,8 @@
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 DEV_DATABASE_URL ?= postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
-TEST_DATABASE_URL ?= postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
+# Empty by default: test-server then makes a throwaway database (see below).
+TEST_DATABASE_URL ?=
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -29,8 +30,32 @@ web: ## Run the Vite dev server locally
 
 test: test-server test-web ## Run all tests
 
-test-server: ## Go tests (integration tests use TEST_DATABASE_URL)
-	cd server && TEST_DATABASE_URL=$(TEST_DATABASE_URL) go test ./...
+# Integration tests insert visible data and mutate seeded rows, so by default they
+# run in a throwaway database (<dev name>_test, made on the compose Postgres from
+# `make db`) that is removed afterwards, even when tests fail.
+#   TEST_DATABASE_URL=...  use this database as given (CI); none is created or removed
+#   KEEP_TEST_DB=1         keep the throwaway database after the run
+#   ALLOW_DEV_DB=1         allow a target database named "productexit" (the dev database)
+test-server: ## Go tests in a throwaway database (see TEST_DATABASE_URL, KEEP_TEST_DB, ALLOW_DEV_DB)
+	@set -e; \
+	if [ -n "$(TEST_DATABASE_URL)" ]; then \
+		url='$(TEST_DATABASE_URL)'; created=0; \
+	else \
+		url=$$(echo '$(DEV_DATABASE_URL)' | sed -E 's#^(.*/)([^/?]+)(\?.*)?$$#\1\2_test\3#'); created=1; \
+	fi; \
+	name=$$(echo "$$url" | sed -E 's#^.*/([^/?]+)(\?.*)?$$#\1#'); \
+	if [ "$$name" = "productexit" ] && [ "$$ALLOW_DEV_DB" != "1" ]; then \
+		echo "refusing to run tests against the dev database 'productexit' (set ALLOW_DEV_DB=1 to override)" >&2; exit 1; \
+	fi; \
+	psql_admin() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U productexit -d postgres -c "$$1"; }; \
+	if [ "$$created" = "1" ]; then \
+		if ! echo "$$name" | grep -Eq '^[a-z0-9_]+$$' || [ "$$name" = "postgres" ]; then echo "bad test database name '$$name'" >&2; exit 1; fi; \
+		cleanup() { if [ "$$KEEP_TEST_DB" = "1" ]; then echo "kept test database $$name"; else psql_admin "DROP DATABASE IF EXISTS $$name WITH (FORCE)" >/dev/null || true; fi; }; \
+		trap cleanup EXIT INT TERM; \
+		psql_admin "DROP DATABASE IF EXISTS $$name WITH (FORCE)" >/dev/null; \
+		psql_admin "CREATE DATABASE $$name" >/dev/null; \
+	fi; \
+	cd server && TEST_DATABASE_URL="$$url" go test ./...
 
 test-web: ## Web tests
 	cd clients/web && npm test

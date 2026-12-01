@@ -75,6 +75,9 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if d.MRRHistory, err = MRRHistory(ctx, db, productID, defaultHistoryMonths); err != nil {
 		return d, d.Seller.ID, err
 	}
+	if d.MRRCaveats, err = MRRCaveatsFor(ctx, db, productID); err != nil {
+		return d, d.Seller.ID, err
+	}
 	if d.Metrics, err = listingMetrics(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
@@ -383,6 +386,32 @@ func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing,
 			return nil, err
 		}
 		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// MRRCaveatsFor returns the caveats of every connector that supplied months of
+// this product's history (a disconnected one still counts: its months stay).
+// Self-reported data and unconnected sources give none.
+func MRRCaveatsFor(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.MRRCaveat, error) {
+	rows, err := db.Query(ctx, `
+		SELECT m.source, COALESCE(s.sync_note, '')
+		FROM (SELECT DISTINCT source FROM product_metrics WHERE product_id = $1
+		       AND source IN ('stripe', 'paddle', 'lemon_squeezy')) m
+		LEFT JOIN product_sources s ON s.product_id = $1 AND s.kind = m.source AND s.disconnected_at IS NULL
+		ORDER BY array_position(ARRAY['stripe', 'paddle', 'lemon_squeezy'], m.source)`, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.MRRCaveat{}
+	for rows.Next() {
+		var c models.MRRCaveat
+		if err := rows.Scan(&c.Source, &c.Note); err != nil {
+			return nil, err
+		}
+		c.Codes = models.MRRCaveatCodes(c.Source)
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

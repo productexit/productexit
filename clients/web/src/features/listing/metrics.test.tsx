@@ -2,8 +2,9 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { MetricsPanel } from './metrics-panel'
+import { MrrCaveats } from './mrr-caveats'
 import { MrrChart } from './mrr-chart'
-import type { MrrPoint, SaaSMetric } from './schemas'
+import type { MrrCaveat, MrrPoint, SaaSMetric } from './schemas'
 
 const metric = (m: Partial<SaaSMetric> & Pick<SaaSMetric, 'key'>): SaaSMetric => ({ unit: 'bps', value: 0, source: 'verified', na: false, ...m })
 
@@ -68,5 +69,25 @@ describe('MRR chart', () => {
     expect(screen.getByText('Verified by the connected source')).toBeInTheDocument()
     const table = screen.getByRole('table', { name: 'Monthly recurring revenue by month' })
     expect(within(table).getByText('Self-reported')).toBeInTheDocument()
+  })
+})
+
+describe('MRR caveats', () => {
+  it('renders nothing without caveats', () => {
+    const { container } = render(<MrrCaveats caveats={[]} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('explains each connected source and shows its sync note', () => {
+    const caveats: MrrCaveat[] = [
+      { source: 'stripe', codes: ['rebuilt_from_current_subscriptions'], note: 'Skipped EUR: no rate.' },
+      { source: 'paddle', codes: ['discounts_not_subtracted'], note: '' },
+      { source: 'lemon_squeezy', codes: ['current_variant_prices'], note: '' },
+    ]
+    render(<MrrCaveats caveats={caveats} />)
+    expect(screen.getByText(/rebuilt from subscriptions as they are now/)).toBeInTheDocument()
+    expect(screen.getByText(/Skipped EUR: no rate\./)).toBeInTheDocument()
+    expect(screen.getByText(/Discounts are not subtracted/)).toBeInTheDocument()
+    expect(screen.getByText(/current price/)).toBeInTheDocument()
   })
 })

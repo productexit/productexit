@@ -177,7 +177,7 @@ func TestSEOEscapesAndPages(t *testing.T) {
 		t.Fatal("home meta missing")
 	}
 	robots := seo.Robots()
-	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Sitemap: https://productexit.test/sitemap.xml"} {
+	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Disallow: /profile", "Disallow: /watchlist", "Disallow: /billing", "Disallow: /github", "Disallow: /verify-email", "Disallow: /reset-password", "Disallow: /newsletter/confirm", "Sitemap: https://productexit.test/sitemap.xml"} {
 		if !strings.Contains(robots, want) {
 			t.Errorf("robots.txt lacks %q", want)
 		}

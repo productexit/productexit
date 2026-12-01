@@ -6,6 +6,7 @@ import { buyerSummarySchema } from '../buyers/schemas'
 import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
+import { saleTypeSchema } from '../deals/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
 
 const cents = z.number().int()
@@ -126,6 +127,7 @@ export const studioListingSchema = z.object({
   earlyAccessOptOut: z.boolean(),
   plan: listingPlanSchema,
   planFeeBps: z.number().int().nullable(),
+  feeBps: z.number().int(),
 })
 export type StudioListing = z.infer<typeof studioListingSchema>
 
@@ -227,6 +229,8 @@ export const receivedOfferSchema = offerSchema.extend({
   nonCompeteMonths: z.number().int(),
   buyer: buyerSummarySchema,
   useLoi: z.boolean(),
+  feeBps: z.number().int(),
+  saleType: saleTypeSchema,
 })
 export type ReceivedOffer = z.infer<typeof receivedOfferSchema>
 

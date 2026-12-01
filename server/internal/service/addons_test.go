@@ -176,7 +176,7 @@ func TestManagedSaleThresholdAndBroker(t *testing.T) {
 	}
 
 	// The admin sets the fee and broker; the broker must be staff.
-	fee := 500
+	fee := 700
 	if err := svc.SetManagedTerms(ctx, admin.User.ID, listingID, &fee, &seller.User.ID); err == nil {
 		t.Fatal("a non-staff broker was accepted")
 	}
@@ -184,8 +184,12 @@ func TestManagedSaleThresholdAndBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got int
-	if err := acc.pool.QueryRow(ctx, `SELECT managed_fee_bps FROM listings WHERE id = $1`, listingID).Scan(&got); err != nil || got != 500 {
+	if err := acc.pool.QueryRow(ctx, `SELECT managed_fee_bps FROM listings WHERE id = $1`, listingID).Scan(&got); err != nil || got != 700 {
 		t.Fatalf("managed fee = %d, %v", got, err)
+	}
+	// The studio listing and the seller's offers report the same effective rate.
+	if cur, err := repos.CurrentListing(ctx, acc.pool, productID, false); err != nil || cur.FeeBps != 700 {
+		t.Fatalf("current listing feeBps = %d, %v; want the managed 700", cur.FeeBps, err)
 	}
 	// The broker reads the inquiries; the seller can't.
 	view, err := svc.BrokerView(ctx, broker.User.ID, listingID)

@@ -24,6 +24,9 @@ var Defaults = map[string]Rule{
 	"signup_ip":            {5, time.Hour},
 	"reset_ip":             {20, time.Hour},
 	"reset_email":          {5, time.Hour},
+	"reset_confirm_ip":     {30, 15 * time.Minute},
+	"verify_email_ip":      {30, 15 * time.Minute},
+	"logout_ip":            {60, 15 * time.Minute},
 	"refresh_ip":           {120, time.Minute},
 	"offers_user":          {20, 24 * time.Hour},
 	"bids_user":            {60, time.Hour},
@@ -50,6 +53,8 @@ var Defaults = map[string]Rule{
 	"newsletter_ip":        {10, time.Hour},
 	"newsletter_email":     {3, 24 * time.Hour},
 	"newsletter_token_ip":  {60, time.Hour},
+	"waitlist_ip":          {10, time.Hour},
+	"waitlist_email":       {3, 24 * time.Hour},
 	"invite_user":          {10, time.Hour},
 }
 

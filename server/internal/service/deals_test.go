@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 func newUser(t *testing.T, pool *pgxpool.Pool, name string) uuid.UUID {
@@ -179,7 +180,14 @@ func TestStudioToDealFlow(t *testing.T) {
 	if err != nil || len(received) != 2 {
 		t.Fatalf("received offers: %v %+v", err, received)
 	}
+	var baseFeeBps int
+	if err := repos.GetSetting(ctx, pool, "success_fee_bps", &baseFeeBps); err != nil {
+		t.Fatal(err)
+	}
 	for _, o := range received {
+		if o.FeeBps != baseFeeBps {
+			t.Fatalf("received offer feeBps = %d, want the platform rate %d (no plan fee set)", o.FeeBps, baseFeeBps)
+		}
 		if o.ProductID != p.ID || o.AskingPriceCents != newPrice || o.ListingStatus != models.ListingUnderOffer {
 			t.Fatalf("received offer = %+v", o)
 		}

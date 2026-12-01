@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/productexit/productexit/server/internal/apierr"
@@ -25,7 +26,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		if errors.Is(err, io.EOF) {
 			return apierr.BadRequest("Request body is required.")
 		}
-		return apierr.BadRequest("Invalid JSON: " + err.Error())
+		// The decoder's text names Go types and fields, so log it and
+		// return a stable message instead.
+		slog.WarnContext(r.Context(), "request body decode failed", "err", err)
+		return apierr.BadRequest("Request body is not valid.")
 	}
 	if dec.More() {
 		return apierr.BadRequest("Request body must contain a single JSON object.")

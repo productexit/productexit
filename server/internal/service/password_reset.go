@@ -92,6 +92,9 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, passwo
 	if rawToken == "" {
 		return errResetTokenInvalid
 	}
+	if err := s.checkPasswordBreach(ctx, password); err != nil {
+		return err
+	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		return err

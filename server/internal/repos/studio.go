@@ -3,6 +3,7 @@ package repos
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -265,20 +266,27 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		    removed_at, removal_reason, review_note, submitted_at,
 		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out,
 		    EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id AND d.status = 'due_diligence' AND d.exclusivity_ends_at > now()),
-		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END, l.sale_types_accepted
+		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END, l.sale_types_accepted,
+		    COALESCE(l.managed_fee_bps, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END)
 		FROM listings l WHERE product_id = $1
 		ORDER BY (status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, created_at DESC LIMIT 1`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
 	var l models.StudioListing
+	var effectiveFee *int
 	err := db.QueryRow(ctx, sql, productID).Scan(&l.ID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
 		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount,
 		&l.RemovedAt, &l.RemovalReason, &l.ReviewNote, &l.SubmittedAt,
-		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps, &l.SaleTypesAccepted)
+		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps, &l.SaleTypesAccepted, &effectiveFee)
 	if err != nil {
 		return l, translate(err)
+	}
+	if effectiveFee != nil {
+		l.FeeBps = *effectiveFee
+	} else if err := GetSetting(ctx, db, "success_fee_bps", &l.FeeBps); err != nil {
+		return l, fmt.Errorf("success_fee_bps: %w", err)
 	}
 	l.Currency = strings.TrimSpace(l.Currency)
 	l.Inclusions, err = ListingInclusions(ctx, db, l.ID)
@@ -447,4 +455,11 @@ func ProductName(ctx context.Context, db DBTX, listingID uuid.UUID) (string, err
 	var name string
 	err := db.QueryRow(ctx, `SELECT p.name FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1`, listingID).Scan(&name)
 	return name, translate(err)
+}
+
+// SetAskingPrice sets a listing's asking price. The caller has locked the
+// listing and checked the rules.
+func SetAskingPrice(ctx context.Context, db DBTX, listingID uuid.UUID, cents int64) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET asking_price_cents = $2 WHERE id = $1`, listingID, cents)
+	return err
 }

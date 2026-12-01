@@ -282,6 +282,7 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 	}
 	err = s.mailer.SendMessage(ctx, mailer.Message{
 		To: row.Email, Subject: subject, Body: strings.TrimRight(body, "\n") + "\n" + footer, Files: files, Headers: headers,
+		HTML: emailtpl.HTML(subject, body, footer, data["URL"]),
 	})
 	switch {
 	case errors.Is(err, mailer.ErrNotConfigured):

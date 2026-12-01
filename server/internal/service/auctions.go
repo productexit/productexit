@@ -119,6 +119,9 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 		if err := enforceBuyerRequirements(ctx, tx, bidderID, l.AskingPriceCents, l.RequireVerifiedIdentity, l.RequireProofOfFunds); err != nil {
 			return err
 		}
+		if err := requireIdentityForAmount(ctx, tx, bidderID, amountCents, l.Currency); err != nil {
+			return err
+		}
 		now := time.Now()
 		if l.Status != models.ListingPublished || l.EndsAt == nil || !now.Before(*l.EndsAt) {
 			return apierr.Conflict("This auction has ended.")

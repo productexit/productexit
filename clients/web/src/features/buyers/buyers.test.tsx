@@ -75,6 +75,26 @@ describe('buyer requirements', () => {
     expect(within(alert).getByRole('link', { name: 'Add proof of funds' })).toHaveAttribute('href', '/account/buyer-profile#proof-of-funds')
   })
 
+  it('links to identity verification when a large offer needs it', async () => {
+    server.use(
+      signedIn,
+      http.post('*/api/v1/listings/:id/offers', () =>
+        HttpResponse.json(
+          { error: { code: 'IDENTITY_REQUIRED', message: 'Verify your identity to bid or make an offer of $10,000 or more.' } },
+          { status: 403 },
+        ),
+      ),
+    )
+    renderApp(`/listings/${listingId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Make an offer' }))
+    await user.click(screen.getByRole('checkbox', { name: /figures are provided by the seller/ }))
+    await user.click(screen.getByRole('button', { name: 'Send offer' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Verify your identity to bid or make an offer')
+    expect(within(alert).getByRole('link', { name: 'Verify your identity' })).toHaveAttribute('href', '/profile#profile-identity')
+  })
+
   it('nudges a buyer to finish their profile before the first offer', async () => {
     server.use(signedIn, http.get('*/api/v1/me/buyer-profile', () => HttpResponse.json({ profile: emptyProfile })))
     renderApp(`/listings/${listingId}`)

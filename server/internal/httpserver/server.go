@@ -68,6 +68,7 @@ type Deps struct {
 	Guides         *service.GuideService
 	Reviews        *service.ReviewService
 	Newsletter     *service.NewsletterService
+	Waitlist       *service.WaitlistService
 	Matching       *service.MatchingService
 	PublicAPI      *service.PublicAPIService
 	// EmailSuppression applies Resend bounce and complaint webhooks.
@@ -148,16 +149,16 @@ func NewHandler(d Deps) http.Handler {
 			r.With(h.limitIP("signup_ip")).Post("/signup", h.signup)
 			r.With(h.limitIP("login_ip")).Post("/login", h.login)
 			r.With(h.limitIP("refresh_ip")).Post("/refresh", h.refresh)
-			r.Post("/logout", h.logout)
+			r.With(h.limitIP("logout_ip")).Post("/logout", h.logout)
 			r.With(h.limitIP("reset_ip")).Post("/password-reset", h.requestPasswordReset)
-			r.Post("/password-reset/confirm", h.confirmPasswordReset)
+			r.With(h.limitIP("reset_confirm_ip")).Post("/password-reset/confirm", h.confirmPasswordReset)
 			r.With(h.limitIP("login_ip")).Post("/login/mfa", h.mfaLogin)
 			// Confirming an address needs the session of the account the link belongs to.
 			r.Group(func(r chi.Router) {
 				r.Use(RequireAuth(d.Signer))
 				r.Use(noStore)
 				r.Use(h.requireActive)
-				r.Post("/verify-email", withUser(h.verifyEmail))
+				r.With(h.limitIP("verify_email_ip")).Post("/verify-email", withUser(h.verifyEmail))
 			})
 		})
 
@@ -168,6 +169,7 @@ func NewHandler(d Deps) http.Handler {
 		h.billingPublicRoutes(r)
 		h.soldPublicRoutes(r)
 		h.newsletterRoutes(r)
+		h.waitlistPublicRoutes(r)
 		r.With(browse).Get("/listings", h.listListings)
 		r.With(browse).Get("/listings/facets", h.listingFacets)
 		r.Get("/listings/featured", h.featuredListings)
@@ -298,6 +300,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/reviews/{reviewId}/dismiss-reports", withUser(h.adminDismissReviewReports))
 					h.billingAdminRoutes(r)
 					r.Get("/billing/report", withUser(h.adminBillingReport))
+					r.Get("/kpis", withUser(h.adminKPIs))
 					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))
@@ -311,6 +314,7 @@ func NewHandler(d Deps) http.Handler {
 					h.adminReferralRoutes(r)
 					h.addOnAdminRoutes(r)
 					h.apiKeyAdminRoutes(r)
+					h.waitlistAdminRoutes(r)
 					r.Get("/integrations", withUser(h.listIntegrations))
 					r.Put("/integrations", withUser(h.updateIntegrations))
 					r.Get("/email-templates", withUser(h.listEmailTemplates))

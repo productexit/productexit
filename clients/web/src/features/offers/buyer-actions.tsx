@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router'
 import { activityTime, money } from '../../lib/format'
 import { useBuyerResponse, useCounterOffer } from './api'
 import { CounterDialog } from './counter-dialog'
+import { FeeSummary } from '../deals/fee-summary'
+import { usePublicSettings } from '../platform/api'
 
 type Pending = {
   id: string
@@ -24,6 +26,7 @@ export function BuyerOfferActions({ offer, currency, listingName }: { offer: Pen
   const navigate = useNavigate()
   const { accept, decline, withdraw } = useBuyerResponse(offer.id)
   const counter = useCounterOffer(offer.id)
+  const settings = usePublicSettings()
   const [countering, setCountering] = useState(false)
   const busy = accept.isPending || decline.isPending || withdraw.isPending
   const error = accept.error ?? decline.error ?? withdraw.error
@@ -42,6 +45,7 @@ export function BuyerOfferActions({ offer, currency, listingName }: { offer: Pen
           {offer.message && <p className="mt-1">“{offer.message}”</p>}
           {offer.termsNote && <p className="mt-1">{offer.termsNote}</p>}
           {offer.expiresAt && <p className="mt-1 text-sm text-brand-800">Answer by {activityTime(offer.expiresAt)}.</p>}
+          <div className="mt-2"><FeeSummary priceCents={offer.amountCents} currency={currency} feeBps={settings.data?.successFeeBps} escrowFeePayer={settings.data?.escrowFeePayer} /></div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

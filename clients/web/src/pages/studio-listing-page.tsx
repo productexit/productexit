@@ -13,6 +13,7 @@ import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
 import { handoverContract } from '../features/deals/contract'
 import { usePublicSettings } from '../features/platform/api'
+import { FeeSummary } from '../features/deals/fee-summary'
 import { SignatureFields } from '../features/deals/signature-field'
 import { useSigning } from '../features/deals/signing'
 import { HandoverTermsEditor, ListingCopyEditor, RunbookEditor, ServicesEditor } from '../features/studio/editors'
@@ -21,6 +22,7 @@ import { ListingContentPanel } from '../features/studio/listing-editor'
 import { OfferHistory } from '../features/offers/history'
 import { OfferDecision } from '../features/studio/offer-decision'
 import { BuyerRequirementsCard } from '../features/buyers/requirements-card'
+import { LowerPriceCard } from '../features/studio/lower-price'
 import { PriceCard } from '../features/studio/price-card'
 import { ManagedSaleForm } from '../features/addons/managed-sale-form'
 import { ValuationReportCard } from '../features/addons/valuation-card'
@@ -264,6 +266,7 @@ function OffersCard({ product }: { product: StudioProduct }) {
                       currency={offer.currency}
                       amountCents={offer.amountCents}
                       useLoi={product.listing?.useLoi}
+                      feeBps={product.listing?.feeBps}
                     />
                   </div>
                 )}
@@ -371,6 +374,11 @@ function ListedPanel({ product }: { product: StudioProduct }) {
               onClose={() => setCounteringBid(false)}
             />
           )}
+          {signingBid && l && (
+            <div className="mt-4 max-w-xl">
+              <FeeSummary priceCents={l.currentBidCents} currency={l.currency} feeBps={l.feeBps ?? settings.data?.successFeeBps} escrowFeePayer={settings.data?.escrowFeePayer} />
+            </div>
+          )}
           {signingBid && l && !loi && (
             <div className="mt-4 max-w-xl space-y-3">
               <p className="text-sm text-slate-600">Selling to the highest bidder signs this contract. The buyer signs it in the deal room.</p>
@@ -393,9 +401,12 @@ function ListedPanel({ product }: { product: StudioProduct }) {
       ) : (
         <p className="mt-3 text-[15px] text-slate-600">
           {status === 'published'
-            ? 'Your listing is live. You can edit its details, stats and logo below; the price and handover terms are locked while it is listed.'
+            ? 'Your listing is live. You can edit its details, stats and logo below; you can lower the price but not raise it, and the handover terms are locked while it is listed.'
             : 'The listing is frozen while a deal is in progress.'}
         </p>
+      )}
+      {status === 'published' && !auction && l && (
+        <LowerPriceCard productId={product.id} askingPriceCents={l.askingPriceCents} currency={l.currency} />
       )}
       {status === 'pending_review' && (
         <p className="mt-3 text-[15px] text-slate-600">

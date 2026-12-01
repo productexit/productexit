@@ -76,6 +76,14 @@ describe('share-sale deal room', () => {
     expect(screen.queryByText("We couldn't load this deal")).not.toBeInTheDocument()
   })
 
+  it('shows the upfront amount, not the full price, on the escrow card before funding', async () => {
+    const d = shareDeal({ status: 'awaiting_funding', amountCents: 6_000_000, upfrontCents: 4_000_000, fundedAt: null, escrowHeldCents: 0, escrow: null })
+    server.use(...room(d))
+    renderApp(`/deals/${dealId}`)
+    expect(await screen.findByText('Not funded yet')).toBeInTheDocument()
+    expect(screen.getByText('Not funded yet').nextElementSibling).toHaveTextContent('$40,000')
+  })
+
   it('has the seller read an earnout and consent before signing it', async () => {
     let signed: unknown
     server.use(

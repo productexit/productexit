@@ -53,29 +53,11 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 
 > **O-2 (done):** Avatars, logos, gallery images and OG cards use `storage.Images` (same `STORAGE_DRIVER` / `S3_*` as the data room; prefixes `avatars/`, `logos/`, `product-images/`, `og/`). Cloudflare no longer mounts s3fs for uploads. Still test uploads and restarts in staging; switching drivers does not copy objects.
 
-### Quality gate
-
-| ID | Issue | Fix |
-|----|-------|-----|
-| **Q-2** | **About 189 files are uncommitted on `main`,** including epics 30 (multi-currency) and 31 (digest, matchmaking, public API) and the newer migrations. CI has not run on GitHub against this tree. | Commit on a branch, review, and let CI pass before merging and freezing for launch. Once a migration reaches production it can't change. |
-
----
-
 ## 2. Bugs (P1 to P3)
 
 | ID | Sev | Issue | Where | Fix |
 |----|-----|-------|-------|-----|
-| B-9 | P2 | **Revenue imports use a fixed placeholder FX table.** `fx_rates_usd`, seeded in migration 034 (EUR 1.08 and so on), is used instead of the ECB rates the FX service now refreshes every 6 hours, and the conversion is `float64`, which goes against the "never floats" money rule. | `service/revenue.go:466-490` | Use `fx_rates` (month-end rates for historical months) through `internal/fx` with `big.Rat`. |
-| B-10 | P2 | **Price sorts compare raw cents across currencies,** so a ¥ listing sorts as far more expensive than a $ one. This is documented in AGENTS.md but is visible to buyers. | `repos/listings.go` | Sort on a USD-normalised expression from `fx_rates`. |
-| B-11 | P2 | **The metric summary goes stale when costs change.** `product_metric_summary` is not refreshed when the account inventory changes, so margin and profit filters and sorts show old values. | `repos.RefreshMetricSummary` callers | Refresh after inventory saves. |
-| B-15 | P3 | **JSON decode errors echo Go internals** ("Invalid JSON: json: unknown field …"). | `httpserver/json.go:28` | Map the error to a stable message, and log the detail. |
-| B-16 | P3 | **`robots.txt` doesn't disallow** `/profile`, `/watchlist`, `/billing`, `/github`, `/verify-email`, `/reset-password` and `/newsletter/confirm`. | `service/seo.go` robots | Add them. These pages also send `noindex`. |
-| B-17 | P3 | **The default `<meta name="description">` is "Goodbye software. Hello software."** It shows on every page that isn't SEO-rendered. There is no apple-touch-icon, web manifest or default OG image. | `clients/web/index.html` | Write real copy and add the icons and manifest. |
-| B-18 | P3 | **Tests leave data in the dev database:** a "Test Product" listing is visible in the dev marketplace, and seeded auction `20000105` is mutated by the `CloseDue` tests. | Integration tests | Run integration tests against a throwaway database (as this review did), and change `make test-server` to create one. |
-| B-19 | P3 | **Emails send long lines as 8-bit.** Bodies go out as `8bit` with no line wrapping, which breaks RFC 5322's 998-character limit for long paragraphs, and no `Message-ID` is set. Both hurt deliverability. | `internal/mailer/mailer.go:150-170` | Use quoted-printable and add `Message-ID: <uuid@domain>`. |
-| B-22 | P2 | **Non-USD deals show `$` amounts** in the deal-structure panel and the promissory note. | `features/deal-structure/panel.tsx`, promissory note text | Format with the deal currency. |
-| B-23 | P2 | **Seller-note deals show the wrong payment terms.** The escrow card shows the full price before funding instead of the upfront amount, and the LOI always says cash at close. | `pages/deal-page.tsx` `EscrowCard`, LOI panel | Use `upfrontCents`, and describe the seller note in the LOI. |
-| B-24 | P2 | **Sellers can't see whether an offer is an asset or share sale** before accepting it, because the offer response has no `saleType`. | `models` offer, `openapi.yaml` | Add `saleType` to offers and show it. |
+None open. (B-17 done: real default description and title, apple-touch-icon, web manifest and default OG image. The OG image is a placeholder and needs real brand art.)
 
 ---
 
@@ -86,10 +68,8 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 | ID | Feature | Notes |
 |----|---------|-------|
 | F-3 | **Support inbox and fuller help centre** | Public `/help` (FAQ + `support@productexit.com`) exists. Still needed: a staffed support inbox/rota, and deeper help content for disputes and deal-room questions. |
-| F-5 | **Launch-day content and supply** | Real listings, or a waitlist mode. An empty marketplace kills conversion. Consider a "coming soon / join waitlist" toggle in `platform_settings`, and pre-seeding vetted sellers. |
-| F-6 | **Admin KPI dashboard** | There is no single view of signups, listings by status, GMV, deals by stage, escrow volume, revenue (billing plus success fees), outbox failures or queue sizes. `/admin/billing` covers only billing. |
-| F-9 | **HTML email templates** | Emails are plain text only. For a marketplace that handles money, branded HTML (with a text alternative) improves trust and deliverability. |
-| F-11 | **Bidder commitment** | The winning bidder can walk away with no penalty. Consider a refundable bid deposit (Stripe hold) or a requirement for a verified identity or proof of funds above a threshold. |
+| F-5 | **Launch-day content and supply** | Waitlist mode is built: set `waitlist_mode` (Admin → Waitlist) to put the marketplace behind a waitlist. Still open (operations): seed vetted sellers and real listings before turning it off. |
+| F-11 | **Bidder commitment** | **Partly done:** bids, offers, and buyer counters or acceptances at or above `identity_required_amount_cents` (default USD 10,000, 0 disables) need a verified identity (`IDENTITY_REQUIRED`). Still open: admin editing of the threshold (it is set by migration or database for now) and a database-backed server test. |
 
 > **F-4 (done):** Cloudflare Turnstile on signup, login, valuation and newsletter. Keys are `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` (Admin → Integrations). Production returns 503 until the secret is set; the site key is public on `GET /settings`. CSP allows `challenges.cloudflare.com`.
 >
@@ -108,19 +88,14 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 | F-12 | Plausible / Google Analytics traffic verification | Hidden from Studio connected sources. Build it, or leave hidden. |
 | F-13 | Pushing handover progress to Escrow.com | Needs Escrow.com partner approval and the `As-Customer` header. Parties click through on Escrow.com today. Document this clearly in the deal room. |
 | F-14 | CSP enforcement | Report-only today. Switch after two clean weeks, which starts at launch. The video smoke path is still pending (epic 27). |
-| F-15 | Admin UI for category pages | `PUT /admin/categories/{slug}` exists with no UI. |
-| F-16 | `price_drop` and `new_metrics` watch events | Defined, but nothing raises them. No path lowers a live price, so sellers can't reduce their asking price on a live listing. Consider allowing price **decreases**. |
+| F-16 | `price_drop` and `new_metrics` watch events | **Partly done:** sellers can lower the asking price of a live fixed-price listing (`POST /studio/products/{id}/listing/lower-price`), which raises `price_drop` to watchers. Still open: nothing raises `new_metrics` yet (it belongs with the Stripe connector import). |
 | F-17 | Team seats for buyer membership | Not built. |
 | F-18 | Reviews: pagination past 50, SEO `aggregateRating`, dev-seed reviews | Not built. |
 | F-19 | Revenue connector handed to the buyer after close | Ownership transfer (F-1) is done; the seller’s sealed token still stays with them until they disconnect. |
 | F-20 | Stripe Tax / VAT | `billing_automatic_tax` is off. Turn it on once Stripe Tax is registered for the jurisdictions where you sell. |
 | F-21 | Broker-fee invoices and seller-note fee billing | Both flags are off by default. Decide with finance before launch. |
 | F-22 | Message reports | Covered by epic 06. Confirm the queue is staffed. |
-| F-23 | Accurate MRR history | MRR is rebuilt from current subscriptions (Stripe has no history); Paddle discounts aren't subtracted; Lemon Squeezy uses current variant prices. Show these caveats clearly on listing financials. |
 | F-24 | Full-text search | Search is `ILIKE` over name, tagline, category and stack: no description, ranking or typo tolerance. Fine at launch volume; move to `tsvector` (or pg_trgm) later. |
-| F-25 | Breached-password check | Passwords need 12 characters but aren't checked against known breaches (HIBP k-anonymity). |
-| F-26 | Image metadata stripping | Avatars, logos and gallery images are stored as uploaded, including EXIF and GPS. Re-encode or strip metadata on upload. |
-| F-27 | Login lockout abuse | Ten failed logins lock an email for 15 minutes, so anyone can lock out a known user. Consider lockout per (email, IP), or rely on Turnstile (done as F-4) in place of a hard lock. |
 | F-28 | Domain verification required for every listing | `verify_domain` is required for all products. Apps without their own domain (browser extensions, mobile apps, API-only products) can't list. Make it optional with a clear "unverified domain" badge, or allow other proofs such as store listings. |
 
 ---
@@ -131,20 +106,13 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 
 | ID | Sev | Item |
 |----|-----|------|
-| P-3 | P2 | **The pgx pool uses defaults** (`max(4, NumCPU)` connections) with about 20 background pollers plus request traffic. Set `pool_max_conns`, a `statement_timeout`, and `idle_in_transaction_session_timeout`. |
 | P-4 | P2 | **Background pollers multiply with instances.** Each instance runs about 20 loops, some every 15–60 s. That's fine at one or two instances. Later, move to a single leader (advisory lock) or a job queue (`internal/jobs` was planned). |
-| P-5 | P3 | **One SMTP connection per email.** The Monday digest will open thousands. Reuse connections or move to the provider's HTTP API. |
-| P-6 | P3 | Add a Lighthouse **performance** budget to CI. Only SEO is checked today. |
 
 ### Security hardening
 
 | ID | Sev | Item |
 |----|-----|------|
-| H-1 | P2 | **`JWT_SECRET` is reused as the key for share tokens, unsubscribe tokens, analytics salt, OAuth `state`, GitHub `state` and, without `SETTINGS_ENCRYPTION_KEY`, credential encryption.** Rotating it after a leak breaks every unsubscribe link and every saved credential. Derive a separate key per purpose with HKDF, and require `SETTINGS_ENCRYPTION_KEY` in production. |
 | H-2 | P2 | **Escrow.com webhooks are unsigned.** The path token is the only check. It is mitigated by re-fetching. Access logs and nginx no longer record the raw token; rotate the token periodically. |
-| H-3 | P2 | Rate-limit `/auth/password-reset/confirm`, `/auth/verify-email` and `/auth/logout` (no rule today). Tokens are 32 random bytes, so this is defence in depth. |
-| H-4 | P2 | Add a Dependabot `docker` ecosystem entry for the `golang`, `node`, `nginx` and `distroless` base images. |
-| H-5 | P3 | SMTP STARTTLS is opportunistic. Add an `SMTP_REQUIRE_TLS` setting (default on in production) so mail is never sent in clear text. |
 | H-6 | P3 | Add an external penetration test (auth, IDOR on deals and data rooms, webhooks, uploads, SSRF in `siteinfo`) before the first real-money deal. |
 
 ### Product and UX
@@ -152,8 +120,6 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 | ID | Sev | Item |
 |----|-----|------|
 | U-2 | P2 | **Onboarding.** There is no first-run guidance for buyers (set up a buyer profile, saved search, verification) or sellers (what the checklist means, what fees apply). |
-| U-3 | P2 | **Fee transparency at the point of action.** Show the success fee, the Escrow.com fee payer and the plan fee on the offer-accept screen and in escrow setup, not only on `/legal/fees`. |
-| U-4 | P2 | **Explain the Escrow.com hand-off in the deal room** (F-13): what to do on Escrow.com, in what order, and what Product Exit mirrors. Buyers will expect a "Confirm received" button to move money. |
 | U-5 | P2 | Run an accessibility pass with a screen reader and keyboard on the core flows (signup, listing, offer, deal room, Studio checklist). ESLint jsx-a11y is on, but runtime testing hasn't been done. |
 | U-6 | P2 | Mobile QA of the Studio, deal room and data room. They are table- and sidebar-heavy layouts. |
 | U-7 | P3 | The footer reads "SaaS acquisitions only" while the checklist allows other product types. Make the positioning consistent. |
@@ -162,8 +128,6 @@ Each item below has an ID, a severity, where it is, and a suggested fix.
 
 | ID | Sev | Item |
 |----|-----|------|
-| T-2 | P2 | **Make the integration tests run on a scratch database by default** (B-18). They passed against a fresh database here, but the shared dev database fails some. |
-| T-3 | P2 | **Extend the enum contract test beyond deals.** `features/deals/contract-drift.test.ts` checks deal and deal-structure enums against the DB `CHECK` constraints and Go models. Cover the other domains too. |
 | T-4 | P3 | Load-test the marketplace search, listing detail, and auction bidding in the final minutes (anti-sniping extension under contention). |
 
 > **T-1 (done, stub optional):** Playwright projects split — `npm run test:e2e` stays CSP-only for CI; `npm run test:e2e:money` covers signup→publish, offer→counter→accept→sign→`awaiting_funding`, and auction bid placement (`clients/web/e2e/`). Escrow fund/handover/complete needs `E2E_ESCROW_STUB_URL` + API `ESCROW_API_*` pointing at `e2e/stubs/escrow-com.mjs`. Auction closer and real verify-email link are not automated. See `clients/web/e2e/README.md`.
@@ -206,6 +170,7 @@ Settings and accounts that must be in place on production day. Each should be ch
 **Platform settings to decide**
 - [ ] `success_fee_bps`, `escrow_fee_payer`, `loi_threshold_cents`, `min_inspection_days`
 - [ ] `publish_requires_kyc` (recommend **on** for launch, to keep quality up and fraud down)
+- [ ] `identity_required_amount_cents` (default USD 10,000; bids and offers at or above it need verified identity)
 - [ ] `listing_review_mode` (recommend `first_listing` or `all` for launch)
 - [ ] `listing_plans` prices and fees, `early_access_hours`, `free_*_limit`
 - [ ] `billing_automatic_tax`, `broker_fee_invoicing`, `seller_note_fee_billing`

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -210,4 +211,49 @@ func TestLoginLockout(t *testing.T) {
 	if _, err := svc.LoginFrom(ctx, email, "a-long-password", meta); err != nil {
 		t.Fatalf("after the lock expires: %v", err)
 	}
+}
+
+func TestLoginLockoutIsPerIP(t *testing.T) {
+	svc := newTestAuthService(t)
+	ctx := context.Background()
+	email := "lockip-" + uuid.NewString() + "@example.com"
+	t.Cleanup(func() {
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM audit_log WHERE entity = 'login' AND entity_id = $1`, email)
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, email)
+	})
+	if _, err := svc.Signup(ctx, email, "a-long-password", "Seller"); err != nil {
+		t.Fatal(err)
+	}
+	attacker := LoginMeta{IP: "203.0.113.50", UserAgent: "a"}
+	owner := LoginMeta{IP: "198.51.100.9", UserAgent: "b"}
+	for i := 0; i < maxFailedLogins; i++ {
+		_, err := svc.LoginFrom(ctx, email, "wrong-password!", attacker)
+		wantCode(t, err, "UNAUTHORIZED")
+	}
+	_, err := svc.LoginFrom(ctx, email, "a-long-password", attacker)
+	wantCode(t, err, "UNAUTHORIZED")
+	if _, err := svc.LoginFrom(ctx, email, "a-long-password", owner); err != nil {
+		t.Fatalf("a different address must still sign in: %v", err)
+	}
+}
+
+func TestLoginLockoutEmailWideBackstop(t *testing.T) {
+	svc := newTestAuthService(t)
+	ctx := context.Background()
+	email := "lockall-" + uuid.NewString() + "@example.com"
+	t.Cleanup(func() {
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM audit_log WHERE entity = 'login' AND entity_id = $1`, email)
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM users WHERE email = $1`, email)
+	})
+	if _, err := svc.Signup(ctx, email, "a-long-password", "Seller"); err != nil {
+		t.Fatal(err)
+	}
+	// Few failures per address, many addresses.
+	for i := 0; i < maxFailedLoginsAnyIP; i++ {
+		meta := LoginMeta{IP: "192.0.2." + strconv.Itoa(i%250+1), UserAgent: "bot"}
+		_, err := svc.LoginFrom(ctx, email, "wrong-password!", meta)
+		wantCode(t, err, "UNAUTHORIZED")
+	}
+	_, err := svc.LoginFrom(ctx, email, "a-long-password", LoginMeta{IP: "198.51.100.77"})
+	wantCode(t, err, "UNAUTHORIZED")
 }

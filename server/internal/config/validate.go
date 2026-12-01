@@ -56,6 +56,18 @@ func (c Config) validate() (problems, warnings []string) {
 	if c.SettingsEncryptionKey != "" && len(c.SettingsEncryptionKey) < minSecretLength {
 		add("SETTINGS_ENCRYPTION_KEY must be at least %d characters", minSecretLength)
 	}
+	if c.DBMaxConns < 1 || c.DBMaxConns > 1000 {
+		add("DB_MAX_CONNS must be between 1 and 1000")
+	}
+	if c.DBMinConns < 0 || c.DBMinConns > c.DBMaxConns {
+		add("DB_MIN_CONNS must be between 0 and DB_MAX_CONNS")
+	}
+	if c.DBStatementTimeout < 0 {
+		add("DB_STATEMENT_TIMEOUT must not be negative (0 turns it off)")
+	}
+	if c.DBIdleInTxTimeout < 0 {
+		add("DB_IDLE_IN_TX_TIMEOUT must not be negative (0 turns it off)")
+	}
 	proxyEntries, proxyProblems := checkProxies(c.TrustedProxies)
 	problems = append(problems, proxyProblems...)
 	if c.ProxySecret != "" && len(c.ProxySecret) < minSecretLength {

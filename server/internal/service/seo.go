@@ -137,6 +137,10 @@ type pageMeta struct {
 	Noscript    string // HTML summary for crawlers that don't run scripts
 }
 
+// defaultOGImagePath is the link-preview image for pages with no image of their
+// own (a static file in clients/web/public).
+const defaultOGImagePath = "/og-default.png"
+
 const defaultDescription = "Buy and sell software businesses on Product Exit: verified figures, escrow-protected handovers."
 
 // Render builds the page for a public path. A path with the wrong slug, or
@@ -478,6 +482,9 @@ var (
 	titleTag = regexp.MustCompile(`(?is)<title>.*?</title>`)
 	descTag  = regexp.MustCompile(`(?is)<meta\s+name="description"[^>]*>`)
 	rootDiv  = regexp.MustCompile(`(?i)<div id="root"></div>`)
+	// shellSocialTag matches the shell's own default Open Graph and Twitter tags,
+	// which a rendered page replaces so none appears twice.
+	shellSocialTag = regexp.MustCompile(`(?is)<meta\s+(?:property="og:|name="twitter:)[^>]*>\s*`)
 )
 
 // inject puts a page's meta into the SPA shell. Every value is escaped.
@@ -485,6 +492,10 @@ func (s *SEOService) inject(shell string, m pageMeta) string {
 	esc := html.EscapeString
 	out := titleTag.ReplaceAllLiteralString(shell, "<title>"+esc(m.Title)+"</title>")
 	out = descTag.ReplaceAllLiteralString(out, `<meta name="description" content="`+esc(m.Description)+`" />`)
+	out = shellSocialTag.ReplaceAllLiteralString(out, "")
+	if m.Image == "" {
+		m.Image = s.opts.Origin + defaultOGImagePath
+	}
 
 	var head strings.Builder
 	url := s.opts.Origin + m.Path
@@ -503,8 +514,6 @@ func (s *SEOService) inject(shell string, m pageMeta) string {
 		head.WriteString(`<meta property="og:image:height" content="630" />` + "\n")
 		head.WriteString(`<meta name="twitter:card" content="summary_large_image" />` + "\n")
 		head.WriteString(`<meta name="twitter:image" content="` + esc(m.Image) + `" />` + "\n")
-	} else {
-		head.WriteString(`<meta name="twitter:card" content="summary" />` + "\n")
 	}
 	head.WriteString(`<meta name="twitter:title" content="` + esc(m.Title) + `" />` + "\n")
 	head.WriteString(`<meta name="twitter:description" content="` + esc(m.Description) + `" />` + "\n")
@@ -529,6 +538,7 @@ func (s *SEOService) inject(shell string, m pageMeta) string {
 func (s *SEOService) Robots() string {
 	return "User-agent: *\n" +
 		"Disallow: /studio\nDisallow: /deals\nDisallow: /messages\nDisallow: /admin\nDisallow: /account\n" +
+		"Disallow: /profile\nDisallow: /watchlist\nDisallow: /billing\nDisallow: /github\nDisallow: /verify-email\nDisallow: /reset-password\nDisallow: /newsletter/confirm\n" +
 		"\nSitemap: " + s.opts.Origin + "/sitemap.xml\n"
 }
 

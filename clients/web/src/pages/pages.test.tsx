@@ -491,6 +491,7 @@ describe('studio offers', () => {
     if (!row) throw new Error('offer row not found')
     await user.click(within(row).getByRole('button', { name: 'Accept' }))
     expect(await within(row).findByText(/non-binding except for exclusivity and confidentiality/)).toBeInTheDocument()
+    expect(within(row).getByText(/success fee: 5% of the price/i)).toBeInTheDocument()
     expect(within(row).queryByLabelText('Type your full name to sign')).not.toBeInTheDocument()
     await user.click(within(row).getByRole('button', { name: 'Open letter of intent' }))
     await waitFor(() => expect(accepted[0]).toEqual({}))
@@ -550,7 +551,7 @@ describe('studio offers', () => {
           productId: '10000000-0000-4000-8000-000000000002',
           productName: 'Formwell', buyerName: 'Marcus R.', amountCents: 14_500_000, currency: 'USD',
           message: 'Meet me here', status: 'pending', createdAt: '2026-11-22T00:00:00Z', decidedAt: null, dealId: null,
-          askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12, useLoi: false,
+          askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12, useLoi: false, feeBps: 500, saleType: 'asset',
           buyer: {
             id: '00000000-0000-4000-8000-0000000000b1', displayName: 'Marcus R.', avatarUrl: '', buyerType: 'individual',
             budgetMinCents: null, budgetMaxCents: null, currency: 'USD', identityVerified: false, backgroundClear: false,
@@ -725,7 +726,9 @@ describe('deal room', () => {
     )
     renderApp(`/deals/${dealId}`)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Fund escrow with Escrow.com' }))
+    const funding = await screen.findByRole('button', { name: 'Fund escrow with Escrow.com' })
+    expect(screen.getByTestId('fee-summary')).toHaveTextContent(/success fee/i)
+    await user.click(funding)
     await waitFor(() => expect(starts).toHaveLength(1))
     const link = await screen.findByRole('link', { name: /Open on Escrow.com/ })
     expect(link).toHaveAttribute('href', 'https://my.escrow-sandbox.com/transaction.asp?TID=190202')
@@ -936,7 +939,7 @@ describe('auctions', () => {
             priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
             handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
             reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-            requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null,
+            requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
           },
         }),
       })),
@@ -970,6 +973,8 @@ describe('auctions', () => {
     expect(screen.getByRole('button', { name: 'Relist' })).toBeInTheDocument()
     const accepted = captureBody('post', '*/api/v1/studio/products/:id/listing/accept-high-bid', () => HttpResponse.json({ dealId }, { status: 201 }))
     await user.click(screen.getByRole('button', { name: 'Accept $9,500' }))
+    expect(screen.getByTestId('fee-summary')).toHaveTextContent(/success fee: .* of the price \(\$.*\), paid by the seller/i)
+    expect(screen.getByTestId('fee-summary')).toHaveTextContent(/Escrow\.com fee:/)
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
     await user.click(await screen.findByLabelText(testConsent.text))
     await user.click(screen.getByRole('button', { name: 'Sign and open deal' }))

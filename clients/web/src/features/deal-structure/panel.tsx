@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
-import { longDate, money } from '../../lib/format'
+import { longDate, money as formatDealMoney } from '../../lib/format'
 import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
 import { useDealStructure, useStructureMutation, type DealStructure } from './api'
@@ -11,7 +11,7 @@ const cents = (dollars: FormDataEntryValue | null) => Math.round(Number(dollars 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
 /** The deal's shape beyond the price: share sale, seller note, earnout and support. */
-export function DealStructurePanel({ dealId, role, status }: { dealId: string; role: Role; status: string }) {
+export function DealStructurePanel({ dealId, role, status, currency }: { dealId: string; role: Role; status: string; currency?: string }) {
   const q = useDealStructure(dealId)
   if (q.isPending) return null
   if (q.error) return <FormError error={q.error} />
@@ -29,9 +29,9 @@ export function DealStructurePanel({ dealId, role, status }: { dealId: string; r
       {s.saleType === 'share' && (
         <DisclosureBlock dealId={dealId} role={role} current={s.disclosure} editable={open && role === 'seller'} />
       )}
-      {open && <SellerNoteBlock dealId={dealId} role={role} structure={s} />}
-      {s.sellerNote?.status === 'accepted' && <Schedule dealId={dealId} role={role} structure={s} />}
-      {!closed && <EarnoutBlock dealId={dealId} role={role} structure={s} locked={completed} />}
+      {open && <SellerNoteBlock currency={currency} dealId={dealId} role={role} structure={s} />}
+      {s.sellerNote?.status === 'accepted' && <Schedule currency={currency} dealId={dealId} role={role} structure={s} />}
+      {!closed && <EarnoutBlock currency={currency} dealId={dealId} role={role} structure={s} locked={completed} />}
       {!closed && <TransitionBlock dealId={dealId} role={role} structure={s} completed={completed} />}
     </section>
   )
@@ -81,7 +81,8 @@ function DocumentToSign({ label, text }: { label: string; text: string }) {
   )
 }
 
-function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Role; structure: DealStructure }) {
+function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: string; dealId: string; role: Role; structure: DealStructure }) {
+  const money = (c: number) => formatDealMoney(c, currency)
   const propose = useStructureMutation<FormData>(dealId, (form) => ({
     path: `/api/v1/deals/${dealId}/seller-note`,
     method: 'PUT',
@@ -157,7 +158,7 @@ function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Ro
       <h3 className="font-semibold">Offer to pay part over time</h3>
       <p className="text-sm text-slate-600">The seller accepts or declines. Only the upfront part goes through escrow. You pay the rest directly.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">Amount over time ($)<input name="principal" type="number" min={1} step="0.01" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+        <label className="text-sm font-medium text-slate-700">Amount over time ({currency ?? 'USD'})<input name="principal" type="number" min={1} step="0.01" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
         <label className="text-sm font-medium text-slate-700">Interest a year (%)<input name="rate" type="number" min={0} max={30} step="0.01" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
         <label className="text-sm font-medium text-slate-700">Term (months)<input name="term" type="number" min={1} max={120} required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
         <label className="text-sm font-medium text-slate-700">Payments<select name="frequency" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select></label>
@@ -168,7 +169,8 @@ function SellerNoteBlock({ dealId, role, structure }: { dealId: string; role: Ro
   )
 }
 
-function Schedule({ dealId, role, structure }: { dealId: string; role: Role; structure: DealStructure }) {
+function Schedule({ currency, dealId, role, structure }: { currency?: string; dealId: string; role: Role; structure: DealStructure }) {
+  const money = (c: number) => formatDealMoney(c, currency)
   const confirm = useStructureMutation<string>(dealId, (id) => ({ path: `/api/v1/deals/${dealId}/installments/${id}/confirm`, method: 'POST' }))
   return (
     <div className="space-y-3">
@@ -201,7 +203,8 @@ function Schedule({ dealId, role, structure }: { dealId: string; role: Role; str
   )
 }
 
-function EarnoutBlock({ dealId, role, structure, locked }: { dealId: string; role: Role; structure: DealStructure; locked: boolean }) {
+function EarnoutBlock({ currency, dealId, role, structure, locked }: { currency?: string; dealId: string; role: Role; structure: DealStructure; locked: boolean }) {
+  const money = (c: number) => formatDealMoney(c, currency)
   const propose = useStructureMutation<FormData>(dealId, (form) => {
     const kind = field(form, 'kind')
     return {
@@ -249,8 +252,8 @@ function EarnoutBlock({ dealId, role, structure, locked }: { dealId: string; rol
         <form onSubmit={(ev) => { ev.preventDefault(); propose.mutate(new FormData(ev.currentTarget)) }} className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium text-slate-700">Kind<select name="kind" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"><option value="revenue_share">Share of revenue</option><option value="mrr_target">Paid if MRR reaches a target</option></select></label>
           <label className="text-sm font-medium text-slate-700">Share of revenue (%)<input name="percent" type="number" min={0.01} max={50} step="0.01" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-          <label className="text-sm font-medium text-slate-700">MRR target ($)<input name="target" type="number" min={1} step="0.01" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-          <label className="text-sm font-medium text-slate-700">Payment if reached ($)<input name="amount" type="number" min={1} step="0.01" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+          <label className="text-sm font-medium text-slate-700">MRR target ({currency ?? 'USD'})<input name="target" type="number" min={1} step="0.01" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+          <label className="text-sm font-medium text-slate-700">Payment if reached ({currency ?? 'USD'})<input name="amount" type="number" min={1} step="0.01" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
           <label className="text-sm font-medium text-slate-700">Months<input name="months" type="number" min={3} max={36} required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
           <label className="text-sm font-medium text-slate-700">Measure every (months)<select name="interval" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"><option value="3">3</option><option value="6">6</option></select></label>
           <div className="sm:col-span-2"><SubmitButton pending={propose.isPending}>Propose the earnout</SubmitButton></div>

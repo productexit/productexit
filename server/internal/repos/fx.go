@@ -18,6 +18,13 @@ func ReplaceFXRates(ctx context.Context, db DBTX, feed fx.ECBFeed) error {
 			code, rate, feed.AsOf); err != nil {
 			return err
 		}
+		if _, err := db.Exec(ctx, `
+			INSERT INTO fx_rate_history (quote, as_of, rate_numeric)
+			VALUES ($1, $2, $3::numeric)
+			ON CONFLICT (quote, as_of) DO UPDATE SET rate_numeric = EXCLUDED.rate_numeric`,
+			code, feed.AsOf, rate); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -50,4 +57,44 @@ func LoadFXRates(ctx context.Context, db DBTX) (fx.Rates, error) {
 		return fx.Rates{}, nil
 	}
 	return fx.New(asOf, quotes)
+}
+
+// LoadFXHistory returns one snapshot per stored feed day on or after since,
+// oldest first. The newest day before since is included too, so a date just
+// after it still has a rate.
+func LoadFXHistory(ctx context.Context, db DBTX, since time.Time) ([]fx.Rates, error) {
+	rows, err := db.Query(ctx, `
+		SELECT quote, rate_numeric::text, as_of FROM fx_rate_history
+		WHERE as_of >= COALESCE((SELECT max(as_of) FROM fx_rate_history WHERE as_of < $1::date), $1::date)
+		ORDER BY as_of`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var days []time.Time
+	byDay := map[time.Time]map[string]string{}
+	for rows.Next() {
+		var code, rate string
+		var day time.Time
+		if err := rows.Scan(&code, &rate, &day); err != nil {
+			return nil, err
+		}
+		if byDay[day] == nil {
+			byDay[day] = map[string]string{}
+			days = append(days, day)
+		}
+		byDay[day][code] = rate
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]fx.Rates, 0, len(days))
+	for _, d := range days {
+		r, err := fx.New(d, byDay[d])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }

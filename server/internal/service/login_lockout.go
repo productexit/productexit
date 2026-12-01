@@ -12,9 +12,14 @@ import (
 )
 
 const (
-	maxFailedLogins  = 10
-	loginLockWindow  = 15 * time.Minute
-	lockEmailBackoff = 24 * time.Hour
+	// maxFailedLogins is the hard lock: failures for one email from one client
+	// address. It is per address so someone elsewhere can't lock the owner out.
+	maxFailedLogins = 10
+	// maxFailedLoginsAnyIP is the email-wide backstop across all addresses, so
+	// guessing spread over many IPs is still slowed.
+	maxFailedLoginsAnyIP = 50
+	loginLockWindow      = 15 * time.Minute
+	lockEmailBackoff     = 24 * time.Hour
 )
 
 // LoginMeta describes where a sign-in attempt came from.
@@ -23,14 +28,15 @@ type LoginMeta struct {
 	UserAgent string
 }
 
-// loginLocked reports whether the email has too many recent failed sign-ins.
-func (s *AuthService) loginLocked(ctx context.Context, email string) (bool, error) {
-	var n int
+// loginLocked reports whether this email has too many recent failed sign-ins,
+// either from this client address or, at a higher count, from all addresses.
+func (s *AuthService) loginLocked(ctx context.Context, email, ip string) (bool, error) {
+	var fromIP, all int
 	err := s.pool.QueryRow(ctx, `
-		SELECT count(*) FROM audit_log
+		SELECT count(*) FILTER (WHERE COALESCE(data->>'ip', '') = $3), count(*) FROM audit_log
 		WHERE action = 'login_failed' AND entity = 'login' AND entity_id = $1 AND created_at > now() - $2::interval`,
-		email, loginLockWindow.String()).Scan(&n)
-	return n >= maxFailedLogins, err
+		email, loginLockWindow.String(), ip).Scan(&fromIP, &all)
+	return fromIP >= maxFailedLogins || all >= maxFailedLoginsAnyIP, err
 }
 
 // recordFailedLogin writes the attempt to the audit log (never the password).
@@ -52,7 +58,7 @@ func (s *AuthService) recordFailedLogin(ctx context.Context, user *models.User, 
 	if user == nil {
 		return
 	}
-	locked, err := s.loginLocked(ctx, email)
+	locked, err := s.loginLocked(ctx, email, meta.IP)
 	if err != nil || !locked {
 		return
 	}

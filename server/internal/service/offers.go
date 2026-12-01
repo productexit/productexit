@@ -85,6 +85,9 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if err := enforceBuyerRequirements(ctx, tx, buyerID, listing.AskingPriceCents, listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
 			return err
 		}
+		if err := requireIdentityForAmount(ctx, tx, buyerID, in.AmountCents, listing.Currency); err != nil {
+			return err
+		}
 		expires, err := offerExpiry(ctx, tx, nil)
 		if err != nil {
 			return err
@@ -244,8 +247,13 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 			if listing.Status != models.ListingPublished {
 				return apierr.Conflict("This listing already has a deal in progress.")
 			}
-		} else if !negotiable(listing) {
-			return apierr.Conflict("This listing already has a deal in progress.")
+		} else {
+			if !negotiable(listing) {
+				return apierr.Conflict("This listing already has a deal in progress.")
+			}
+			if err := requireIdentityForAmount(ctx, tx, actorID, offer.AmountCents, offer.Currency); err != nil {
+				return err
+			}
 		}
 		dealID, err = openDeal(ctx, tx, terms, listing, dealOrigin{
 			buyerID: offer.BuyerID, amountCents: offer.AmountCents, offerID: &offer.ID, actorID: &actorID,

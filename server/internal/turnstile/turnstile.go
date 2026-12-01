@@ -26,6 +26,7 @@ const (
 	ActionValuation       = "valuation"
 	ActionValuationReport = "valuation_report"
 	ActionNewsletter      = "newsletter"
+	ActionWaitlist        = "waitlist"
 
 	defaultSiteverifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 	maxTokenLen          = 2048

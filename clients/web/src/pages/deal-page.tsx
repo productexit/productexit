@@ -5,7 +5,10 @@ import { ApiError } from '../lib/api'
 import { activityTime, longDate, money, percentFromBps, shortDate } from '../lib/format'
 import { useDeal, useDealAction } from '../features/deals/api'
 import { activityText, agreementLabel, dealStatusLabel } from '../features/deals/labels'
+import { FeeSummary } from '../features/deals/fee-summary'
+import { usePublicSettings } from '../features/platform/api'
 import { LOIPanel } from '../features/deals/loi-panel'
+import { EscrowHandoff } from '../features/deals/escrow-handoff'
 import { SoldPanel } from '../features/sold/sale-panel'
 import { DealDataRoom } from '../features/dataroom/room'
 import { DDReviewPanel } from '../features/addons/dd-review-panel'
@@ -241,7 +244,7 @@ function EscrowCard({ deal }: { deal: Deal }) {
     <Card dark>
       <h2 className="text-2xl font-bold tracking-tight">Escrow</h2>
       <p className="mt-6 text-[15px] text-slate-300">{deal.fundedAt ? 'Held for this deal' : 'Not funded yet'}</p>
-      <p className="font-display mt-1 text-6xl">{money(deal.fundedAt ? deal.escrowHeldCents : deal.amountCents, c)}</p>
+      <p className="font-display mt-1 text-6xl">{money(deal.fundedAt ? deal.escrowHeldCents : (deal.upfrontCents ?? deal.amountCents), c)}</p>
       <EscrowFunding deal={deal} />
       <dl className="mt-6 space-y-3">
         {rows.map(([k, v]) => (
@@ -260,6 +263,7 @@ const escrowNote = 'mt-3 rounded-lg bg-white/10 p-3 text-sm leading-relaxed text
 /** Escrow.com funding: open the transaction, then follow it on Escrow.com. */
 function EscrowFunding({ deal }: { deal: Deal }) {
   const action = useDealAction(deal.id)
+  const settings = usePublicSettings()
   const { mutate } = action
   const escrow = deal.escrow
   const live = escrow !== null && (escrow.status === 'pending' || escrow.status === 'funded')
@@ -296,6 +300,7 @@ function EscrowFunding({ deal }: { deal: Deal }) {
           {restart}Pay through Escrow.com, a licensed escrow service. It holds the money until you accept the handover.
           Opening the transaction shares your email and the seller's with Escrow.com.
         </p>
+        <div className="mt-3"><FeeSummary tone="dark" priceCents={deal.amountCents} currency={deal.currency} feeBps={deal.feeBps} escrowFeePayer={settings.data?.escrowFeePayer} /></div>
         <button type="button" disabled={action.isPending} onClick={() => action.mutate({ type: 'escrow' })}
           className="mt-3 rounded-xl bg-white px-4 py-2.5 font-semibold text-ink hover:bg-slate-100 disabled:opacity-60">
           {action.isPending ? 'Opening…' : 'Fund escrow with Escrow.com'}
@@ -584,13 +589,14 @@ function DealRoom({ deal }: { deal: Deal }) {
           {!letter && <Checklist deal={deal} />}
           {deal.status === 'completed' && <ReviewPanel dealId={deal.id} />}
           <SoldPanel deal={deal} />
-          <DealStructurePanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
+          <DealStructurePanel currency={deal.currency} dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DDReviewPanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DealSignedDocuments dealId={deal.id} role={deal.viewerRole} />
           <DealDataRoom dealId={deal.id} role={deal.viewerRole} />
         </div>
         <div className="space-y-6">
           {!letter && <EscrowCard deal={deal} />}
+          {!letter && <EscrowHandoff status={deal.status} />}
           {!letter && <AgreementsCard deal={deal} />}
           <ActivityCard deal={deal} inputRef={messageRef} />
         </div>

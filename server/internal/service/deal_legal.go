@@ -50,11 +50,12 @@ func promissoryNoteDocument(c repos.DealLegalContext, n repos.SellerNoteRow, ins
 	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "Principal: %s\nInterest: %.2f%% a year\nTerm: %d months\nPayments: %s\n\n",
-		money(n.PrincipalCents), float64(n.RateBps)/100, n.TermMonths, n.Frequency)
+		formatMoneyIn(n.PrincipalCents, c.Currency), float64(n.RateBps)/100, n.TermMonths, n.Frequency)
 	b.WriteString("Schedule\n")
 	for _, r := range installments {
 		fmt.Fprintf(&b, "%2d. due %s  principal %s  interest %s  total %s\n", r.Seq, r.DueOn.Format("2006-01-02"),
-			money(r.PrincipalCents), money(r.InterestCents), money(r.PrincipalCents+r.InterestCents))
+			formatMoneyIn(r.PrincipalCents, c.Currency), formatMoneyIn(r.InterestCents, c.Currency),
+			formatMoneyIn(r.PrincipalCents+r.InterestCents, c.Currency))
 	}
 	b.WriteString("\nProduct Exit does not collect these payments. The parties pay each other directly and confirm each payment in the deal room.\n")
 	b.WriteString("This record is not legal advice. Have counsel review it before you rely on it.\n")

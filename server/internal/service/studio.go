@@ -403,7 +403,11 @@ func (s *StudioService) ReplaceServices(ctx context.Context, ownerID, productID 
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
-		return repos.ReplaceServices(ctx, tx, productID, clean, none)
+		if err := repos.ReplaceServices(ctx, tx, productID, clean, none); err != nil {
+			return err
+		}
+		// Margin and profit fall back to the inventory total, so the summary changes with it.
+		return repos.RefreshMetricSummary(ctx, tx, productID)
 	})
 	if err != nil {
 		return models.StudioProduct{}, err

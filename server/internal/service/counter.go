@@ -158,6 +158,11 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		if err := validateCounter(ctx, tx, &in); err != nil {
 			return err
 		}
+		if role == "buyer" {
+			if err := requireIdentityForAmount(ctx, tx, actorID, in.AmountCents, offer.Currency); err != nil {
+				return err
+			}
+		}
 		limit, err := maxRounds(ctx, tx)
 		if err != nil {
 			return err

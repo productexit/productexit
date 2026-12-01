@@ -148,12 +148,25 @@ func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// priceEURSQL is a listing's price in euros (as a NUMERIC), from the latest
+// fx_rates snapshot (quote units per EUR). Euros order the same as dollars, so
+// this is the one cross-currency price expression. It is NULL when the
+// listing's currency has no rate, which is never guessed.
+const priceEURSQL = `(` + priceSQL + `::numeric / CASE WHEN l.currency = 'EUR' THEN 1::numeric
+	ELSE (SELECT fr.rate_numeric FROM fx_rates fr WHERE fr.base = 'EUR' AND fr.quote = l.currency) END)`
+
+// priceOrderSQL sorts by converted price; listings with no rate come last in
+// either direction, with the id as a stable tiebreaker.
+func priceOrderSQL(dir string) string {
+	return "(" + priceEURSQL + " IS NULL), " + priceEURSQL + " " + dir + " NULLS LAST, l.id"
+}
+
 func orderBy(sort string) string {
 	switch sort {
 	case SortPriceAsc:
-		return priceSQL + " ASC, l.id"
+		return priceOrderSQL("ASC")
 	case SortPriceDesc:
-		return priceSQL + " DESC, l.id"
+		return priceOrderSQL("DESC")
 	case SortEndingSoon:
 		return "(l.listing_type = 'auction') DESC, l.ends_at ASC NULLS LAST, l.published_at DESC, l.id"
 	case SortProfitDesc:

@@ -15,7 +15,9 @@ const settings = {
   freeWatchlistLimit: 25,
   supportedCurrencies: ['USD'],
   fxRatesAsOf: '2026-11-24',
+  waitlistMode: false,
   turnstileSiteKey: '0xpublic',
+  escrowFeePayer: 'buyer' as const,
 }
 
 describe('Turnstile', () => {

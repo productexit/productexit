@@ -6,6 +6,7 @@ package revenue
 import (
 	"context"
 	"errors"
+	"math/big"
 	"time"
 )
 
@@ -112,5 +113,5 @@ type Snapshot struct {
 // FX converts amounts. Rate returns how many units of `to` one unit of `from`
 // is worth at `at`.
 type FX interface {
-	Rate(from, to string, at time.Time) (float64, bool)
+	Rate(from, to string, at time.Time) (*big.Rat, bool)
 }

@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -291,7 +292,8 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
 		       o.created_at, o.decided_at, d.id, p.id, l.asking_price_cents, l.status,
 		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0), o.buyer_id,
-		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note, o.paused_at, l.use_loi
+		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note, o.paused_at, l.use_loi, o.sale_type,
+		       COALESCE(l.managed_fee_bps, CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END)
 		FROM offers o
 		JOIN listings l ON l.id = o.listing_id
 		JOIN products p ON p.id = l.product_id
@@ -304,17 +306,26 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		return nil, err
 	}
 	defer rows.Close()
+	var baseFee int
+	if err := GetSetting(ctx, db, "success_fee_bps", &baseFee); err != nil {
+		return nil, fmt.Errorf("success_fee_bps: %w", err)
+	}
 	out := []models.ReceivedOffer{}
 	for rows.Next() {
 		var o models.ReceivedOffer
+		var listingFee *int
 		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID, &o.ProductID, &o.AskingPriceCents,
 			&o.ListingStatus, &o.SupportDays, &o.NonCompeteMonths, &o.BuyerID,
 			// SupportDays on the embedded offer is shadowed by ReceivedOffer.SupportDays
 			// (the listing's own days), so the offer's proposed days stay qualified.
 			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.Offer.SupportDays, &o.TermsNote,
-			&o.PausedAt, &o.UseLOI); err != nil {
+			&o.PausedAt, &o.UseLOI, &o.SaleType, &listingFee); err != nil {
 			return nil, err
+		}
+		o.FeeBps = baseFee
+		if listingFee != nil {
+			o.FeeBps = *listingFee
 		}
 		o.Currency = strings.TrimSpace(o.Currency)
 		out = append(out, o)

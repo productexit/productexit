@@ -19,6 +19,7 @@ func sampleDetail() ListingDetail {
 		TechStack:   []string{"Go"},
 		Metrics:     ListingMetrics{MRRCents: &mrr, MonthlyCostsCents: &cost, RevenueSource: "stripe"},
 		SaaSMetrics: []SaaSMetric{{Key: "gross_churn", Unit: "bps", Value: 200, Source: "verified"}}, MRRHistory: []MRRPoint{{Period: "2026-01-01", MRRCents: mrr}},
+		MRRCaveats:    []MRRCaveat{{Source: "stripe", Codes: MRRCaveatCodes("stripe"), Note: "skipped GBP"}},
 		Traction:      []TractionSignal{{Label: "Waitlist", Value: 10}},
 		Verifications: []Verification{{Kind: VerificationDomain, Status: "passed", Detail: "acme.dev"}},
 		Tech: ListingTech{
@@ -43,6 +44,9 @@ func TestMaskDetailHidesOnlyChosenSections(t *testing.T) {
 	}
 	if len(d.SaaSMetrics) != 0 || d.SaaSMetrics == nil {
 		t.Fatalf("derived SaaS metrics are financials and must be stripped to an empty list: %+v", d.SaaSMetrics)
+	}
+	if len(d.MRRCaveats) != 0 || d.MRRCaveats == nil {
+		t.Fatalf("MRR caveats belong to financials and must be an empty list when hidden: %+v", d.MRRCaveats)
 	}
 	if d.Metrics.RevenueSource != "stripe" {
 		t.Fatal("revenue source is a verification, not a figure; it should stay")
@@ -89,5 +93,17 @@ func TestMaskSummary(t *testing.T) {
 	}
 	if x.MRRCents == nil || len(x.Traction) != 1 {
 		t.Fatal("unchosen sections were hidden")
+	}
+}
+
+func TestMRRCaveatCodes(t *testing.T) {
+	want := map[string]string{"stripe": MRRCaveatCurrentSubscriptions, "paddle": MRRCaveatDiscountsNotApplied, "lemon_squeezy": MRRCaveatCurrentVariantPrices}
+	for src, code := range want {
+		if got := MRRCaveatCodes(src); len(got) != 1 || got[0] != code {
+			t.Fatalf("%s codes = %v, want [%s]", src, got, code)
+		}
+	}
+	if got := MRRCaveatCodes("self_reported"); got == nil || len(got) != 0 {
+		t.Fatalf("self-reported must have no caveats, got %v", got)
 	}
 }

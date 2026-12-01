@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/fx"
 	"github.com/productexit/productexit/server/internal/lemonsqueezy"
 	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/paddle"
@@ -533,24 +535,34 @@ func (s *RevenueService) listingCurrencyAndFX(ctx context.Context, productID uui
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, err
 	}
-	var rates map[string]float64
-	if err := repos.GetSetting(ctx, s.pool, "fx_rates_usd", &rates); err != nil && !errors.Is(err, repos.ErrNotFound) {
+	// Month-end rates for the 26 months an import covers, from the ECB history.
+	history, err := repos.LoadFXHistory(ctx, s.pool, s.now().AddDate(0, -26, 0))
+	if err != nil {
 		return "", nil, err
 	}
-	return strings.TrimSpace(currency), usdRates(rates), nil
+	return strings.TrimSpace(currency), historicRates(history), nil
 }
 
-// usdRates converts through US dollars with fixed rates (units of USD per one
-// unit of the currency) until a month-end rates provider exists.
-type usdRates map[string]float64
+// historicRates converts with the ECB snapshot in force at the date asked:
+// the latest feed day on or before it. A date before the first stored day uses
+// the earliest one, because the feed was not recorded then. With no history at
+// all there is no rate, so the currency is skipped and shown as a syncNote.
+// Arithmetic is exact (fx.Rates, big.Rat).
+type historicRates []fx.Rates // oldest first
 
-func (r usdRates) Rate(from, to string, _ time.Time) (float64, bool) {
-	f, okF := r[strings.ToUpper(from)]
-	t, okT := r[strings.ToUpper(to)]
-	if !okF || !okT || f <= 0 || t <= 0 {
-		return 0, false
+func (h historicRates) Rate(from, to string, at time.Time) (*big.Rat, bool) {
+	if len(h) == 0 {
+		return nil, false
 	}
-	return f / t, true
+	day := at.UTC().Truncate(24 * time.Hour)
+	pick := h[0]
+	for _, r := range h {
+		if r.AsOf.After(day) {
+			break
+		}
+		pick = r
+	}
+	return pick.Rate(strings.ToUpper(from), strings.ToUpper(to))
 }
 
 // RedirectAfterConnect is where the browser goes once the OAuth flow is over.

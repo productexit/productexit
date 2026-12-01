@@ -111,7 +111,9 @@ paths:
         Spends the link, stores the new password, signs out every session, and
         turns off two-factor authentication (the TOTP secret and recovery codes
         are deleted). It does not sign the person in. A link that is unknown,
-        expired or already used fails with `RESET_TOKEN_INVALID`.
+        expired or already used fails with `RESET_TOKEN_INVALID`. A password
+        found in a known breach fails with 400 `PASSWORD_BREACHED` (checked with
+        Pwned Passwords k-anonymity; a lookup outage lets it through).
       requestBody:
         required: true
         content:
@@ -914,6 +916,33 @@ paths:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/listing/lower-price:
+    post:
+      summary: Lower the asking price of a live fixed-price listing
+      description: >
+        Owner only (404 otherwise). Only a strict decrease is allowed, in the listing's
+        own currency. Refused with 422 PRICE_NOT_LOWER (equal or higher), 422
+        CURRENCY_MISMATCH, 409 PRICE_LOCKED_AUCTION (auctions), 409 LISTING_NOT_LIVE
+        (draft or in review) and 409 CONFLICT while under offer, ended, sold or removed.
+        Records an audit entry and notifies watchers once per new price.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [askingPriceCents]
+              properties:
+                askingPriceCents: { type: integer, format: int64, minimum: 1 }
+                currency: { type: string, description: Optional; must equal the listing's currency }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/listing/publish:
     post:
       summary: List the product for sale (requires a complete readiness checklist)
@@ -1431,7 +1460,8 @@ paths:
       summary: Change the current user's password
       description: >
         Checks the current password, stores the new one, and revokes every
-        other session. The refresh cookie on this request stays valid.
+        other session. The refresh cookie on this request stays valid. A new
+        password found in a known breach fails with 400 `PASSWORD_BREACHED`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2840,6 +2870,21 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StaffQueues" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/kpis:
+    get:
+      summary: Platform KPIs for a window (admin only, read-only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: window, in: query, schema: { type: string, enum: ["7d", "30d", "90d"], default: "30d" } }
+      responses:
+        "200":
+          description: Signups, listings, deals, money per currency, outbox health and queues
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminKPIs" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/listings:
@@ -5051,6 +5096,77 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/waitlist:
+    post:
+      summary: Join the launch waitlist
+      description: >
+        Answers 202 whether or not the address is already on the list. No email
+        is sent. When Turnstile is configured, include turnstileToken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, maxLength: 254 }
+                role: { type: string, enum: [buyer, seller, both] }
+                source: { type: string, pattern: "^[a-z0-9_-]{0,40}$" }
+                turnstileToken: { $ref: "#/components/schemas/TurnstileToken" }
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/waitlist:
+    get:
+      summary: Waitlist mode and signup count (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Turn waitlist mode on or off (admin only)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: New state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WaitlistStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/waitlist/export.csv:
+    get:
+      summary: Download every waitlist signup as CSV (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: CSV with email, role, source, created_at
+          content:
+            text/csv:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/newsletter/confirm:
     post:
       summary: Confirm a digest signup
@@ -5492,7 +5608,13 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, examples: [UNAUTHORIZED] }
+            code:
+              type: string
+              examples: [UNAUTHORIZED]
+              description: >
+                IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers and a buyer accepting
+                a counter when the amount is at or above platform_settings.identity_required_amount_cents
+                (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
             message: { type: string }
             missing:
               type: array
@@ -5512,7 +5634,7 @@ components:
       required: [email, password, displayName, acceptedTermsVersion, acceptedPrivacyVersion, country, eligibilityAttested]
       properties:
         email: { type: string, format: email }
-        password: { type: string, minLength: 12 }
+        password: { type: string, minLength: 12, description: A password found in a known breach is refused with 400 PASSWORD_BREACHED. }
         displayName: { type: string, maxLength: 80 }
         acceptedTermsVersion: { type: integer, description: The Terms of Service version the person agreed to. Must be the current one, else 400 TERMS_NOT_ACCEPTED. }
         acceptedPrivacyVersion: { type: integer, description: The Privacy Policy version the person agreed to. Must be the current one. }
@@ -6016,10 +6138,18 @@ components:
       properties:
         currentPassword: { type: string }
         newPassword: { type: string, minLength: 12, maxLength: 256 }
+    WaitlistStatus:
+      type: object
+      required: [enabled, count]
+      properties:
+        enabled: { type: boolean }
+        count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, turnstileSiteKey]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer]
       properties:
+        escrowFeePayer: { type: string, enum: [buyer, seller, split], description: Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer) }
+        waitlistMode: { type: boolean, description: When true the home page and marketplace show a join-the-waitlist panel instead of listings }
         turnstileSiteKey: { type: string, description: Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. }
         supportedCurrencies: { type: array, items: { type: string }, description: Currencies a listing can be priced in (what Escrow.com settles) }
         fxRatesAsOf: { type: string, description: "Date (YYYY-MM-DD) of the reference rates behind converted prices; empty until the first refresh" }
@@ -6464,10 +6594,17 @@ components:
       properties:
         label: { type: string, maxLength: 40 }
         url: { type: string, maxLength: 300, description: Absolute http(s) URL }
+    MRRCaveat:
+      type: object
+      required: [source, codes, note]
+      properties:
+        source: { type: string, enum: [stripe, paddle, lemon_squeezy] }
+        codes: { type: array, items: { type: string, enum: [rebuilt_from_current_subscriptions, discounts_not_subtracted, current_variant_prices] } }
+        note: { type: string, description: "The connector's own sync note (system text); empty when there is none." }
     ListingDetail:
       type: object
       required: [id, path, status, name, logoUrl, images, video, socials, links, tagline, description, saleReason, category, billingModel, stage, techStack,
-                 listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, traction, verifications,
+                 listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, mrrCaveats, traction, verifications,
                  inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
@@ -6501,6 +6638,7 @@ components:
         metrics: { $ref: "#/components/schemas/ListingMetrics" }
         mrrHistory: { type: array, items: { $ref: "#/components/schemas/MRRPoint" }, description: "Oldest first. Up to 12 months; every month for a Pro buyer." }
         saasMetrics: { type: array, items: { $ref: "#/components/schemas/SaaSMetric" }, description: Part of the financials NDA section, so empty while it is hidden }
+        mrrCaveats: { type: array, items: { $ref: "#/components/schemas/MRRCaveat" }, description: "Known limits of the connector figures behind the MRR history, one entry per connector that supplied months. Part of the financials NDA section, so empty while it is hidden." }
         traction: { type: array, items: { $ref: "#/components/schemas/TractionSignal" } }
         verifications: { type: array, items: { $ref: "#/components/schemas/Verification" } }
         inclusions: { type: array, items: { type: string } }
@@ -6653,7 +6791,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/Offer" }
         - type: object
-          required: [productId, askingPriceCents, listingStatus, supportDays, nonCompeteMonths, buyer, useLoi]
+          required: [productId, askingPriceCents, listingStatus, supportDays, nonCompeteMonths, buyer, useLoi, feeBps, saleType]
           properties:
             productId: { type: string, format: uuid }
             askingPriceCents: { type: integer, format: int64 }
@@ -6662,6 +6800,8 @@ components:
             nonCompeteMonths: { type: integer, description: "Listing handover terms, 0 when unset" }
             buyer: { $ref: "#/components/schemas/BuyerSummary" }
             useLoi: { type: boolean, description: The listing sends every accepted offer through a letter of intent }
+            feeBps: { type: integer, description: "Success fee in basis points a deal from this offer will record (listing plan or managed rate, else the platform's)" }
+            saleType: { $ref: "#/components/schemas/SaleType" }
     StudioColumn:
       type: string
       enum: [building, pre_revenue, post_revenue, listed]
@@ -6813,7 +6953,7 @@ components:
       type: object
       required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
-                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, plan, planFeeBps]
+                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, plan, planFeeBps, feeBps]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
@@ -6827,6 +6967,7 @@ components:
         earlyAccessOptOut: { type: boolean, description: The seller chose to show the listing to everyone at once }
         plan: { $ref: "#/components/schemas/ListingPlan" }
         planFeeBps: { type: [integer, "null"], description: "The plan's success fee; null means the platform's" }
+        feeBps: { type: integer, description: "Success fee in basis points a deal on this listing will record (managed rate, else plan, else platform)" }
         currentBidCents: { type: [integer, "null"], format: int64 }
         bidCount: { type: integer }
         currency: { type: string }
@@ -7402,6 +7543,49 @@ components:
         openDisputes: { type: integer }
         openReports: { type: integer }
         openReviewReports: { type: integer }
+    KPICount:
+      type: object
+      required: [status, count]
+      properties:
+        status: { type: string }
+        count: { type: integer }
+    KPIMoney:
+      type: object
+      description: A total in one currency; currencies are never summed together
+      required: [currency, count, amountCents]
+      properties:
+        currency: { type: string }
+        count: { type: integer }
+        amountCents: { type: integer, format: int64 }
+    AdminKPIs:
+      type: object
+      required: [window, since, generatedAt, users, listingsByStatus, dealsByStatus, gmv, escrowSecured, billingRevenue,
+                 successFees, outbox, queues]
+      properties:
+        window: { type: string, enum: ["7d", "30d", "90d"] }
+        since: { type: string, format: date-time }
+        generatedAt: { type: string, format: date-time }
+        users:
+          type: object
+          required: [signups, total, verified]
+          properties:
+            signups: { type: integer }
+            total: { type: integer }
+            verified: { type: integer }
+        listingsByStatus: { type: array, items: { $ref: "#/components/schemas/KPICount" } }
+        dealsByStatus: { type: array, items: { $ref: "#/components/schemas/KPICount" } }
+        gmv: { type: array, items: { $ref: "#/components/schemas/KPIMoney" }, description: Deals completed in the window }
+        escrowSecured: { type: array, items: { $ref: "#/components/schemas/KPIMoney" }, description: Escrow transactions secured in the window }
+        billingRevenue: { type: array, items: { $ref: "#/components/schemas/KPIMoney" }, description: Billing purchases paid in the window }
+        successFees: { type: array, items: { $ref: "#/components/schemas/KPIMoney" }, description: Fee on deals completed in the window, rounded per deal }
+        outbox:
+          type: object
+          required: [failed, pending, oldestPendingSeconds]
+          properties:
+            failed: { type: integer }
+            pending: { type: integer }
+            oldestPendingSeconds: { type: [integer, "null"] }
+        queues: { $ref: "#/components/schemas/StaffQueues" }
     AdminListingRow:
       type: object
       required: [id, productId, name, sellerId, sellerName, status, listingType, askingPriceCents, currency, publishedAt,

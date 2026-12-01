@@ -97,6 +97,8 @@ type AuthService struct {
 	webOrigin string
 	mailWG    sync.WaitGroup // in-flight background emails (tests wait on it)
 
+	breach *BreachChecker // nil skips the breached-password check
+
 	skipVerification bool // dev only: addresses count as confirmed
 }
 
@@ -167,6 +169,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 	}
 	country, err := signupEligibility(in)
 	if err != nil {
+		return Session{}, err
+	}
+	if err := s.checkPasswordBreach(ctx, password); err != nil {
 		return Session{}, err
 	}
 
@@ -253,7 +258,7 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 	// A locked account is refused even with the right password, with the same
 	// answer as a wrong one so nobody can tell the account exists. The password
 	// is still hashed, so the timing doesn't give it away either.
-	if locked, err := s.loginLocked(ctx, email); err != nil {
+	if locked, err := s.loginLocked(ctx, email, meta.IP); err != nil {
 		return Session{}, err
 	} else if locked {
 		_, _ = auth.VerifyPassword(password, s.dummyHash)
@@ -531,6 +536,9 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	}
 	if next == current {
 		return apierr.Validation("Choose a new password.")
+	}
+	if err := s.checkPasswordBreach(ctx, next); err != nil {
+		return err
 	}
 	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
 		return err

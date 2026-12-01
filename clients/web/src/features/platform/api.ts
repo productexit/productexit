@@ -12,7 +12,9 @@ export const publicSettingsSchema = z.object({
   freeWatchlistLimit: z.number().int().nonnegative(),
   supportedCurrencies: z.array(z.string()),
   fxRatesAsOf: z.string(),
+  waitlistMode: z.boolean(),
   turnstileSiteKey: z.string().default(''),
+  escrowFeePayer: z.enum(['buyer', 'seller', 'split']),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
 

@@ -412,3 +412,55 @@ func enforceBuyerRequirements(ctx context.Context, db repos.DBTX, buyerID uuid.U
 	}
 	return nil
 }
+
+// DefaultIdentityRequiredAmountCents is the USD amount (10,000.00) at or above
+// which a buyer must have a verified identity to bid, offer or accept.
+const DefaultIdentityRequiredAmountCents int64 = 1_000_000
+
+// identityRequiredAmount reads platform_settings.identity_required_amount_cents
+// (USD cents, 0 turns the gate off). A missing or negative value uses the default.
+func identityRequiredAmount(ctx context.Context, db repos.DBTX) (int64, error) {
+	var v int64
+	err := repos.GetSetting(ctx, db, "identity_required_amount_cents", &v)
+	if errors.Is(err, repos.ErrNotFound) || (err == nil && v < 0) {
+		return DefaultIdentityRequiredAmountCents, nil
+	}
+	return v, err
+}
+
+// requireIdentityForAmount refuses a buyer commitment (bid, offer, accepting a
+// counter) of amountCents in currency at or above the threshold unless the
+// buyer's identity is verified (403 IDENTITY_REQUIRED). The amount is compared
+// in USD; with no exchange rate it fails closed and asks for identity. Call it
+// before anything is written.
+func requireIdentityForAmount(ctx context.Context, db repos.DBTX, buyerID uuid.UUID, amountCents int64, currency string) error {
+	threshold, err := identityRequiredAmount(ctx, db)
+	if err != nil || threshold == 0 {
+		return err
+	}
+	usd := amountCents
+	if currency != "USD" {
+		rates, err := repos.LoadFXRates(ctx, db)
+		if err != nil {
+			return err
+		}
+		conv, ok := rates.ConvertCeil(amountCents, currency, "USD")
+		if !ok {
+			usd = threshold // no rate: treat as at the threshold
+		} else {
+			usd = conv
+		}
+	}
+	if usd < threshold {
+		return nil
+	}
+	kyc, err := repos.GetUserKYC(ctx, db, buyerID)
+	if err != nil {
+		return err
+	}
+	if kyc != models.KYCVerified {
+		return apierr.New(http.StatusForbidden, "IDENTITY_REQUIRED",
+			"Verify your identity to bid or make an offer of "+formatUSD(threshold)+" or more.")
+	}
+	return nil
+}

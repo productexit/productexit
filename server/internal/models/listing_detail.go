@@ -26,6 +26,36 @@ type MRRPoint struct {
 	ChurnedMRRCents     *int64 `json:"churnedMrrCents"`
 }
 
+// Caveat codes explain how a connector's MRR history is built. The client maps
+// each to plain text.
+const (
+	MRRCaveatCurrentSubscriptions = "rebuilt_from_current_subscriptions" // Stripe
+	MRRCaveatDiscountsNotApplied  = "discounts_not_subtracted"           // Paddle
+	MRRCaveatCurrentVariantPrices = "current_variant_prices"             // Lemon Squeezy
+)
+
+// MRRCaveat lists the known limits of one connector's figures on a listing.
+// Note is the connector's own sync note (system text), when it has one.
+type MRRCaveat struct {
+	Source string   `json:"source"` // stripe | paddle | lemon_squeezy
+	Codes  []string `json:"codes"`
+	Note   string   `json:"note"`
+}
+
+// MRRCaveatCodes returns the codes that apply to a connector kind.
+func MRRCaveatCodes(source string) []string {
+	switch source {
+	case "stripe":
+		return []string{MRRCaveatCurrentSubscriptions}
+	case "paddle":
+		return []string{MRRCaveatDiscountsNotApplied}
+	case "lemon_squeezy":
+		return []string{MRRCaveatCurrentVariantPrices}
+	default:
+		return []string{}
+	}
+}
+
 // SaaSMetric is one derived ratio on a listing (see internal/saasmetrics).
 // Value is in basis points or cents by Unit. NA means defined but not
 // computable for this product, such as LTV with zero churn.
@@ -194,8 +224,10 @@ type ListingDetail struct {
 	EarlyAccessUntil *time.Time `json:"earlyAccessUntil"`
 	// ProViewer is true when the visitor is a Pro buyer, who gets the full
 	// metrics history and can export it.
-	ProViewer        bool             `json:"proViewer"`
-	SaaSMetrics      []SaaSMetric     `json:"saasMetrics"`
+	ProViewer   bool         `json:"proViewer"`
+	SaaSMetrics []SaaSMetric `json:"saasMetrics"`
+	// MRRCaveats are part of the financials NDA section, so empty while it is hidden.
+	MRRCaveats       []MRRCaveat      `json:"mrrCaveats"`
 	Traction         []TractionSignal `json:"traction"`
 	Verifications    []Verification   `json:"verifications"`
 	Inclusions       []string         `json:"inclusions"`

@@ -78,7 +78,7 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	if err := h.checkLimit(r, "login_email", strings.ToLower(strings.TrimSpace(req.Email))); err != nil {
+	if err := h.checkLimit(r, "login_email", strings.ToLower(strings.TrimSpace(req.Email))+"|"+h.clientIP(r)); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}

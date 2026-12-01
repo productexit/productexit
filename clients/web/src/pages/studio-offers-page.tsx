@@ -120,6 +120,7 @@ function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
         <div className="text-right">
           <p className="font-mono text-xl">{money(o.amountCents, o.currency)}</p>
           <p className="text-sm text-slate-500">{vsAsking(o)} · asking {money(o.askingPriceCents, o.currency)}</p>
+          <p className="text-sm text-slate-500">{o.saleType === 'share' ? 'Share sale' : 'Asset sale'}</p>
         </div>
       </div>
       {o.history.length < 2 && o.message && <p className="mt-2 max-w-prose text-[15px] text-slate-600">“{o.message}”</p>}
@@ -135,6 +136,7 @@ function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
             currency={o.currency}
             amountCents={o.amountCents}
             useLoi={o.useLoi}
+            feeBps={o.feeBps}
           />
         </div>
       )}

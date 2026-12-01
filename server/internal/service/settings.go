@@ -27,6 +27,11 @@ type PublicSettings struct {
 	SupportedCurrencies []string `json:"supportedCurrencies"`
 	// FXRatesAsOf is the date of the reference rates behind converted prices, "" until the first refresh.
 	FXRatesAsOf string `json:"fxRatesAsOf"`
+	// WaitlistMode shows the join-the-waitlist panel in place of the public marketplace.
+	WaitlistMode bool `json:"waitlistMode"`
+	// EscrowFeePayer is who pays Escrow.com's own fee: buyer, seller or split.
+	// It is already published on the fees page.
+	EscrowFeePayer string `json:"escrowFeePayer"`
 }
 
 // SettingsService reads runtime platform settings.
@@ -74,6 +79,18 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 	}
 	if out.SupportedCurrencies, err = supportedCurrencies(ctx, s.pool); err != nil {
 		return out, err
+	}
+	if err := repos.GetSetting(ctx, s.pool, "waitlist_mode", &out.WaitlistMode); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return out, fmt.Errorf("read waitlist_mode: %w", err)
+	}
+	out.EscrowFeePayer = "buyer"
+	if err := repos.GetSetting(ctx, s.pool, "escrow_fee_payer", &out.EscrowFeePayer); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return out, fmt.Errorf("read escrow_fee_payer: %w", err)
+	}
+	switch out.EscrowFeePayer {
+	case "buyer", "seller", "split":
+	default:
+		out.EscrowFeePayer = "buyer" // same fallback the escrow flow uses for an unknown value
 	}
 	rates, err := repos.LoadFXRates(ctx, s.pool)
 	if err != nil {

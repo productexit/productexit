@@ -143,6 +143,7 @@ func (s NDASettings) MaskDetail(d *ListingDetail) {
 			RevenueVerifiedUntil: d.Metrics.RevenueVerifiedUntil}
 		d.MRRHistory = []MRRPoint{}
 		d.SaaSMetrics = []SaaSMetric{}
+		d.MRRCaveats = []MRRCaveat{}
 		for i := range d.Tech.Services {
 			d.Tech.Services[i].MonthlyCostCents = nil
 			d.Tech.Services[i].CostNote = ""

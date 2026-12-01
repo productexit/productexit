@@ -93,3 +93,12 @@ func TestResolveClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthTokenRoutesHaveDefaults(t *testing.T) {
+	for _, name := range []string{"reset_confirm_ip", "verify_email_ip", "logout_ip"} {
+		r, ok := Defaults[name]
+		if !ok || r.Limit <= 0 || r.Window <= 0 {
+			t.Errorf("rule %q missing or empty", name)
+		}
+	}
+}

@@ -60,7 +60,7 @@ function whenReady(api: TurnstileAPI): Promise<TurnstileAPI> {
  * development without keys keeps the forms unchanged. Pass a new `key` after a
  * failed submit: the token is single-use.
  *
- * `action` must match the server: signup, login, valuation, valuation_report, newsletter.
+ * `action` must match the server: signup, login, valuation, valuation_report, newsletter, waitlist.
  */
 export function Turnstile({ action, onToken }: { action: string; onToken: (token: string) => void }) {
   const siteKey = useTurnstileSiteKey()

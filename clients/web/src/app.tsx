@@ -51,15 +51,18 @@ const AdminUserPage = lazyPage(() => import('./pages/admin/user-page').then((m) 
 const AdminIntegrationsPage = lazyPage(() => import('./pages/admin/integrations-page').then((m) => m.AdminIntegrationsPage))
 const AdminApiKeysPage = lazyPage(() => import('./pages/admin/api-keys-page').then((m) => m.AdminApiKeysPage))
 const AdminBillingPage = lazyPage(() => import('./pages/admin/billing-page').then((m) => m.AdminBillingPage))
+const AdminKpisPage = lazyPage(() => import('./pages/admin/kpis-page').then((m) => m.AdminKpisPage))
 const AdminBillingReportPage = lazyPage(() => import('./pages/admin/billing-report-page').then((m) => m.AdminBillingReportPage))
 const AdminEmailsPage = lazyPage(() => import('./pages/admin/emails-page').then((m) => m.AdminEmailsPage))
 const AdminValuationLeadsPage = lazyPage(() => import('./pages/admin/valuation-leads-page').then((m) => m.AdminValuationLeadsPage))
 const AdminReferralsPage = lazyPage(() => import('./pages/admin-referrals-page').then((m) => m.AdminReferralsPage))
+const AdminWaitlistPage = lazyPage(() => import('./pages/admin/waitlist-page').then((m) => m.AdminWaitlistPage))
 const AdminLeadsPage = lazyPage(() => import('./pages/admin-leads-page').then((m) => m.AdminLeadsPage))
 const AdminManagedPage = lazyPage(() => import('./pages/admin-managed-page').then((m) => m.AdminManagedPage))
 const AdminReviewsPage = lazyPage(() => import('./pages/admin-reviews-page').then((m) => m.AdminReviewsPage))
 const AdminProofOfFundsPage = lazyPage(() => import('./pages/admin/proof-of-funds-page').then((m) => m.AdminProofOfFundsPage))
 const AdminCaseStudiesPage = lazyPage(() => import('./pages/admin-case-studies-page').then((m) => m.AdminCaseStudiesPage))
+const AdminCategoriesPage = lazyPage(() => import('./pages/admin/categories-page').then((m) => m.AdminCategoriesPage))
 
 const InvitationsPage = lazyPage(() => import('./pages/invitations-page').then((m) => m.InvitationsPage))
 const SavedSearchesPage = lazyPage(() => import('./pages/saved-searches-page').then((m) => m.SavedSearchesPage))
@@ -171,8 +174,10 @@ export function App() {
               <Route path="integrations" element={<RequireAdmin><AdminIntegrationsPage /></RequireAdmin>} />
               <Route path="api-keys" element={<RequireAdmin><AdminApiKeysPage /></RequireAdmin>} />
               <Route path="billing/catalog" element={<RequireAdmin><AdminBillingPage /></RequireAdmin>} />
+              <Route path="kpis" element={<RequireAdmin><AdminKpisPage /></RequireAdmin>} />
               <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
               <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+              <Route path="waitlist" element={<RequireAdmin><AdminWaitlistPage /></RequireAdmin>} />
               <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
               <Route path="referrals" element={<RequireAdmin><AdminReferralsPage /></RequireAdmin>} />
               <Route path="leads" element={<RequireAdmin><AdminLeadsPage /></RequireAdmin>} />
@@ -180,6 +185,7 @@ export function App() {
               <Route path="reviews" element={<AdminReviewsPage />} />
               <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
               <Route path="case-studies" element={<RequireAdmin><AdminCaseStudiesPage /></RequireAdmin>} />
+              <Route path="categories" element={<RequireAdmin><AdminCategoriesPage /></RequireAdmin>} />
             </Route>
           </Route>
         </Route>

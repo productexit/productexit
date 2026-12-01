@@ -1,6 +1,7 @@
 package revenue
 
 import (
+	"math/big"
 	"testing"
 	"time"
 )
@@ -10,12 +11,15 @@ func tp(t time.Time) *time.Time                { return &t }
 
 type fixedFX map[string]float64
 
-func (f fixedFX) Rate(from, to string, _ time.Time) (float64, bool) {
+func (f fixedFX) Rate(from, to string, _ time.Time) (*big.Rat, bool) {
 	if from == "EUR" && to == "USD" {
 		r, ok := f["EUR"]
-		return r, ok
+		if !ok {
+			return nil, false
+		}
+		return new(big.Rat).SetFloat64(r), true
 	}
-	return 0, false
+	return nil, false
 }
 
 func monthly(amount int64) []Item {
@@ -37,17 +41,19 @@ func TestMonthlyEquivalent(t *testing.T) {
 	cases := []struct {
 		name string
 		item Item
-		want float64
+		want *big.Rat
 	}{
-		{"monthly", Item{1000, 1, IntervalMonth, 1}, 1000},
-		{"annual", Item{12000, 1, IntervalYear, 1}, 1000},
-		{"quarterly", Item{3000, 1, IntervalMonth, 3}, 1000},
-		{"seats", Item{500, 4, IntervalMonth, 1}, 2000},
-		{"weekly", Item{1200, 1, IntervalWeek, 1}, 1200 * 52.0 / 12},
-		{"unknown interval", Item{1000, 1, "fortnight", 1}, 0},
+		{"monthly", Item{1000, 1, IntervalMonth, 1}, big.NewRat(1000, 1)},
+		{"annual", Item{12000, 1, IntervalYear, 1}, big.NewRat(1000, 1)},
+		{"quarterly", Item{3000, 1, IntervalMonth, 3}, big.NewRat(1000, 1)},
+		{"seats", Item{500, 4, IntervalMonth, 1}, big.NewRat(2000, 1)},
+		{"weekly", Item{1200, 1, IntervalWeek, 1}, big.NewRat(1200*52, 12)},
+		{"annual, 1/12 of a cent kept exact", Item{1000, 1, IntervalYear, 1}, big.NewRat(1000, 12)},
+		{"three months, 1/3 stays exact", Item{1000, 1, IntervalMonth, 3}, big.NewRat(1000, 3)},
+		{"unknown interval", Item{1000, 1, "fortnight", 1}, big.NewRat(0, 1)},
 	}
 	for _, c := range cases {
-		if got := MonthlyEquivalent(c.item); got != c.want {
+		if got := MonthlyEquivalent(c.item); got.Cmp(c.want) != 0 {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}
@@ -58,7 +64,7 @@ func TestSubscriptionMRR(t *testing.T) {
 	cases := []struct {
 		name string
 		s    Subscription
-		want float64
+		want int64
 	}{
 		{"active", Subscription{Start: day(2025, 1, 1), Items: monthly(2000)}, 2000},
 		{"annual plan", Subscription{Start: day(2025, 1, 1), Items: []Item{{UnitAmount: 120000, Quantity: 1, Interval: IntervalYear, IntervalCount: 1}}}, 10000},
@@ -77,9 +83,73 @@ func TestSubscriptionMRR(t *testing.T) {
 		{"amount off cannot go negative", Subscription{Start: day(2025, 1, 1), Items: monthly(500), Discount: &Discount{AmountOff: 9000, Start: day(2025, 1, 1)}}, 0},
 	}
 	for _, c := range cases {
-		if got := subscriptionMRR(c.s, at); got != c.want {
+		if got := roundCents(subscriptionMRR(c.s, at)); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestSubscriptionMRRIsExactRational(t *testing.T) {
+	at := day(2025, 6, 15)
+	// $10.00 every 3 months is exactly 1000/3 cents a month; a float would
+	// carry 333.33333333333331.
+	s := Subscription{Start: day(2025, 1, 1), Items: []Item{{UnitAmount: 1000, Quantity: 1, Interval: IntervalMonth, IntervalCount: 3}}}
+	if got := subscriptionMRR(s, at); got.Cmp(big.NewRat(1000, 3)) != 0 {
+		t.Fatalf("got %v, want 1000/3", got)
+	}
+	// Three such subscriptions add up to exactly 1000 cents, with no drift.
+	total := new(big.Rat)
+	for i := 0; i < 3; i++ {
+		total.Add(total, subscriptionMRR(s, at))
+	}
+	if total.Cmp(big.NewRat(1000, 1)) != 0 || roundCents(total) != 1000 {
+		t.Fatalf("sum = %v, want exactly 1000", total)
+	}
+	// 33.33% off 1000 is exactly 667/1 * ... = 666.7 cents, rounded once.
+	d := Subscription{Start: day(2025, 1, 1), Items: monthly(1000), Discount: &Discount{PercentOff: 33.33, Start: day(2025, 1, 1)}}
+	if got := subscriptionMRR(d, at); got.Cmp(big.NewRat(6667, 10)) != 0 {
+		t.Fatalf("33.33%% off = %v, want 6667/10", got)
+	}
+	if got := roundCents(subscriptionMRR(d, at)); got != 667 {
+		t.Fatalf("rounded = %d, want 667", got)
+	}
+}
+
+func TestRoundCentsHalfAwayFromZero(t *testing.T) {
+	cases := []struct {
+		in   *big.Rat
+		want int64
+	}{
+		{big.NewRat(0, 1), 0},
+		{big.NewRat(1, 3), 0},
+		{big.NewRat(1, 2), 1},
+		{big.NewRat(3, 2), 2},
+		{big.NewRat(5, 2), 3},
+		{big.NewRat(999, 1000), 1},
+		{big.NewRat(499, 1000), 0},
+		{big.NewRat(2000, 3), 667},
+		{big.NewRat(-1, 3), 0},
+		{big.NewRat(-1, 2), -1},
+		{big.NewRat(-5, 2), -3},
+		{big.NewRat(-2000, 3), -667},
+	}
+	for _, c := range cases {
+		if got := roundCents(c.in); got != c.want {
+			t.Errorf("roundCents(%v) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
+func TestComputeRoundsOncePerCustomer(t *testing.T) {
+	// Two customers at 1000/3 cents each: each rounds to 333, MRR is 666.
+	subs := []Subscription{
+		{ID: "a", CustomerID: "a", Currency: "usd", Start: day(2025, 1, 1), Items: []Item{{UnitAmount: 1000, Quantity: 1, Interval: IntervalMonth, IntervalCount: 3}}},
+		{ID: "b", CustomerID: "b", Currency: "usd", Start: day(2025, 1, 1), Items: []Item{{UnitAmount: 1000, Quantity: 1, Interval: IntervalMonth, IntervalCount: 3}}},
+	}
+	res := Compute(Snapshot{Subscriptions: subs}, opts())
+	jun := find(t, res.Months, time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC))
+	if jun.MRRCents != 666 {
+		t.Errorf("MRR = %d, want 666", jun.MRRCents)
 	}
 }
 
@@ -184,4 +254,28 @@ func TestComputeEmpty(t *testing.T) {
 			t.Fatalf("expected zeros: %+v", m)
 		}
 	}
+}
+
+func TestConvertIsExact(t *testing.T) {
+	bad := fxFailures{}
+	// 0.1 USD per EUR cent-for-cent: float64 0.1*3 drifts, the rational does not.
+	got := convert(ratFX{"EUR": big.NewRat(1, 10)}, big.NewRat(30, 1), "EUR", "USD", day(2025, 1, 1), bad)
+	if got.Cmp(big.NewRat(3, 1)) != 0 {
+		t.Fatalf("got %v, want exactly 3", got)
+	}
+	// A prorated (fractional) amount converts without float error too.
+	frac := convert(ratFX{"EUR": big.NewRat(1, 10)}, big.NewRat(1000, 3), "EUR", "USD", day(2025, 1, 1), bad)
+	if frac.Cmp(big.NewRat(100, 3)) != 0 {
+		t.Fatalf("got %v, want exactly 100/3", frac)
+	}
+	if v := convert(ratFX{}, big.NewRat(30, 1), "GBP", "USD", day(2025, 1, 1), bad); v.Sign() != 0 || !bad["GBP"] {
+		t.Fatalf("missing rate must skip and record, got %v %v", v, bad)
+	}
+}
+
+type ratFX map[string]*big.Rat
+
+func (f ratFX) Rate(from, to string, _ time.Time) (*big.Rat, bool) {
+	r, ok := f[from]
+	return r, ok
 }

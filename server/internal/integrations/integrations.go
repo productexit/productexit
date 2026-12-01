@@ -82,6 +82,7 @@ var Defs = []Def{
 
 	{Key: "SMTP_HOST", Group: "email", Label: "SMTP host"},
 	{Key: "SMTP_PORT", Group: "email", Label: "SMTP port", Help: "587 (STARTTLS) or 465 (TLS). Defaults to 587", Port: true},
+	{Key: "SMTP_REQUIRE_TLS", Group: "email", Label: "Require TLS", Help: "true or false. When true, mail is refused unless the server offers STARTTLS (or port 465). Defaults to true when APP_ENV=production"},
 	{Key: "SMTP_USERNAME", Group: "email", Label: "Username"},
 	{Key: "SMTP_PASSWORD", Group: "email", Label: "Password", Secret: true},
 	{Key: "EMAIL_FROM", Group: "email", Label: "From address", Help: "e.g. Product Exit <no-reply@example.com>"},

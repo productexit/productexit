@@ -20,6 +20,7 @@ import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
 import { ListingLinks } from '../features/links/listing-links'
 import { ListingGallery } from '../features/media/gallery'
 import { MrrChart } from '../features/listing/mrr-chart'
+import { MrrCaveats } from '../features/listing/mrr-caveats'
 import { MetricsPanel } from '../features/listing/metrics-panel'
 import { EarlyAccessNotice, MetricsExport } from '../features/membership/listing-perks'
 import { NdaPanel } from '../features/nda/nda-panel'
@@ -425,6 +426,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
                 )}
               </div>
               <MrrChart points={listing.mrrHistory} currency={listing.currency} monthlyCostsCents={m.monthlyCostsCents} />
+              <MrrCaveats caveats={listing.mrrCaveats} />
               <MetricsExport listing={listing} />
             </Card>
           )}

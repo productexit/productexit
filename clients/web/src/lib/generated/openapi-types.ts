@@ -280,7 +280,9 @@ export interface paths {
          * @description Spends the link, stores the new password, signs out every session, and
          *     turns off two-factor authentication (the TOTP secret and recovery codes
          *     are deleted). It does not sign the person in. A link that is unknown,
-         *     expired or already used fails with `RESET_TOKEN_INVALID`.
+         *     expired or already used fails with `RESET_TOKEN_INVALID`. A password
+         *     found in a known breach fails with 400 `PASSWORD_BREACHED` (checked with
+         *     Pwned Passwords k-anonymity; a lookup outage lets it through).
          */
         post: {
             parameters: {
@@ -2155,6 +2157,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/listing/lower-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lower the asking price of a live fixed-price listing
+         * @description Owner only (404 otherwise). Only a strict decrease is allowed, in the listing's own currency. Refused with 422 PRICE_NOT_LOWER (equal or higher), 422 CURRENCY_MISMATCH, 409 PRICE_LOCKED_AUCTION (auctions), 409 LISTING_NOT_LIVE (draft or in review) and 409 CONFLICT while under offer, ended, sold or removed. Records an audit entry and notifies watchers once per new price.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        askingPriceCents: number;
+                        /** @description Optional; must equal the listing's currency */
+                        currency?: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/listing/publish": {
         parameters: {
             query?: never;
@@ -3475,7 +3523,7 @@ export interface paths {
         put?: never;
         /**
          * Change the current user's password
-         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid.
+         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`.
          */
         post: {
             parameters: {
@@ -6811,6 +6859,47 @@ export interface paths {
                         "application/json": components["schemas"]["StaffQueues"];
                     };
                 };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Platform KPIs for a window (admin only, read-only) */
+        get: {
+            parameters: {
+                query?: {
+                    window?: "7d" | "30d" | "90d";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Signups, listings, deals, money per currency, outbox health and queues */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminKPIs"];
+                    };
+                };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
             };
@@ -12606,6 +12695,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the launch waitlist
+         * @description Answers 202 whether or not the address is already on the list. No email is sent. When Turnstile is configured, include turnstileToken.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        email: string;
+                        /** @enum {string} */
+                        role?: "buyer" | "seller" | "both";
+                        source?: string;
+                        turnstileToken?: components["schemas"]["TurnstileToken"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Status"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Waitlist mode and signup count (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitlistStatus"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        /** Turn waitlist mode on or off (admin only) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description New state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitlistStatus"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/waitlist/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download every waitlist signup as CSV (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CSV with email, role, source, created_at */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/newsletter/confirm": {
         parameters: {
             query?: never;
@@ -13165,7 +13410,10 @@ export interface components {
         };
         ErrorResponse: {
             error: {
-                /** @example UNAUTHORIZED */
+                /**
+                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers and a buyer accepting a counter when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
+                 * @example UNAUTHORIZED
+                 */
                 code: string;
                 message: string;
                 /** @description Set on BUYER_REQUIREMENTS_NOT_MET. Each code is a requirement the buyer has not met. */
@@ -13177,6 +13425,7 @@ export interface components {
         SignupRequest: {
             /** Format: email */
             email: string;
+            /** @description A password found in a known breach is refused with 400 PASSWORD_BREACHED. */
             password: string;
             displayName: string;
             /** @description The Terms of Service version the person agreed to. Must be the current one */
@@ -13671,7 +13920,18 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
+        WaitlistStatus: {
+            enabled: boolean;
+            count: number;
+        };
         PublicSettings: {
+            /**
+             * @description Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer)
+             * @enum {string}
+             */
+            escrowFeePayer: "buyer" | "seller" | "split";
+            /** @description When true the home page and marketplace show a join-the-waitlist panel instead of listings */
+            waitlistMode: boolean;
             /** @description Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. */
             turnstileSiteKey: string;
             /** @description Currencies a listing can be priced in (what Escrow.com settles) */
@@ -14138,6 +14398,13 @@ export interface components {
             /** @description Absolute http(s) URL */
             url: string;
         };
+        MRRCaveat: {
+            /** @enum {string} */
+            source: "stripe" | "paddle" | "lemon_squeezy";
+            codes: ("rebuilt_from_current_subscriptions" | "discounts_not_subtracted" | "current_variant_prices")[];
+            /** @description The connector's own sync note (system text); empty when there is none. */
+            note: string;
+        };
         ListingDetail: {
             saleTypesAccepted: ("asset" | "share")[];
             /**
@@ -14195,6 +14462,8 @@ export interface components {
             mrrHistory: components["schemas"]["MRRPoint"][];
             /** @description Part of the financials NDA section */
             saasMetrics: components["schemas"]["SaaSMetric"][];
+            /** @description Known limits of the connector figures behind the MRR history, one entry per connector that supplied months. Part of the financials NDA section, so empty while it is hidden. */
+            mrrCaveats: components["schemas"]["MRRCaveat"][];
             traction: components["schemas"]["TractionSignal"][];
             verifications: components["schemas"]["Verification"][];
             inclusions: string[];
@@ -14386,6 +14655,9 @@ export interface components {
             buyer: components["schemas"]["BuyerSummary"];
             /** @description The listing sends every accepted offer through a letter of intent */
             useLoi: boolean;
+            /** @description Success fee in basis points a deal from this offer will record (listing plan or managed rate, else the platform's) */
+            feeBps: number;
+            saleType: components["schemas"]["SaleType"];
         };
         /** @enum {string} */
         StudioColumn: "building" | "pre_revenue" | "post_revenue" | "listed";
@@ -14575,6 +14847,8 @@ export interface components {
             plan: components["schemas"]["ListingPlan"];
             /** @description The plan's success fee; null means the platform's */
             planFeeBps: number | null;
+            /** @description Success fee in basis points a deal on this listing will record (managed rate, else plan, else platform) */
+            feeBps: number;
             /** Format: int64 */
             currentBidCents: number | null;
             bidCount: number;
@@ -15252,6 +15526,46 @@ export interface components {
             openDisputes: number;
             openReports: number;
             openReviewReports: number;
+        };
+        KPICount: {
+            status: string;
+            count: number;
+        };
+        /** @description A total in one currency; currencies are never summed together */
+        KPIMoney: {
+            currency: string;
+            count: number;
+            /** Format: int64 */
+            amountCents: number;
+        };
+        AdminKPIs: {
+            /** @enum {string} */
+            window: "7d" | "30d" | "90d";
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            generatedAt: string;
+            users: {
+                signups: number;
+                total: number;
+                verified: number;
+            };
+            listingsByStatus: components["schemas"]["KPICount"][];
+            dealsByStatus: components["schemas"]["KPICount"][];
+            /** @description Deals completed in the window */
+            gmv: components["schemas"]["KPIMoney"][];
+            /** @description Escrow transactions secured in the window */
+            escrowSecured: components["schemas"]["KPIMoney"][];
+            /** @description Billing purchases paid in the window */
+            billingRevenue: components["schemas"]["KPIMoney"][];
+            /** @description Fee on deals completed in the window */
+            successFees: components["schemas"]["KPIMoney"][];
+            outbox: {
+                failed: number;
+                pending: number;
+                oldestPendingSeconds: number | null;
+            };
+            queues: components["schemas"]["StaffQueues"];
         };
         AdminListingRow: {
             /** Format: uuid */

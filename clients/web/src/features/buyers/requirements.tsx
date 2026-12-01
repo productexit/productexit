@@ -45,8 +45,19 @@ export function FirstOfferNudge() {
   )
 }
 
-/** Turns BUYER_REQUIREMENTS_NOT_MET into links for each missing item. */
+/** Turns BUYER_REQUIREMENTS_NOT_MET and IDENTITY_REQUIRED into links to fix them. */
 export function RequirementFailure({ error }: { error: unknown }) {
+  if (error instanceof ApiError && error.code === 'IDENTITY_REQUIRED') {
+    return (
+      <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+        <p>{error.message}</p>
+        <p className="mt-2">
+          <Link to="/profile#profile-identity" className="font-semibold underline">Verify your identity</Link>
+          {' '}and then try again.
+        </p>
+      </div>
+    )
+  }
   if (!(error instanceof ApiError) || error.code !== 'BUYER_REQUIREMENTS_NOT_MET') {
     if (error instanceof Error && error.message) {
       return <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error.message}</p>

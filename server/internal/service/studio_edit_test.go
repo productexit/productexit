@@ -3,6 +3,8 @@ package service
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"testing"
 
 	"github.com/google/uuid"
@@ -11,8 +13,15 @@ import (
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
-// logoPNG is the smallest header sniffImage accepts.
-var logoPNG = []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0}
+// logoPNG is a valid 1x1 PNG encoded by the same encoder the upload path uses,
+// so stripping metadata leaves it byte-identical.
+var logoPNG = func() []byte {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}()
 
 func TestEditLiveListing(t *testing.T) {
 	pool := newTestPool(t)

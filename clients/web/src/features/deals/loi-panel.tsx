@@ -46,7 +46,9 @@ export function LOIPanel({ deal }: { deal: Deal }) {
           <h2 className="text-3xl font-bold tracking-tight">Letter of intent</h2>
           <p className="mt-2 max-w-prose text-[17px] leading-relaxed text-slate-700">
             This letter is non-binding except for the exclusivity and confidentiality clauses, which are binding.
-            Payment is cash at close.
+            {deal.upfrontCents !== null && deal.upfrontCents < deal.amountCents
+              ? `${money(deal.upfrontCents, deal.currency)} is paid in cash at close; the rest is paid under a seller note.`
+              : 'Payment is cash at close.'}
           </p>
         </div>
         <button type="button" onClick={() => printLOI(`Letter of intent · ${deal.reference}`, loi.text)}

@@ -608,10 +608,21 @@ func loiDocument(d models.Deal) string {
 	return LOIText(loiTerms(d))
 }
 
+// loiPayment describes how the price is paid. With a seller note only the
+// upfront part is cash at close; the rest is paid under the note's own terms.
+func loiPayment(d models.Deal) string {
+	if d.UpfrontCents == nil || *d.UpfrontCents >= d.AmountCents {
+		return "Cash at close"
+	}
+	return formatMoneyIn(*d.UpfrontCents, d.Currency) + " in cash at close, and the remaining " +
+		formatMoneyIn(d.AmountCents-*d.UpfrontCents, d.Currency) +
+		" under a seller note on the terms set out in the seller note agreement"
+}
+
 func loiTerms(d models.Deal) LOITerms {
 	return LOITerms{
 		BuyerName: d.Buyer.DisplayName, SellerName: d.Seller.DisplayName, ProductName: d.ProductName, Reference: d.Reference,
-		Amount: formatMoneyIn(d.AmountCents, d.Currency), Payment: "Cash at close", Assets: d.LOIAssets,
+		Amount: formatMoneyIn(d.AmountCents, d.Currency), Payment: loiPayment(d), Assets: d.LOIAssets,
 		DDDays: d.DDDays, ExclusivityDays: d.ExclusivityDays, TargetClose: signedOn(d.TargetClose),
 		SupportDays: d.LOISupportDays, Conditions: d.LOIConditions, GoverningLaw: d.GoverningLaw,
 		BuyerSignedName: d.LOIBuyerSignedName, SellerSignedName: d.LOISellerSignedName,

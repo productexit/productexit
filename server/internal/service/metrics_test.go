@@ -128,6 +128,50 @@ func TestMetricFiltersSortAndNDA(t *testing.T) {
 	}
 }
 
+// Saving the account inventory changes costs, so margin filters must follow it.
+func TestMetricSummaryFollowsInventoryCosts(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	studio := NewStudioService(pool)
+	listings := NewListingService(pool)
+	seller := newUser(t, pool, "InventoryCosts")
+	cleanupUsers(t, pool, seller)
+
+	product, listing := seedMetricListing(t, pool, studio, seller, "InventoryCosts", 100, 2000, false)
+	// No stated costs: the inventory total is the only source.
+	exec(t, pool, `UPDATE products SET monthly_costs_cents = NULL WHERE id = $1`, product)
+	if err := repos.RefreshMetricSummary(ctx, pool, product); err != nil {
+		t.Fatal(err)
+	}
+	matches := func(minMarginBps int) bool {
+		t.Helper()
+		page, err := listings.Search(ctx, repos.ListingFilter{IDs: []uuid.UUID{listing}, MinMarginBps: &minMarginBps}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Listings) == 1
+	}
+	save := func(cost int64) {
+		t.Helper()
+		svc := []models.ProductService{{Layer: "hosting", Service: "Cloud", MonthlyCostCents: &cost}}
+		if _, err := studio.ReplaceServices(ctx, seller, product, svc, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if matches(8500) {
+		t.Fatal("no costs known yet, margin must not match")
+	}
+	save(1000) // MRR 10000: margin 90%
+	if !matches(8500) {
+		t.Fatal("margin filter did not pick up the saved inventory costs")
+	}
+	save(4000) // margin 60%
+	if matches(8500) {
+		t.Fatal("margin filter still uses the old inventory costs")
+	}
+}
+
 func TestSelfReportedExtrasAndDiscrepancy(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
@@ -194,5 +238,59 @@ func TestSoldListingPromptsDisconnect(t *testing.T) {
 	p, _ = studio.Product(ctx, seller, product)
 	if !p.Sources[0].PromptDisconnect {
 		t.Fatal("seller should be prompted to disconnect after the sale")
+	}
+}
+
+func TestListingMRRCaveatsFollowSources(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	studio := NewStudioService(pool)
+	listings := NewListingService(pool)
+	seller := newUser(t, pool, "Caveats")
+	cleanupUsers(t, pool, seller)
+
+	// Stripe-backed with a sync note, and one Paddle month.
+	p1, l1 := seedMetricListing(t, pool, studio, seller, "CaveatStripe", 100, 1000, false)
+	exec(t, pool, `
+		INSERT INTO product_sources (product_id, kind, external_ref, sync_status, sync_note)
+		VALUES ($1, 'stripe', 'acct_caveat_test', 'idle', 'Skipped EUR: no rate')`, p1)
+	exec(t, pool, `
+		INSERT INTO product_metrics (product_id, period, source, mrr_cents, revenue_cents)
+		VALUES ($1, (date_trunc('month', current_date) - interval '20 months')::date, 'paddle', 500, 500)`, p1)
+	endEarlyAccess(t, pool, l1)
+	d, err := listings.Detail(ctx, l1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.MRRCaveats) != 2 || d.MRRCaveats[0].Source != "stripe" || d.MRRCaveats[1].Source != "paddle" {
+		t.Fatalf("caveats = %+v, want stripe then paddle", d.MRRCaveats)
+	}
+	if d.MRRCaveats[0].Note != "Skipped EUR: no rate" || d.MRRCaveats[0].Codes[0] != models.MRRCaveatCurrentSubscriptions ||
+		d.MRRCaveats[1].Codes[0] != models.MRRCaveatDiscountsNotApplied || d.MRRCaveats[1].Note != "" {
+		t.Fatalf("unexpected caveat contents: %+v", d.MRRCaveats)
+	}
+
+	// Self-reported only: nothing.
+	p2, l2 := seedMetricListing(t, pool, studio, seller, "CaveatSelf", 100, 1000, false)
+	exec(t, pool, `UPDATE product_metrics SET source = 'self_reported' WHERE product_id = $1`, p2)
+	endEarlyAccess(t, pool, l2)
+	d, err = listings.Detail(ctx, l2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.MRRCaveats == nil || len(d.MRRCaveats) != 0 {
+		t.Fatalf("self-reported listing caveats = %+v, want empty", d.MRRCaveats)
+	}
+
+	// Masked financials: caveats masked too.
+	p3, l3 := seedMetricListing(t, pool, studio, seller, "CaveatHidden", 100, 1000, true)
+	_ = p3
+	endEarlyAccess(t, pool, l3)
+	d, err = listings.Detail(ctx, l3, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.MRRCaveats == nil || len(d.MRRCaveats) != 0 {
+		t.Fatalf("masked listing caveats = %+v, want empty", d.MRRCaveats)
 	}
 }

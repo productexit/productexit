@@ -26,6 +26,7 @@ import (
 	"github.com/productexit/productexit/server/internal/integrations"
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/migrate"
+	"github.com/productexit/productexit/server/internal/purposekey"
 	"github.com/productexit/productexit/server/internal/ratelimit"
 	"github.com/productexit/productexit/server/internal/safego"
 	"github.com/productexit/productexit/server/internal/service"
@@ -49,17 +50,30 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	startObservability(logger, cfg)
 	defer errtrack.Flush(2 * time.Second)
 
-	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
+	// Migrations get their own pool with no statement timeout, so a slow
+	// schema change is not cut off by the request-level limits.
+	if cfg.RunMigrations {
+		migPool, err := db.NewPool(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		err = migrate.Run(ctx, migPool, migrations, logger)
+		migPool.Close()
+		if err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+
+	pool, err := db.NewPoolWithOptions(ctx, cfg.DatabaseURL, db.Options{
+		MaxConns:         int32(cfg.DBMaxConns),
+		MinConns:         int32(cfg.DBMinConns),
+		StatementTimeout: cfg.DBStatementTimeout,
+		IdleInTxTimeout:  cfg.DBIdleInTxTimeout,
+	})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-
-	if cfg.RunMigrations {
-		if err := migrate.Run(ctx, pool, migrations, logger); err != nil {
-			return fmt.Errorf("migrate: %w", err)
-		}
-	}
 
 	if cfg.SeedDemoData {
 		res, err := devseed.Apply(ctx, pool, devseed.Options{Env: cfg.Env, Password: cfg.DemoPassword})
@@ -93,6 +107,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	}
 	reportStartup(ctx, logger, cfg, integrationStore)
 	appMailer := mailer.New(integrationStore)
+	defer func() { _ = appMailer.Close() }()
 	adminSvc := service.NewAdminService(pool).
 		WithIntegrations(integrationStore, dedicatedKey).
 		WithMailer(appMailer)
@@ -101,6 +116,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	if err != nil {
 		return err
 	}
+	authSvc.WithBreachChecker(service.NewBreachChecker())
 	mfaSvc := service.NewMFAService(pool, authSvc, integrationStore)
 	// One driver for both. Local files use two directories; S3 uses one bucket
 	// and image keys keep a prefix. Switching drivers does not copy objects.
@@ -172,7 +188,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	// Emails wait in an outbox written by the services; this sends them with
 	// retries and prunes old in-app notifications. Every instance runs it.
-	notifications := service.NewNotificationService(pool, logger, appMailer, cfg.PublicWebOrigin, cfg.JWTSecret).
+	notifications := service.NewNotificationService(pool, logger, appMailer, cfg.PublicWebOrigin, purposekey.Derive(cfg.JWTSecret, purposekey.Unsubscribe)).
 		WithDocuments(blobs)
 	go notifications.RunSender(closerCtx, 15*time.Second)
 
@@ -210,7 +226,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	limiter := ratelimit.NewPostgres(pool)
 	go limiter.RunJanitor(closerCtx, 10*time.Minute)
 
-	listingSvc := service.NewListingService(pool).WithShareSecret(cfg.JWTSecret)
+	listingSvc := service.NewListingService(pool).WithShareSecret(purposekey.Derive(cfg.JWTSecret, purposekey.ShareLinks))
 	categorySvc := service.NewCategoryService(pool)
 	shellURL := cfg.WebShellURL
 	if shellURL == "" {
@@ -232,7 +248,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	// GitHub App: code stats for listings and verified repository transfers.
 	githubSvc := service.NewGitHubService(pool, deals, integrationStore, service.GitHubOptions{
-		Secret: cfg.JWTSecret, Origin: cfg.PublicWebOrigin, AllowUnsignedWebhooks: cfg.Env != "production",
+		Secret: purposekey.Derive(cfg.JWTSecret, purposekey.GitHubState), Origin: cfg.PublicWebOrigin, AllowUnsignedWebhooks: cfg.Env != "production",
 	})
 	go githubSvc.RunSyncer(closerCtx, 15*time.Minute)
 
@@ -245,12 +261,12 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	buyers := service.NewBuyerService(pool, logger)
 	go buyers.RunMaintainer(closerCtx, time.Minute)
 
-	analytics := service.NewAnalyticsService(pool, logger, cfg.JWTSecret, cfg.PublicWebOrigin)
+	analytics := service.NewAnalyticsService(pool, logger, purposekey.Derive(cfg.JWTSecret, purposekey.AnalyticsSalt), cfg.PublicWebOrigin)
 	go analytics.RunScheduler(closerCtx, time.Hour)
 
 	// Sellers link Stripe read-only; the importer pulls their metrics daily.
 	revenueSvc := service.NewRevenueService(pool, integrationStore, integrationStore, logger, service.RevenueOptions{
-		StateKey:              cfg.JWTSecret,
+		StateKey:              purposekey.Derive(cfg.JWTSecret, purposekey.OAuthState),
 		RedirectURI:           strings.TrimRight(cfg.PublicWebOrigin, "/") + "/api/v1/oauth/stripe/callback",
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	})
@@ -298,6 +314,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			EmailSuppression:  emailSuppression,
 			Reviews:           reviews,
 			Newsletter:        newsletterSvc,
+			Waitlist:          service.NewWaitlistService(pool),
 			Matching:          service.NewMatchingService(pool),
 			PublicAPI:         service.NewPublicAPIService(pool, adminSvc, listingSvc, cfg.PublicWebOrigin),
 			Autofill:          service.NewAutofillService(siteinfo.New(siteinfo.Options{}), logger),

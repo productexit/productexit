@@ -225,6 +225,12 @@ export function useConfirmPrice(productId: string) {
   )
 }
 
+export function useLowerPrice(productId: string) {
+  return useProductMutation(productId, (body: { askingPriceCents: number; currency: string }) =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/lower-price`, productResponseSchema, { method: 'POST', body }),
+  )
+}
+
 export function usePublish(productId: string) {
   return useProductMutation(productId, (plan: ListingPlan | undefined) =>
     apiFetch(`/api/v1/studio/products/${productId}/listing/publish`, productResponseSchema, {

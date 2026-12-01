@@ -75,9 +75,24 @@ type Config struct {
 	SentryRelease     string
 	// MetricsToken is the bearer token for GET /metrics. Empty turns it off.
 	MetricsToken string
+	// Database pool. Timeouts of 0 leave the server's setting alone. They apply
+	// to the API's pool only: migrations and the seed command run without them.
+	DBMaxConns         int
+	DBMinConns         int
+	DBStatementTimeout time.Duration
+	DBIdleInTxTimeout  time.Duration
 	// Warnings are settings that are accepted but worth logging at startup.
 	Warnings []string
 }
+
+// Database pool defaults. Sized for one API instance with its background
+// loops; keep instances x DB_MAX_CONNS under Postgres max_connections.
+const (
+	DefaultDBMaxConns         = 20
+	DefaultDBMinConns         = 2
+	DefaultDBStatementTimeout = 60 * time.Second
+	DefaultDBIdleInTxTimeout  = 30 * time.Second
+)
 
 // ValidationError lists everything wrong with the configuration, so one start
 // shows it all. It never contains secret values.
@@ -142,6 +157,14 @@ func Load() (Config, error) {
 	invalid(err)
 	cfg.RefreshTokenTTL, err = getduration("REFRESH_TOKEN_TTL", 30*24*time.Hour)
 	invalid(err)
+	cfg.DBMaxConns, err = getint("DB_MAX_CONNS", DefaultDBMaxConns)
+	invalid(err)
+	cfg.DBMinConns, err = getint("DB_MIN_CONNS", DefaultDBMinConns)
+	invalid(err)
+	cfg.DBStatementTimeout, err = getduration("DB_STATEMENT_TIMEOUT", DefaultDBStatementTimeout)
+	invalid(err)
+	cfg.DBIdleInTxTimeout, err = getduration("DB_IDLE_IN_TX_TIMEOUT", DefaultDBIdleInTxTimeout)
+	invalid(err)
 
 	found, warnings := cfg.validate()
 	if problems = append(problems, found...); len(problems) > 0 {
@@ -180,4 +203,16 @@ func getduration(key string, fallback time.Duration) (time.Duration, error) {
 		return fallback, fmt.Errorf("%s: invalid duration %q", key, v)
 	}
 	return d, nil
+}
+
+func getint(key string, fallback int) (int, error) {
+	v, ok := os.LookupEnv(key)
+	if !ok || v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fallback, fmt.Errorf("%s: invalid integer %q", key, v)
+	}
+	return n, nil
 }

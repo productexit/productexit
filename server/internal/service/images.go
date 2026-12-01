@@ -23,6 +23,10 @@ func saveImage(ctx context.Context, images *storage.Images, prefix, base string,
 	if !ok {
 		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}
+	data, err := stripImageMetadata(data, ext)
+	if err != nil {
+		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
+	}
 	name := base + ext
 	if err := images.PutImage(ctx, prefix, name, data, contentType(name)); err != nil {
 		return "", storageErr(err)

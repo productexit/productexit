@@ -78,6 +78,7 @@ type testListing struct {
 	priceCents, mrrCents                   int64
 	daysAgo                                int
 	revenueVerified                        bool
+	currency                               string // default USD
 	traction                               map[string]int64
 }
 
@@ -114,9 +115,9 @@ func insertListings(t *testing.T, pool *pgxpool.Pool, token string, ls []testLis
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `
-			INSERT INTO listings (product_id, status, asking_price_cents, published_at)
-			VALUES ($1, $2, $3, now() - make_interval(days => $4))`,
-			productID, l.status, l.priceCents, l.daysAgo); err != nil {
+			INSERT INTO listings (product_id, status, asking_price_cents, published_at, currency)
+			VALUES ($1, $2, $3, now() - make_interval(days => $4), COALESCE(NULLIF($5, ''), 'USD'))`,
+			productID, l.status, l.priceCents, l.daysAgo, l.currency); err != nil {
 			t.Fatal(err)
 		}
 		if l.mrrCents > 0 {
@@ -161,6 +162,11 @@ func TestListingSearch(t *testing.T) {
 	ctx := context.Background()
 	token := "zz" + strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
 
+	// USD needs a rate for price sorting; keep a real one if the database has it.
+	if tag, err := pool.Exec(ctx, `INSERT INTO fx_rates (base, quote, rate_numeric, as_of)
+		VALUES ('EUR','USD',1.1,current_date) ON CONFLICT DO NOTHING`); err == nil && tag.RowsAffected() == 1 {
+		t.Cleanup(func() { pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote = 'USD'`) })
+	}
 	insertListings(t, pool, token, []testListing{
 		{name: "Alpha", category: "developer_tools", billing: "subscription", stage: "post_revenue", status: "published",
 			stack: []string{"Go", "Postgres"}, priceCents: 6_400_000, mrrCents: 214_000, daysAgo: 1, revenueVerified: true},
@@ -266,5 +272,53 @@ func TestPublicSettings(t *testing.T) {
 	}
 	if s.SuccessFeeBps <= 0 {
 		t.Fatalf("successFeeBps = %d", s.SuccessFeeBps)
+	}
+	switch s.EscrowFeePayer {
+	case "buyer", "seller", "split":
+	default:
+		t.Fatalf("escrowFeePayer = %q", s.EscrowFeePayer)
+	}
+}
+
+func TestListingPriceSortAcrossCurrencies(t *testing.T) {
+	pool := newTestPool(t)
+	svc := NewListingService(pool)
+	ctx := context.Background()
+	token := "zz" + strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
+
+	// Test-only currencies, so real rates in a shared database are untouched.
+	// AAA is worth 0.5 EUR a unit (rate 2), BBB a hundredth (rate 100), CCC has no rate.
+	if _, err := pool.Exec(ctx, `INSERT INTO fx_rates (base, quote, rate_numeric, as_of) VALUES
+		('EUR','AAA',2,current_date),('EUR','BBB',100,current_date)`); err != nil {
+		t.Skipf("cannot insert fx rates: %v", err)
+	}
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote IN ('AAA','BBB')`)
+	})
+
+	insertListings(t, pool, token, []testListing{
+		// Small has the most raw cents and the highest EUR price; NoRate has no rate.
+		{name: "Big", category: "finance", billing: "subscription", stage: "post_revenue", status: "published",
+			stack: []string{"Go"}, priceCents: 1_000, currency: "AAA", daysAgo: 1},
+		{name: "Small", category: "finance", billing: "subscription", stage: "post_revenue", status: "published",
+			stack: []string{"Go"}, priceCents: 5_000_000, currency: "BBB", daysAgo: 2},
+		{name: "Mid", category: "finance", billing: "subscription", stage: "post_revenue", status: "published",
+			stack: []string{"Go"}, priceCents: 100, currency: "EUR", daysAgo: 3},
+		{name: "NoRate", category: "finance", billing: "subscription", stage: "post_revenue", status: "published",
+			stack: []string{"Go"}, priceCents: 1, currency: "CCC", daysAgo: 4},
+	})
+	order := func(sort string) string {
+		page, err := svc.Search(ctx, repos.ListingFilter{Query: token, Sort: sort}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(names(page, token), ",")
+	}
+	// Small: 5,000,000/100 = 50,000 EUR-cents; Big: 1,000/2 = 500; Mid: 100.
+	if got, want := order(repos.SortPriceAsc), "Mid,Big,Small,NoRate"; got != want {
+		t.Fatalf("asc = %s, want %s", got, want)
+	}
+	if got, want := order(repos.SortPriceDesc), "Small,Big,Mid,NoRate"; got != want {
+		t.Fatalf("desc = %s, want %s", got, want)
 	}
 }

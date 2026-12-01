@@ -6,6 +6,7 @@ import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
 import { useCounterOffer } from '../offers/api'
 import { CounterDialog } from '../offers/counter-dialog'
+import { FeeSummary } from '../deals/fee-summary'
 import { usePublicSettings } from '../platform/api'
 import { useOfferDecision } from './api'
 
@@ -19,6 +20,7 @@ export function OfferDecision({
   currency,
   amountCents,
   useLoi = false,
+  feeBps,
 }: {
   offerId: string
   productId: string
@@ -28,6 +30,8 @@ export function OfferDecision({
   currency: string
   amountCents: number
   useLoi?: boolean
+  /** The success fee the deal will record, from the server (listing plan or platform rate). */
+  feeBps?: number
 }) {
   const navigate = useNavigate()
   const { accept, decline } = useOfferDecision(productId)
@@ -91,6 +95,7 @@ export function OfferDecision({
       </div>
       {confirming && (
         <div className="mt-3 max-w-xl animate-fade space-y-3">
+          <FeeSummary priceCents={amountCents} currency={currency} feeBps={feeBps ?? settings.data?.successFeeBps} escrowFeePayer={settings.data?.escrowFeePayer} />
           {loi ? (
             <p className="text-sm text-slate-600">
               {useLoi

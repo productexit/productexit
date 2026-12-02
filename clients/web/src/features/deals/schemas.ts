@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 import type { components } from '../../lib/generated/openapi-types'
 
 const cents = z.number().int()

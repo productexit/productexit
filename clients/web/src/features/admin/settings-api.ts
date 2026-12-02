@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 
 /** Mirrors the server bound: USD 100,000,000.00 in cents. */

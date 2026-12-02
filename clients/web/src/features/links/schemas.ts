@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 
 export const SOCIAL_PLATFORMS = ['github', 'x', 'instagram', 'facebook', 'tiktok', 'youtube'] as const
 export const socialPlatformSchema = z.enum(SOCIAL_PLATFORMS)

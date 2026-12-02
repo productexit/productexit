@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from './zod-config'
 
 export const platformRoleSchema = z.enum(['user', 'support', 'admin'])
 export type PlatformRole = z.infer<typeof platformRoleSchema>

@@ -22,6 +22,21 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       '@typescript-eslint/switch-exhaustiveness-check': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'zod',
+              message: "Import { z } from 'src/lib/zod-config' so jitless mode is set before any schema is built (CSP, no eval).",
+            },
+          ],
+        },
+      ],
     },
+  },
+  {
+    files: ['src/lib/zod-config.ts'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 )

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 
 export const listingPlanSchema = z.enum(['basic', 'plus', 'premium'])
 export type ListingPlan = z.infer<typeof listingPlanSchema>

@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { z } from 'zod'
+import { z } from './zod-config'
 import { server } from '../test/mocks/server'
 import { apiFetch, ApiError, setStepUpHandler } from './api'
 

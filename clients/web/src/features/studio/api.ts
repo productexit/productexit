@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import type { ProductService } from '../listing/schemas'
 import type { LabeledLink } from '../links/schemas'

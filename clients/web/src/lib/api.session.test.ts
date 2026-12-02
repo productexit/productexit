@@ -1,6 +1,6 @@
 import { delay, http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
+import { z } from './zod-config'
 import { testSession } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import type { Session } from './schemas'

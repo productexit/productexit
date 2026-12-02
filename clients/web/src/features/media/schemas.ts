@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 
 export const mediaImageSchema = z.object({ id: z.uuid(), url: z.string() })
 export type MediaImage = z.infer<typeof mediaImageSchema>

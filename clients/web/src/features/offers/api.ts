@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import { offerRefSchema } from '../listing/schemas'
 import { acceptOfferResponseSchema } from '../studio/schemas'

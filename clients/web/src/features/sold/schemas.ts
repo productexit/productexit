@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../lib/zod-config'
 
 const time = z.iso.datetime({ offset: true })
 

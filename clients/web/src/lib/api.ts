@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from './zod-config'
 import { apiErrorSchema, sessionSchema, type Session } from './schemas'
 
 /** Base URL for the API. Empty means same-origin (dev proxy / nginx). */

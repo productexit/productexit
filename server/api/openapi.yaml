@@ -771,7 +771,11 @@ paths:
   /api/v1/studio/products/{productId}/nda/document:
     post:
       summary: Upload the seller's own NDA
-      description: A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed.
+      description: >
+        A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed.
+        The text is checked for unfilled blanks ([BRACKETED] points and ____ lines); the result is in nda.documentCheck.
+        While a live listing uses the custom NDA, a file with blanks is refused (409 NDA_HAS_BLANKS, blanks in
+        error.missing) unless confirmBlanks is true.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
       requestBody:
@@ -783,6 +787,21 @@ paths:
               required: [file]
               properties:
                 file: { type: string, format: binary }
+                confirmBlanks: { type: string, enum: ["true", "false"], description: The seller has seen the blanks and wants buyers to sign the file as it is }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/nda/document/confirm-blanks:
+    post:
+      summary: Confirm the blanks found in the custom NDA
+      description: >
+        The seller has seen the blanks the upload check found and wants buyers to sign the file as it is.
+        Publishing (and choosing the custom NDA on a live listing) is refused with 409 NDA_HAS_BLANKS until then.
+        Audited as nda.blanks_confirmed. Uploading a new file asks again.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
       responses:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "400": { $ref: "#/components/responses/Error" }
@@ -1140,6 +1159,32 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/deals/{dealId}/agreement-fields/{key}:
+    put:
+      summary: Fill in a blank in the deal agreements
+      description: >
+        Party facts the templates leave blank (legal names and addresses, company details, the governing law).
+        Each is filled by the side named in its filler (or either), attributed to who typed it and shown to both.
+        Every unsigned agreement is re-rendered with the value. It can change until anyone signs an agreement
+        that has the blank (409). An empty value clears it. Square brackets are refused.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/DealId" }
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties: { value: { type: string, maxLength: 300 } }
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/items/{itemId}/send:
     post:
@@ -3127,6 +3172,35 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/deals/agreements/reissue:
+    post:
+      summary: Rewrite unsigned deal agreements from the current templates (admin only)
+      description: >
+        For every deal before funding (or the one in dealId) with no live escrow transaction, agreements neither
+        party has signed are rewritten from the current templates with the parties' filled-in values. Signed text
+        never changes. Each deal changed gets an agreements_updated event, an audit row deal.agreements_reissued
+        and an email to both parties.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { dealId: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: What was checked and changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checked, reissued]
+                properties:
+                  checked: { type: integer }
+                  reissued: { type: array, items: { type: string, format: uuid } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/admin/disputes/{disputeId}/resolve:
     post:
       summary: Resolve a dispute (admin only)
@@ -3791,7 +3865,9 @@ paths:
       description: >
         A published version never changes. A change that requires re-acceptance
         must take effect at least 14 days out, and every active user is emailed
-        a terms_updated notice.
+        a terms_updated notice. A draft that still has all-capitals [BRACKETED]
+        blanks for counsel is refused with 409 LEGAL_HAS_PLACEHOLDERS; the
+        message lists each blank.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DocumentId" }]
       responses:
@@ -6844,8 +6920,14 @@ components:
         status: { $ref: "#/components/schemas/NDAStatus" }
     StudioNDA:
       type: object
-      required: [mode, hidden, documentName, pendingCount]
+      required: [mode, hidden, documentName, pendingCount, documentCheck, documentBlanks, documentBlanksConfirmed]
       properties:
+        documentCheck:
+          type: string
+          enum: ["", unchecked, clear, blanks, unreadable]
+          description: The blank check of the custom NDA; empty when none is uploaded, unchecked for files uploaded before the check, unreadable when no text could be extracted (check it by eye).
+        documentBlanks: { type: array, items: { type: string }, description: Blanks found in the custom NDA }
+        documentBlanksConfirmed: { type: boolean, description: The seller confirmed buyers should sign it with those blanks }
         mode: { $ref: "#/components/schemas/NDAMode" }
         hidden: { type: array, items: { $ref: "#/components/schemas/NDASection" }, description: Kept when the NDA is off; applies only when mode is not none }
         documentName: { type: string, description: The uploaded custom NDA's file name; empty when none }
@@ -7399,7 +7481,7 @@ components:
       description: A share sale carries share_purchase in place of asset_purchase and ip_assignment.
     Agreement:
       type: object
-      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName]
+      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, blanks]
       properties:
         kind: { $ref: "#/components/schemas/AgreementKind" }
         body: { type: string, description: "Frozen agreement text. Empty only on deals older than the templates, which can't be signed until it is written." }
@@ -7407,13 +7489,38 @@ components:
         sellerSignedAt: { $ref: "#/components/schemas/NullableTime" }
         buyerSignedName: { type: string, description: Name the buyer typed. Empty until they sign. }
         sellerSignedName: { type: string, description: Name the seller typed. Empty until they sign. }
+        blanks: { type: array, items: { $ref: "#/components/schemas/AgreementBlank" }, description: "[BRACKETED] blanks still in the text" }
+    AgreementBlank:
+      type: object
+      required: [text, class]
+      properties:
+        text: { type: string }
+        class:
+          type: string
+          enum: [party, counsel, system]
+          description: party is filled by the parties (fieldKey names the deal-room field; without one, on the letter of intent); counsel needs wording from a lawyer; system comes from the deal's own data.
+        fieldKey: { type: string }
+    AgreementField:
+      type: object
+      required: [key, label, filler, multiline, value, enteredByRole, enteredByName, updatedAt, agreements, locked]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        filler: { type: string, enum: [buyer, seller, either] }
+        multiline: { type: boolean }
+        value: { type: string }
+        enteredByRole: { type: [string, "null"], enum: [buyer, seller, null] }
+        enteredByName: { type: [string, "null"] }
+        updatedAt: { $ref: "#/components/schemas/NullableTime" }
+        agreements: { type: array, items: { $ref: "#/components/schemas/AgreementKind" } }
+        locked: { type: boolean, description: Someone has signed an agreement with this blank }
     ActivityKind:
       type: string
       enum: [message, deal_opened, auction_won, agreement_signed, agreements_complete, funded, item_sent, item_unsent,
              item_confirmed, item_unconfirmed, repo_transfer_verified, inspection_started, issue_raised, escrow_started, escrow_cancelled,
              escrow_released, escrow_refunded, support, dispute_resolved, loi_edited, loi_signed, loi_executed,
              exclusivity_proposed, exclusivity_extended, exclusivity_reminder, proceed_requested, proceed_confirmed,
-             deal_walked_away, cancelled_by_staff, agreements_reissued]
+             deal_walked_away, cancelled_by_staff, agreements_reissued, agreements_updated, agreement_field_set]
     Activity:
       type: object
       required: [id, type, kind, actorName, body, data, createdAt]
@@ -7535,8 +7642,11 @@ components:
                  currency, feeBps, feeCents, escrowHeldCents, inspectionDays, supportDays, nonCompeteMonths, createdAt, agreementsSignedAt,
                  fundedAt, inspectionStartedAt, inspectionEndsAt, completedAt, items, agreements, activity, openIssue, escrow,
                  escrowAvailable, usesLoi, loi, ddEndsAt, exclusivityEndsAt, proceedRequestedAt, openAmendment, saleVisibility,
-                 saleVisibilityAnswered, saleIdentityConfidential, caseStudyConsent, saleType, upfrontCents]
+                 saleVisibilityAnswered, saleIdentityConfidential, caseStudyConsent, saleType, upfrontCents, agreementFields,
+                 blanksBlockSigning]
       properties:
+        agreementFields: { type: array, items: { $ref: "#/components/schemas/AgreementField" }, description: Blanks in the agreements the parties fill in }
+        blanksBlockSigning: { type: boolean, description: A document with blanks left can't be signed (production) }
         saleType: { $ref: "#/components/schemas/SaleType" }
         upfrontCents: { type: [integer, "null"], format: int64, description: The part paid through escrow when there is a seller note; null means the whole price. }
         saleVisibility: { type: string, enum: [full, anonymous, hidden], description: How a completed sale appears on /sold. Anonymous until the seller chooses. }

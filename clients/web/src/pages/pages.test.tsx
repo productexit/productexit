@@ -793,9 +793,9 @@ describe('deal room', () => {
         fundedAt: null,
         escrowHeldCents: 0,
         agreements: [
-          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.' },
-          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' },
-          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' },
+          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.', blanks: [] },
+          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[GOVERNING LAW: to be agreed by the parties]', class: 'party', fieldKey: 'governing_law' }] },
+          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [] },
         ],
       }),
     })))
@@ -824,7 +824,7 @@ describe('deal room', () => {
       http.get('*/api/v1/deals/:id', () => HttpResponse.json({
         deal: deal({
           status: 'awaiting_signatures', agreementsSignedAt: null, fundedAt: null, escrowHeldCents: 0,
-          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' }],
+          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[PRICE]', class: 'system' }] }],
         }),
       })),
       http.post('*/api/v1/deals/:id/agreements/:kind/sign', () =>

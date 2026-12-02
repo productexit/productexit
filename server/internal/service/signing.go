@@ -40,8 +40,6 @@ var (
 		"Agree to sign electronically before you sign.")
 	errESignConsentOutdated = apierr.New(http.StatusConflict, CodeESignConsentOutdated,
 		"The electronic signature consent has changed. Reload the page, read it, and sign again.")
-	errDocumentHasPlaceholders = apierr.New(http.StatusConflict, CodeDocumentHasPlaceholders,
-		"This document still has points in [SQUARE BRACKETS] that haven't been filled in, so it can't be signed yet. Contact Product Exit.")
 )
 
 // Signing is what a signer sends with every signature. IP and UserAgent come
@@ -65,7 +63,9 @@ func (s Signing) checkConsent() error {
 	return nil
 }
 
-// The blanks the built-in documents leave for counsel or the parties. They are
+// The blanks the built-in documents leave for counsel or the parties
+// (agreement_fields.go says which are which, and which the parties fill in the
+// deal room). They are
 // matched exactly, so brackets someone typed (a product called "Acme [Beta]")
 // and Markdown links don't count. TestTemplatePlaceholdersAreListed fails when
 // a template gains a bracketed blank that isn't here. The signature lines
@@ -128,7 +128,7 @@ func recordSignature(ctx context.Context, tx repos.DBTX, blockPlaceholders bool,
 		return err
 	}
 	if blockPlaceholders && hasPlaceholders(doc.text) {
-		return errDocumentHasPlaceholders
+		return placeholderError(doc.text)
 	}
 	hashed, hashOf := []byte(doc.text), models.SignatureHashText
 	if doc.fileID != nil {

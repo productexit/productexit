@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -247,6 +248,10 @@ func (s *LegalService) Publish(ctx context.Context, actorID, id uuid.UUID) (mode
 		if r.PublishedAt != nil {
 			return apierr.Conflict("This version is already published.")
 		}
+		if found := legalBlanks(r.Body); len(found) > 0 {
+			return apierr.New(http.StatusConflict, CodeLegalHasPlaceholders,
+				"This version still has blanks for counsel to fill in: "+strings.Join(found, ", ")+". Replace each one (and delete the draft note) before publishing.")
+		}
 		notify := r.RequiresReacceptance && r.Version > 1
 		if notify && r.EffectiveAt.Before(time.Now().Add(noticeDays*24*time.Hour-time.Minute)) {
 			return apierr.Validation(fmt.Sprintf("A change that needs re-acceptance must take effect at least %d days from now, so people get notice.", noticeDays))
@@ -286,3 +291,24 @@ const (
 	taxStatementOn  = "Product Exit's fees may be subject to VAT or sales tax where that applies. Where it does, we add the tax to the invoice, based on the billing address and any VAT ID you give us."
 	taxStatementOff = "Product Exit's fees are invoiced without tax added at the moment. We will update this page when that changes."
 )
+
+// CodeLegalHasPlaceholders is returned when a draft with blanks is published.
+const CodeLegalHasPlaceholders = "LEGAL_HAS_PLACEHOLDERS"
+
+// legalBlank matches the all-capitals bracketed blanks of the legal drafts,
+// such as [COMPANY LEGAL NAME] or [SQUARE BRACKETS]. Citations ([1]), Markdown
+// links ([Fees](/legal/fees)) and mixed-case brackets don't match.
+var legalBlank = regexp.MustCompile(`\[[A-Z][A-Z0-9 ,.'/&;:()-]{2,}\]`)
+
+// legalBlanks lists the distinct blanks in a document, in order.
+func legalBlanks(body string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range legalBlank.FindAllString(body, -1) {
+		if !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}

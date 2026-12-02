@@ -1,11 +1,13 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
+import { ApiError } from '../../lib/api'
 import { useNdaTemplate } from '../nda/api'
 import { ndaSectionHelp, ndaSectionLabel } from '../nda/labels'
 import { NDA_SECTIONS, type NDASection } from '../nda/schemas'
-import { useSetNda, useUploadNdaDocument } from './api'
+import { useConfirmNdaBlanks, useSetNda, useUploadNdaDocument } from './api'
 import { EditorShell } from './editors'
 import type { StudioProduct } from './schemas'
+import type { StudioNDA } from '../nda/schemas'
 
 const MAX_NDA_BYTES = 10 << 20
 const DEFAULT_HIDDEN: NDASection[] = ['identity', 'financials']
@@ -17,7 +19,10 @@ const DEFAULT_HIDDEN: NDASection[] = ['identity', 'financials']
 export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone: () => void }) {
   const save = useSetNda(product.id)
   const upload = useUploadNdaDocument(product.id)
+  const confirmBlanks = useConfirmNdaBlanks(product.id)
   const nda = product.nda
+  // A file refused for its blanks on a live listing, kept so the seller can send it again confirmed.
+  const [refused, setRefused] = useState<File | null>(null)
   const [required, setRequired] = useState(nda.mode !== 'none')
   const [kind, setKind] = useState<'builtin' | 'custom'>(nda.mode === 'custom' ? 'custom' : 'builtin')
   const [hidden, setHidden] = useState<NDASection[]>(nda.hidden.length > 0 ? nda.hidden : DEFAULT_HIDDEN)
@@ -38,7 +43,12 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
       setFileError('Upload your NDA as a PDF under 10 MB.')
       return
     }
-    upload.mutate(file)
+    setRefused(null)
+    upload.mutate({ file }, {
+      onError: (err) => {
+        if (err instanceof ApiError && err.code === 'NDA_HAS_BLANKS') setRefused(file)
+      },
+    })
   }
 
   function toggle(section: NDASection, on: boolean) {
@@ -100,7 +110,8 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
               </span>
             </label>
             {showTemplate && (
-              <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it
+              <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
                 {template.isPending ? 'Loading…' : template.isError ? template.error.message : template.data}
               </pre>
             )}
@@ -141,6 +152,17 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
             {(fileError || upload.error) && (
               <p role="alert" className="ml-7 text-sm text-red-700">{fileError || upload.error?.message}</p>
             )}
+            {refused && (
+              <button type="button" disabled={upload.isPending}
+                onClick={() => upload.mutate({ file: refused, confirmBlanks: true }, { onSuccess: () => setRefused(null) })}
+                className="ml-7 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60">
+                Upload it anyway: buyers sign it as it is
+              </button>
+            )}
+            {kind === 'custom' && nda.documentName && (
+              <BlankCheck nda={nda} pending={confirmBlanks.isPending} error={confirmBlanks.error?.message}
+                onConfirm={() => confirmBlanks.mutate()} />
+            )}
             {kind === 'custom' && nda.documentName && (
               <p className="ml-7 text-sm text-slate-500">Buyers who already signed keep the version they signed.</p>
             )}
@@ -169,4 +191,45 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
       )}
     </EditorShell>
   )
+}
+
+/** What the upload check found in the seller's NDA, and the confirmation publishing waits for. */
+function BlankCheck({ nda, pending, error, onConfirm }: { nda: StudioNDA; pending: boolean; error?: string; onConfirm: () => void }) {
+  switch (nda.documentCheck) {
+    case '':
+    case 'unchecked':
+    case 'clear':
+      return null
+    case 'unreadable':
+      return (
+        <p className="ml-7 text-sm text-slate-600">
+          We couldn't read the text of this PDF (for example, a scan), so check by eye that every blank is filled in.
+        </p>
+      )
+    case 'blanks':
+      return (
+        <div className="ml-7 space-y-2 rounded-lg bg-orange-50 p-3 text-sm text-orange-900">
+          <p>Your NDA seems to have blanks that aren't filled in:</p>
+          <ul className="list-disc pl-5">
+            {nda.documentBlanks.map((b) => <li key={b}>{b}</li>)}
+          </ul>
+          {nda.documentBlanksConfirmed ? (
+            <p>You confirmed buyers should sign it as it is.</p>
+          ) : (
+            <>
+              <p>Upload a completed version, or confirm that buyers should sign it as it is. Publishing waits for one or the other.</p>
+              <button type="button" disabled={pending} onClick={onConfirm}
+                className="rounded-lg border border-orange-300 bg-white px-3 py-1.5 font-semibold hover:bg-orange-100 disabled:opacity-60">
+                Buyers sign it as it is
+              </button>
+              {error && <p role="alert" className="text-red-700">{error}</p>}
+            </>
+          )}
+        </div>
+      )
+    default: {
+      const exhaustive: never = nda.documentCheck
+      return exhaustive
+    }
+  }
 }

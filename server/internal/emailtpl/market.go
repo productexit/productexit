@@ -14,6 +14,7 @@ const (
 	DealAgreementsReady       = "deal_agreements_ready"
 	DealAwaitingFunding       = "deal_awaiting_funding"
 	DealAgreementsReissued    = "deal_agreements_reissued"
+	DealAgreementsUpdated     = "deal_agreements_updated"
 	DealFunded                = "deal_funded"
 	DealHandoverItemSent      = "deal_handover_item_sent"
 	DealHandoverItemConfirmed = "deal_handover_item_confirmed"
@@ -222,6 +223,21 @@ The Product Exit team
 			Body: `Hi {{.Name}},
 
 Some signatures on your deal with {{.Other}} for {{.Listing}} were recorded before the agreement had any text. Those signatures have been removed. The agreement text is now in the deal room: read it and sign before the deal goes any further.
+
+Open the deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DealAgreementsUpdated, Name: "Deal agreement wording updated (deal)", Always: true,
+			Description: "Sent to the buyer and the seller when Product Exit rewrites agreements neither has signed from updated templates. Always sent.",
+			Variables:   marketVars(Variable{"Other", "The other party's display name", "Marcus Lee"}),
+			Subject:     "Agreement wording updated for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+Product Exit updated the wording of the agreements for your deal with {{.Other}} for {{.Listing}}. Only agreements nobody had signed were changed; anything already signed stays exactly as it was. Read the new text in the deal room before you sign.
 
 Open the deal room:
 {{.URL}}

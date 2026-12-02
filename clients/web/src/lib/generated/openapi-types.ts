@@ -1788,7 +1788,7 @@ export interface paths {
         put?: never;
         /**
          * Upload the seller's own NDA
-         * @description A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed.
+         * @description A PDF of up to 10 MB, checked from its bytes. Buyers who already signed keep the version they signed. The text is checked for unfilled blanks ([BRACKETED] points and ____ lines); the result is in nda.documentCheck. While a live listing uses the custom NDA, a file with blanks is refused (409 NDA_HAS_BLANKS, blanks in error.missing) unless confirmBlanks is true.
          */
         post: {
             parameters: {
@@ -1804,9 +1804,50 @@ export interface paths {
                     "multipart/form-data": {
                         /** Format: binary */
                         file: string;
+                        /**
+                         * @description The seller has seen the blanks and wants buyers to sign the file as it is
+                         * @enum {string}
+                         */
+                        confirmBlanks?: "true" | "false";
                     };
                 };
             };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/nda/document/confirm-blanks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the blanks found in the custom NDA
+         * @description The seller has seen the blanks the upload check found and wants buyers to sign the file as it is. Publishing (and choosing the custom NDA on a live listing) is refused with 409 NDA_HAS_BLANKS until then. Audited as nda.blanks_confirmed. Uploading a new file asks again.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
             responses: {
                 200: components["responses"]["StudioProduct"];
                 400: components["responses"]["Error"];
@@ -2660,6 +2701,50 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/{dealId}/agreement-fields/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Fill in a blank in the deal agreements
+         * @description Party facts the templates leave blank (legal names and addresses, company details, the governing law). Each is filled by the side named in its filler (or either), attributed to who typed it and shown to both. Every unsigned agreement is re-rendered with the value. It can change until anyone signs an agreement that has the blank (409). An empty value clears it. Square brackets are refused.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dealId: components["parameters"]["DealId"];
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        value: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["Deal"];
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7462,6 +7547,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/deals/agreements/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite unsigned deal agreements from the current templates (admin only)
+         * @description For every deal before funding (or the one in dealId) with no live escrow transaction, agreements neither party has signed are rewritten from the current templates with the parties' filled-in values. Signed text never changes. Each deal changed gets an agreements_updated event, an audit row deal.agreements_reissued and an email to both parties.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        dealId?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description What was checked and changed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            checked: number;
+                            reissued: string[];
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/disputes/{disputeId}/resolve": {
         parameters: {
             query?: never;
@@ -9182,7 +9318,7 @@ export interface paths {
         put?: never;
         /**
          * Publish a draft permanently (admin only)
-         * @description A published version never changes. A change that requires re-acceptance must take effect at least 14 days out, and every active user is emailed a terms_updated notice.
+         * @description A published version never changes. A change that requires re-acceptance must take effect at least 14 days out, and every active user is emailed a terms_updated notice. A draft that still has all-capitals [BRACKETED] blanks for counsel is refused with 409 LEGAL_HAS_PLACEHOLDERS; the message lists each blank.
          */
         post: {
             parameters: {
@@ -14832,6 +14968,15 @@ export interface components {
             status: components["schemas"]["NDAStatus"];
         };
         StudioNDA: {
+            /**
+             * @description The blank check of the custom NDA; empty when none is uploaded, unchecked for files uploaded before the check, unreadable when no text could be extracted (check it by eye).
+             * @enum {string}
+             */
+            documentCheck: "" | "unchecked" | "clear" | "blanks" | "unreadable";
+            /** @description Blanks found in the custom NDA */
+            documentBlanks: string[];
+            /** @description The seller confirmed buyers should sign it with those blanks */
+            documentBlanksConfirmed: boolean;
             mode: components["schemas"]["NDAMode"];
             /** @description Kept when the NDA is off; applies only when mode is not none */
             hidden: components["schemas"]["NDASection"][];
@@ -15530,9 +15675,35 @@ export interface components {
             buyerSignedName: string;
             /** @description Name the seller typed. Empty until they sign. */
             sellerSignedName: string;
+            /** @description [BRACKETED] blanks still in the text */
+            blanks: components["schemas"]["AgreementBlank"][];
+        };
+        AgreementBlank: {
+            text: string;
+            /**
+             * @description party is filled by the parties (fieldKey names the deal-room field; without one, on the letter of intent); counsel needs wording from a lawyer; system comes from the deal's own data.
+             * @enum {string}
+             */
+            class: "party" | "counsel" | "system";
+            fieldKey?: string;
+        };
+        AgreementField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            filler: "buyer" | "seller" | "either";
+            multiline: boolean;
+            value: string;
+            /** @enum {string|null} */
+            enteredByRole: "buyer" | "seller" | null;
+            enteredByName: string | null;
+            updatedAt: components["schemas"]["NullableTime"];
+            agreements: components["schemas"]["AgreementKind"][];
+            /** @description Someone has signed an agreement with this blank */
+            locked: boolean;
         };
         /** @enum {string} */
-        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "repo_transfer_verified" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved" | "loi_edited" | "loi_signed" | "loi_executed" | "exclusivity_proposed" | "exclusivity_extended" | "exclusivity_reminder" | "proceed_requested" | "proceed_confirmed" | "deal_walked_away" | "cancelled_by_staff" | "agreements_reissued";
+        ActivityKind: "message" | "deal_opened" | "auction_won" | "agreement_signed" | "agreements_complete" | "funded" | "item_sent" | "item_unsent" | "item_confirmed" | "item_unconfirmed" | "repo_transfer_verified" | "inspection_started" | "issue_raised" | "escrow_started" | "escrow_cancelled" | "escrow_released" | "escrow_refunded" | "support" | "dispute_resolved" | "loi_edited" | "loi_signed" | "loi_executed" | "exclusivity_proposed" | "exclusivity_extended" | "exclusivity_reminder" | "proceed_requested" | "proceed_confirmed" | "deal_walked_away" | "cancelled_by_staff" | "agreements_reissued" | "agreements_updated" | "agreement_field_set";
         Activity: {
             id: string;
             /** @enum {string} */
@@ -15661,6 +15832,10 @@ export interface components {
             body: string;
         };
         Deal: {
+            /** @description Blanks in the agreements the parties fill in */
+            agreementFields: components["schemas"]["AgreementField"][];
+            /** @description A document with blanks left can't be signed (production) */
+            blanksBlockSigning: boolean;
             saleType: components["schemas"]["SaleType"];
             /**
              * Format: int64

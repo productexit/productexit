@@ -7,7 +7,7 @@ import { signedIn, testConsent } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
 
-const unsigned = { body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '' }
+const unsigned = { body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [] }
 const at = '2026-11-20T00:00:00Z'
 
 /** A share sale with a seller note, as the server sends it (migration 048). */

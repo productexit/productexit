@@ -102,6 +102,10 @@ const (
 	EventDealWalkedAway       = "deal_walked_away"
 	// EventAgreementsReissued records signatures removed because their agreement had no text.
 	EventAgreementsReissued = "agreements_reissued"
+	// EventAgreementsUpdated records unsigned agreements rewritten from new templates by Product Exit.
+	EventAgreementsUpdated = "agreements_updated"
+	// EventAgreementFieldSet records a party filling in (or clearing) a blank in the agreements.
+	EventAgreementFieldSet = "agreement_field_set"
 )
 
 // PaymentCashAtClose is the only payment structure until seller financing and
@@ -235,6 +239,8 @@ type Agreement struct {
 	SellerSignedAt   *time.Time `json:"sellerSignedAt"`
 	BuyerSignedName  string     `json:"buyerSignedName"`
 	SellerSignedName string     `json:"sellerSignedName"`
+	// Blanks are the [BRACKETED] blanks still in Body (L-3).
+	Blanks []AgreementBlank `json:"blanks"`
 }
 
 // Activity is a message or a system event in the deal room feed.
@@ -289,8 +295,13 @@ type Deal struct {
 	CompletedAt         *time.Time     `json:"completedAt"`
 	Items               []HandoverItem `json:"items"`
 	Agreements          []Agreement    `json:"agreements"`
-	Activity            []Activity     `json:"activity"`
-	OpenIssue           *Issue         `json:"openIssue"`
+	// AgreementFields are the blanks the parties fill in before signing, and
+	// BlanksBlockSigning is true when a blank left in a document refuses its
+	// signature (production).
+	AgreementFields    []AgreementField `json:"agreementFields"`
+	BlanksBlockSigning bool             `json:"blanksBlockSigning"`
+	Activity           []Activity       `json:"activity"`
+	OpenIssue          *Issue           `json:"openIssue"`
 	// Escrow is null until funding starts. EscrowAvailable says whether
 	// online funding is configured on this server.
 	Escrow          *Escrow `json:"escrow"`

@@ -26,6 +26,10 @@ export const studioNdaSchema = z.object({
   hidden: z.array(ndaSectionSchema),
   documentName: z.string(),
   pendingCount: z.number().int(),
+  /** The blank check of the custom NDA: empty when none is uploaded. */
+  documentCheck: z.enum(['', 'unchecked', 'clear', 'blanks', 'unreadable']),
+  documentBlanks: z.array(z.string()),
+  documentBlanksConfirmed: z.boolean(),
 })
 export type StudioNDA = z.infer<typeof studioNdaSchema>
 

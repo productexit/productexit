@@ -78,7 +78,20 @@ type StudioNDA struct {
 	Hidden       []string `json:"hidden"`
 	DocumentName string   `json:"documentName"` // the custom NDA's file name; empty when none is uploaded
 	PendingCount int      `json:"pendingCount"`
+	// The upload check of the custom NDA (L-3): unchecked | clear | blanks |
+	// unreadable, the blanks it found, and whether the seller confirmed them.
+	DocumentCheck           string   `json:"documentCheck"`
+	DocumentBlanks          []string `json:"documentBlanks"`
+	DocumentBlanksConfirmed bool     `json:"documentBlanksConfirmed"`
 }
+
+// The outcomes of the blank check on a custom NDA.
+const (
+	NDACheckUnchecked  = "unchecked"
+	NDACheckClear      = "clear"
+	NDACheckBlanks     = "blanks"
+	NDACheckUnreadable = "unreadable"
+)
 
 // NDAAgreement is the NDA a buyer is asked to sign.
 type NDAAgreement struct {

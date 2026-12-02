@@ -142,6 +142,12 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
     }
     case 'agreements_reissued':
       return 'Some signatures were made before the agreement had any text, so they were removed. Please sign again'
+    case 'agreements_updated':
+      return 'Product Exit updated the wording of agreements nobody had signed. Read them again before you sign'
+    case 'agreement_field_set': {
+      const label = str(a.data.label, 'a detail')
+      return a.data.cleared === true ? `${actor} cleared ${label.toLowerCase()}` : `${actor} filled in ${label.toLowerCase()}`
+    }
     default: {
       const exhaustive: never = a.kind
       return exhaustive

@@ -59,6 +59,15 @@ func (h *handlers) dealRoutes(r chi.Router) {
 		h.stampSigning(r, &in)
 		return h.deps.Deals.SignAgreement(r.Context(), u, id[0], chi.URLParam(r, "kind"), in)
 	}))
+	r.Put("/deals/{dealId}/agreement-fields/{key}", h.dealAction(deal, func(w http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
+		var in struct {
+			Value string `json:"value"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.Deal{}, err
+		}
+		return h.deps.Deals.SetAgreementField(r.Context(), u, id[0], chi.URLParam(r, "key"), in.Value)
+	}))
 	r.Post("/deals/{dealId}/escrow", h.dealAction(deal, func(_ http.ResponseWriter, r *http.Request, u uuid.UUID, id []uuid.UUID) (models.Deal, error) {
 		escrow, err := h.escrowService()
 		if err != nil {

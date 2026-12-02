@@ -117,7 +117,7 @@ describe('Studio NDAs', () => {
       signedIn,
       http.put('*/api/v1/studio/products/:id/nda', async ({ request }) => {
         body = await request.json()
-        return HttpResponse.json({ product: studioProduct({ nda: { mode: 'builtin', hidden: ['identity', 'financials', 'tech'], documentName: '', pendingCount: 0 } }) })
+        return HttpResponse.json({ product: studioProduct({ nda: { mode: 'builtin', hidden: ['identity', 'financials', 'tech'], documentName: '', pendingCount: 0, documentCheck: '', documentBlanks: [], documentBlanksConfirmed: false } }) })
       }),
     )
     renderApp(`/studio/listings/${productId}`)

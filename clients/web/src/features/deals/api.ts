@@ -121,3 +121,18 @@ export function useDealAction(dealId: string) {
     },
   })
 }
+
+/** Fill in (or clear, with an empty value) a blank in the deal agreements. */
+export function useSetAgreementField(dealId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ key, value }: { key: string; value: string }): Promise<Deal> =>
+      (await apiFetch(`/api/v1/deals/${dealId}/agreement-fields/${encodeURIComponent(key)}`, dealResponseSchema, {
+        method: 'PUT',
+        body: { value },
+      })).deal,
+    onSuccess: (deal) => {
+      qc.setQueryData(dealKeys.detail(dealId), deal)
+    },
+  })
+}

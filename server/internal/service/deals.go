@@ -117,6 +117,13 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 	if d.Agreements, err = repos.Agreements(ctx, s.pool, dealID); err != nil {
 		return d, err
 	}
+	for i := range d.Agreements {
+		d.Agreements[i].Blanks = findBlanks(d.Agreements[i].Body)
+	}
+	if d.AgreementFields, err = agreementFields(ctx, s.pool, d, d.Agreements); err != nil {
+		return d, err
+	}
+	d.BlanksBlockSigning = s.blockPlaceholders
 	if err = fillLOI(ctx, s.pool, &d); err != nil {
 		return d, err
 	}

@@ -169,13 +169,24 @@ export function useSetNda(productId: string) {
   )
 }
 
-/** Upload the seller's own NDA (a PDF). */
+/**
+ * Upload the seller's own NDA (a PDF). The server checks it for unfilled blanks;
+ * confirmBlanks says the seller has seen them and wants it used as it is.
+ */
 export function useUploadNdaDocument(productId: string) {
-  return useProductMutation(productId, (file: File) => {
+  return useProductMutation(productId, ({ file, confirmBlanks = false }: { file: File; confirmBlanks?: boolean }) => {
     const form = new FormData()
     form.append('file', file)
+    if (confirmBlanks) form.append('confirmBlanks', 'true')
     return apiFetch(`/api/v1/studio/products/${productId}/nda/document`, productResponseSchema, { method: 'POST', form })
   })
+}
+
+/** The seller confirms buyers should sign their NDA with the blanks the check found. */
+export function useConfirmNdaBlanks(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/nda/document/confirm-blanks`, productResponseSchema, { method: 'POST' }),
+  )
 }
 
 /** Replaces both lists; blank socials and rows are dropped by the server. */

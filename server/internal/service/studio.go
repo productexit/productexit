@@ -816,6 +816,13 @@ func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.
 	if left := requiredCount(items) - readyCount(items); left > 0 {
 		return none, apierr.Conflict(fmt.Sprintf("Finish the readiness checklist first (%d left).", left))
 	}
+	nda, err := repos.GetNDASettings(ctx, tx, productID)
+	if err != nil {
+		return none, err
+	}
+	if err := requireNDABlanksConfirmed(ctx, tx, productID, nda.Mode); err != nil {
+		return none, err
+	}
 	var requireKYC bool
 	if err := repos.GetSetting(ctx, tx, "publish_requires_kyc", &requireKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return none, err

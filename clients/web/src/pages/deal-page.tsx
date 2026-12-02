@@ -18,7 +18,8 @@ import { ReviewPanel } from '../features/reviews/review-panel'
 import { SignatureFields } from '../features/deals/signature-field'
 import { useSigning, type SigningBody } from '../features/deals/signing'
 import { RepoTransferCheck } from '../features/github/repo-transfer'
-import type { AgreementKind, Deal, DealStatus, HandoverItem } from '../features/deals/schemas'
+import { AgreementFieldsPanel, BlanksNote } from '../features/deals/agreement-fields'
+import type { AgreementBlank, AgreementKind, Deal, DealStatus, HandoverItem } from '../features/deals/schemas'
 
 function Card({ children, className = '', dark = false }: { children: ReactNode; className?: string; dark?: boolean }) {
   return (
@@ -372,9 +373,10 @@ function AgreementsCard({ deal }: { deal: Deal }) {
   return (
     <Card>
       <h2 className="text-2xl font-bold tracking-tight">Agreements</h2>
+      <AgreementFieldsPanel deal={deal} />
       <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
         {deal.agreements.filter((a) => a.kind !== 'loi').map((a) => (
-          <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} buyerSignedAt={a.buyerSignedAt}
+          <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} blanks={a.blanks} buyerSignedAt={a.buyerSignedAt}
             sellerSignedAt={a.sellerSignedAt} buyerSignedName={a.buyerSignedName} sellerSignedName={a.sellerSignedName}
             pending={action.isPending}
             onSign={(signing) => action.mutate({ type: 'sign', kind: a.kind, signing })} />
@@ -386,11 +388,12 @@ function AgreementsCard({ deal }: { deal: Deal }) {
 }
 
 function AgreementRow({
-  deal, kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, pending, onSign,
+  deal, kind, body, blanks, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, pending, onSign,
 }: {
   deal: Deal
   kind: AgreementKind
   body: string
+  blanks: AgreementBlank[]
   buyerSignedAt: string | null
   sellerSignedAt: string | null
   buyerSignedName: string
@@ -418,6 +421,8 @@ function AgreementRow({
   const label = agreementLabel(kind, deal.supportDays)
   // The server refuses to sign an agreement with no text, so don't offer it.
   const hasText = body.trim() !== ''
+  // In production a blank left in the text refuses the signature, so say why instead.
+  const blocked = deal.blanksBlockSigning && blanks.length > 0
   const canSign = hasText && !mine && deal.viewerRole !== 'staff' && deal.status === 'awaiting_signatures'
   const draft = deal.status === 'loi' || deal.status === 'due_diligence'
   return (
@@ -445,17 +450,14 @@ function AgreementRow({
         {draft && hasText && !mine && !theirs && (
           <p className="text-sm text-slate-500">Draft. It is rewritten with the letter of intent's final terms when you proceed.</p>
         )}
-        {canSign && (
+        {canSign && blocked && <BlanksNote blanks={blanks} blocking />}
+        {canSign && !blocked && (
           <form aria-label={`Sign ${label}`} className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault()
               if (signing.ready) onSign(signing.body)
             }}>
-            {/\[[A-Z]/.test(body) && (
-              <p className="text-sm text-orange-800">
-                This is a template draft. Text in square brackets is not filled in. Have a lawyer review it before you sign.
-              </p>
-            )}
+            <BlanksNote blanks={blanks} blocking={false} />
             <SignatureFields signing={signing} />
             <button type="submit" disabled={pending || !signing.ready}
               className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">

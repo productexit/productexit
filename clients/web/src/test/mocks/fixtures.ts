@@ -141,7 +141,7 @@ export const studioCards = [
 export function studioProduct(overrides: Record<string, unknown> = {}) {
   return {
     id: productId, name: 'Snapcron', logoUrl: '', images: [], video: null, socials: [], links: [], contentEditable: true,
-    nda: { mode: 'none', hidden: [], documentName: '', pendingCount: 0 },
+    nda: { mode: 'none', hidden: [], documentName: '', pendingCount: 0, documentCheck: '', documentBlanks: [], documentBlanksConfirmed: false },
     stats: {
       mrrCents: 31_000, trailingRevenueCents: null, payingCustomers: 38, churnBps: null, nrrBps: null, monthlyCostsCents: null,
       startedOn: '2025-01-15', traction: [], revenueFromConnector: false,
@@ -211,10 +211,10 @@ export function deal(overrides: Record<string, unknown> = {}) {
       item(3, 'Domain: shiplog.app', 'DNS', false, false),
     ],
     agreements: [
-      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
-      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
-      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
-      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.' },
+      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
+      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
+      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
+      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
     ],
     activity: [
       { id: 'm-1', type: 'message', kind: 'message', actorName: 'Priya N.', body: 'Started the domain transfer.', data: {}, createdAt: '2026-11-23T09:12:00Z' },
@@ -234,6 +234,8 @@ export function deal(overrides: Record<string, unknown> = {}) {
     saleVisibilityAnswered: false,
     saleIdentityConfidential: false,
     caseStudyConsent: { mine: false, theirs: false },
+    agreementFields: [],
+    blanksBlockSigning: false,
     ...overrides,
   }
 }

@@ -296,6 +296,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/legal/{documentId}/publish", withUser(h.adminPublishLegal))
 					r.Delete("/legal/{documentId}", withUser(h.adminDeleteLegalDraft))
 					r.Post("/disputes/{disputeId}/resolve", withUser(h.adminResolveDispute))
+					r.Post("/deals/agreements/reissue", withUser(h.adminReissueAgreements))
 					r.Post("/message-reports/{messageId}/resolve", withUser(h.adminResolveMessageReport))
 					r.Post("/reviews/{reviewId}/hide", withUser(h.adminHideReview))
 					r.Post("/reviews/{reviewId}/unhide", withUser(h.adminUnhideReview))

@@ -36,6 +36,11 @@ func writeAgreements(ctx context.Context, tx repos.DBTX, dealID uuid.UUID, onlyE
 	if err != nil {
 		return err
 	}
+	// The blanks the parties filled in (L-3), substituted into unsigned text only.
+	fields, err := repos.AgreementFieldValues(ctx, tx, dealID)
+	if err != nil {
+		return err
+	}
 	for _, a := range current {
 		if a.Kind == models.AgreementLOI || a.BuyerSignedAt != nil || a.SellerSignedAt != nil || (onlyEmpty && a.Body != "") {
 			continue
@@ -44,6 +49,7 @@ func writeAgreements(ctx context.Context, tx repos.DBTX, dealID uuid.UUID, onlyE
 		if body == "" {
 			return fmt.Errorf("no agreement template for %q", a.Kind)
 		}
+		body = applyAgreementFields(body, fields)
 		// Neither party may see the other's email, even if one typed it into a
 		// name, a product name or the list of assets.
 		body = withoutEmails(body, buyerEmail, sellerEmail)

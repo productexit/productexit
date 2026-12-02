@@ -76,6 +76,8 @@ export const activityKindSchema = z.enum([
   'deal_walked_away',
   'cancelled_by_staff',
   'agreements_reissued',
+  'agreements_updated',
+  'agreement_field_set',
 ])
 export type ActivityKind = z.infer<typeof activityKindSchema>
 
@@ -164,6 +166,28 @@ export const activitySchema = z.object({
 })
 export type Activity = z.infer<typeof activitySchema>
 
+export const agreementBlankSchema = z.object({
+  text: z.string(),
+  /** party: the parties fill it (fieldKey names the field; without one, on the letter of intent). counsel: needs a lawyer. system: deal data. */
+  class: z.enum(['party', 'counsel', 'system']),
+  fieldKey: z.string().optional(),
+})
+export type AgreementBlank = z.infer<typeof agreementBlankSchema>
+
+export const agreementFieldSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  filler: z.enum(['buyer', 'seller', 'either']),
+  multiline: z.boolean(),
+  value: z.string(),
+  enteredByRole: z.enum(['buyer', 'seller']).nullable(),
+  enteredByName: z.string().nullable(),
+  updatedAt: time.nullable(),
+  agreements: z.array(agreementKindSchema),
+  locked: z.boolean(),
+})
+export type AgreementField = z.infer<typeof agreementFieldSchema>
+
 export const dealSchema = z.object({
   id: z.uuid(),
   reference: z.string(),
@@ -201,8 +225,14 @@ export const dealSchema = z.object({
       sellerSignedAt: time.nullable(),
       buyerSignedName: z.string(),
       sellerSignedName: z.string(),
+      /** [BRACKETED] blanks still in the text. */
+      blanks: z.array(agreementBlankSchema),
     }),
   ),
+  /** Blanks in the agreements the parties fill in before signing. */
+  agreementFields: z.array(agreementFieldSchema),
+  /** A document with blanks left can't be signed (production). */
+  blanksBlockSigning: z.boolean(),
   activity: z.array(activitySchema),
   openIssue: z.object({ reason: z.string(), openedByName: z.string(), openedAt: time }).nullable(),
   escrow: escrowSchema.nullable(),
@@ -237,4 +267,6 @@ export const contractMatches = {
   saleType: true satisfies Same<SaleType, Api['SaleType']>,
   loi: true satisfies Same<LOI, Api['LOI']>,
   amendment: true satisfies Same<LOIAmendment, Api['LOIAmendment']>,
+  agreementField: true satisfies Same<AgreementField, Api['AgreementField']>,
+  agreementBlank: true satisfies Same<AgreementBlank, Api['AgreementBlank']>,
 }

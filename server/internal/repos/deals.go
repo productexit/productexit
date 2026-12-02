@@ -245,7 +245,7 @@ func Agreements(ctx context.Context, db DBTX, dealID uuid.UUID) ([]models.Agreem
 	defer rows.Close()
 	out := []models.Agreement{}
 	for rows.Next() {
-		var a models.Agreement
+		a := models.Agreement{Blanks: []models.AgreementBlank{}}
 		if err := rows.Scan(&a.Kind, &a.Body, &a.BuyerSignedAt, &a.SellerSignedAt, &a.BuyerSignedName, &a.SellerSignedName); err != nil {
 			return nil, err
 		}

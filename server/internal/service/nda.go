@@ -375,6 +375,13 @@ func (s *StudioService) SetNDA(ctx context.Context, ownerID, productID uuid.UUID
 		if mode == models.NDACustom && current.DocumentID == nil {
 			return apierr.Validation("Upload your NDA as a PDF before choosing it.")
 		}
+		if live, err := listingIsLive(ctx, tx, productID); err != nil {
+			return err
+		} else if live {
+			if err := requireNDABlanksConfirmed(ctx, tx, productID, mode); err != nil {
+				return err
+			}
+		}
 		return repos.SetNDASettings(ctx, tx, productID, mode, hidden)
 	})
 	if err != nil {
@@ -386,6 +393,14 @@ func (s *StudioService) SetNDA(ctx context.Context, ownerID, productID uuid.UUID
 // UploadNDADocument stores the seller's own NDA (a PDF). Buyers who already
 // signed keep the version they signed.
 func (s *StudioService) UploadNDADocument(ctx context.Context, ownerID, productID uuid.UUID, filename string, data []byte) (models.StudioProduct, error) {
+	return s.UploadNDADocumentConfirmed(ctx, ownerID, productID, filename, data, false)
+}
+
+// UploadNDADocumentConfirmed is UploadNDADocument with the seller's answer to
+// the blank check (L-3): the file is checked for unfilled blanks and the result
+// is shown in the Studio. While a live listing uses the custom NDA, a file with
+// blanks is refused (NDA_HAS_BLANKS) unless confirmBlanks is set.
+func (s *StudioService) UploadNDADocumentConfirmed(ctx context.Context, ownerID, productID uuid.UUID, filename string, data []byte, confirmBlanks bool) (models.StudioProduct, error) {
 	if len(data) == 0 || len(data) > models.MaxNDADocumentBytes {
 		return models.StudioProduct{}, apierr.Validation("Upload a PDF under 10 MB.")
 	}
@@ -396,11 +411,28 @@ func (s *StudioService) UploadNDADocument(ctx context.Context, ownerID, productI
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
+	check, blanks := checkNDABlanks(data)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
-		return repos.ReplaceNDADocument(ctx, tx, productID, name, "application/pdf", data)
+		if check == models.NDACheckBlanks && !confirmBlanks {
+			settings, err := repos.GetNDASettings(ctx, tx, productID)
+			if err != nil {
+				return err
+			}
+			live, err := listingIsLive(ctx, tx, productID)
+			if err != nil {
+				return err
+			}
+			if live && settings.Mode == models.NDACustom {
+				return ndaBlanksError(blanks)
+			}
+		}
+		if err := repos.ReplaceNDADocument(ctx, tx, productID, name, "application/pdf", data); err != nil {
+			return err
+		}
+		return repos.SetNDADocumentCheck(ctx, tx, productID, check, blanks, confirmBlanks && check == models.NDACheckBlanks)
 	})
 	if err != nil {
 		return models.StudioProduct{}, err
@@ -414,11 +446,16 @@ func studioNDA(ctx context.Context, db repos.DBTX, productID uuid.UUID) (models.
 	if err != nil {
 		return models.StudioNDA{}, err
 	}
-	out := models.StudioNDA{Mode: settings.Mode, Hidden: settings.Hidden}
+	out := models.StudioNDA{Mode: settings.Mode, Hidden: settings.Hidden, DocumentBlanks: []string{}}
 	if settings.DocumentID != nil {
 		if out.DocumentName, err = repos.NDADocumentName(ctx, db, *settings.DocumentID); err != nil {
 			return out, err
 		}
+		c, err := repos.GetNDADocumentCheck(ctx, db, *settings.DocumentID)
+		if err != nil {
+			return out, err
+		}
+		out.DocumentCheck, out.DocumentBlanks, out.DocumentBlanksConfirmed = c.Check, c.Blanks, c.ConfirmedAt != nil
 	}
 	out.PendingCount, err = repos.PendingNDACount(ctx, db, productID)
 	return out, err

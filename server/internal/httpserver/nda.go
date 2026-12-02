@@ -77,6 +77,9 @@ func (h *handlers) ndaRoutes(r chi.Router) {
 		return h.deps.Studio.SetNDA(r.Context(), u, p, in.Mode, in.Hidden)
 	}))
 	r.Post("/studio/products/{productId}/nda/document", h.productAction(h.uploadNDADocument))
+	r.Post("/studio/products/{productId}/nda/document/confirm-blanks", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.ConfirmNDABlanks(r.Context(), u, p)
+	}))
 
 	r.Get("/studio/ndas", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {
 		ndas, err := h.deps.NDAs.ForSeller(r.Context(), u)
@@ -140,7 +143,8 @@ func (h *handlers) uploadNDADocument(r *http.Request, w http.ResponseWriter, use
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
-	return h.deps.Studio.UploadNDADocument(r.Context(), userID, productID, header.Filename, data)
+	confirm := r.FormValue("confirmBlanks") == "true"
+	return h.deps.Studio.UploadNDADocumentConfirmed(r.Context(), userID, productID, header.Filename, data, confirm)
 }
 
 // serveFile sends stored bytes. The sandbox CSP keeps a crafted PDF or text

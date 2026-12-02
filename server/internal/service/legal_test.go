@@ -145,6 +145,19 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	if err != nil || d2.ID != d1.ID || d2.Body != "Second draft" {
 		t.Fatalf("draft replace: %v %+v", err, d2)
 	}
+	// A draft with a blank for counsel can't be published, and the error names it.
+	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Governed by [GOVERNING LAW].", EffectiveAt: time.Now().Add(15 * 24 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Publish(ctx, adminID, d2.ID)
+	wantCode2(err, CodeLegalHasPlaceholders)
+	if !strings.Contains(err.Error(), "[GOVERNING LAW]") {
+		t.Fatalf("error should list the blank: %v", err)
+	}
+	if _, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true}); err != nil {
+		t.Fatal(err)
+	}
 	// Re-acceptance needs 14 days of notice.
 	_, err = svc.Publish(ctx, adminID, d2.ID)
 	wantCode2(err, "VALIDATION_FAILED")
@@ -239,5 +252,20 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 	}
 	if _, err := offers.MakeOffer(ctx, buyer, p.Listing.ID, MakeOfferInput{AmountCents: 4_000_000}); err != nil {
 		t.Fatalf("after accepting: %v", err)
+	}
+}
+
+func TestLegalPlaceholders(t *testing.T) {
+	body := "Between [COMPANY LEGAL NAME] and you. See [Fees](/legal/fees), [1] and [Beta]. " +
+		"[COUNTRY, SANCTIONS AND EXPORT-CONTROL ELIGIBILITY] [COMPANY LEGAL NAME] [WARRANTY DISCLAIMER, INCLUDING THAT THE SERVICE IS PROVIDED AS IS]"
+	got := legalBlanks(body)
+	want := []string{"[COMPANY LEGAL NAME]", "[COUNTRY, SANCTIONS AND EXPORT-CONTROL ELIGIBILITY]", "[WARRANTY DISCLAIMER, INCLUDING THAT THE SERVICE IS PROVIDED AS IS]"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %v", got)
+	}
+	for _, clean := range []string{"Plain text.", "[1] and [a] and [Acceptable Use Policy](/legal/acceptable-use) and [A]", "[Beta]"} {
+		if g := legalBlanks(clean); len(g) != 0 {
+			t.Fatalf("%q matched %v", clean, g)
+		}
 	}
 }

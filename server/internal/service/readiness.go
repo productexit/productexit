@@ -39,6 +39,13 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		domainDetail = *in.DomainRef + " · DNS TXT record"
 	}
 
+	// A product with no domain to verify (extension, app, API) skips the step
+	// and lists with an "Unverified domain" badge instead (F-28).
+	domainOptional := in.NoDomainKind != nil && !in.DomainVerified
+	if domainOptional {
+		domainDetail = "Optional: listed as an unverified domain (" + noDomainLabel(*in.NoDomainKind) + ")"
+	}
+
 	accountsDetail := "Services that transfer with the product"
 	switch {
 	case in.ServiceCount > 0:
@@ -62,7 +69,7 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail})
 	}
 	items = append(items,
-		models.ReadinessItem{Key: models.ReadyDomain, Done: in.DomainVerified, Detail: domainDetail},
+		models.ReadinessItem{Key: models.ReadyDomain, Done: in.DomainVerified, Detail: domainDetail, Optional: domainOptional},
 		models.ReadinessItem{Key: models.ReadyAccounts, Done: in.ServiceCount > 0 || in.NoThirdPartyAccounts, Detail: accountsDetail},
 		models.ReadinessItem{Key: models.ReadyListingCopy, Done: in.HasDescription && in.HasSaleReason, Detail: "Description and why you are selling"},
 		models.ReadinessItem{Key: models.ReadyPrice, Done: in.PriceConfirmed, Detail: "Fixed price or auction, set on the right, then confirm here"},
@@ -100,6 +107,19 @@ func requiredCount(items []models.ReadinessItem) int {
 		}
 	}
 	return n
+}
+
+func noDomainLabel(kind string) string {
+	switch kind {
+	case models.NoDomainBrowserExtension:
+		return "browser extension"
+	case models.NoDomainMobileApp:
+		return "mobile app"
+	case models.NoDomainAPIOnly:
+		return "API only"
+	default:
+		return "no website"
+	}
 }
 
 func sourceName(source string) string {

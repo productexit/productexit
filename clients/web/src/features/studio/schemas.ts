@@ -31,6 +31,8 @@ export const readinessKeySchema = z.enum([
   'handover_terms',
 ])
 export type ReadinessKey = z.infer<typeof readinessKeySchema>
+export const noDomainKindSchema = z.enum(['browser_extension', 'mobile_app', 'api_only', 'other'])
+export type NoDomainKind = z.infer<typeof noDomainKindSchema>
 export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'])
 export type SourceKind = z.infer<typeof sourceKindSchema>
 
@@ -210,6 +212,7 @@ export const studioProductSchema = z.object({
   readiness: z.array(z.object({ key: readinessKeySchema, done: z.boolean(), detail: z.string(), optional: z.boolean().default(false) })),
   sources: z.array(sourceSchema),
   domainChallenge: domainChallengeSchema.nullable(),
+  noDomainKind: noDomainKindSchema.nullable(),
   services: z.array(productServiceSchema),
   noThirdPartyAccounts: z.boolean(),
   listing: studioListingSchema.nullable(),

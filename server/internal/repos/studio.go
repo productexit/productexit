@@ -14,17 +14,19 @@ import (
 
 // ReadinessInput is everything the listing-readiness checklist is derived from.
 type ReadinessInput struct {
-	Stage                string
-	RepoRef              *string
-	CommitCount          *int
-	CodeScanPassed       bool
-	CodeScanDetail       string
-	RevenueVerified      bool
-	RevenueSource        *string
-	HasTraction          bool
-	PlausibleRef         *string
-	DomainVerified       bool
-	DomainRef            *string
+	Stage           string
+	RepoRef         *string
+	CommitCount     *int
+	CodeScanPassed  bool
+	CodeScanDetail  string
+	RevenueVerified bool
+	RevenueSource   *string
+	HasTraction     bool
+	PlausibleRef    *string
+	DomainVerified  bool
+	DomainRef       *string
+	// NoDomainKind is set when the seller says the product has no domain to verify.
+	NoDomainKind         *string
 	HasRunbook           bool
 	ServiceCount         int
 	NoThirdPartyAccounts bool
@@ -60,7 +62,7 @@ const studioSelect = `
 	       (SELECT source FROM product_metrics pm WHERE pm.product_id = p.id ORDER BY period DESC, (source = 'self_reported') LIMIT 1),
 	       EXISTS (SELECT 1 FROM traction_signals t WHERE t.product_id = p.id),
 	       pl.external_ref,
-	       COALESCE(dv.status = 'passed', false), dn.external_ref,
+	       COALESCE(dv.status = 'passed', false), dn.external_ref, p.no_domain_kind,
 	       p.runbook <> '',
 	       (SELECT count(*)::int FROM product_services s WHERE s.product_id = p.id),
 	       p.no_third_party_accounts,
@@ -118,7 +120,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 		if err := rows.Scan(&c.ID, &c.Name, &c.Tagline, &c.Stage,
 			&in.RepoRef, &in.CommitCount, &in.CodeScanPassed, &in.CodeScanDetail,
 			&in.RevenueVerified, &in.RevenueSource, &in.HasTraction, &in.PlausibleRef,
-			&in.DomainVerified, &in.DomainRef, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
+			&in.DomainVerified, &in.DomainRef, &in.NoDomainKind, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
 			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
 			&c.MRRCents, &c.PayingCustomers, &c.Traction,
 			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.BidCount, &c.EndsAt,

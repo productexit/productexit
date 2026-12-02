@@ -117,3 +117,23 @@ func TestServiceCode(t *testing.T) {
 		}
 	}
 }
+
+func TestReadinessDomainOptionalWhenNoDomain(t *testing.T) {
+	required := Readiness(repos.ReadinessInput{Stage: models.StageBuilding})
+	if d := itemByKey(required, models.ReadyDomain); d == nil || d.Optional || d.Done {
+		t.Fatalf("domain must be required by default: %+v", d)
+	}
+	kind := models.NoDomainBrowserExtension
+	optional := Readiness(repos.ReadinessInput{Stage: models.StageBuilding, NoDomainKind: &kind})
+	if d := itemByKey(optional, models.ReadyDomain); d == nil || !d.Optional || d.Done {
+		t.Fatalf("domain must be optional with a no-domain kind: %+v", d)
+	}
+	if requiredCount(optional) != requiredCount(required)-1 {
+		t.Fatalf("required %d -> %d", requiredCount(required), requiredCount(optional))
+	}
+	// A verified domain always keeps the step required (the flag can't hide it).
+	both := Readiness(repos.ReadinessInput{Stage: models.StageBuilding, NoDomainKind: &kind, DomainVerified: true})
+	if d := itemByKey(both, models.ReadyDomain); d == nil || d.Optional || !d.Done {
+		t.Fatalf("verified domain: %+v", d)
+	}
+}

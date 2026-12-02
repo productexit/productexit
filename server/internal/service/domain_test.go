@@ -204,3 +204,106 @@ func domainReady(p models.StudioProduct) bool {
 	}
 	return false
 }
+
+func TestNoDomainProduct(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	studio := NewStudioService(pool)
+	token := "zz" + uuid.NewString()[:10]
+	insertListings(t, pool, token, []testListing{
+		{name: "Ext", category: "developer_tools", billing: "subscription", stage: "pre_revenue", status: "published", stack: []string{"Go"}, priceCents: 500_000, daysAgo: 1},
+		{name: "Web", category: "developer_tools", billing: "subscription", stage: "pre_revenue", status: "published", stack: []string{"Go"}, priceCents: 500_000, daysAgo: 2},
+	})
+	var ext, web, owner uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id, owner_id FROM products WHERE name = $1`, "Ext "+token).Scan(&ext, &owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id FROM products WHERE name = $1`, "Web "+token).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
+	// Bring both back to drafts so the Studio edit lock allows changes.
+	if _, err := pool.Exec(ctx, `UPDATE listings SET status = 'draft' WHERE product_id = ANY($1)`, []uuid.UUID{ext, web}); err != nil {
+		t.Fatal(err)
+	}
+	other := uuid.New()
+	if _, err := studio.SetNoDomain(ctx, other, ext, ptr("mobile_app")); err == nil {
+		t.Fatal("non-owner set the flag")
+	}
+	if _, err := studio.SetNoDomain(ctx, owner, ext, ptr("bogus")); err == nil {
+		t.Fatal("bogus kind accepted")
+	} else {
+		wantCode(t, err, "VALIDATION_FAILED")
+	}
+	p, err := studio.SetNoDomain(ctx, owner, ext, ptr(models.NoDomainBrowserExtension))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.NoDomainKind == nil || *p.NoDomainKind != models.NoDomainBrowserExtension {
+		t.Fatalf("kind = %v", p.NoDomainKind)
+	}
+	for _, item := range p.Readiness {
+		if item.Key == models.ReadyDomain && !item.Optional {
+			t.Fatal("domain step still required")
+		}
+	}
+	// The two routes are exclusive.
+	if _, err := studio.StartDomainCheck(ctx, owner, ext, "ext-"+token+".example"); err == nil {
+		t.Fatal("domain check started on a no-domain product")
+	} else {
+		wantCode(t, err, "CONFLICT")
+	}
+	// A verified domain can't be hidden behind the flag.
+	if err := repos.MarkDomainVerified(ctx, pool, web, token+"-web.example", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := studio.SetNoDomain(ctx, owner, web, ptr(models.NoDomainOther)); err == nil {
+		t.Fatal("flag set over a verified domain")
+	} else {
+		wantCode(t, err, "CONFLICT")
+	}
+
+	// Public output: badge on the flagged listing only.
+	if _, err := pool.Exec(ctx, `UPDATE listings SET status = 'published' WHERE product_id = ANY($1)`, []uuid.UUID{ext, web}); err != nil {
+		t.Fatal(err)
+	}
+	var extListing, webListing uuid.UUID
+	_ = pool.QueryRow(ctx, `SELECT id FROM listings WHERE product_id = $1`, ext).Scan(&extListing)
+	_ = pool.QueryRow(ctx, `SELECT id FROM listings WHERE product_id = $1`, web).Scan(&webListing)
+	endEarlyAccess(t, pool, extListing)
+	endEarlyAccess(t, pool, webListing)
+	page, err := NewListingService(pool).Search(ctx, repos.ListingFilter{Query: token}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range page.Listings {
+		want := l.ID == extListing
+		if l.DomainUnverified != want {
+			t.Fatalf("%s: domainUnverified = %v", l.Name, l.DomainUnverified)
+		}
+	}
+	d, err := NewListingService(pool).Detail(ctx, extListing, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.DomainUnverified {
+		t.Fatal("detail has no badge")
+	}
+
+	// A live listing can't change the flag; as a draft, clearing makes the step required again.
+	if _, err := studio.SetNoDomain(ctx, owner, ext, nil); err == nil {
+		t.Fatal("flag changed on a live listing")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE listings SET status = 'draft' WHERE id = $1`, extListing); err != nil {
+		t.Fatal(err)
+	}
+	p, err = studio.SetNoDomain(ctx, owner, ext, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.NoDomainKind != nil {
+		t.Fatal("not cleared")
+	}
+	if domainReady(p) {
+		t.Fatal("domain unexpectedly done")
+	}
+}

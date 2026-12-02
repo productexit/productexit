@@ -68,3 +68,23 @@ func MarkDomainVerified(ctx context.Context, db DBTX, productID uuid.UUID, domai
 	}
 	return DeleteDomainChallenge(ctx, db, productID)
 }
+
+// NoDomainKind returns the product's "no verifiable domain" kind, nil when it claims a domain.
+func NoDomainKind(ctx context.Context, db DBTX, productID uuid.UUID) (*string, error) {
+	var kind *string
+	err := db.QueryRow(ctx, `SELECT no_domain_kind FROM products WHERE id = $1`, productID).Scan(&kind)
+	return kind, translate(err)
+}
+
+// SetNoDomainKind sets or (nil) clears the product's "no verifiable domain" kind.
+func SetNoDomainKind(ctx context.Context, db DBTX, productID uuid.UUID, kind *string) error {
+	_, err := db.Exec(ctx, `UPDATE products SET no_domain_kind = $2, updated_at = now() WHERE id = $1`, productID, kind)
+	return err
+}
+
+// DomainIsVerified reports whether the product has a passed domain verification.
+func DomainIsVerified(ctx context.Context, db DBTX, productID uuid.UUID) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM product_verifications WHERE product_id = $1 AND kind = 'domain' AND status = 'passed')`, productID).Scan(&ok)
+	return ok, err
+}

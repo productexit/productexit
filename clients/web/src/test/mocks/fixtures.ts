@@ -92,6 +92,7 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     earlyAccessUntil: null,
     plan: 'basic',
     proViewer: false,
+    domainUnverified: false,
     ...overrides,
   }
 }
@@ -151,6 +152,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
     readiness: readiness(['connect_repo', 'code_scan', 'verify_revenue', 'verify_domain', 'runbook', 'accounts']),
     sources: [{ kind: 'github', externalRef: 'snapcron/app', connectedAt: '2026-11-01T00:00:00Z', lastSyncedAt: null }],
     domainChallenge: null,
+    noDomainKind: null,
     services: [],
     noThirdPartyAccounts: false,
     listing: {

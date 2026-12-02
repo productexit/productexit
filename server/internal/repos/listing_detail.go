@@ -38,7 +38,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		         WHERE sl.status = 'sold'
 		           AND ((sp.former_owner_id IS NULL AND sp.owner_id = u.id) OR sp.former_owner_id = u.id)),
 		       `+ratingAvgSQL("u.id")+`, `+ratingCountSQL("u.id")+`,
-		       `+effectivePlanSQL+`
+		       `+effectivePlanSQL+`, `+domainUnverifiedSQL+`
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
@@ -50,7 +50,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		&d.NDASettings.Mode, &d.NDASettings.Hidden,
 		&d.BuyerRequirements.RequireIdentity, &d.BuyerRequirements.RequireProofOfFunds,
 		&d.Seller.ID, &d.Seller.DisplayName, &d.Seller.Headline, &d.Seller.MemberSince, &kyc, &background,
-		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold, &d.Seller.RatingAverage, &d.Seller.RatingCount, &d.Plan)
+		&avatarFile, &sellerUpdated, &d.Seller.ProductsSold, &d.Seller.RatingAverage, &d.Seller.RatingCount, &d.Plan, &d.DomainUnverified)
 	if err != nil {
 		return d, d.Seller.ID, translate(err)
 	}

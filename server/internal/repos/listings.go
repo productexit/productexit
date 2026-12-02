@@ -211,6 +211,11 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 	return listings, total, err
 }
 
+// domainUnverifiedSQL is true for a product that has no verifiable domain and has not
+// verified one. It reads only the flag and the verification, never the domain itself.
+const domainUnverifiedSQL = `(p.no_domain_kind IS NOT NULL AND NOT EXISTS (
+	SELECT 1 FROM product_verifications dv WHERE dv.product_id = p.id AND dv.kind = 'domain' AND dv.status = 'passed'))`
+
 // summarySelectSQL selects marketplace cards: join it to a WHERE or a further
 // JOIN. Names, MRR and the like are masked by scanListingSummaries.
 func summarySelectSQL() string {
@@ -228,7 +233,8 @@ func summarySelectSQL() string {
 		       ` + verifiedSQL(models.VerificationCodeScan) + `,
 		       p.nda_mode, p.nda_hidden, l.status,
 		       NOT COALESCE(` + listingPublicSQL + `, true),
-		       ` + effectivePlanSQL + `
+		       ` + effectivePlanSQL + `,
+		       ` + domainUnverifiedSQL + `
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		LEFT JOIN LATERAL (
@@ -256,7 +262,7 @@ func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,
-			&nda.Mode, &nda.Hidden, &s.Status, &s.EarlyAccess, &s.Plan); err != nil {
+			&nda.Mode, &nda.Hidden, &s.Status, &s.EarlyAccess, &s.Plan, &s.DomainUnverified); err != nil {
 			return nil, err
 		}
 		s.Currency = strings.TrimSpace(currency)

@@ -11,6 +11,8 @@ import { useNow } from '../lib/use-now'
 import { useConfirmPrice, useEndedAuctionActions, useStudioProduct } from '../features/studio/api'
 import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
+import { NoDomainControl } from '../features/studio/no-domain'
+import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
 import { handoverContract } from '../features/deals/contract'
 import { usePublicSettings } from '../features/platform/api'
 import { FeeSummary } from '../features/deals/fee-summary'
@@ -116,7 +118,7 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
             </span>
           )
         }
-        if (isDone || product.domainChallenge) return null
+        if (isDone || product.domainChallenge || product.noDomainKind) return null
         return (
           <button type="button" className={actionButtonClass} onClick={() => setEditing(editing === 'domain' ? null : 'domain')}>
             Verify
@@ -156,14 +158,18 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
     if (key === 'verify_domain') {
       const done = product.readiness.find((item) => item.key === 'verify_domain')?.done ?? false
       const open = editing === 'domain' || keepDomainResult || (!done && product.domainChallenge !== null)
-      if (!open) return null
       return (
-        <DomainVerify
-          key={domainRevision}
-          product={product}
-          onDone={close}
-          onLookupStart={() => setKeepDomainResult(true)}
-        />
+        <>
+          {open && !product.noDomainKind && (
+            <DomainVerify
+              key={domainRevision}
+              product={product}
+              onDone={close}
+              onLookupStart={() => setKeepDomainResult(true)}
+            />
+          )}
+          {!done && <NoDomainControl product={product} />}
+        </>
       )
     }
     if (editing !== key) return null
@@ -210,6 +216,7 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[17px] font-medium">
                   {readinessTitle(item.key, product.stage)}
+                  {item.key === 'verify_domain' && product.noDomainKind && !item.done && <UnverifiedDomainBadge className="ml-2" />}
                   <span className="sr-only">{item.done ? ' (done)' : ' (to do)'}</span>
                 </p>
                 <p className="text-sm text-slate-500">{item.detail}</p>

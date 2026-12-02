@@ -102,7 +102,7 @@ components:
     Listing:
       type: object
       required: [id, url, name, tagline, category, billingModel, stage, techStack, listingType, status, askingPriceCents,
-        auction, currency, publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, ndaRequired]
+        auction, currency, publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, domainUnverified, ndaRequired]
       properties:
         id: { type: string, format: uuid }
         url: { type: string, format: uri, description: Canonical page on Product Exit }
@@ -141,4 +141,5 @@ components:
               value: { type: integer }
         revenueVerified: { type: boolean }
         codeScanPassed: { type: boolean }
+        domainUnverified: { type: boolean, description: "The seller has no verifiable domain and has not verified one." }
         ndaRequired: { type: boolean }

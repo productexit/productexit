@@ -98,5 +98,6 @@ type PublicAPIListing struct {
 	Traction         []TractionSignal `json:"traction"`
 	RevenueVerified  bool             `json:"revenueVerified"`
 	CodeScanPassed   bool             `json:"codeScanPassed"`
+	DomainUnverified bool             `json:"domainUnverified"`
 	NDARequired      bool             `json:"ndaRequired"`
 }

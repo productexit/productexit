@@ -169,8 +169,8 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 		Category: f.Category, BillingModel: f.BillingModel, Stage: card.Stage, Column: card.Column,
 		TechStack: f.TechStack, WebsiteURL: f.WebsiteURL, MRRCents: card.MRRCents,
 		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
-		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts,
-		SuggestedPriceCents:  suggestedPrice(card.MRRCents), Offers: []models.Offer{}, ActiveDealID: card.ActiveDealID,
+		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts, NoDomainKind: row.Ready.NoDomainKind,
+		SuggestedPriceCents: suggestedPrice(card.MRRCents), Offers: []models.Offer{}, ActiveDealID: card.ActiveDealID,
 		DeleteBlockedReason: card.DeleteBlockedReason,
 	}
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {

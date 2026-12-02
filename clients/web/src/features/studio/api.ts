@@ -12,6 +12,7 @@ import {
   productResponseSchema,
   productsResponseSchema,
   receivedOffersResponseSchema,
+  type NoDomainKind,
   type ProductStage,
   type ProductStats,
   type StudioProduct,
@@ -244,6 +245,13 @@ export function usePublish(productId: string) {
 export function useStartDomainCheck(productId: string) {
   return useProductMutation(productId, (domain: string) =>
     apiFetch(`/api/v1/studio/products/${productId}/domain`, productResponseSchema, { method: 'POST', body: { domain } }),
+  )
+}
+
+/** Mark the product as having no verifiable domain (kind), or clear the mark with null. */
+export function useSetNoDomain(productId: string) {
+  return useProductMutation(productId, (kind: NoDomainKind | null) =>
+    apiFetch(`/api/v1/studio/products/${productId}/no-domain`, productResponseSchema, { method: 'PUT', body: { kind } }),
   )
 }
 

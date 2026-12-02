@@ -29,6 +29,7 @@ import type { ListingDetail, RevenueSource, Verification } from '../features/lis
 import { billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
 import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
 import { PlanBadge } from '../features/promotions/badges'
+import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
 
 // Categorical order for the language bar, validated with the dataviz script.
 // More than three languages fold into "Other" (the fourth slot).
@@ -376,6 +377,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{stageLabel(listing.stage)}</span>
             {listing.auction && <span className="rounded-full bg-ink px-3 py-1 text-sm font-semibold text-white">Auction</span>}
             <PlanBadge plan={listing.plan} />
+            {listing.domainUnverified && <UnverifiedDomainBadge />}
             {!listing.viewer?.isSeller && <WatchButton listingId={listing.id} name={listing.name} />}
           </div>
           <p className="mt-3 text-lg text-slate-600">

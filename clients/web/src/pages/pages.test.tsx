@@ -141,6 +141,23 @@ describe('studio', () => {
     expect(screen.getByRole('link', { name: 'All listings' })).toHaveAttribute('href', '/studio')
   })
 
+  it('lets a product with no domain skip verification and shows the badge', async () => {
+    const base = studioProduct({ readiness: readiness([]), sources: [], domainChallenge: null })
+    const flagged = {
+      ...base,
+      noDomainKind: 'browser_extension' as const,
+      readiness: base.readiness.map((r) => (r.key === 'verify_domain' ? { ...r, optional: true } : r)),
+    }
+    const put = captureBody('put', '*/api/v1/studio/products/:id/no-domain', () => HttpResponse.json({ product: flagged }))
+    server.use(signedIn, http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: base })))
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByLabelText('This product has no domain to verify'))
+    await waitFor(() => expect(put).toEqual([{ kind: 'browser_extension' }]))
+    expect(await screen.findByText('Unverified domain')).toBeInTheDocument()
+  })
+
   it('verifies a domain with a DNS TXT record', async () => {
     const unverified = studioProduct({
       readiness: readiness([]),

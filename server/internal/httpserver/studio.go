@@ -202,6 +202,15 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.StartDomainCheck(r.Context(), u, p, in.Domain)
 	}))
+	r.Put("/studio/products/{productId}/no-domain", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			Kind *string `json:"kind"`
+		}
+		if err := decodeJSON(w, r, &in); err != nil {
+			return models.StudioProduct{}, err
+		}
+		return h.deps.Studio.SetNoDomain(r.Context(), u, p, in.Kind)
+	}))
 	r.With(h.limitUser("domain_check_user")).Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.CheckDomain(r.Context(), u, p)
 	}))

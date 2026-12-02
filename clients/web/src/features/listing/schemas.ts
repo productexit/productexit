@@ -174,6 +174,8 @@ export const listingDetailSchema = z.object({
   earlyAccessUntil: z.iso.datetime({ offset: true }).nullable(),
   plan: listingPlanSchema,
   proViewer: z.boolean(),
+  /** The seller has no verifiable domain (extension, app, API) and has not verified one. */
+  domainUnverified: z.boolean(),
 })
 export type ListingDetail = z.infer<typeof listingDetailSchema>
 

@@ -183,6 +183,6 @@ func (s *PublicAPIService) apiListing(l models.ListingSummary) models.PublicAPIL
 		Stage: l.Stage, TechStack: l.TechStack, ListingType: l.ListingType, Status: l.Status, AskingPriceCents: l.AskingPriceCents,
 		Auction: l.Auction, Currency: l.Currency, PublishedAt: l.PublishedAt, AgeMonths: l.AgeMonths, MRRCents: l.MRRCents,
 		PayingCustomers: l.PayingCustomers, Traction: l.Traction, RevenueVerified: l.RevenueVerified,
-		CodeScanPassed: l.CodeScanPassed, NDARequired: l.NDARequired,
+		CodeScanPassed: l.CodeScanPassed, DomainUnverified: l.DomainUnverified, NDARequired: l.NDARequired,
 	}
 }

@@ -143,6 +143,8 @@ type ListingSummary struct {
 	Traction         []TractionSignal `json:"traction"`
 	RevenueVerified  bool             `json:"revenueVerified"`
 	CodeScanPassed   bool             `json:"codeScanPassed"`
+	// DomainUnverified is true when the seller has no verifiable domain (extension, app, API).
+	DomainUnverified bool `json:"domainUnverified"`
 	// NDARequired is true when some details show only after a signed NDA.
 	NDARequired bool `json:"ndaRequired"`
 	// Status is the listing's state. Marketplace results are always published;

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { kycStatusSchema } from '../admin/api'
 import { listingTypeSchema } from '../marketplace/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
-import { listingStatusSchema, offerSchema, productStageSchema } from '../studio/schemas'
+import { listingStatusSchema, noDomainKindSchema, offerSchema, productStageSchema } from '../studio/schemas'
 import { NDA_SECTIONS, listingNdaSchema, ndaModeSchema } from '../nda/schemas'
 
 const migrations = import.meta.glob<string>('../../../../../server/migrations/*.sql', { query: '?raw', import: 'default', eager: true })
@@ -60,6 +60,7 @@ const domains: Record<string, Domain> = {
   'KYC status': { column: 'users.kyc_status', go: /^KYC(Unverified|Pending|Verified|Rejected)$/, web: kycStatusSchema.options },
   // Go has no constant for 'building' (a product that is not a listing yet), so only the database is compared.
   'product stage': { column: 'products.stage', go: null, web: productStageSchema.options },
+  'no-domain kind': { column: 'products.no_domain_kind', go: /^NoDomain(BrowserExtension|MobileApp|APIOnly|Other)$/, web: noDomainKindSchema.options },
   'listing plan': { column: 'listings.plan', go: /^Plan(Basic|Plus|Premium)$/, web: listingPlanSchema.options },
 }
 

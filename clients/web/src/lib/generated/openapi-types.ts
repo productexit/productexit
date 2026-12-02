@@ -2053,6 +2053,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/no-domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark the product as having no verifiable domain (or clear the mark)
+         * @description For browser extensions, mobile apps and API-only products. With a kind, the verify_domain readiness step becomes optional and the listing shows an "Unverified domain" badge. With null, the step is required again. Refused (409) while a domain is verified, on a live listing, and a domain check is refused while the mark is set. Unfinished domain checks are dropped when it is set.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        kind: components["schemas"]["NoDomainKind"] | null;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/domain/check": {
         parameters: {
             query?: never;
@@ -14094,6 +14136,8 @@ export interface components {
                 completedAt: string | null;
             }[];
         };
+        /** @enum {string} */
+        NoDomainKind: "browser_extension" | "mobile_app" | "api_only" | "other";
         ListingSummary: {
             /** Format: uuid */
             id: string;
@@ -14141,6 +14185,8 @@ export interface components {
             displayCurrency?: string;
             revenueVerified: boolean;
             codeScanPassed: boolean;
+            /** @description The seller has no verifiable domain (extension, app, API) and has not verified one. Cards show an Unverified domain badge. */
+            domainUnverified: boolean;
             /** @description published for marketplace results; a watchlist also holds under_offer, ended, sold and withdrawn */
             status: string;
             /** @description Some details show only after a signed NDA. Cards always hide them: name, logo, revenue, traction and tech stack as the seller chose. */
@@ -14406,6 +14452,8 @@ export interface components {
             note: string;
         };
         ListingDetail: {
+            /** @description The seller has no verifiable domain (extension, app, API) and has not verified one. */
+            domainUnverified: boolean;
             saleTypesAccepted: ("asset" | "share")[];
             /**
              * Format: int64
@@ -14909,6 +14957,8 @@ export interface components {
             readiness: components["schemas"]["ReadinessItem"][];
             sources: components["schemas"]["Source"][];
             domainChallenge: components["schemas"]["DomainChallenge"] | null;
+            /** @description Why the product has no domain to verify; null when it claims one */
+            noDomainKind: components["schemas"]["NoDomainKind"] | null;
             services: components["schemas"]["ProductService"][];
             /** @description The seller confirmed this product has no third-party accounts to transfer. */
             noThirdPartyAccounts: boolean;

@@ -78,6 +78,8 @@ export const listingSummarySchema = z.object({
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
   revenueVerified: z.boolean(),
   codeScanPassed: z.boolean(),
+  /** The seller has no verifiable domain (extension, app, API). Cards show a badge. */
+  domainUnverified: z.boolean(),
   ndaRequired: z.boolean(),
   status: z.string(),
   earlyAccess: z.boolean(),

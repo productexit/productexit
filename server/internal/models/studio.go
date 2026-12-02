@@ -31,6 +31,17 @@ const (
 	ReadyHandoverTerms = "handover_terms"
 )
 
+// NoDomainKinds are the reasons a product has no domain to verify (F-28).
+const (
+	NoDomainBrowserExtension = "browser_extension"
+	NoDomainMobileApp        = "mobile_app"
+	NoDomainAPIOnly          = "api_only"
+	NoDomainOther            = "other"
+)
+
+// NoDomainKinds lists every valid kind.
+var NoDomainKinds = []string{NoDomainBrowserExtension, NoDomainMobileApp, NoDomainAPIOnly, NoDomainOther}
+
 // ReadinessItem is one step on the "Ready to list?" checklist.
 type ReadinessItem struct {
 	Key    string `json:"key"`
@@ -223,21 +234,23 @@ type StudioProduct struct {
 	// ContentEditable is false while a deal is in progress, after an auction has
 	// ended, after a removal, or after the product is sold. The listing text
 	// and stats are frozen then.
-	ContentEditable      bool             `json:"contentEditable"`
-	Tagline              string           `json:"tagline"`
-	Description          string           `json:"description"`
-	Runbook              string           `json:"runbook"`
-	Category             string           `json:"category"`
-	BillingModel         string           `json:"billingModel"`
-	Stage                string           `json:"stage"`
-	Column               string           `json:"column"`
-	TechStack            []string         `json:"techStack"`
-	WebsiteURL           *string          `json:"websiteUrl"`
-	MRRCents             *int64           `json:"mrrCents"`
-	RevenueVerified      bool             `json:"revenueVerified"`
-	Readiness            []ReadinessItem  `json:"readiness"`
-	Sources              []Source         `json:"sources"`
-	DomainChallenge      *DomainChallenge `json:"domainChallenge"`
+	ContentEditable bool             `json:"contentEditable"`
+	Tagline         string           `json:"tagline"`
+	Description     string           `json:"description"`
+	Runbook         string           `json:"runbook"`
+	Category        string           `json:"category"`
+	BillingModel    string           `json:"billingModel"`
+	Stage           string           `json:"stage"`
+	Column          string           `json:"column"`
+	TechStack       []string         `json:"techStack"`
+	WebsiteURL      *string          `json:"websiteUrl"`
+	MRRCents        *int64           `json:"mrrCents"`
+	RevenueVerified bool             `json:"revenueVerified"`
+	Readiness       []ReadinessItem  `json:"readiness"`
+	Sources         []Source         `json:"sources"`
+	DomainChallenge *DomainChallenge `json:"domainChallenge"`
+	// NoDomainKind is why the product has no domain to verify; null when it claims one.
+	NoDomainKind         *string          `json:"noDomainKind"`
 	Services             []ProductService `json:"services"`
 	NoThirdPartyAccounts bool             `json:"noThirdPartyAccounts"`
 	Listing              *StudioListing   `json:"listing"`

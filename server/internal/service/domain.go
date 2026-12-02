@@ -64,6 +64,9 @@ func (s *StudioService) StartDomainCheck(ctx context.Context, ownerID, productID
 		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
+		if err := refuseIfNoDomain(ctx, tx, productID); err != nil {
+			return err
+		}
 		return repos.UpsertDomainChallenge(ctx, tx, productID, host, token, expires)
 	})
 	if err != nil {
@@ -110,6 +113,9 @@ func (s *StudioService) CheckDomain(ctx context.Context, ownerID, productID uuid
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		if err := refuseIfNoDomain(ctx, tx, productID); err != nil {
 			return err
 		}
 		current, err := repos.DomainChallenge(ctx, tx, productID)
@@ -163,4 +169,54 @@ func (s *StudioService) ownedChallenge(ctx context.Context, ownerID, productID u
 
 func missingTXT(name string) string {
 	return "No TXT record at " + name + " yet. Add the value shown, then check again. DNS can take a few minutes."
+}
+
+// refuseIfNoDomain stops a domain check on a product the seller marked as having
+// no verifiable domain: the two routes are exclusive, so the badge can't sit
+// next to a claimed domain. Clear the flag first to verify one.
+func refuseIfNoDomain(ctx context.Context, tx pgx.Tx, productID uuid.UUID) error {
+	kind, err := repos.NoDomainKind(ctx, tx, productID)
+	if err != nil {
+		return err
+	}
+	if kind != nil {
+		return apierr.Conflict("This product is marked as having no domain. Clear that first to verify a domain.")
+	}
+	return nil
+}
+
+// SetNoDomain marks a product as having no verifiable domain (kind) or, with a
+// nil kind, clears the mark so verify_domain is required again. Setting it is
+// refused while a domain is verified, so the flag can't hide a verified domain,
+// and it follows the same edit lock as the domain check (drafts only).
+func (s *StudioService) SetNoDomain(ctx context.Context, ownerID, productID uuid.UUID, kind *string) (models.StudioProduct, error) {
+	if kind != nil && !models.Valid(*kind, models.NoDomainKinds) {
+		return models.StudioProduct{}, apierr.Validation("Choose what kind of product this is.")
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		if kind != nil {
+			verified, err := repos.DomainIsVerified(ctx, tx, productID)
+			if err != nil {
+				return err
+			}
+			if verified {
+				return apierr.Conflict("This product already has a verified domain, so it can't be marked as having none.")
+			}
+			// An unfinished check would otherwise outlive the choice.
+			if err := repos.DeleteDomainChallenge(ctx, tx, productID); err != nil {
+				return err
+			}
+		}
+		if err := repos.SetNoDomainKind(ctx, tx, productID, kind); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, ownerID, "product.no_domain_set", "product", productID, map[string]any{"kind": kind})
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
 }

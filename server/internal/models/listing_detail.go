@@ -193,7 +193,9 @@ type ListingDetail struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	// Plan is the seller's paid plan, shown as a badge.
-	Plan             string        `json:"plan"`
+	Plan string `json:"plan"`
+	// DomainUnverified is true when the seller has no verifiable domain (extension, app, API).
+	DomainUnverified bool          `json:"domainUnverified"`
 	Name             string        `json:"name"`
 	LogoURL          string        `json:"logoUrl"`
 	Images           []MediaImage  `json:"images"`

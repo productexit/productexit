@@ -880,6 +880,31 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/no-domain:
+    put:
+      summary: Mark the product as having no verifiable domain (or clear the mark)
+      description: >
+        For browser extensions, mobile apps and API-only products. With a kind, the
+        verify_domain readiness step becomes optional and the listing shows an
+        "Unverified domain" badge. With null, the step is required again. Refused (409)
+        while a domain is verified, on a live listing, and a domain check is refused
+        while the mark is set. Unfinished domain checks are dropped when it is set.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { oneOf: [{ $ref: "#/components/schemas/NoDomainKind" }, { type: "null" }] }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/domain/check:
     post:
       summary: Look up the TXT record and mark the domain verified when it matches
@@ -6321,10 +6346,13 @@ components:
               note: { type: string }
               createdAt: { type: string, format: date-time }
               completedAt: { type: [string, "null"], format: date-time }
+    NoDomainKind:
+      type: string
+      enum: [browser_extension, mobile_app, api_only, other]
     ListingSummary:
       type: object
       required: [id, path, name, logoUrl, tagline, category, billingModel, stage, techStack, listingType, askingPriceCents, auction, currency,
-                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, ndaRequired, status, earlyAccess, plan, featured]
+                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, domainUnverified, ndaRequired, status, earlyAccess, plan, featured]
       properties:
         id: { type: string, format: uuid }
         path: { type: string, description: "Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name." }
@@ -6351,6 +6379,7 @@ components:
         displayCurrency: { type: string, description: Currency of displayPriceCents }
         revenueVerified: { type: boolean }
         codeScanPassed: { type: boolean }
+        domainUnverified: { type: boolean, description: "The seller has no verifiable domain (extension, app, API) and has not verified one. Cards show an Unverified domain badge." }
         status: { type: string, description: "published for marketplace results; a watchlist also holds under_offer, ended, sold and withdrawn" }
         ndaRequired: { type: boolean, description: "Some details show only after a signed NDA. Cards always hide them: name, logo, revenue, traction and tech stack as the seller chose." }
     ListingPage:
@@ -6604,9 +6633,10 @@ components:
     ListingDetail:
       type: object
       required: [id, path, status, name, logoUrl, images, video, socials, links, tagline, description, saleReason, category, billingModel, stage, techStack,
-                 listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, mrrCaveats, traction, verifications,
-                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan]
+                 listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, mrrCaveats, traction, traffic, verifications,
+                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan, domainUnverified]
       properties:
+        domainUnverified: { type: boolean, description: "The seller has no verifiable domain (extension, app, API) and has not verified one." }
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         displayPriceCents: { type: [integer, "null"], format: int64, description: "Approximate price in the viewer's currency (when requested and a rate is known). Always marked approximate." }
         displayCurrency: { type: string, description: Currency of displayPriceCents }
@@ -6989,7 +7019,7 @@ components:
     StudioProduct:
       type: object
       required: [id, name, logoUrl, images, video, socials, links, nda, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
-                 mrrCents, revenueVerified, readiness, sources, domainChallenge, services, noThirdPartyAccounts, listing, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason]
+                 mrrCents, revenueVerified, readiness, sources, domainChallenge, noDomainKind, services, noThirdPartyAccounts, listing, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason, revenueHandover]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -7015,6 +7045,7 @@ components:
         readiness: { type: array, items: { $ref: "#/components/schemas/ReadinessItem" } }
         sources: { type: array, items: { $ref: "#/components/schemas/Source" } }
         domainChallenge: { oneOf: [{ $ref: "#/components/schemas/DomainChallenge" }, { type: "null" }] }
+        noDomainKind: { oneOf: [{ $ref: "#/components/schemas/NoDomainKind" }, { type: "null" }], description: Why the product has no domain to verify; null when it claims one }
         services: { type: array, items: { $ref: "#/components/schemas/ProductService" } }
         noThirdPartyAccounts: { type: boolean, description: The seller confirmed this product has no third-party accounts to transfer. }
         listing: { oneOf: [{ $ref: "#/components/schemas/StudioListing" }, { type: "null" }] }

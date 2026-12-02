@@ -102,8 +102,10 @@ func (s *AdminService) ClearEmailSuppression(ctx context.Context, actorID, targe
 	return s.UserDetail(ctx, actorID, targetID)
 }
 
-// Suspend blocks an account and emails the person the reason. The suspension
-// is saved even when the email can't be sent; the result says which happened.
+// Suspend blocks an account and emails the person the reason. In the same
+// transaction it takes them out of the market (suspendMarketActivity). The
+// suspension is saved even when the email can't be sent; the result says
+// which happened.
 func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID, reason string) (models.SuspensionResult, error) {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return models.SuspensionResult{}, err
@@ -139,7 +141,14 @@ func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID,
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, targetID); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, actorID, "user.suspended", "user", targetID, map[string]any{"reason": reason})
+		// Take them out of the market: listings, offers, bids; open deals are flagged.
+		cleanup, err := suspendMarketActivity(ctx, tx, actorID, targetID)
+		if err != nil {
+			return err
+		}
+		data := cleanup.audit()
+		data["reason"] = reason
+		return repos.AddAudit(ctx, tx, actorID, "user.suspended", "user", targetID, data)
 	})
 	if err != nil {
 		return models.SuspensionResult{}, err
@@ -149,7 +158,9 @@ func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID,
 	}), nil
 }
 
-// Reinstate lifts a suspension and tells the person.
+// Reinstate lifts a suspension and tells the person. Listings the suspension
+// removed return to draft (restoreSuspensionRemovals); nothing goes live again
+// until the seller publishes it.
 func (s *AdminService) Reinstate(ctx context.Context, actorID, targetID uuid.UUID) (models.SuspensionResult, error) {
 	var out models.AdminUser
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -164,8 +175,13 @@ func (s *AdminService) Reinstate(ctx context.Context, actorID, targetID uuid.UUI
 		if err != nil {
 			return err
 		}
+		// Listings the suspension removed go back to draft, never live.
+		restored, err := restoreSuspensionRemovals(ctx, tx, actorID, targetID)
+		if err != nil {
+			return err
+		}
 		return repos.AddAudit(ctx, tx, actorID, "user.reinstated", "user", targetID, map[string]any{
-			"previousReason": target.SuspensionReason,
+			"previousReason": target.SuspensionReason, "restoredListings": restored,
 		})
 	})
 	if err != nil {

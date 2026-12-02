@@ -128,8 +128,8 @@ func DeletionBlockers(ctx context.Context, db DBTX, userID uuid.UUID) ([]string,
 		{`SELECT EXISTS (SELECT 1 FROM offers WHERE buyer_id = $1 AND status = 'pending')`,
 			"Withdraw your pending offers before you delete the account."},
 		{`SELECT EXISTS (SELECT 1 FROM listings l JOIN bids b ON b.listing_id = l.id
-		   WHERE b.bidder_id = $1 AND l.status = 'published'
-		     AND b.amount_cents = (SELECT max(x.amount_cents) FROM bids x WHERE x.listing_id = l.id))`,
+		   WHERE b.bidder_id = $1 AND l.status = 'published' AND b.voided_at IS NULL
+		     AND b.amount_cents = (SELECT max(x.amount_cents) FROM bids x WHERE x.listing_id = l.id AND x.voided_at IS NULL))`,
 			"You are the leading bidder on an auction. Let it close or ask support to step in before you delete the account."},
 	}
 	var out []string

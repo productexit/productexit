@@ -7,7 +7,7 @@ const time = z.iso.datetime({ offset: true })
 const cents = z.number().int()
 
 export const flagReasonSchema = z.enum([
-  'misleading', 'scam', 'prohibited', 'ip', 'other', 'price_high', 'mrr_mismatch', 'domain_unverified', 'new_seller', 'possible_shill',
+  'misleading', 'scam', 'prohibited', 'ip', 'other', 'price_high', 'mrr_mismatch', 'domain_unverified', 'new_seller', 'possible_shill', 'party_suspended',
 ])
 export type FlagReason = z.infer<typeof flagReasonSchema>
 
@@ -175,6 +175,8 @@ export function flagReasonLabel(reason: FlagReason): string {
       return 'New seller account'
     case 'possible_shill':
       return 'Possible shill'
+    case 'party_suspended':
+      return 'Deal party suspended'
     default: {
       const exhaustive: never = reason
       return exhaustive

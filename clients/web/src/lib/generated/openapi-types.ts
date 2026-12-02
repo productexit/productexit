@@ -6420,7 +6420,7 @@ export interface paths {
         put?: never;
         /**
          * Suspend an account and email the person the reason (admin only)
-         * @description Signs the person out everywhere and blocks sign-in. The suspension is saved even if the email can't be sent; emailSent says which happened. Admins can't be suspended (remove the role first), and you can't suspend yourself.
+         * @description Signs the person out everywhere and blocks sign-in. The suspension is saved even if the email can't be sent; emailSent says which happened. Admins can't be suspended (remove the role first), and you can't suspend yourself. In the same transaction it removes the person's published, in-review, ended and under-offer listings (as the remove endpoint does with force; a deal before funding is cancelled), withdraws their pending offers, voids their bids on live auctions, and flags every deal still open (`party_suspended`) for staff.
          */
         post: {
             parameters: {
@@ -6470,7 +6470,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lift a suspension and email the person (admin only) */
+        /**
+         * Lift a suspension and email the person (admin only)
+         * @description Listings the suspension removed (and still removed) return to draft; the seller publishes them again. Nothing is republished automatically.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -7055,7 +7058,7 @@ export interface paths {
         put?: never;
         /**
          * Take a listing off the marketplace (admin only)
-         * @description Allowed from draft, pending_review, published and ended. Under offer it answers 409 unless force is true, which also cancels a deal still waiting for signatures; a deal further along must go through dispute handling. Pending offers are declined and their buyers emailed.
+         * @description Allowed from draft, pending_review, published and ended. Under offer it answers 409 unless force is true, which also cancels a deal still before funding (loi, due_diligence, awaiting_signatures); a deal further along must go through dispute handling. Pending offers are declined and their buyers emailed. An auction's bids are voided; the bidders of a live auction are emailed auction_cancelled.
          */
         post: {
             parameters: {
@@ -15654,7 +15657,7 @@ export interface components {
             /** @enum {string} */
             source: "user" | "system";
             /** @enum {string} */
-            reason: "misleading" | "scam" | "prohibited" | "ip" | "other" | "price_high" | "mrr_mismatch" | "domain_unverified" | "new_seller" | "possible_shill";
+            reason: "misleading" | "scam" | "prohibited" | "ip" | "other" | "price_high" | "mrr_mismatch" | "domain_unverified" | "new_seller" | "possible_shill" | "party_suspended";
             detail: string;
             /** @enum {string} */
             status: "open" | "dismissed" | "actioned";

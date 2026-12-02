@@ -17,17 +17,17 @@ type BidRow struct {
 	CreatedAt   time.Time
 }
 
-// ListingBids returns the highest bids first, each with a stable alias number
+// ListingBids returns the highest standing (not voided) bids first, each with a stable alias number
 // assigned in order of each bidder's first bid.
 func ListingBids(ctx context.Context, db DBTX, listingID uuid.UUID, limit int) ([]BidRow, error) {
 	rows, err := db.Query(ctx, `
 		WITH aliases AS (
 		    SELECT bidder_id, row_number() OVER (ORDER BY min(created_at), bidder_id)::int AS n
-		    FROM bids WHERE listing_id = $1 GROUP BY bidder_id
+		    FROM bids WHERE listing_id = $1 AND voided_at IS NULL GROUP BY bidder_id
 		)
 		SELECT b.id, b.bidder_id, a.n, b.amount_cents, b.created_at
 		FROM bids b JOIN aliases a ON a.bidder_id = b.bidder_id
-		WHERE b.listing_id = $1
+		WHERE b.listing_id = $1 AND b.voided_at IS NULL
 		ORDER BY b.amount_cents DESC, b.created_at
 		LIMIT $2`, listingID, limit)
 	if err != nil {
@@ -45,11 +45,11 @@ func ListingBids(ctx context.Context, db DBTX, listingID uuid.UUID, limit int) (
 	return out, rows.Err()
 }
 
-// TopBid returns the highest bid on a listing. ErrNotFound when there are none.
+// TopBid returns the highest standing (not voided) bid on a listing. ErrNotFound when there are none.
 func TopBid(ctx context.Context, db DBTX, listingID uuid.UUID) (BidRow, error) {
 	var b BidRow
 	err := db.QueryRow(ctx, `
-		SELECT id, bidder_id, amount_cents, created_at FROM bids WHERE listing_id = $1
+		SELECT id, bidder_id, amount_cents, created_at FROM bids WHERE listing_id = $1 AND voided_at IS NULL
 		ORDER BY amount_cents DESC, created_at LIMIT 1`, listingID).Scan(&b.ID, &b.BidderID, &b.AmountCents, &b.CreatedAt)
 	return b, translate(err)
 }

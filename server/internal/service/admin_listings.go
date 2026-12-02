@@ -120,8 +120,9 @@ type RemoveListingInput struct {
 func studioListingPath(productID uuid.UUID) string { return "/studio/listings/" + productID.String() }
 
 // RemoveListing takes a listing off the marketplace. Pending offers are
-// declined. Under offer it needs force, which also cancels a deal that is still
-// waiting for signatures; a deal further along must go through disputes.
+// declined and the bids on an auction are voided (bidders of a live auction
+// are emailed). Under offer it needs force, which also cancels a deal that is
+// still before funding; a deal further along must go through disputes.
 func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uuid.UUID, in RemoveListingInput) error {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return err
@@ -138,77 +139,131 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 		if err != nil {
 			return err
 		}
-		cancelledDeal := uuid.Nil
-		switch l.Status {
-		case models.ListingDraft, models.ListingPendingReview, models.ListingPublished, models.ListingEnded:
-		case models.ListingUnderOffer:
-			if !in.Force {
-				return apierr.Conflict("This listing is under offer. Removing it cancels the deal in progress: confirm to force it.")
-			}
-			dealID, status, err := repos.ActiveDealOnListing(ctx, tx, listingID)
-			if err != nil && !errors.Is(err, repos.ErrNotFound) {
-				return err
-			}
-			if err == nil {
-				if status != models.DealAwaitingSignatures && status != models.DealLOI && status != models.DealDueDiligence {
-					return apierr.Conflict("A deal on this listing is already past signing. Handle it through the dispute process instead.")
-				}
-				if err := repos.CancelDeal(ctx, tx, dealID); err != nil {
-					return err
-				}
-				if err := repos.AddDealEvent(ctx, tx, dealID, &actorID, "cancelled_by_staff", map[string]any{"reason": reason}); err != nil {
-					return err
-				}
-				cancelledDeal = dealID
-			}
-		default:
-			return apierr.Conflict("A listing that is " + l.Status + " can't be removed.")
-		}
+		in.Reason = reason
+		return removeListingTx(ctx, tx, actorID, l, in, false)
+	})
+}
 
-		declined, err := repos.DeclinePendingOffers(ctx, tx, listingID)
-		if err != nil {
+// dealCancellableOnRemoval says whether staff removal may cancel a deal in
+// this status: only before the buyer can fund it.
+func dealCancellableOnRemoval(status string) bool {
+	return status == models.DealAwaitingSignatures || status == models.DealLOI || status == models.DealDueDiligence
+}
+
+// removeListingTx is RemoveListing inside the caller's transaction, with the
+// listing locked. bySuspension marks a removal made by suspending the seller,
+// so reinstatement can restore it.
+func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.ListingModeration, in RemoveListingInput, bySuspension bool) error {
+	reason, listingID := in.Reason, l.ID
+	cancelledDeal := uuid.Nil
+	switch l.Status {
+	case models.ListingDraft, models.ListingPendingReview, models.ListingPublished, models.ListingEnded:
+	case models.ListingUnderOffer:
+		if !in.Force {
+			return apierr.Conflict("This listing is under offer. Removing it cancels the deal in progress: confirm to force it.")
+		}
+		dealID, status, err := repos.ActiveDealOnListing(ctx, tx, listingID)
+		if err != nil && !errors.Is(err, repos.ErrNotFound) {
 			return err
 		}
-		for _, o := range declined {
-			if err := notifyOffer(ctx, tx, offerEvent{
-				key: emailtpl.OfferDeclined, offerID: o.ID, listingID: listingID, buyerID: o.BuyerID,
-				sellerID: l.SellerID, amountCents: o.AmountCents,
-			}); err != nil {
+		if err == nil {
+			if !dealCancellableOnRemoval(status) {
+				return apierr.Conflict("A deal on this listing is already past signing. Handle it through the dispute process instead.")
+			}
+			if err := repos.CancelDeal(ctx, tx, dealID); err != nil {
 				return err
 			}
-		}
-		if cancelledDeal != uuid.Nil {
-			if err := notifyDeal(ctx, tx, cancelledDeal, dealNote{
-				key: emailtpl.DealCancelled, to: []string{"buyer", "seller"},
-				title: "{Listing}: the deal was cancelled", body: "Product Exit removed the listing.",
-			}); err != nil {
+			if err := repos.AddDealEvent(ctx, tx, dealID, &actorID, "cancelled_by_staff", map[string]any{"reason": reason}); err != nil {
 				return err
 			}
+			cancelledDeal = dealID
 		}
-		refundDue := false
-		if in.PlatformFault {
-			if refundDue, err = repos.MarkPlanRefundDue(ctx, tx, listingID); err != nil {
-				return err
-			}
-		}
-		if err := repos.MarkListingRemoved(ctx, tx, listingID, actorID, reason); err != nil {
-			return err
-		}
-		if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
-			"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
-			"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
-			"platformFault": in.PlatformFault, "planRefundDue": refundDue,
+	default:
+		return apierr.Conflict("A listing that is " + l.Status + " can't be removed.")
+	}
+
+	declined, err := repos.DeclinePendingOffers(ctx, tx, listingID)
+	if err != nil {
+		return err
+	}
+	for _, o := range declined {
+		if err := notifyOffer(ctx, tx, offerEvent{
+			key: emailtpl.OfferDeclined, offerID: o.ID, listingID: listingID, buyerID: o.BuyerID,
+			sellerID: l.SellerID, amountCents: o.AmountCents,
 		}); err != nil {
 			return err
 		}
-		if !in.NotifySeller {
-			return nil
+	}
+	voidedBidders := 0
+	if l.ListingType == models.ListingTypeAuction {
+		bidders, err := repos.VoidListingBids(ctx, tx, listingID, repos.BidVoidListingRemoved)
+		if err != nil {
+			return err
 		}
-		return enqueue(ctx, tx, notice{
-			userID: l.SellerID, key: emailtpl.ListingRemoved, dedupe: listingID.String() + eventSuffix(),
-			path: studioListingPath(l.ProductID), title: l.ProductName + " was removed", body: reason,
-			data: map[string]string{"Listing": l.ProductName, "Reason": reason},
-		})
+		voidedBidders = len(bidders)
+		// Only a live auction's bids still stood; after it ended the winner (if
+		// any) is told through the deal, and the rest had already lost.
+		if l.Status == models.ListingPublished {
+			for _, b := range bidders {
+				if err := notifyAuctionCancelled(ctx, tx, listingID, b); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if cancelledDeal != uuid.Nil {
+		if err := notifyDeal(ctx, tx, cancelledDeal, dealNote{
+			key: emailtpl.DealCancelled, to: []string{"buyer", "seller"},
+			title: "{Listing}: the deal was cancelled", body: "Product Exit removed the listing.",
+		}); err != nil {
+			return err
+		}
+	}
+	refundDue := false
+	if in.PlatformFault {
+		if refundDue, err = repos.MarkPlanRefundDue(ctx, tx, listingID); err != nil {
+			return err
+		}
+	}
+	if err := repos.MarkListingRemoved(ctx, tx, listingID, actorID, reason); err != nil {
+		return err
+	}
+	if bySuspension {
+		if err := repos.MarkListingSuspensionRemoved(ctx, tx, listingID); err != nil {
+			return err
+		}
+	}
+	if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
+		"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
+		"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
+		"platformFault": in.PlatformFault, "planRefundDue": refundDue, "voidedBidders": voidedBidders,
+		"bySuspension": bySuspension,
+	}); err != nil {
+		return err
+	}
+	if !in.NotifySeller {
+		return nil
+	}
+	return enqueue(ctx, tx, notice{
+		userID: l.SellerID, key: emailtpl.ListingRemoved, dedupe: listingID.String() + eventSuffix(),
+		path: studioListingPath(l.ProductID), title: l.ProductName + " was removed", body: reason,
+		data: map[string]string{"Listing": l.ProductName, "Reason": reason},
+	})
+}
+
+// notifyAuctionCancelled tells a bidder their bids on a removed auction no
+// longer stand. The listing name follows the bidder's NDA view.
+func notifyAuctionCancelled(ctx context.Context, tx repos.DBTX, listingID uuid.UUID, b repos.BidRow) error {
+	name, err := shownName(ctx, tx, listingID, b.BidderID)
+	if err != nil {
+		return err
+	}
+	yours := formatUSD(b.AmountCents)
+	return enqueue(ctx, tx, notice{
+		userID: b.BidderID, key: emailtpl.AuctionCancelled, dedupe: listingID.String() + ":" + b.BidderID.String() + eventSuffix(),
+		path: "/listings", title: "The auction for " + name + " was cancelled",
+		body: "Your bid of " + yours + " no longer stands.",
+		data: map[string]string{"Listing": name, "YourBid": yours},
 	})
 }
 

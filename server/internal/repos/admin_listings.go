@@ -278,7 +278,8 @@ func MarkListingRemoved(ctx context.Context, db DBTX, id, staffID uuid.UUID, rea
 
 // MarkListingRestored returns a removed listing to draft.
 func MarkListingRestored(ctx context.Context, db DBTX, id uuid.UUID) error {
-	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', removed_at = NULL, removal_reason = '', removed_by = NULL, updated_at = now()
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', removed_at = NULL, removal_reason = '', removed_by = NULL,
+		    suspension_removed_at = NULL, updated_at = now()
 		WHERE id = $1`, id)
 	return err
 }

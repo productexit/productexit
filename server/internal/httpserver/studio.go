@@ -100,6 +100,8 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.With(h.limitUser("autofill_user")).Post("/studio/products/autofill", withUser(h.autofillProduct))
 	r.Post("/studio/products/{productId}/sources/stripe/connect", withUser(h.connectStripe))
 	r.Delete("/studio/products/{productId}/sources/stripe", withUser(h.disconnectStripe))
+	r.With(h.limitUser("revenue_connect_user")).Post("/studio/products/{productId}/sources/plausible/api-key", withUser(h.connectPlausible))
+	r.Delete("/studio/products/{productId}/sources/plausible", withUser(h.disconnectPlausible))
 	r.With(h.limitUser("revenue_connect_user")).Post("/studio/products/{productId}/sources/{kind}/api-key", withUser(h.connectAPIKeySource))
 	r.Delete("/studio/products/{productId}/sources/{kind}", withUser(h.disconnectAPIKeySource))
 	r.Get("/studio/listings", withUser(func(w http.ResponseWriter, r *http.Request, u uuid.UUID) error {

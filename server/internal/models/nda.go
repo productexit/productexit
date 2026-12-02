@@ -164,6 +164,7 @@ func (s NDASettings) MaskDetail(d *ListingDetail) {
 	}
 	if s.Hides(NDASectionTraction) {
 		d.Traction = []TractionSignal{}
+		d.Traffic = nil
 	}
 	if s.Hides(NDASectionMedia) {
 		d.Images = []MediaImage{}

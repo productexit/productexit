@@ -36,12 +36,21 @@ export const productServiceSchema = z.object({
 export type ProductService = z.infer<typeof productServiceSchema>
 
 export const verificationSchema = z.object({
-  kind: z.enum(['revenue', 'code_scan', 'domain']),
+  kind: z.enum(['revenue', 'code_scan', 'domain', 'traffic']),
   status: z.enum(['pending', 'passed', 'failed']),
   detail: z.string(),
   verifiedAt: time.nullable(),
 })
 export type Verification = z.infer<typeof verificationSchema>
+
+/** Verified site traffic (Plausible), oldest month first. Null while the traction NDA section hides it. */
+export const verifiedTrafficSchema = z.object({
+  source: z.enum(['plausible']),
+  months: z.array(z.object({ period: time, visitors: z.number().int(), pageviews: z.number().int() })),
+  syncedAt: time.nullable(),
+  verifiedUntil: time.nullable(),
+})
+export type VerifiedTraffic = z.infer<typeof verifiedTrafficSchema>
 
 export const revenueSourceSchema = z.enum(['', 'self_reported', 'stripe', 'paddle', 'lemon_squeezy'])
 export type RevenueSource = z.infer<typeof revenueSourceSchema>
@@ -140,6 +149,7 @@ export const listingDetailSchema = z.object({
   saasMetrics: z.array(saasMetricSchema).default([]),
   mrrCaveats: z.array(mrrCaveatSchema).default([]),
   traction: z.array(z.object({ label: z.string(), value: z.number().int() })),
+  traffic: verifiedTrafficSchema.nullable().default(null),
   verifications: z.array(verificationSchema),
   inclusions: z.array(z.string()),
   tech: z.object({

@@ -38,6 +38,7 @@ type Deps struct {
 	Executed       *service.ExecutedDocumentService
 	Studio         *service.StudioService
 	Revenue        *service.RevenueService
+	Traffic        *service.TrafficService
 	Valuation      *service.ValuationService
 	Autofill       *service.AutofillService
 	Deals          *service.DealService

@@ -5993,6 +5993,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/sources/plausible/api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Plausible with a read-only Stats API key (verified traffic)
+         * @description siteId is the site's domain as it appears in Plausible. It must be the product's DNS-verified domain or a subdomain of it (409 DOMAIN_NOT_VERIFIED without one, 400 SITE_DOMAIN_MISMATCH otherwise). The key is checked against the Stats API v2 (PLAUSIBLE_API_BASE, default https://plausible.io), sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one) and marks the traffic verification passed. Rate limited (revenue_connect_user). 400 INVALID_API_KEY when Plausible refuses the key for that site, 409 SOURCE_ALREADY_LINKED when the site backs another product, 503 when Plausible can't be reached.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        apiKey: string;
+                        siteId: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/sources/plausible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Plausible
+         * @description Wipes the stored key. Past traffic months stay, marked with the date the feed stopped; the partial current month is dropped and traffic is no longer verified. The owner, or the former owner after a sale, may disconnect. The seller should also delete the key in Plausible.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/sources/{kind}/api-key": {
         parameters: {
             query?: never;
@@ -14686,9 +14767,30 @@ export interface components {
             /** @description Set when the connector was disconnected; the verified figures stop here */
             revenueVerifiedUntil: components["schemas"]["NullableTime"];
         };
+        TrafficMonth: {
+            /**
+             * Format: date-time
+             * @description First day of the month (UTC)
+             */
+            period: string;
+            /** Format: int64 */
+            visitors: number;
+            /** Format: int64 */
+            pageviews: number;
+        };
+        VerifiedTraffic: {
+            /** @enum {string} */
+            source: "plausible";
+            /** @description Oldest first, up to 24 months; the last may be the partial current month. */
+            months: components["schemas"]["TrafficMonth"][];
+            /** @description When the source last synced */
+            syncedAt: components["schemas"]["NullableTime"];
+            /** @description Set after a disconnect; the verified figures stop here */
+            verifiedUntil: components["schemas"]["NullableTime"];
+        };
         Verification: {
             /** @enum {string} */
-            kind: "revenue" | "code_scan" | "domain";
+            kind: "revenue" | "code_scan" | "domain" | "traffic";
             /** @enum {string} */
             status: "pending" | "passed" | "failed";
             detail: string;
@@ -14934,6 +15036,8 @@ export interface components {
             /** @description Known limits of the connector figures behind the MRR history, one entry per connector that supplied months. Part of the financials NDA section, so empty while it is hidden. */
             mrrCaveats: components["schemas"]["MRRCaveat"][];
             traction: components["schemas"]["TractionSignal"][];
+            /** @description Verified site traffic imported from Plausible; null when none was ever imported. Part of the traction NDA section, so null while it is hidden. */
+            traffic: components["schemas"]["VerifiedTraffic"] | null;
             verifications: components["schemas"]["Verification"][];
             inclusions: string[];
             tech: components["schemas"]["ListingTech"];
@@ -15776,7 +15880,7 @@ export interface components {
             daysToSell: number | null;
             /** Format: date-time */
             completedOn: string;
-            badges: ("revenue" | "code_scan" | "domain")[];
+            badges: ("revenue" | "code_scan" | "domain" | "traffic")[];
         };
         SoldCategoryStats: {
             category: components["schemas"]["Category"];

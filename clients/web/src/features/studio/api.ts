@@ -399,6 +399,23 @@ export function useDisconnectApiKeySource(productId: string, kind: ApiKeySourceK
   )
 }
 
+/**
+ * Link Plausible for verified traffic: a read-only Stats API key and the site's
+ * domain, which must be on the product's verified domain. The key is never sent back.
+ */
+export function useConnectPlausible(productId: string) {
+  return useProductMutation(productId, (input: { apiKey: string; siteId: string }) =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/plausible/api-key`, productResponseSchema, { method: 'POST', body: input }),
+  )
+}
+
+/** Wipe the stored Plausible key. Past months stay, marked as no longer verified. */
+export function useDisconnectPlausible(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/plausible`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
 /** Disconnect from the sold-product archive. The product cache stays the archive copy. */
 function useArchiveDisconnect(productId: string, request: () => Promise<{ product: StudioProduct }>) {
   const qc = useQueryClient()
@@ -414,6 +431,12 @@ function useArchiveDisconnect(productId: string, request: () => Promise<{ produc
 export function useArchiveDisconnectStripe(productId: string) {
   return useArchiveDisconnect(productId, () =>
     apiFetch(`/api/v1/studio/products/${productId}/sources/stripe`, productResponseSchema, { method: 'DELETE' }),
+  )
+}
+
+export function useArchiveDisconnectPlausible(productId: string) {
+  return useArchiveDisconnect(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/sources/plausible`, productResponseSchema, { method: 'DELETE' }),
   )
 }
 

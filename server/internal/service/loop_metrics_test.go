@@ -79,6 +79,9 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"revenue_importer": func(ctx context.Context) {
 			NewRevenueService(pool, nil, nil, logger, RevenueOptions{}).Run(ctx, every)
 		},
+		"traffic_importer": func(ctx context.Context) {
+			NewTrafficService(pool, nil, nil, logger).RunImporter(ctx, every)
+		},
 		"account_deleter":   func(ctx context.Context) { accounts.RunDeleter(ctx, every) },
 		"data_exporter":     func(ctx context.Context) { accounts.RunExporter(ctx, every) },
 		"referral_approver": func(ctx context.Context) { NewReferralService(pool, "").RunApprover(ctx, every) },

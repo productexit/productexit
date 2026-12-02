@@ -16,8 +16,9 @@ export function saleMultiple(multipleX100: number | null): string | null {
   return multipleX100 === null ? null : `${(multipleX100 / 100).toFixed(2)}x annual revenue`
 }
 
-export const badgeLabels: Record<'revenue' | 'code_scan' | 'domain', string> = {
+export const badgeLabels: Record<'revenue' | 'code_scan' | 'domain' | 'traffic', string> = {
   revenue: 'Revenue verified',
   code_scan: 'Code scanned',
   domain: 'Domain verified',
+  traffic: 'Traffic verified',
 }

@@ -82,6 +82,23 @@ type ListingMetrics struct {
 	RevenueVerifiedUntil *time.Time `json:"revenueVerifiedUntil"`
 }
 
+// TrafficMonth is one month of verified site traffic.
+type TrafficMonth struct {
+	Period    time.Time `json:"period"`
+	Visitors  int64     `json:"visitors"`
+	Pageviews int64     `json:"pageviews"`
+}
+
+// VerifiedTraffic is the verified traffic card: monthly visitors and pageviews
+// imported from the seller's analytics, oldest first.
+type VerifiedTraffic struct {
+	Source   string         `json:"source"` // plausible
+	Months   []TrafficMonth `json:"months"`
+	SyncedAt *time.Time     `json:"syncedAt"`
+	// VerifiedUntil is set after a disconnect: the figures stop at that date.
+	VerifiedUntil *time.Time `json:"verifiedUntil"`
+}
+
 // Verification is a platform check on a product.
 type Verification struct {
 	Kind       string     `json:"kind"`
@@ -229,8 +246,10 @@ type ListingDetail struct {
 	ProViewer   bool         `json:"proViewer"`
 	SaaSMetrics []SaaSMetric `json:"saasMetrics"`
 	// MRRCaveats are part of the financials NDA section, so empty while it is hidden.
-	MRRCaveats       []MRRCaveat      `json:"mrrCaveats"`
-	Traction         []TractionSignal `json:"traction"`
+	MRRCaveats []MRRCaveat      `json:"mrrCaveats"`
+	Traction   []TractionSignal `json:"traction"`
+	// Traffic is verified site traffic (Plausible); part of the traction NDA section.
+	Traffic          *VerifiedTraffic `json:"traffic"`
 	Verifications    []Verification   `json:"verifications"`
 	Inclusions       []string         `json:"inclusions"`
 	Tech             ListingTech      `json:"tech"`

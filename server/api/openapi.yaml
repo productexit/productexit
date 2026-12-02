@@ -2465,6 +2465,52 @@ paths:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/sources/plausible/api-key:
+    post:
+      summary: Connect Plausible with a read-only Stats API key (verified traffic)
+      description: >
+        siteId is the site's domain as it appears in Plausible. It must be the product's
+        DNS-verified domain or a subdomain of it (409 DOMAIN_NOT_VERIFIED without one,
+        400 SITE_DOMAIN_MISMATCH otherwise). The key is checked against the Stats API v2
+        (PLAUSIBLE_API_BASE, default https://plausible.io), sealed (AES-GCM) before it is
+        stored, and never returned or logged. The first import runs within a minute, then
+        daily (24 months plus the current one) and marks the traffic verification passed.
+        Rate limited (revenue_connect_user). 400 INVALID_API_KEY when Plausible refuses the key
+        for that site, 409 SOURCE_ALREADY_LINKED when the site backs another product, 503 when
+        Plausible can't be reached.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [apiKey, siteId]
+              properties:
+                apiKey: { type: string, maxLength: 2048 }
+                siteId: { type: string, maxLength: 253 }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/sources/plausible:
+    delete:
+      summary: Disconnect Plausible
+      description: >
+        Wipes the stored key. Past traffic months stay, marked with the date the feed stopped;
+        the partial current month is dropped and traffic is no longer verified. The owner, or
+        the former owner after a sale, may disconnect. The seller should also delete the key in Plausible.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/sources/{kind}/api-key:
     post:
       summary: Connect Paddle or Lemon Squeezy with a read-only API key
@@ -6661,11 +6707,26 @@ components:
         revenueSource: { type: string, enum: ["", self_reported, stripe, paddle, lemon_squeezy] }
         revenueSyncedAt: { $ref: "#/components/schemas/NullableTime", description: When the connector last synced }
         revenueVerifiedUntil: { $ref: "#/components/schemas/NullableTime", description: Set when the connector was disconnected; the verified figures stop here }
+    TrafficMonth:
+      type: object
+      required: [period, visitors, pageviews]
+      properties:
+        period: { type: string, format: date-time, description: First day of the month (UTC) }
+        visitors: { type: integer, format: int64 }
+        pageviews: { type: integer, format: int64 }
+    VerifiedTraffic:
+      type: object
+      required: [source, months, syncedAt, verifiedUntil]
+      properties:
+        source: { type: string, enum: [plausible] }
+        months: { type: array, items: { $ref: "#/components/schemas/TrafficMonth" }, description: "Oldest first, up to 24 months; the last may be the partial current month." }
+        syncedAt: { $ref: "#/components/schemas/NullableTime", description: When the source last synced }
+        verifiedUntil: { $ref: "#/components/schemas/NullableTime", description: Set after a disconnect; the verified figures stop here }
     Verification:
       type: object
       required: [kind, status, detail, verifiedAt]
       properties:
-        kind: { type: string, enum: [revenue, code_scan, domain] }
+        kind: { type: string, enum: [revenue, code_scan, domain, traffic] }
         status: { type: string, enum: [pending, passed, failed] }
         detail: { type: string }
         verifiedAt: { $ref: "#/components/schemas/NullableTime" }
@@ -6882,6 +6943,9 @@ components:
         saasMetrics: { type: array, items: { $ref: "#/components/schemas/SaaSMetric" }, description: Part of the financials NDA section, so empty while it is hidden }
         mrrCaveats: { type: array, items: { $ref: "#/components/schemas/MRRCaveat" }, description: "Known limits of the connector figures behind the MRR history, one entry per connector that supplied months. Part of the financials NDA section, so empty while it is hidden." }
         traction: { type: array, items: { $ref: "#/components/schemas/TractionSignal" } }
+        traffic:
+          oneOf: [{ $ref: "#/components/schemas/VerifiedTraffic" }, { type: "null" }]
+          description: "Verified site traffic imported from Plausible; null when none was ever imported. Part of the traction NDA section, so null while it is hidden."
         verifications: { type: array, items: { $ref: "#/components/schemas/Verification" } }
         inclusions: { type: array, items: { type: string } }
         tech: { $ref: "#/components/schemas/ListingTech" }
@@ -7574,7 +7638,7 @@ components:
         multipleX100: { type: [integer, "null"], description: Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. }
         daysToSell: { type: [integer, "null"] }
         completedOn: { type: string, format: date-time }
-        badges: { type: array, items: { type: string, enum: [revenue, code_scan, domain] } }
+        badges: { type: array, items: { type: string, enum: [revenue, code_scan, domain, traffic] } }
     SoldCategoryStats:
       type: object
       required: [category, label, sampleSize, medianMultipleX100, medianDaysToSell]

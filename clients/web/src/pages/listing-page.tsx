@@ -22,6 +22,7 @@ import { ListingGallery } from '../features/media/gallery'
 import { MrrChart } from '../features/listing/mrr-chart'
 import { MrrCaveats } from '../features/listing/mrr-caveats'
 import { MetricsPanel } from '../features/listing/metrics-panel'
+import { VerifiedTrafficCard } from '../features/listing/traffic-card'
 import { EarlyAccessNotice, MetricsExport } from '../features/membership/listing-perks'
 import { NdaPanel } from '../features/nda/nda-panel'
 import { ListingDataRoom } from '../features/dataroom/room'
@@ -116,6 +117,8 @@ function verificationTitle(kind: Verification['kind']): string {
       return 'Code scan passed'
     case 'domain':
       return 'Domain ownership confirmed'
+    case 'traffic':
+      return 'Traffic verified'
     default: {
       const exhaustive: never = kind
       return exhaustive
@@ -402,6 +405,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
           <ListingGallery name={listing.name} video={listing.video} images={listing.images} />
           <MetricsGrid listing={listing} />
           <MetricsPanel metrics={listing.saasMetrics} currency={listing.currency} />
+          {listing.traffic && <VerifiedTrafficCard traffic={listing.traffic} />}
           <ListingDisclaimer />
 
           {listing.auction && (

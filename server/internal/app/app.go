@@ -272,6 +272,9 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	})
 	go revenueSvc.Run(closerCtx, time.Minute)
+	// Sellers link Plausible read-only; the importer pulls monthly traffic daily.
+	trafficSvc := service.NewTrafficService(pool, integrationStore, integrationStore, logger)
+	go trafficSvc.RunImporter(closerCtx, time.Minute)
 	go accountSvc.RunDeleter(closerCtx, time.Hour)
 	go accountSvc.RunExporter(closerCtx, time.Minute)
 	go referralSvc.RunApprover(closerCtx, 10*time.Minute)
@@ -309,6 +312,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			NDAs:              service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin).WithPlaceholderBlock(blockPlaceholders),
 			Studio:            service.NewStudioService(pool).WithImages(images).WithBlobs(blobs).WithValuation(valuationSvc).WithPlaceholderBlock(blockPlaceholders),
 			Revenue:           revenueSvc,
+			Traffic:           trafficSvc,
 			Valuation:         valuationSvc,
 			DataRoom:          dataRoomSvc,
 			GitHub:            githubSvc,

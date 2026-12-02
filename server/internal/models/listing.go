@@ -100,6 +100,7 @@ const (
 	VerificationRevenue  = "revenue"
 	VerificationCodeScan = "code_scan"
 	VerificationDomain   = "domain"
+	VerificationTraffic  = "traffic"
 )
 
 // LogoURL is the public path for a product logo, or empty when there is none.

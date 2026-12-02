@@ -21,7 +21,7 @@ export const soldSaleSchema = z.object({
   multipleX100: z.number().int().nullable(),
   daysToSell: z.number().int().nullable(),
   completedOn: time,
-  badges: z.array(z.enum(['revenue', 'code_scan', 'domain'])),
+  badges: z.array(z.enum(['revenue', 'code_scan', 'domain', 'traffic'])),
 })
 export type SoldSale = z.infer<typeof soldSaleSchema>
 

@@ -84,6 +84,9 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if d.Traction, err = tractionSignals(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
+	if d.Traffic, err = ListingTraffic(ctx, db, productID); err != nil {
+		return d, d.Seller.ID, err
+	}
 	if d.Verifications, err = verifications(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
@@ -203,7 +206,7 @@ func tractionSignals(ctx context.Context, db DBTX, productID uuid.UUID) ([]model
 func verifications(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.Verification, error) {
 	rows, err := db.Query(ctx, `
 		SELECT kind, status, detail, verified_at FROM product_verifications WHERE product_id = $1
-		ORDER BY array_position(ARRAY['revenue', 'code_scan', 'domain'], kind)`, productID)
+		ORDER BY array_position(ARRAY['revenue', 'traffic', 'code_scan', 'domain'], kind)`, productID)
 	if err != nil {
 		return nil, err
 	}

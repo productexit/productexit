@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router'
 import { longDate, money } from '../lib/format'
 import {
   useArchiveDisconnectApiKey,
+  useArchiveDisconnectPlausible,
   useArchiveDisconnectStripe,
   useStudioArchive,
   useStudioArchiveProduct,
@@ -110,8 +111,9 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
   const stripe = useArchiveDisconnectStripe(product.id)
   const paddle = useArchiveDisconnectApiKey(product.id, 'paddle')
   const lemon = useArchiveDisconnectApiKey(product.id, 'lemon_squeezy')
-  const pending = stripe.isPending || paddle.isPending || lemon.isPending
-  const error = stripe.error ?? paddle.error ?? lemon.error
+  const plausible = useArchiveDisconnectPlausible(product.id)
+  const pending = stripe.isPending || paddle.isPending || lemon.isPending || plausible.isPending
+  const error = stripe.error ?? paddle.error ?? lemon.error ?? plausible.error
   const disconnect = () => {
     const name = sourceLabel(source.kind)
     if (!window.confirm(`Disconnect ${name}? The buyer never receives this access. Past months stay, marked as no longer verified.`)) return
@@ -125,8 +127,10 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
       case 'lemon_squeezy':
         lemon.mutate()
         return
-      case 'github':
       case 'plausible':
+        plausible.mutate()
+        return
+      case 'github':
       case 'domain':
         return
       default: {

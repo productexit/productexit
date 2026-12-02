@@ -1,8 +1,9 @@
 import { ApiKeySourceRow, StripeSourceRow } from './revenue-source'
+import { PlausibleSourceRow } from './traffic-source'
 import type { SourceKind, StudioProduct } from './schemas'
 
-/** Sources shown in Studio. Plausible is in the API type but not built — omit it. */
-const kinds: SourceKind[] = ['github', 'stripe', 'paddle', 'lemon_squeezy', 'domain']
+/** Sources shown in Studio. Google Analytics is not built, so it has no kind yet. */
+const kinds: SourceKind[] = ['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain']
 
 function sourceLabel(kind: SourceKind): { name: string; code: string } {
   switch (kind) {
@@ -33,6 +34,7 @@ export function ConnectedSources({ product }: { product: StudioProduct }) {
         {kinds.map((kind) => {
           if (kind === 'stripe') return <StripeSourceRow key={kind} product={product} />
           if (kind === 'paddle' || kind === 'lemon_squeezy') return <ApiKeySourceRow key={kind} product={product} kind={kind} />
+          if (kind === 'plausible') return <PlausibleSourceRow key={kind} product={product} />
           const s = product.sources.find((x) => x.kind === kind)
           const label = sourceLabel(kind)
           const pending = kind === 'domain' && !s ? product.domainChallenge : null

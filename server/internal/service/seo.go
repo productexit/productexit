@@ -173,7 +173,7 @@ func (s *SEOService) Render(ctx context.Context, rawPath string) (SEOPage, error
 }
 
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
-	home := pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell SaaS businesses", Description: defaultDescription, Path: "/"}
+	home := pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell software and SaaS businesses", Description: defaultDescription, Path: "/"}
 	switch {
 	case path == "/":
 		return home, "", nil
@@ -236,7 +236,7 @@ func moneyText(cents int64, currency string) string {
 func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 	category := models.CategoryLabel(d.Category)
 	price := moneyText(d.AskingPriceCents, d.Currency)
-	title := fmt.Sprintf("%s: %s SaaS for sale · %s · Product Exit", d.Name, category, price)
+	title := fmt.Sprintf("%s: %s software for sale · %s · Product Exit", d.Name, category, price)
 
 	var parts []string
 	if d.Tagline != "" {
@@ -357,19 +357,19 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 		}
 		return pageMeta{}, "", err
 	}
-	title := page.Label + " SaaS businesses for sale · Product Exit"
+	title := page.Label + " software and SaaS businesses for sale · Product Exit"
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: clip(page.Intro, 200), Path: path,
-		Noscript: "<h1>" + html.EscapeString(page.Label) + " SaaS businesses for sale</h1><p>" + html.EscapeString(page.Intro) + "</p>",
+		Noscript: "<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1><p>" + html.EscapeString(page.Intro) + "</p>",
 	}, "", nil
 }
 
 func soldIndexMeta() pageMeta {
-	title := "Recently sold SaaS businesses · Product Exit"
+	title := "Recently sold software and SaaS businesses · Product Exit"
 	desc := "What software businesses sold for on Product Exit: multiples of annual revenue, time to sell and category medians."
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: "/sold",
-		Noscript: "<h1>Recently sold SaaS businesses</h1><p>" + html.EscapeString(desc) + "</p>",
+		Noscript: "<h1>Recently sold software and SaaS businesses</h1><p>" + html.EscapeString(desc) + "</p>",
 	}
 }
 
@@ -388,7 +388,7 @@ func (s *SEOService) saleMeta(ctx context.Context, ref, path string) (pageMeta, 
 		return pageMeta{}, "", err
 	}
 	category := models.CategoryLabel(sale.Category)
-	subject := category + " SaaS business"
+	subject := category + " software business"
 	if sale.Name != nil {
 		subject = *sale.Name
 	}
@@ -446,7 +446,7 @@ func (s *SEOService) storyMeta(ctx context.Context, ref, path string) (pageMeta,
 }
 
 func guidesIndexMeta(list []guides.Guide) pageMeta {
-	title := "Guides to buying and selling SaaS · Product Exit"
+	title := "Guides to buying and selling software and SaaS · Product Exit"
 	desc := "Practical guides on valuing, preparing, structuring and handing over a software business."
 	var items strings.Builder
 	for _, g := range list {
@@ -454,7 +454,7 @@ func guidesIndexMeta(list []guides.Guide) pageMeta {
 	}
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: "/guides",
-		Noscript: "<h1>Guides to buying and selling SaaS</h1><p>" + html.EscapeString(desc) + "</p><ul>" + items.String() + "</ul>",
+		Noscript: "<h1>Guides to buying and selling software and SaaS</h1><p>" + html.EscapeString(desc) + "</p><ul>" + items.String() + "</ul>",
 	}
 }
 

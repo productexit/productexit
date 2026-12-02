@@ -333,7 +333,7 @@ func TestSoldAndGuidePagesRenderMeta(t *testing.T) {
 	if missing, _ := seo.Render(ctx, "/guides/no-such-guide"); missing.Status != http.StatusNotFound || !strings.Contains(missing.HTML, "noindex") {
 		t.Fatalf("unknown guide should be a noindex 404, got %d", missing.Status)
 	}
-	if index, _ := seo.Render(ctx, "/sold"); index.Status != http.StatusOK || !strings.Contains(index.HTML, "Recently sold SaaS businesses") {
+	if index, _ := seo.Render(ctx, "/sold"); index.Status != http.StatusOK || !strings.Contains(index.HTML, "Recently sold software and SaaS businesses") {
 		t.Fatalf("sold index: %d", index.Status)
 	}
 

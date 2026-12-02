@@ -41,7 +41,7 @@ describe('recently sold', () => {
 
     expect(await screen.findByRole('heading', { name: 'LedgerLoop' })).toBeInTheDocument()
     expect(screen.getByText(/\$40,000/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Marketing & sales SaaS business' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Marketing & sales software business' })).toBeInTheDocument()
     expect(screen.getByText('$25k–$50k')).toBeInTheDocument()
     expect(screen.getByText('3.33x annual revenue')).toBeInTheDocument()
     expect(screen.getByText('Revenue verified')).toBeInTheDocument()

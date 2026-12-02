@@ -13,7 +13,7 @@ export function GuidesPage() {
           <li aria-current="page" className="text-ink">Guides</li>
         </ol>
       </nav>
-      <h1 className="font-display mt-6 text-5xl">Guides to buying and selling SaaS</h1>
+      <h1 className="font-display mt-6 text-5xl">Guides to buying and selling software and SaaS</h1>
       <p className="mt-4 max-w-3xl text-lg leading-relaxed text-slate-600">
         Valuation, due diligence, deal structure, escrow and handover, written for first-time sellers and buyers.
       </p>

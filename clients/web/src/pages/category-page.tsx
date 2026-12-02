@@ -28,7 +28,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
           <li aria-current="page" className="text-ink">{label}</li>
         </ol>
       </nav>
-      <h1 className="font-display mt-6 text-5xl">{label ? `${label} SaaS businesses for sale` : ' '}</h1>
+      <h1 className="font-display mt-6 text-5xl">{label ? `${label} software and SaaS businesses for sale` : ' '}</h1>
       {page.data && <p className="mt-4 max-w-3xl text-lg leading-relaxed text-slate-600">{page.data.intro}</p>}
 
       <FeaturedStrip category={category} className="mt-10" />

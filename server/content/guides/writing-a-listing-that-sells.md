@@ -40,6 +40,6 @@ Update the listing when the figures change. A listing with last quarter's number
 
 Set the asking price from your figures and recent sales in your category. Use the [valuation tool](/valuation) to check the range, and [recently sold](/sold) to see what comparable businesses achieved.
 
-When you are ready, [list your SaaS](/studio/listings/new).
+When you are ready, [list your business](/studio/listings/new).
 
 *Listing content is the seller's responsibility. Product Exit reviews listings for the rules in its acceptable use policy.*

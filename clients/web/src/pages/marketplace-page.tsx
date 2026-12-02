@@ -14,6 +14,7 @@ import { FeaturedStrip } from '../features/promotions/featured-strip'
 import { SaveSearchButton } from '../features/watch/save-search'
 import { WaitlistPanel } from '../features/waitlist/waitlist-panel'
 import { formatBps, usePublicSettings } from '../features/platform/api'
+import { HERO_EYEBROW, HERO_SCOPE } from '../lib/positioning'
 
 const steps = [
   { title: 'Build', body: 'Connect your repo and track your SaaS from first commit in your Studio.' },
@@ -36,7 +37,7 @@ function Hero() {
       <div className="mx-auto grid max-w-7xl gap-12 px-6 py-20 lg:grid-cols-[1.25fr_1fr] lg:items-center lg:px-10 lg:py-24">
         <div>
           <p className="font-mono text-xs tracking-[0.18em] text-brand-300 uppercase">
-            The marketplace for SaaS, built by engineers
+            {HERO_EYEBROW}
           </p>
           <h1 className="font-display mt-6 text-5xl leading-[1.02] sm:text-6xl">
             Goodbye software.
@@ -44,7 +45,7 @@ function Hero() {
             Hello software.
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-relaxed text-slate-300">
-            Product Exit is only for SaaS and software products. List yours pre-revenue or post-revenue; buyers pay into
+            {HERO_SCOPE} List yours pre-revenue or post-revenue; buyers pay into
             escrow, you hand over code, infrastructure, subscriptions and customers through a guided checklist, and funds
             release when they confirm.
           </p>

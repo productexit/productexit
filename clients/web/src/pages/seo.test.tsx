@@ -61,7 +61,7 @@ describe('category landing page', () => {
       }),
     )
     renderApp('/c/developer_tools')
-    expect(await screen.findByRole('heading', { name: 'Developer tools SaaS businesses for sale' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Developer tools software and SaaS businesses for sale' })).toBeInTheDocument()
     expect(screen.getByText('Tools that developers pay for.')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'ShipLog' })).toHaveAttribute('href', '/listings/listing-20000000')
     expect(query).toContain('category=developer_tools')

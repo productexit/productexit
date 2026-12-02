@@ -1,6 +1,6 @@
 ---
 title: "Transferring Stripe, domains and GitHub"
-description: "How to hand over the accounts a SaaS business runs on, in the right order, without losing customers or access."
+description: "How to hand over the accounts a software business runs on, in the right order, without losing customers or access."
 date: 2026-05-01
 author: "Product Exit"
 tags: [handover, accounts]

@@ -14,7 +14,7 @@ A software business can be sold in two main ways. In an asset sale the buyer pur
 
 **For the buyer:** they choose what to take and can leave behind liabilities they do not want. They often get a stepped-up tax basis, which lets them deduct more of the price over time. Each asset needs to be transferred, which means more admin.
 
-Most small SaaS sales on Product Exit are asset sales, and the handover checklist in the deal room follows that pattern: code, domains, accounts and customer data each have their own item.
+Most small software sales on Product Exit are asset sales, and the handover checklist in the deal room follows that pattern: code, domains, accounts and customer data each have their own item.
 
 ## Share sale
 

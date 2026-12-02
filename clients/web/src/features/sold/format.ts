@@ -3,7 +3,7 @@ import type { SoldSale } from './schemas'
 
 /** A sold business's name: the real name for a full sale, otherwise its category. */
 export function saleTitle(sale: SoldSale): string {
-  return sale.name ?? `${sale.categoryLabel} SaaS business`
+  return sale.name ?? `${sale.categoryLabel} software business`
 }
 
 /** The price: the exact figure for a full sale, otherwise the range it falls in. */

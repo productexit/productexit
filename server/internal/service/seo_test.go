@@ -54,7 +54,7 @@ func TestSEOListingMeta(t *testing.T) {
 		t.Fatalf("render: %v %+v", err, page.Status)
 	}
 	for _, want := range []string{
-		"<title>" + fullName + ": Finance SaaS for sale · $64,000 · Product Exit</title>",
+		"<title>" + fullName + ": Finance software for sale · $64,000 · Product Exit</title>",
 		`<link rel="canonical" href="https://productexit.test` + canonical + `" />`,
 		`property="og:image" content="https://productexit.test/api/v1/og/listings/` + id.String() + `.png"`,
 		`name="twitter:card" content="summary_large_image"`,
@@ -168,7 +168,7 @@ func TestSEOEscapesAndPages(t *testing.T) {
 
 	// Category pages, robots and static sitemaps.
 	cat, err := seo.Render(ctx, "/c/finance")
-	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance SaaS businesses for sale · Product Exit</title>") {
+	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance software and SaaS businesses for sale · Product Exit</title>") {
 		t.Fatalf("category: %v %d", err, cat.Status)
 	}
 	if bad, _ := seo.Render(ctx, "/c/nonsense"); bad.Status != 404 {

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { FormError } from '../../components/form'
+import { HERO_SCOPE } from '../../lib/positioning'
 import { useTurnstileSiteKey } from '../platform/api'
 import { Turnstile } from '../security/turnstile'
 import { useJoinWaitlist, type WaitlistRole } from './api'
@@ -35,8 +36,8 @@ export function WaitlistPanel() {
           Join the waitlist
         </h1>
         <p className="mt-6 text-lg leading-relaxed text-slate-300">
-          Product Exit is opening soon: a marketplace for SaaS and software products with escrow and a guided handover.
-          Leave your email and we will tell you when we launch.
+          Product Exit is opening soon: a marketplace for buying and selling software businesses, with escrow and a
+          guided handover. {HERO_SCOPE} Leave your email and we will tell you when we launch.
         </p>
         {join.isSuccess ? (
           <p role="status" className="mt-8 rounded-xl bg-emerald-50 p-4 text-emerald-900">

@@ -29,6 +29,6 @@ Asking prices are negotiated. A price well above the range tends to cost time: b
 
 A business with no revenue is usually priced on what it would cost to build, on traction (waitlist size, users, stars) or on the value of the code and domain. These sales have no multiple and are harder to compare, so the price is more often set by the buyer's own view of the opportunity.
 
-[List your SaaS](/studio/listings/new) when your figures are ready. A clear valuation and good records shorten the sale.
+[List your business](/studio/listings/new) when your figures are ready. A clear valuation and good records shorten the sale.
 
 *This guide is general information, not financial, tax or legal advice.*

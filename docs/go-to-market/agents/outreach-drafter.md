@@ -7,7 +7,7 @@ Runs weekly, Monday 07:00 (America/Boise), after the seller scout. Read `README.
 ## 1. Load
 
 1. Master tabs: `Sellers`, `Do not contact`, `Voice` (the latest 10 rows by `added_on`), `Settings`.
-2. This week's `seller-scout leads` inbox file (the newest one from the last 3 days). If there is none, note it and carry on with steps 3 and 4.
+2. Today's `seller-scout leads` inbox file (its title starts with today's date). If there is none, write `no scout file` in your `RUN NOTES` row (step 5) and carry on with master rows and follow-ups. Never use an older scout file: its rows may already be pasted.
 3. If the master can't be read, stop and write the `FAILED` file.
 
 ## 2. Who gets a draft
@@ -17,7 +17,8 @@ A row gets a first-message draft only if **all** of these hold:
 - status is exactly `new`;
 - tier is `A` or `B`;
 - `draft` is empty;
-- its product, `domain`, `url`, or the person in `contact_route` doesn't match anything in `Do not contact`;
+- its product name, `domain` or `url` doesn't match anything in `Do not contact`;
+- the founder's name or handle doesn't match either: when you open the contact route to choose the channel (the founder profile linked from the site, the X or LinkedIn account, the name on the about page), compare the name or handle you see against `Do not contact`. A person who asked not to be contacted stays off for every product they run;
 - it isn't the `RUN NOTES` row.
 
 Anything else is passed through unchanged (scout rows) or left alone (master rows). Never rewrite a draft that has text in it, even one that looks wrong.
@@ -56,7 +57,7 @@ Rows with status `followed_up`, `replied`, `no_reply` or anything else get nothi
 
 ## 5. Write the inbox files
 
-**`<YYYY-MM-DD> outreach-drafter sellers`**: every row of this week's `seller-scout leads` file except `RUN NOTES`, in the full `Sellers` header order (see `seller-scout.md`), with `channel` and `draft` filled and status `drafted` on the rows you drafted, and every other row exactly as the scout wrote it. This file replaces the scout's file for the founder: they paste this one.
+**`<YYYY-MM-DD> outreach-drafter sellers`**: every row of today's `seller-scout leads` file except its `RUN NOTES` row, in the full `Sellers` header order (see `seller-scout.md`), with `channel` and `draft` filled and status `drafted` on the rows you drafted, and every other row exactly as the scout wrote it. This file replaces the scout's file for the founder: they paste this one. The drafter writes its own RUN NOTES row as the last row (`product` = `RUN NOTES`, only `notes` filled): how many rows it drafted, passed through and skipped (and why), any site or tab it couldn't read, and `no scout file` when step 1 found none. Create this file even when it has only the header and the `RUN NOTES` row.
 
 **`<YYYY-MM-DD> outreach-drafter existing`**, only when master `new` rows qualified in step 2 (for example a `needs_browser` lead the founder filled in and set to `new`): header `domain,url,product,channel,draft,notes`. The founder pastes each draft into its row.
 

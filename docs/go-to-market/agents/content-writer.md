@@ -8,7 +8,7 @@ Runs every other Wednesday, 06:00 (America/Boise). Read `README.md` in this fold
 
 1. List the guides in `server/content/guides/*.md` and read their titles.
 2. Read the content plan in `docs/GO_TO_MARKET.md` §3.1 ("Content plan" table). Go through the example articles in table order (Selling, Valuation, Buying, Handover; skip the Data row, which needs real sales data) and pick the **first** one with no existing guide on the same topic. "Asset sale vs share sale" and "Transferring Stripe, domains and GitHub" already exist.
-3. Also skip a topic that already has an open pull request: `gh pr list --state open --search "guides/ in:head"`.
+3. Also skip a topic that already has an open pull request: `gh pr list --state open --json headRefName,title,url --jq '.[] | select(.headRefName | startswith("guides/"))'` (a topic whose `guides/<slug>` branch already has an open PR is taken).
 4. If every topic is taken, stop: write `<YYYY-MM-DD> content-writer FAILED` with reason "content plan exhausted".
 
 ## 2. Write it

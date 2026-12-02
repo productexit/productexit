@@ -6,7 +6,7 @@ Runs weekly, Monday 05:00 (America/Boise). Read `README.md` in this folder first
 
 ## 1. Load what's already known
 
-1. Read the master sheet's `Sellers` and `Do not contact` tabs, and every inbox file from the last 14 days whose title contains `seller-scout leads` or `outreach-drafter sellers`.
+1. Read the master sheet's `Sellers` and `Do not contact` tabs (`Do not contact` holds domains, product names and people's names or handles), and every inbox file from the last 14 days whose title contains `seller-scout leads` or `outreach-drafter sellers`.
 2. Build the set of known keys: every `domain` (normalised, see `README.md`) and, for rows without one, every `url`. Also note every `source` URL already recorded.
 3. If the master can't be read, stop and write the `FAILED` file. Never add rows you couldn't de-duplicate.
 
@@ -32,7 +32,9 @@ Work the sources in `docs/go-to-market/sellers.md` §5 in this order, until you 
 
 For every candidate:
 
-- Normalise `domain`. If the domain, the URL, or the `source` URL is already known (step 1) or in `Do not contact`, skip it. A marketplace listing and the product's own site are one product: once you find the product's site, use its domain as the key.
+- Normalise `domain`. If the domain, the URL, the `source` URL or the product name is already known (step 1), or any of them or the founder's name or handle you saw is in `Do not contact`, skip it. A product hosted on a shared domain (`*.vercel.app`, `*.netlify.app`, `*.github.io`, `*.carrd.co` and the like) keeps its full host as `domain`. A marketplace listing and the product's own site are one product: once you find the product's site, use its domain as the key.
+- **Anonymous listings** (the marketplace hides the product's name or site, as on most Microns and Flippa listings and TrustMRR's "Anonymous startup" cards): don't guess the product. Add the row with `domain` empty, `url` = the listing URL, status `needs_browser` and the note `anonymous listing: product not identifiable`. Never draft for it.
+- When you find a product's own site, also check whether its name or description matches a known row that was keyed only on a listing URL (an earlier anonymous or domain-less row). If it does, it's the same product: skip it and say so in `RUN NOTES`.
 - Find the product's own site and the founder's own public contact route on it (contact page, support form, the founder profile linked from the site). Write **where**, not an address.
 - Tier per `sellers.md` §2. A product with $1k–$15k MRR that is under 12 months old is tier `B` (good revenue, too young to trust as core profile). Age is the founded date the source shows; if none, the earliest date you can find on the site. `C` and `X` → status `parked`.
 - The product's own site doesn't load (404, DNS failure): skip the lead and count it in `RUN NOTES`; don't route contact through the directory. A lead you can't verify because the source blocks you → `needs_browser`. Otherwise `new`.

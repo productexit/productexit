@@ -21,7 +21,7 @@ Public posts from the **last 30 days** saying the author wants to buy or acquire
 
 What to expect (dry run, 2026-12-02): web search returns guides, marketplace listings and broker posts, almost never an individual buyer's post from the last month, and X and LinkedIn search need a login. So most weeks this agent finds few rows, and that's an honest result: say so in `RUN NOTES` rather than padding with old or off-target posts. Try, in order: the search phrases above with the current month and year; `news.ycombinator.com` threads ("Ask HN" about buying a SaaS); public posts surfaced by search on x.com and linkedin.com. A post you can see in search results but can't open is `needs_browser`.
 
-At most **20 rows** per run. Skip a post if its `post_url` is known, if it matches `Do not contact`, if it's older than 30 days (except the two above), or if the author is selling rather than buying, or is a broker or marketplace advertising.
+At most **20 rows** per run. Skip a post if its `post_url` is known, if the author's name or handle (or their company) matches `Do not contact`, if it's older than 30 days (except the two above), or if the author is selling rather than buying, or is a broker or marketplace advertising.
 
 ## 3. Draft
 

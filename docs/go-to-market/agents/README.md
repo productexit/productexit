@@ -15,7 +15,7 @@ Why: the Google Drive connector can create a sheet and read one, but it can't ad
 
 ### Writing an inbox file
 
-Use the Google Drive connector's `create_file` with `contentMimeType: text/csv`, `textContent` = the CSV, and `parentId` = the `GTM inbox` folder's id (find it with `search_files`, query `title = 'GTM inbox' and mimeType = 'application/vnd.google-apps.folder'`). Drive converts it to a Google Sheet.
+Use the Google Drive connector's `create_file` with `contentMimeType: text/csv`, `textContent` = the CSV, and `parentId` = the `GTM inbox` folder's id (find it with `search_files`, query `title = 'GTM inbox' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`). Drive converts it to a Google Sheet.
 
 - **Title:** `<YYYY-MM-DD> <agent> <what>`, using the run's date in UTC, for example `2026-12-07 seller-scout leads`. The words after the agent name are given in each agent's file.
 - **Columns:** the exact header row given in the agent's file, in that order. Quote every field (RFC 4180: wrap in double quotes, double any quote inside). Keep line breaks inside a quoted field only for drafts.
@@ -25,7 +25,7 @@ Use the Google Drive connector's `create_file` with `contentMimeType: text/csv`,
 
 ### Reading the master
 
-Use `search_files` for `title = 'Product Exit GTM queue'`, then `read_file_content` on its id. Read the tabs you need. Also read the inbox files of the last 14 days (`search_files` with `'<inbox id>' in parents and createdTime > '<date>'`): rows there may not be pasted into the master yet, and they count for de-duplication.
+Use `search_files` for `title = 'Product Exit GTM queue' and trashed = false`, then `read_file_content` on its id. Read the tabs you need. Also read the inbox files of the last 14 days (`search_files` with `'<inbox id>' in parents and createdTime > '<date>' and trashed = false`; every `search_files` query adds `trashed = false`, because Drive search returns trashed files otherwise): rows there may not be pasted into the master yet, and they count for de-duplication.
 
 Master tabs (row 1 is the header):
 
@@ -40,7 +40,7 @@ Master tabs (row 1 is the header):
 
 Column meanings:
 
-- `domain`: the product's root domain, lowercase, no scheme, no `www.`, no path (`https://www.Example.com/pricing` → `example.com`). Blank only when the product has no site of its own (then `url` is the key).
+- `domain`: the product's root domain, lowercase, no scheme, no `www.`, no path (`https://www.Example.com/pricing` → `example.com`). On a shared host (`*.vercel.app`, `*.github.io`, `*.carrd.co` and the like) keep the full host, or every product on that host would look like one. Blank only when the product has no site of its own (then `url` is the key).
 - `source`: where we found the lead, as a URL. Required for every row (GDPR, CAN-SPAM).
 - `tier`: `A`, `B`, `C` or `X` per `docs/go-to-market/sellers.md` §2.
 - `revenue_shown` and `seen_on`: the figure exactly as the page showed it, and the date we saw it (`YYYY-MM-DD`).
@@ -93,7 +93,7 @@ Everything else (`approved`, `sent`, `followed_up`, `replied`, `no_reply`, `call
 | Agent | File | Inbox file(s) |
 |---|---|---|
 | Seller scout | `seller-scout.md` | `<date> seller-scout leads`, `<date> seller-scout changes` (only when there are changes) |
-| Outreach drafter | `outreach-drafter.md` | `<date> outreach-drafter sellers`, `<date> outreach-drafter follow-ups` |
+| Outreach drafter | `outreach-drafter.md` | `<date> outreach-drafter sellers`, `<date> outreach-drafter follow-ups`, `<date> outreach-drafter existing` (only when master rows needed drafts) |
 | Buyer scout | `buyer-scout.md` | `<date> buyer-scout buyers` |
 | Content writer | `content-writer.md` | none: a pull request in this repo, plus `<date> content-writer pr` with the PR link |
 | Weekly brief | `weekly-brief.md` | `<date> weekly-brief brief` |

@@ -87,6 +87,72 @@ const faqs: { q: string; a: ReactNode }[] = [
       </>
     ),
   },
+  {
+    q: 'How do I open a dispute?',
+    a: (
+      <>
+        Either the buyer or the seller can raise an issue from the deal room. That pauses the deal and puts it in
+        front of Product Exit support, who read the deal room and may add notes that both parties can see.
+      </>
+    ),
+  },
+  {
+    q: 'How can a dispute end?',
+    a: (
+      <>
+        Support records one of three outcomes. <strong>Resume</strong> puts the deal back where it was.{' '}
+        <strong>Cancel</strong> ends the deal; it is not available once the deal is funded. <strong>Refer to
+        Escrow.com</strong> is for funded deals: the deal stays disputed until Escrow.com releases the money to the
+        seller or returns it to the buyer. Product Exit does not move money itself; Escrow.com holds and releases
+        it. For what the outcomes mean for you in law, see the{' '}
+        <Link to="/legal/terms" className="font-semibold text-brand-700">Terms</Link>.
+      </>
+    ),
+  },
+  {
+    q: 'What do the deal stages mean?',
+    a: (
+      <>
+        <strong>Letter of intent</strong> (larger or opted-in deals): both sides sign the agreed terms, then the deal
+        moves to due diligence. <strong>Due diligence</strong>: the buyer reviews the data room and asks questions.{' '}
+        <strong>Awaiting signatures</strong>: the binding agreements are signed. <strong>Awaiting funding</strong>:
+        the buyer opens and funds the Escrow.com transaction. <strong>Handover in progress</strong>: funds are
+        secured and the handover checklist is worked through. <strong>Completed</strong>: Escrow.com has paid the
+        seller and the listing is sold. <strong>Cancelled</strong>: the deal ended without a sale. A deal can also be{' '}
+        <strong>disputed</strong> or <strong>refunded</strong>.
+      </>
+    ),
+  },
+  {
+    q: 'Who signs what in a deal?',
+    a: (
+      <>
+        Every agreement is signed by typing your name, and you need a verified email first. A deal carries an asset
+        purchase agreement, an IP assignment, a transition services agreement and a non-compete and support
+        agreement (a share sale uses a share purchase agreement instead of the first two). Both parties sign each
+        one, and larger deals also sign a letter of intent first. Signed text never changes afterwards.
+      </>
+    ),
+  },
+  {
+    q: 'What is the data room for?',
+    a: (
+      <>
+        The seller shares documents with the buyer in folders during due diligence. Access is checked on every
+        request, some files may be view-only, and downloads of PDFs are watermarked for the buyer. Each folder has
+        its own access level, set by the seller.
+      </>
+    ),
+  },
+  {
+    q: 'What are due-diligence questions for?',
+    a: (
+      <>
+        A buyer can ask the seller questions about a listing or a document in the data room. Only the buyer who
+        asked and the seller can see a question and its answer, and both are emailed when one is asked or answered.
+      </>
+    ),
+  },
 ]
 
 /** /help: short FAQ and how to reach support. */

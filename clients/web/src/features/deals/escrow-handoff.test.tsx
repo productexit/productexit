@@ -10,7 +10,9 @@ describe('EscrowHandoff', () => {
     expect(screen.getByText(/marks it received and accepts it on Escrow\.com/)).toBeInTheDocument()
     expect(screen.getByText(/Refunded: Escrow\.com returned the money/)).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText(/does not update Escrow\.com/)).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: /Escrow\.com/ })
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
   it('shows while awaiting funding and hides outside escrow stages', () => {

@@ -22,6 +22,8 @@ const ESCROW_HANDOFF_COPY = {
   ],
   noMoney:
     'Payments and the confirm received and release actions happen on escrow.com, not in Product Exit. Nothing you do on this page moves money.',
+  noPush:
+    'Product Exit only mirrors the status from Escrow.com. Ticking off handover items here does not update Escrow.com, so confirm shipping and receipt there too.',
   lag: 'The status here can lag behind escrow.com by up to about 5 minutes. Use the refresh option on this page after you act there.',
 } as const
 
@@ -62,6 +64,12 @@ export function EscrowHandoff({ status }: { status: DealStatus }) {
         {c.mirror.map((s) => <li key={s}>{s}</li>)}
       </ul>
       <p className="mt-4 rounded-lg bg-slate-100 p-3 text-sm font-medium text-slate-900">{c.noMoney}</p>
+      <p className="mt-2 text-sm text-slate-700">
+        {c.noPush}{' '}
+        <a href="https://www.escrow.com" target="_blank" rel="noopener noreferrer" className="font-medium underline">
+          Go to Escrow.com ↗
+        </a>
+      </p>
       <p className="mt-2 text-xs text-slate-600">{c.lag}</p>
     </section>
   )

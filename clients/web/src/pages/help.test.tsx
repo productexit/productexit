@@ -9,4 +9,11 @@ describe('help', () => {
     const mail = screen.getByRole('link', { name: 'support@productexit.com' })
     expect(mail).toHaveAttribute('href', 'mailto:support@productexit.com')
   })
+
+  it('explains disputes and deal stages', () => {
+    renderApp('/help')
+    expect(screen.getByText('How do I open a dispute?')).toBeInTheDocument()
+    expect(screen.getByText('What do the deal stages mean?')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Terms' })[0]).toHaveAttribute('href', '/legal/terms')
+  })
 })

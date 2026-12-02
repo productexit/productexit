@@ -6874,6 +6874,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/email-deliveries/requeue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Requeue failed outbox emails (admin only)
+         * @description Returns `failed` email_outbox rows to `pending` with attempts reset, so the sender tries them again. Give `ids` (one row or up to 500) or a `template` (every failed row of it). Only rows created in the last seven days move, at most 500 per call. Each requeued row is audited as `email.requeued`. Fix the cause first (docs/runbooks/outbox-backlog.md).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailRequeueRequest"];
+                };
+            };
+            responses: {
+                /** @description How many rows were requeued */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailRequeueResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/email-templates/{key}": {
         parameters: {
             query?: never;
@@ -14251,6 +14297,14 @@ export interface components {
         };
         EmailDeliveryList: {
             deliveries: components["schemas"]["EmailDelivery"][];
+        };
+        EmailRequeueRequest: {
+            ids?: string[];
+            /** @description Every failed row of this template key. */
+            template?: string;
+        };
+        EmailRequeueResult: {
+            requeued: number;
         };
         EmailTemplateList: {
             templates: components["schemas"]["EmailTemplate"][];

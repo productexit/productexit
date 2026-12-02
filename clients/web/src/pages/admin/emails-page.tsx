@@ -7,6 +7,7 @@ import {
   useSendTestEmail,
   useEmailDeliveries,
   useEmailTemplates,
+  useRequeueEmails,
   type EmailDelivery,
   type EmailTemplate,
 } from '../../features/admin/api'
@@ -101,7 +102,9 @@ function statusClass(status: EmailDelivery['status']): string {
 function Deliveries({ templates }: { templates: EmailTemplate[] }) {
   const [template, setTemplate] = useState('')
   const query = useEmailDeliveries(template)
+  const requeue = useRequeueEmails()
   const names = new Map(templates.map((t) => [t.key, t.name]))
+  const hasFailed = query.data?.some((d) => d.status === 'failed') ?? false
 
   return (
     <section aria-labelledby="deliveries-heading" className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -124,6 +127,25 @@ function Deliveries({ templates }: { templates: EmailTemplate[] }) {
           </select>
         </label>
       </div>
+      {template && hasFailed && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={requeue.isPending}
+            onClick={() => requeue.mutate({ template })}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Requeue all failed {names.get(template) ?? template} emails
+          </button>
+          <span className="text-sm text-slate-500">Fix the cause first. Only the last 7 days are requeued.</span>
+        </div>
+      )}
+      {requeue.isError && <p role="alert" className="mt-2 text-red-700">{requeue.error.message}</p>}
+      {requeue.isSuccess && (
+        <p role="status" className="mt-2 text-slate-700">
+          {requeue.data.requeued === 1 ? '1 email was requeued.' : `${requeue.data.requeued} emails were requeued.`}
+        </p>
+      )}
       {query.isPending ? (
         <p className="mt-4 text-slate-500 animate-loading">Loading deliveries…</p>
       ) : query.isError ? (
@@ -156,7 +178,20 @@ function Deliveries({ templates }: { templates: EmailTemplate[] }) {
                     )}
                   </td>
                   <td className="py-2 pr-4 whitespace-nowrap">{timeAgo(d.sentAt ?? d.createdAt)}</td>
-                  <td className="py-2 text-slate-600">{d.lastError}</td>
+                  <td className="py-2 text-slate-600">
+                    {d.lastError}
+                    {d.status === 'failed' && (
+                      <button
+                        type="button"
+                        disabled={requeue.isPending}
+                        onClick={() => requeue.mutate({ ids: [d.id] })}
+                        aria-label={`Requeue the ${names.get(d.templateKey) ?? d.templateKey} email`}
+                        className="ml-2 font-semibold text-brand-700 hover:underline disabled:opacity-50"
+                      >
+                        Requeue
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

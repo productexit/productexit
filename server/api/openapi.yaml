@@ -2905,6 +2905,30 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-deliveries/requeue:
+    post:
+      summary: Requeue failed outbox emails (admin only)
+      description: >
+        Returns `failed` email_outbox rows to `pending` with attempts reset, so
+        the sender tries them again. Give `ids` (one row or up to 500) or a
+        `template` (every failed row of it). Only rows created in the last
+        seven days move, at most 500 per call. Each requeued row is audited as
+        `email.requeued`. Fix the cause first (docs/runbooks/outbox-backlog.md).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailRequeueRequest" }
+      responses:
+        "200":
+          description: How many rows were requeued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailRequeueResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/email-templates/{key}:
     put:
       summary: Edit an email's subject and body (admin only)
@@ -6162,6 +6186,16 @@ components:
       required: [deliveries]
       properties:
         deliveries: { type: array, items: { $ref: "#/components/schemas/EmailDelivery" } }
+    EmailRequeueRequest:
+      type: object
+      properties:
+        ids: { type: array, maxItems: 500, items: { type: string, format: uuid } }
+        template: { type: string, description: "Every failed row of this template key." }
+    EmailRequeueResult:
+      type: object
+      required: [requeued]
+      properties:
+        requeued: { type: integer }
     EmailTemplateList:
       type: object
       required: [templates, emailConfigured]

@@ -283,3 +283,18 @@ export function useEmailDeliveries(template: string) {
     refetchInterval: 15_000,
   })
 }
+
+const emailRequeueSchema = z.object({ requeued: z.number().int() })
+
+/**
+ * Puts failed outbox emails back in the queue: one or more ids, or every
+ * failed email of one template. Only the last seven days' emails move.
+ */
+export function useRequeueEmails() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { ids: string[] } | { template: string }) =>
+      apiFetch('/api/v1/admin/email-deliveries/requeue', emailRequeueSchema, { method: 'POST', body: input }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin', 'email-deliveries'] }),
+  })
+}

@@ -245,6 +245,43 @@ describe('admin portal', () => {
     await waitFor(() => expect(urls).toContain('?template=offer_received'))
   })
 
+  it('requeues one failed email or every failed email of a template', async () => {
+    const bodies: unknown[] = []
+    const base = { sendAfter: '2026-11-24T10:00:00Z', createdAt: '2026-11-24T10:00:00Z' }
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/email-templates', () =>
+        HttpResponse.json({
+          templates: [
+            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', defaultSubject: 's', defaultBody: 'b', customized: false, updatedAt: null },
+          ],
+          emailConfigured: true,
+        }),
+      ),
+      http.get('*/api/v1/admin/email-deliveries', () =>
+        HttpResponse.json({
+          deliveries: [
+            { ...base, id: '6f1c1d3e-0000-4000-8000-0000000000b1', templateKey: 'offer_received', recipient: 'seller@example.com', status: 'failed', attempts: 6, lastError: 'refused', sentAt: null },
+          ],
+        }),
+      ),
+      http.post('*/api/v1/admin/email-deliveries/requeue', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ requeued: 1 })
+      }),
+    )
+    renderApp('/admin/emails')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Requeue the New offer (seller) email' }))
+    expect(await screen.findByText('1 email was requeued.')).toBeInTheDocument()
+    expect(bodies[0]).toEqual({ ids: ['6f1c1d3e-0000-4000-8000-0000000000b1'] })
+
+    await user.selectOptions(screen.getByLabelText('Template'), 'offer_received')
+    await user.click(await screen.findByRole('button', { name: 'Requeue all failed New offer (seller) emails' }))
+    await waitFor(() => expect(bodies[1]).toEqual({ template: 'offer_received' }))
+  })
+
   it('searches the audit log from the address and loads the next page', async () => {
     const urls: string[] = []
     const entry = {

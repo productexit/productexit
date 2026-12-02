@@ -329,6 +329,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/email-templates/{key}/preview", withUser(h.previewEmailTemplate))
 					r.Post("/email-templates/{key}/test", withUser(h.testEmailTemplate))
 					r.Get("/email-deliveries", withUser(h.listEmailDeliveries))
+					r.Post("/email-deliveries/requeue", withUser(h.requeueEmailDeliveries))
 					r.Get("/proof-of-funds", withUser(h.adminProofs))
 					r.Get("/proof-of-funds/{proofId}/document", withUser(h.adminProofDocument))
 					r.Post("/proof-of-funds/{proofId}/review", withUser(h.adminReviewProof))

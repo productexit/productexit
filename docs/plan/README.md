@@ -19,12 +19,12 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 |---|------|---|------|------------|
 | 02 | Email verification (shipped) | P0 | S | — |
 | 03 | Transactional notifications (shipped) | P0 | M | 02 |
-| 04 | [Rate limiting and abuse protection](04-rate-limiting.md) | P0 | S | — |
-| 05 | [Admin: listing moderation](05-admin-listing-moderation.md) | P0 | M | 03 |
-| 06 | [Admin: disputes and message reports](06-admin-disputes-and-reports.md) | P0 | M | 03 |
-| 07 | [SEO and link previews](07-seo.md) | P0 | M | — |
-| 08 | [Legal pages and consent](08-legal-pages.md) | P0 | S | — |
-| 09 | [Watchlist and saved-search alerts](09-watchlist-and-alerts.md) | P1 | M | 03 |
+| 04 | Rate limiting and abuse protection | P0 | S | — |
+| 05 | Admin: listing moderation | P0 | M | 03 |
+| 06 | Admin: disputes and message reports | P0 | M | 03 |
+| 07 | SEO and link previews | P0 | M | — |
+| 08 | Legal pages and consent | P0 | S | — |
+| 09 | Watchlist and saved-search alerts | P1 | M | 03 |
 | 10 | Counter-offers (shipped) | P1 | M | 03 |
 | 11 | Buyer profiles and proof of funds (shipped) | P1 | M | — |
 | 12 | Letter of intent and exclusivity (shipped) | P1 | L | 10 |

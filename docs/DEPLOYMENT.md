@@ -143,6 +143,8 @@ separate databases and roles). Requirements:
 
 * A **direct or session-mode** connection. Not a transaction pooler: for example
   PlanetScale Postgres port 5432 (not 6432), or Neon's host without `-pooler`.
+  Migrations and the background-loop leader locks (`internal/leader`, on one
+  dedicated connection) are session advisory locks.
 * TLS. Use `sslmode=verify-full&sslrootcert=system`. For a provider with its own
   CA, keep `sslmode=verify-full`, leave out `sslrootcert`, and set the PEM as the
   `DATABASE_CA_PEM` secret (and `PGSSLROOTCERT=<file>` for the migrate step).
@@ -230,11 +232,11 @@ To restart the container at any other time, put a new value in the
 |---|---|
 | Stripe webhook | `/api/v1/webhooks/stripe` |
 | Stripe Connect webhook / redirect | `/api/v1/webhooks/stripe/connect` / `/api/v1/oauth/stripe/callback` |
-| Escrow.com webhook | `/api/v1/webhooks/escrowcom/<ESCROW_WEBHOOK_TOKEN>` |
+| Escrow.com webhook | `/api/v1/webhooks/escrowcom/<ESCROW_WEBHOOK_TOKEN>` (`ESCROW_WEBHOOK_TOKEN_PREVIOUS` is also accepted while rotating; see `docs/runbooks/webhook-secret-rotation.md`) |
 | Checkr webhook | `/api/v1/webhooks/checkr` |
 | GitHub App callback / webhook | `/github/callback` / `/api/v1/webhooks/github` |
 
-Event lists are in the launch checklist in `launch-readiness.md`.
+Event lists are in the launch configuration checklist in `launch.md`.
 
 ### 10. Deploying from GitHub (optional)
 
@@ -321,6 +323,26 @@ The API container reaches Postgres and the S3 endpoint over the Docker network,
 so `.dev.vars` must not use `127.0.0.1` for either. Local `wrangler dev` prints
 request URLs.
 
+## Verifying client IPs in staging
+
+Per-IP rate limits, login lockout and signup audit rows all depend on the API
+seeing the real client address. This has not been run against a real proxy yet.
+To check it:
+
+1. Confirm staging has `PROXY_SHARED_SECRET` set (Worker and API container) or
+   `TRUSTED_PROXIES` set to the proxy addresses, and `APP_ENV=production`.
+2. From a machine whose public address you know, send a signup (or a failed
+   login) through the staging domain with a forged header, for example:
+   `curl -i -X POST https://<staging>/api/v1/auth/login -H 'Content-Type: application/json' -H 'X-Forwarded-For: 6.6.6.6' -H 'X-Proxy-Client-Ip: 6.6.6.6' -d '{"email":"nobody@example.invalid","password":"x"}'`
+3. Read the newest `audit_log` row (`login_failed`) or, for a signup,
+   `legal_acceptances.ip`. The recorded address must be your real one, not
+   `6.6.6.6` and not a proxy or container address.
+4. Repeat step 2 more than the `login_ip` limit; the response should become
+   `429 RATE_LIMITED` for your address only, and a second machine must not be
+   limited.
+5. If the row shows a proxy address, `TRUSTED_PROXIES` or the shared secret is
+   wrong; if it shows `6.6.6.6`, stop and treat it as a bug.
+
 ## Known limits
 
 * The `durable_object` container policy is a public beta.
@@ -360,4 +382,4 @@ Backups and a restore drill (O-5). R2 has **no object versioning**: copy the
 bucket on a schedule to a second bucket or provider, and restore it together
 with the database. Creating the Sentry projects, Prometheus, alert routes and
 uptime checks in `MONITORING.md` (O-6). Production partner accounts
-(O-8). Counsel and the rest of `launch-readiness.md`.
+(O-8). Counsel and the rest of `launch.md`.

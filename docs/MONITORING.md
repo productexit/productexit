@@ -1,7 +1,7 @@
 # Monitoring
 
 Error tracking, metrics, alert rules and uptime checks (O-6 in
-`launch-readiness.md`). The code and rules are in the repository. **No Sentry
+`launch.md`). The code and rules are in the repository. **No Sentry
 project, Prometheus, alert route or uptime monitor has been created**; the steps
 below are for whoever operates the deployment.
 
@@ -73,6 +73,7 @@ configured, 404.
 | `productexit_loop_last_run_timestamp_seconds` | `loop` | Last finished iteration (0 before the first) |
 | `productexit_loop_last_success_timestamp_seconds` | `loop` | Last iteration with no errors |
 | `productexit_loop_interval_seconds`, `..._registered_timestamp_seconds` | `loop` | Expected cadence, and when the loop started |
+| `productexit_loop_leader` | `loop` | 1 while this instance holds the loop's leader lock and runs it, 0 while it follows |
 | `productexit_http_requests_total` | `method`, `route`, `status` | Requests. `route` is the pattern or `unmatched`; webhooks are `/api/v1/webhooks/...` |
 | `productexit_http_request_duration_seconds` | `method`, `route` | Latency histogram |
 | `productexit_email_outbox_rows` | `status` | `pending` and `failed` rows |
@@ -86,9 +87,17 @@ Plus the standard `go_*` and `process_*` metrics. The loops are
 `deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
 `executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
 `promotion_scheduler`, `proof_of_funds_maintainer`, `rate_limit_janitor`,
-`referral_approver`, `revenue_importer`, `review_scheduler` and
+`referral_approver`, `revenue_importer`, `review_scheduler`, `traffic_importer` and
 `watch_scheduler`. A new loop needs `metrics.NewLoop` and `loop.Run` (a test
 checks `app.go`).
+
+Every instance starts every loop, but only one runs each (`internal/leader`: a
+session advisory lock per loop on a dedicated connection, re-checked before every
+iteration and retried every 10 s). Followers skip the iteration and record no
+run, so the loop alerts aggregate by `(job, loop)` across instances; on one
+instance (the Cloudflare container) it leads everything. A dropped connection
+releases the locks, and another instance takes over within about 10 s and runs
+at its next tick.
 
 Counters restart at zero with the process. Each instance reports its own loops
 and requests; the outbox gauges are the same on every instance.
@@ -146,6 +155,7 @@ Check rule changes with
 | `HighServerErrorRate` | Sentry, API logs, database |
 | `WebhookServerErrors` / `WebhookClientErrors` | The signing secret or token in Admin, Integrations; the sender's delivery log, and redeliver |
 | `BackgroundLoopStalled` | A hung database or partner call; restart the API |
+| `BackgroundLoopNoLeader` | The leader connection failing (API logs: "leader connection failed"), or `DATABASE_URL` going through a transaction pooler |
 | `BackgroundLoopFailing`, `BackgroundLoopErrors` | Sentry issues tagged with the `loop` |
 | `AuctionCloserErrors` | `close auction` log lines; auctions past `ends_at` |
 | `EscrowSyncErrors` | Escrow.com status and credentials; `escrow` log lines; mismatched transactions need a person |

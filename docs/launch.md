@@ -225,7 +225,7 @@ Closed or mostly closed:
 | P-4 | Loops multiply per instance | Advisory-lock leadership (`internal/leader`). |
 | U-2 | No onboarding | Onboarding panel built; needs QA. |
 | U-7 | Footer said "SaaS acquisitions only" | Positioning in `lib/positioning.ts`; the footer no longer says it. |
-| Q-1 to Q-4 (2026-12-02) | CI red, ~230 files uncommitted, 15 Dependabot PRs open | golangci-lint clean; `csp-smoke` installs npm packages before Docker starts, and the smoke overlay drops the web bind mount; the working tree committed to `main` one feature per commit; Dependabot triaged (TS 7, ESLint 10, `@eslint/js` 10 and Node 25 closed against the pins; Actions, `x/net`, typescript-eslint, `@types/react`, alpine 3.24 and nginx 1.31 applied). pdfcpu 0.16 and Go 1.27 are held (D-1). |
+| Q-1 to Q-4 (2026-12-02) | CI red, ~230 files uncommitted, 15 Dependabot PRs open | golangci-lint clean; `csp-smoke` installs npm packages before Docker starts, and the smoke overlay drops the web bind mount; Zod's jitless mode is now set before any schema is built (every module imports `z` from `lib/zod-config`), which removed the `script-src` eval reports the smoke test then exposed; the working tree committed to `main` one feature per commit; Dependabot triaged (TS 7, ESLint 10, `@eslint/js` 10 and Node 25 closed against the pins; Actions, `x/net`, typescript-eslint, `@types/react`, alpine 3.24 and nginx 1.31 applied). pdfcpu 0.16 and Go 1.27 are held (D-1). |
 | O-5, T-4, H-6 (prep) | Nothing written | Backup and restore scripts and runbook, k6 scripts, and the pentest scope exist. None has been run. |
 | Runbooks | None | Six runbooks in `docs/runbooks/`. |
 
@@ -259,6 +259,6 @@ Record dated results here as they happen.
 | `vitest` | 57 files, 404 tests pass |
 | `npm audit --omit=dev` | 0 vulnerabilities |
 | OpenAPI drift (`openapi-types.ts` regenerated and compared) | No drift |
-| GitHub Actions on `main` | At review time `server` (lint) and `csp-smoke` (`npm ci` EACCES) failed. Both were fixed on 2026-12-02 (see [What changed](#what-changed-since-2026-11-30)) |
+| GitHub Actions on `main` | At review time `server` (lint) and `csp-smoke` (`npm ci` EACCES) failed. Both were fixed on 2026-12-02 (see [What changed](#what-changed-since-2026-11-30)), and all four jobs pass on `main` (run 46978412444) |
 | Dev database | 73 migrations applied. Legal versions in force are placeholders; v3 drafts are unpublished with brackets. Catalog: 8 products synced, no `buyer_pro_seat`. |
 | Integration suite on a fresh scratch database | Not run this review (T-5) |

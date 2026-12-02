@@ -26,7 +26,32 @@ var (
 	loopLastSuccess = loopGauge("loop_last_success_timestamp_seconds", "When the loop last finished an iteration with no errors; 0 before the first.")
 	loopInterval    = loopGauge("loop_interval_seconds", "How often the loop is meant to run.")
 	loopRegistered  = loopGauge("loop_registered_timestamp_seconds", "When the loop started in this process.")
+	loopLeader      = loopGauge("loop_leader", "1 while this instance holds the loop's leader lock and runs it, 0 while another instance does.")
 )
+
+// Gate decides whether this instance runs a loop's next iteration. The leader
+// package implements it with a Postgres advisory lock per loop.
+type Gate interface {
+	Lead(ctx context.Context, loop string) bool
+}
+
+type gateKey struct{}
+
+// WithGate makes every Loop.Run under ctx ask g first and skip the iteration
+// (recording nothing) when this instance is not the loop's leader. Without a
+// gate every iteration runs, as in tests.
+func WithGate(ctx context.Context, g Gate) context.Context {
+	return context.WithValue(ctx, gateKey{}, g)
+}
+
+// SetLeader reports whether this instance leads the loop.
+func SetLeader(loop string, leads bool) {
+	v := 0.0
+	if leads {
+		v = 1
+	}
+	loopLeader.WithLabelValues(loop).Set(v)
+}
 
 // Loop is one background loop's metrics.
 type Loop struct{ name string }
@@ -40,6 +65,7 @@ func NewLoop(name string, interval time.Duration) *Loop {
 	loopLastSuccess.WithLabelValues(name)
 	loopInterval.WithLabelValues(name).Set(interval.Seconds())
 	loopRegistered.WithLabelValues(name).Set(seconds(time.Now()))
+	loopLeader.WithLabelValues(name)
 	return &Loop{name: name}
 }
 
@@ -52,7 +78,18 @@ type iterationKey struct{}
 
 // Run runs one iteration. Anything below it that is given fn's context can
 // record a failure with Fail, even if it then carries on.
+//
+// Under a Gate (WithGate) an instance that does not lead the loop skips the
+// iteration: fn does not run and the run and timestamp metrics stay as they
+// were, so the stalled-loop alerts look at the leader across instances.
 func (l *Loop) Run(ctx context.Context, fn func(ctx context.Context)) {
+	if g, ok := ctx.Value(gateKey{}).(Gate); ok && g != nil {
+		if !g.Lead(ctx, l.name) {
+			return
+		}
+	} else {
+		SetLeader(l.name, true)
+	}
 	it := &iteration{loop: l.name}
 	finished := false
 	defer func() {

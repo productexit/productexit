@@ -49,7 +49,7 @@ func init() {
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		httpRequests, httpDuration, escrowSyncFailures, emailFailures,
-		loopRuns, loopErrors, loopLastRun, loopLastSuccess, loopInterval, loopRegistered,
+		loopRuns, loopErrors, loopLastRun, loopLastSuccess, loopInterval, loopRegistered, loopLeader,
 	)
 	// Present at zero, so the first failure shows as an increase.
 	emailFailures.WithLabelValues(EmailRetry)

@@ -25,7 +25,9 @@ import (
 	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/httpserver"
 	"github.com/productexit/productexit/server/internal/integrations"
+	"github.com/productexit/productexit/server/internal/leader"
 	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/migrate"
 	"github.com/productexit/productexit/server/internal/purposekey"
 	"github.com/productexit/productexit/server/internal/ratelimit"
@@ -186,6 +188,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	auctions := service.NewAuctionService(pool, logger)
 	closerCtx, stopCloser := context.WithCancel(ctx)
 	defer stopCloser()
+	// One instance leads each background loop (a session advisory lock per
+	// loop on a dedicated connection); metrics.Loop.Run asks it before every
+	// iteration, and the others skip. Loops stay safe if two overlap briefly.
+	elector := leader.New(cfg.DatabaseURL, logger)
+	defer elector.Close(context.Background())
+	go elector.Watch(closerCtx, 10*time.Second)
+	closerCtx = metrics.WithGate(closerCtx, elector)
 	go auctions.RunCloser(closerCtx, 30*time.Second)
 
 	// Emails wait in an outbox written by the services; this sends them with

@@ -80,6 +80,7 @@ var Defs = []Def{
 	{Key: "ESCROW_API_KEY", Group: "escrow", Label: "API key", Secret: true},
 	{Key: "ESCROW_API_BASE", Group: "escrow", Label: "API base URL", Help: "Leave empty for the sandbox (https://api.escrow-sandbox.com/2017-09-01), or production in production", URL: true},
 	{Key: "ESCROW_WEBHOOK_TOKEN", Group: "escrow", Label: "Webhook token", Help: "A long random string; the last part of the webhook URL. Required in production", Secret: true},
+	{Key: "ESCROW_WEBHOOK_TOKEN_PREVIOUS", Group: "escrow", Label: "Previous webhook token", Help: "Only while rotating: the old token, still accepted until Escrow.com calls the new URL. Clear it afterwards", Secret: true},
 
 	{Key: "SMTP_HOST", Group: "email", Label: "SMTP host"},
 	{Key: "SMTP_PORT", Group: "email", Label: "SMTP port", Help: "587 (STARTTLS) or 465 (TLS). Defaults to 587", Port: true},

@@ -50,6 +50,7 @@ services:
       ESCROW_API_KEY: ${ESCROW_API_KEY:-}
       ESCROW_API_BASE: ${ESCROW_API_BASE:-}
       ESCROW_WEBHOOK_TOKEN: ${ESCROW_WEBHOOK_TOKEN:-}
+      ESCROW_WEBHOOK_TOKEN_PREVIOUS: ${ESCROW_WEBHOOK_TOKEN_PREVIOUS:-}
       # Proxies (IPs/CIDRs) whose X-Forwarded-For is believed, for rate limits.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # Where the API fetches the SPA's index.html to inject SEO meta into.

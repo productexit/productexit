@@ -165,6 +165,34 @@ func TestEscrowNotConfigured(t *testing.T) {
 	wantCode(t, withToken.HandleWebhook(t.Context(), "wrong", []byte(`{}`)), "UNAUTHORIZED")
 }
 
+func TestEscrowWebhookTokenRotation(t *testing.T) {
+	const cur, prev = "new-token-new-token-new-token-1", "old-token-old-token-old-token-1"
+	// No client, so an accepted token returns nil without touching the database.
+	rotating := NewEscrowService(nil, nil, NewDealService(nil), EscrowOptions{Production: true}).
+		WithSettings(mapSettings{"ESCROW_WEBHOOK_TOKEN": cur, "ESCROW_WEBHOOK_TOKEN_PREVIOUS": prev})
+	for _, tok := range []string{cur, prev} {
+		if err := rotating.HandleWebhook(t.Context(), tok, []byte(`{}`)); err != nil {
+			t.Fatalf("token accepted during rotation: %v", err)
+		}
+	}
+	wantCode(t, rotating.HandleWebhook(t.Context(), "wrong", []byte(`{}`)), "UNAUTHORIZED")
+	wantCode(t, rotating.HandleWebhook(t.Context(), "", []byte(`{}`)), "UNAUTHORIZED")
+
+	done := NewEscrowService(nil, nil, NewDealService(nil), EscrowOptions{Production: true}).
+		WithSettings(mapSettings{"ESCROW_WEBHOOK_TOKEN": cur})
+	wantCode(t, done.HandleWebhook(t.Context(), prev, []byte(`{}`)), "UNAUTHORIZED")
+	if err := done.HandleWebhook(t.Context(), cur, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	// A previous token alone never opens the endpoint.
+	onlyPrev := NewEscrowService(nil, nil, NewDealService(nil), EscrowOptions{Production: true}).
+		WithSettings(mapSettings{"ESCROW_WEBHOOK_TOKEN_PREVIOUS": prev})
+	wantCode(t, onlyPrev.HandleWebhook(t.Context(), prev, []byte(`{}`)), "UNAUTHORIZED")
+	if webhookTokenMatches("", cur, "") {
+		t.Fatal("an empty token must not match an empty previous token")
+	}
+}
+
 func TestEscrowSettingsPickSandbox(t *testing.T) {
 	settings := mapSettings{"ESCROW_API_EMAIL": "api@productexit.test", "ESCROW_API_KEY": "113;k"}
 	dev := NewEscrowService(nil, nil, NewDealService(nil), EscrowOptions{}).WithSettings(settings)

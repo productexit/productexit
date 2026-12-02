@@ -5736,7 +5736,7 @@ export interface paths {
         put?: never;
         /**
          * Escrow.com webhook
-         * @description Escrow.com doesn't sign webhooks, so the path token must equal ESCROW_WEBHOOK_TOKEN (required in production). The body is only a hint naming the transaction; its state is always re-fetched from the API. With no transaction id in the body, every open transaction is synced in the background.
+         * @description Escrow.com doesn't sign webhooks, so the path token must equal ESCROW_WEBHOOK_TOKEN (required in production) or, during a rotation, ESCROW_WEBHOOK_TOKEN_PREVIOUS. The body is only a hint naming the transaction; its state is always re-fetched from the API. With no transaction id in the body, every open transaction is synced in the background.
          */
         post: {
             parameters: {

@@ -35,6 +35,10 @@ type EscrowOptions struct {
 	// syncs. The body is never trusted: every webhook re-fetches the
 	// transaction from the API.
 	WebhookToken string
+	// PreviousWebhookToken is also accepted, so the token can be rotated
+	// without refusing deliveries: set the new token, keep the old one here
+	// until Escrow.com calls the new URL, then clear it.
+	PreviousWebhookToken string
 	// Production picks the production API when no base URL is set; anywhere
 	// else the default is the sandbox, so a stray key can't move real money.
 	// It also refuses webhooks without a token.
@@ -52,6 +56,7 @@ type EscrowService struct {
 	deals        *DealService
 	webBase      string
 	webhookToken string
+	prevToken    string
 	production   bool
 	kick         chan struct{}
 	settings     Settings
@@ -68,6 +73,7 @@ func NewEscrowService(pool *pgxpool.Pool, client *escrowcom.Client, deals *DealS
 		deals:        deals,
 		webBase:      opts.WebBase,
 		webhookToken: opts.WebhookToken,
+		prevToken:    opts.PreviousWebhookToken,
 		production:   opts.Production,
 		kick:         make(chan struct{}, 1),
 	}
@@ -81,7 +87,8 @@ func NewEscrowService(pool *pgxpool.Pool, client *escrowcom.Client, deals *DealS
 }
 
 // WithSettings makes the Escrow.com credentials follow live settings
-// (ESCROW_API_EMAIL, ESCROW_API_KEY, ESCROW_API_BASE, ESCROW_WEBHOOK_TOKEN),
+// (ESCROW_API_EMAIL, ESCROW_API_KEY, ESCROW_API_BASE, ESCROW_WEBHOOK_TOKEN,
+// ESCROW_WEBHOOK_TOKEN_PREVIOUS),
 // so an admin's change applies without a restart.
 func (s *EscrowService) WithSettings(settings Settings) *EscrowService {
 	s.settings = settings
@@ -106,6 +113,23 @@ func (s *EscrowService) config() (client *escrowcom.Client, webBase, webhookToke
 		return escrowcom.New(email, key, base)
 	})
 	return client, escrowcom.WebBaseFor(base), s.settings.Get("ESCROW_WEBHOOK_TOKEN")
+}
+
+// previousWebhookToken is the token being rotated out, or "" when none is set.
+func (s *EscrowService) previousWebhookToken() string {
+	if s.settings == nil {
+		return s.prevToken
+	}
+	return s.settings.Get("ESCROW_WEBHOOK_TOKEN_PREVIOUS")
+}
+
+// webhookTokenMatches compares the path token with the current and the
+// previous token, each in constant time. Both comparisons always run, so the
+// timing does not say which one matched. An empty previous token matches nothing.
+func webhookTokenMatches(got, current, previous string) bool {
+	cur := subtle.ConstantTimeCompare([]byte(got), []byte(current))
+	prev := subtle.ConstantTimeCompare([]byte(got), []byte(previous))
+	return cur == 1 || (previous != "" && prev == 1)
 }
 
 func (s *EscrowService) availability() (bool, string) {
@@ -299,7 +323,7 @@ func (s *EscrowService) HandleWebhook(ctx context.Context, token string, body []
 		if s.production {
 			return apierr.Unauthorized("Escrow.com webhooks are not configured.")
 		}
-	} else if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
+	} else if !webhookTokenMatches(token, want, s.previousWebhookToken()) {
 		return apierr.Unauthorized("Invalid webhook token.")
 	}
 	if client == nil {

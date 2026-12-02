@@ -109,6 +109,13 @@ func Report(get func(key string) string, production bool) []Status {
 			if st.State == StateConfigured && strings.Contains(get("ESCROW_API_BASE"), "sandbox") {
 				st.Level, st.Detail = slog.LevelWarn, "ESCROW_API_BASE points at the sandbox"
 			}
+			// The previous token is only for a rotation in progress
+			// (docs/runbooks/webhook-secret-rotation.md); left set, the old URL keeps working.
+			if set("ESCROW_WEBHOOK_TOKEN_PREVIOUS") && st.State == StateConfigured {
+				st.Level = slog.LevelWarn
+				st.Detail = strings.TrimPrefix(st.Detail+"; ", "; ") +
+					"ESCROW_WEBHOOK_TOKEN_PREVIOUS is set, so the old webhook URL is still accepted: clear it once Escrow.com calls the new one"
+			}
 		}
 		out = append(out, st)
 	}

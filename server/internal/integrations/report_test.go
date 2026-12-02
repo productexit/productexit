@@ -43,6 +43,8 @@ func TestReport(t *testing.T) {
 			[]string{"ESCROW_API_EMAIL", "ESCROW_API_KEY", "ESCROW_WEBHOOK_TOKEN"}},
 		{"escrow sandbox", map[string]string{"ESCROW_API_EMAIL": "e", "ESCROW_API_KEY": "k", "ESCROW_WEBHOOK_TOKEN": "t", "ESCROW_API_BASE": "https://api.escrow-sandbox.com/x"},
 			"escrow", StateConfigured, slog.LevelWarn, nil},
+		{"escrow rotating token", map[string]string{"ESCROW_API_EMAIL": "e", "ESCROW_API_KEY": "k", "ESCROW_WEBHOOK_TOKEN": "t", "ESCROW_WEBHOOK_TOKEN_PREVIOUS": "o"},
+			"escrow", StateConfigured, slog.LevelWarn, nil},
 		{"checkr optional", nil, "checkr", StateNotConfigured, slog.LevelWarn, []string{"CHECKR_API_KEY", "CHECKR_WEBHOOK_SECRET"}},
 		{"checkr webhook secret only", map[string]string{"CHECKR_WEBHOOK_SECRET": "s"}, "checkr", StateIncomplete, slog.LevelError, []string{"CHECKR_API_KEY"}},
 		{"github optional", nil, "github", StateNotConfigured, slog.LevelWarn,

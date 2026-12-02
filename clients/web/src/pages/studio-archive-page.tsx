@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router'
-import { money } from '../lib/format'
+import { longDate, money } from '../lib/format'
 import {
   useArchiveDisconnectApiKey,
   useArchiveDisconnectStripe,
@@ -135,12 +135,29 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
       }
     }
   }
-  if (source.disconnectedAt || !isRevenueKind(source.kind)) return null
+  if (source.disconnectedAt && source.retiredAt && isRevenueKind(source.kind)) {
+    return (
+      <p role="note" className="mt-2 rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700">
+        Disconnected automatically on {longDate(source.retiredAt)}: no earnout needs it any more, and we deleted the access we held.{' '}
+        {source.kind === 'stripe'
+          ? 'To be sure, remove Product Exit under Settings > Connected apps in Stripe.'
+          : `Also delete the API key you gave us in ${sourceLabel(source.kind)}.`}
+      </p>
+    )
+  }
+  if (source.disconnectedAt || (!isRevenueKind(source.kind) && source.kind !== 'plausible')) return null
   return (
     <div className="mt-2">
+      {source.heldForEarnout && (
+        <p role="note" className="rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700">
+          This connection still feeds the earnout measurements. It is disconnected automatically after the last one, and the buyer never receives it.
+        </p>
+      )}
       {source.promptDisconnect && (
         <p role="note" className="rounded-lg bg-brand-50 p-2.5 text-sm text-brand-800">
-          This product sold. Disconnect {sourceLabel(source.kind)} when you no longer need it for an earnout. The buyer does not receive this access, and the connection stays until you remove it.
+          {isRevenueKind(source.kind)
+            ? `This product sold and no earnout needs ${sourceLabel(source.kind)} any more, so it is disconnected automatically within a few minutes. You can disconnect it now. The buyer never receives this access.`
+            : `This product sold. Disconnect ${sourceLabel(source.kind)} when you no longer need it for an earnout. The buyer does not receive this access, and the connection stays until you remove it.`}
         </p>
       )}
       <button

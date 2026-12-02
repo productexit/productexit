@@ -45,7 +45,7 @@ func LockProductOwnership(ctx context.Context, db DBTX, productID uuid.UUID) (Pr
 // replaying markReleased does not transfer twice or write a second audit row.
 // Linked repositories are detached. The seller's GitHub installation and
 // revenue tokens stay where they are: the buyer reconnects code, and the
-// seller disconnects revenue.
+// seller's revenue links are retired once no earnout needs them (F-19).
 func TransferProductOwnership(ctx context.Context, db DBTX, d models.Deal) error {
 	var productID, owner uuid.UUID
 	err := db.QueryRow(ctx, `
@@ -60,7 +60,7 @@ func TransferProductOwnership(ctx context.Context, db DBTX, d models.Deal) error
 		return nil
 	}
 	tag, err := db.Exec(ctx, `
-		UPDATE products SET owner_id = $2, former_owner_id = $3, updated_at = now()
+		UPDATE products SET owner_id = $2, former_owner_id = $3, ownership_transferred_at = now(), updated_at = now()
 		 WHERE id = $1 AND owner_id = $3`, productID, d.BuyerID, d.SellerID)
 	if err != nil {
 		return err

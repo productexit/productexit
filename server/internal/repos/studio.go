@@ -242,6 +242,11 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 		         AND NOT EXISTS (SELECT 1 FROM earnout_measurements m
 		               JOIN deals d ON d.id = m.deal_id JOIN listings l2 ON l2.id = d.listing_id
 		              WHERE l2.product_id = product_sources.product_id AND m.status = 'due')
+		         -- The new owner's own link is never theirs to hand back (F-19).
+		         AND NOT `+linkedAfterSaleSQL("product_sources")+`,
+		       `+sellerHeldSQL("product_sources")+`,
+		       disconnected_at IS NULL AND `+sellerHeldSQL("product_sources")+` AND `+earnoutPendingSQL("product_sources.product_id")+`,
+		       retired_at
 		FROM product_sources WHERE product_id = $1
 		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'], kind)`, productID)
 	if err != nil {
@@ -251,7 +256,8 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 	out := []models.Source{}
 	for rows.Next() {
 		var s models.Source
-		if err := rows.Scan(&s.Kind, &s.ExternalRef, &s.ConnectedAt, &s.LastSyncedAt, &s.SyncStatus, &s.SyncNote, &s.DisconnectedAt, &s.PromptDisconnect); err != nil {
+		if err := rows.Scan(&s.Kind, &s.ExternalRef, &s.ConnectedAt, &s.LastSyncedAt, &s.SyncStatus, &s.SyncNote, &s.DisconnectedAt, &s.PromptDisconnect,
+			&s.SellerHeld, &s.HeldForEarnout, &s.RetiredAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

@@ -21,35 +21,48 @@ type SourceRow struct {
 	TokenEnc       string
 	LastSyncedAt   *time.Time
 	DisconnectedAt *time.Time
+	// ImportFrom is the first month this link may write. It is set when the
+	// new owner connects after a sale, so the seller's months stay (F-19).
+	ImportFrom *time.Time
 }
 
-const sourceColumns = `id, product_id, kind, external_ref, COALESCE(access_token_enc, ''), last_synced_at, disconnected_at`
+const sourceColumns = `id, product_id, kind, external_ref, COALESCE(access_token_enc, ''), last_synced_at, disconnected_at, import_from`
 
 func scanSource(row interface{ Scan(...any) error }) (SourceRow, error) {
 	var s SourceRow
-	err := row.Scan(&s.ID, &s.ProductID, &s.Kind, &s.ExternalRef, &s.TokenEnc, &s.LastSyncedAt, &s.DisconnectedAt)
+	err := row.Scan(&s.ID, &s.ProductID, &s.Kind, &s.ExternalRef, &s.TokenEnc, &s.LastSyncedAt, &s.DisconnectedAt, &s.ImportFrom)
 	return s, translate(err)
 }
 
 // ConnectRevenueSource links a processor account to a product and schedules
 // the first import at once. ErrConflict means another product already has that
-// account connected. Reconnecting replaces the old link.
+// account connected. Reconnecting replaces the old link. On a product that
+// changed hands the link imports from the month of the transfer only, so the
+// months before the sale keep the seller's figures (F-19).
 func ConnectRevenueSource(ctx context.Context, db DBTX, productID uuid.UUID, kind, accountRef, tokenEnc string) error {
-	_, err := db.Exec(ctx, `
+	var importFrom *time.Time
+	err := db.QueryRow(ctx, `
 		INSERT INTO product_sources (product_id, kind, external_ref, access_token_enc, connected_at, last_synced_at,
-		                             sync_status, sync_note, next_sync_at, disconnected_at)
-		VALUES ($1, $2, $3, $4, now(), NULL, 'idle', '', now(), NULL)
+		                             sync_status, sync_note, next_sync_at, disconnected_at, import_from, retired_at)
+		VALUES ($1, $2, $3, $4, now(), NULL, 'idle', '', now(), NULL, `+importFromSQL+`, NULL)
 		ON CONFLICT (product_id, kind) DO UPDATE SET
 		    external_ref = EXCLUDED.external_ref, access_token_enc = EXCLUDED.access_token_enc,
 		    connected_at = now(), last_synced_at = NULL, sync_status = 'idle', sync_note = '',
-		    next_sync_at = now(), disconnected_at = NULL`,
-		productID, kind, accountRef, tokenEnc)
+		    next_sync_at = now(), disconnected_at = NULL, import_from = EXCLUDED.import_from, retired_at = NULL
+		RETURNING import_from`,
+		productID, kind, accountRef, tokenEnc).Scan(&importFrom)
 	if err != nil {
 		return translate(err)
 	}
-	_, err = db.Exec(ctx, `UPDATE product_metrics SET source_disconnected_at = NULL WHERE product_id = $1 AND source = $2`, productID, kind)
+	_, err = db.Exec(ctx, `UPDATE product_metrics SET source_disconnected_at = NULL
+		WHERE product_id = $1 AND source = $2 AND ($3::date IS NULL OR period >= $3::date)`, productID, kind, importFrom)
 	return err
 }
+
+// importFromSQL is the first month a new link on product $1 may write: the
+// month of the last ownership transfer, or NULL for a product never sold.
+const importFromSQL = `(SELECT date_trunc('month', ownership_transferred_at)::date FROM products
+	WHERE id = $1 AND former_owner_id IS NOT NULL)`
 
 // RevenueSource returns a product's connector link of the given kind (active or not).
 func RevenueSource(ctx context.Context, db DBTX, productID uuid.UUID, kind string) (SourceRow, error) {
@@ -73,6 +86,8 @@ func ClaimDueSource(ctx context.Context, db DBTX, leaseFor time.Duration) (Sourc
 		    SELECT id FROM product_sources
 		    WHERE disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy')
 		      AND access_token_enc IS NOT NULL AND (next_sync_at IS NULL OR next_sync_at <= now())
+		      -- After a sale the seller's link imports only for an earnout (F-19).
+		      AND NOT (`+sellerHeldSQL("product_sources")+` AND NOT `+earnoutPendingSQL("product_sources.product_id")+`)
 		    ORDER BY next_sync_at NULLS FIRST LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING `+sourceColumns, leaseFor.Seconds()))
 	if errors.Is(err, ErrNotFound) {
@@ -135,13 +150,17 @@ func MonthlyCosts(ctx context.Context, db DBTX, productID uuid.UUID) (*int64, er
 
 // SaveConnectorMetrics upserts a connector's months, marks revenue verified
 // and refreshes the derived summary. Months the connector did not report keep
-// whatever rows they had.
-func SaveConnectorMetrics(ctx context.Context, db DBTX, productID uuid.UUID, source string, months []revenue.MonthMetrics) error {
+// whatever rows they had, and so do months before from (nil: no floor).
+func SaveConnectorMetrics(ctx context.Context, db DBTX, productID uuid.UUID, source string, months []revenue.MonthMetrics, from *time.Time) (time.Time, error) {
+	var newest time.Time
 	costs, err := MonthlyCosts(ctx, db, productID)
 	if err != nil {
-		return err
+		return newest, err
 	}
 	for _, m := range months {
+		if from != nil && m.Period.Before(*from) {
+			continue
+		}
 		var profit *int64
 		if costs != nil {
 			p := m.RevenueCents - *costs
@@ -153,7 +172,7 @@ func SaveConnectorMetrics(ctx context.Context, db DBTX, productID uuid.UUID, sou
 			c, v := m.OriginalCurrency, m.OriginalMRRCents
 			origCur, origMRR = &c, &v
 		}
-		if _, err := db.Exec(ctx, `
+		tag, err := db.Exec(ctx, `
 			INSERT INTO product_metrics (product_id, period, source, mrr_cents, revenue_cents, paying_customers,
 			    new_mrr_cents, expansion_mrr_cents, contraction_mrr_cents, churned_mrr_cents, reactivation_mrr_cents,
 			    customers_start, customers_new, customers_churned, top_customer_share_bps, top10_customer_share_bps,
@@ -167,12 +186,28 @@ func SaveConnectorMetrics(ctx context.Context, db DBTX, productID uuid.UUID, sou
 			    customers_new = EXCLUDED.customers_new, customers_churned = EXCLUDED.customers_churned,
 			    top_customer_share_bps = EXCLUDED.top_customer_share_bps, top10_customer_share_bps = EXCLUDED.top10_customer_share_bps,
 			    profit_cents = EXCLUDED.profit_cents, original_currency = EXCLUDED.original_currency,
-			    original_mrr_cents = EXCLUDED.original_mrr_cents, source_disconnected_at = NULL`,
+			    original_mrr_cents = EXCLUDED.original_mrr_cents, source_disconnected_at = NULL
+			WHERE (product_metrics.mrr_cents, product_metrics.revenue_cents, product_metrics.paying_customers,
+			    product_metrics.new_mrr_cents, product_metrics.expansion_mrr_cents, product_metrics.contraction_mrr_cents,
+			    product_metrics.churned_mrr_cents, product_metrics.reactivation_mrr_cents, product_metrics.customers_start,
+			    product_metrics.customers_new, product_metrics.customers_churned, product_metrics.top_customer_share_bps,
+			    product_metrics.top10_customer_share_bps, product_metrics.profit_cents, product_metrics.original_currency,
+			    product_metrics.original_mrr_cents, product_metrics.source_disconnected_at)
+			  IS DISTINCT FROM (EXCLUDED.mrr_cents, EXCLUDED.revenue_cents, EXCLUDED.paying_customers,
+			    EXCLUDED.new_mrr_cents, EXCLUDED.expansion_mrr_cents, EXCLUDED.contraction_mrr_cents,
+			    EXCLUDED.churned_mrr_cents, EXCLUDED.reactivation_mrr_cents, EXCLUDED.customers_start,
+			    EXCLUDED.customers_new, EXCLUDED.customers_churned, EXCLUDED.top_customer_share_bps,
+			    EXCLUDED.top10_customer_share_bps, EXCLUDED.profit_cents, EXCLUDED.original_currency,
+			    EXCLUDED.original_mrr_cents, NULL::timestamptz)`,
 			productID, m.Period, source, m.MRRCents, m.RevenueCents, m.PayingCustomers,
 			m.NewMRRCents, m.ExpansionMRRCents, m.ContractionMRRCents, m.ChurnedMRRCents, m.ReactivationMRRCents,
 			m.CustomersStart, m.CustomersNew, m.CustomersChurned, m.TopCustomerShareBps, m.Top10CustomerShareBps,
-			profit, origCur, origMRR); err != nil {
-			return err
+			profit, origCur, origMRR)
+		if err != nil {
+			return newest, err
+		}
+		if tag.RowsAffected() == 1 && m.Period.After(newest) {
+			newest = m.Period
 		}
 	}
 	if _, err := db.Exec(ctx, `
@@ -180,9 +215,26 @@ func SaveConnectorMetrics(ctx context.Context, db DBTX, productID uuid.UUID, sou
 		VALUES ($1, 'revenue', 'passed', $2, now())
 		ON CONFLICT (product_id, kind) DO UPDATE SET status = 'passed', detail = EXCLUDED.detail, verified_at = now()`,
 		productID, source); err != nil {
-		return err
+		return newest, err
 	}
-	return RefreshMetricSummary(ctx, db, productID)
+	return newest, RefreshMetricSummary(ctx, db, productID)
+}
+
+// WatchableListingForProduct is the product's live listing (published or under
+// offer), the one people watch. ErrNotFound when there is none.
+func WatchableListingForProduct(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `SELECT id FROM listings WHERE product_id = $1 AND status IN ('published', 'under_offer')
+		ORDER BY created_at DESC LIMIT 1`, productID).Scan(&id)
+	return id, translate(err)
+}
+
+// FinancialsHiddenFor is true when product's NDA hides financials from userID.
+func FinancialsHiddenFor(ctx context.Context, db DBTX, listingID, userID uuid.UUID) (bool, error) {
+	var hidden bool
+	err := db.QueryRow(ctx, `SELECT `+ndaHidesSQL(models.NDASectionFinancials)+` AND NOT `+ndaUnlockedSQL("$2")+`
+		FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1`, listingID, userID).Scan(&hidden)
+	return hidden, translate(err)
 }
 
 // MetricSeries loads a product's last 24 months, connector rows preferred over
@@ -197,7 +249,7 @@ func MetricSeries(ctx context.Context, db DBTX, productID uuid.UUID) (saasmetric
 		FROM (
 		    SELECT DISTINCT ON (period) *
 		    FROM product_metrics WHERE product_id = $1
-		    ORDER BY period DESC, (source = 'self_reported'), id DESC
+		    ORDER BY period DESC, (source = 'self_reported'), NOT `+ownerConnectorSQL("product_metrics")+`, id DESC
 		) m ORDER BY period DESC LIMIT 24`, productID)
 	if err != nil {
 		return in, err

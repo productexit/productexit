@@ -15143,6 +15143,13 @@ export interface components {
             disconnectedAt: components["schemas"]["NullableTime"];
             /** @description The product sold; ask the seller to disconnect the source */
             promptDisconnect: boolean;
+            /** @description A sold product's seller connector that still imports because an earnout measurement needs it (F-19) */
+            heldForEarnout: boolean;
+            /**
+             * Format: date-time
+             * @description When the connector was disconnected automatically after the sale
+             */
+            retiredAt: string | null;
         };
         /** @description TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
         DomainChallenge: {
@@ -15261,6 +15268,27 @@ export interface components {
             activeDealId: string | null;
             /** @description Empty when the product can be deleted; otherwise why it can't */
             deleteBlockedReason: string;
+            /** @description For the owner of a product bought on Product Exit; null otherwise and in the seller's archive */
+            revenueHandover: components["schemas"]["RevenueHandover"] | null;
+        };
+        /** @description The new owner's revenue feed after a sale (F-19). The seller's token is never theirs: they connect their own account. */
+        RevenueHandover: {
+            /** Format: date-time */
+            transferredAt: string;
+            /** @description The seller's connectors still importing for an earnout */
+            sellerFeedKinds: components["schemas"]["SourceKind"][];
+            /**
+             * Format: date-time
+             * @description The last pending earnout measurement
+             */
+            earnoutLastMeasureOn: string | null;
+            /** @description The owner has no live revenue connector of their own */
+            connectPrompt: boolean;
+            /**
+             * Format: date-time
+             * @description First month the owner's connector writes; earlier months keep the seller's figures
+             */
+            importFrom: string;
         };
         CreateProductRequest: {
             name: string;

@@ -175,7 +175,7 @@ func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productI
 	if kind != "paddle" && kind != "lemon_squeezy" {
 		return apierr.NotFound("That source can't be disconnected here.")
 	}
-	if err := s.canDisconnect(ctx, ownerID, productID); err != nil {
+	if err := s.revenueDisconnectAllowed(ctx, ownerID, productID, kind); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, kind)
@@ -204,25 +204,10 @@ func (s *RevenueService) ownedProduct(ctx context.Context, ownerID, productID uu
 	return err
 }
 
-// canDisconnect allows the owner to disconnect, or the former owner after a
-// sale. The buyer must not wipe the seller's token; earnouts may still read it.
-func (s *RevenueService) canDisconnect(ctx context.Context, userID, productID uuid.UUID) error {
-	own, err := repos.LockProductOwnership(ctx, s.pool, productID)
-	if errors.Is(err, repos.ErrNotFound) || (err == nil && !mayDisconnectRevenue(own, userID)) {
-		return errProductNotFound
-	}
-	return err
-}
-
-func mayDisconnectRevenue(own repos.ProductOwnership, userID uuid.UUID) bool {
-	if own.FormerOwnerID != uuid.Nil {
-		return userID == own.FormerOwnerID
-	}
-	return userID == own.OwnerID
-}
-
-// heldSellerRevenue refuses a new connection while the seller's token is still
-// on the product. Replacing it would hand the buyer the connector (F-19).
+// heldSellerRevenue refuses a new connection of the same kind while the
+// seller's token is still on the product (it is held only for an earnout, and
+// retired once none needs it). Replacing it would hand the buyer the
+// connector (F-19). Another provider can be connected meanwhile.
 func (s *RevenueService) heldSellerRevenue(ctx context.Context, productID uuid.UUID, kind string) error {
 	former, err := repos.ProductFormerOwner(ctx, s.pool, productID)
 	if err != nil || former == uuid.Nil {
@@ -236,7 +221,7 @@ func (s *RevenueService) heldSellerRevenue(ctx context.Context, productID uuid.U
 		return err
 	}
 	if src.DisconnectedAt == nil && src.TokenEnc != "" {
-		return apierr.Conflict("The seller still has a revenue connection on this product. They disconnect it from their archive before you connect your own.")
+		return apierr.Conflict("The seller's " + providerName(kind) + " connection still feeds this product's earnout. It ends automatically after the last measurement; connect a different provider until then.")
 	}
 	return nil
 }
@@ -343,7 +328,7 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 // marked with the date the feed stopped. A failure to revoke on Stripe's side
 // is logged but doesn't keep the token: it is wiped locally either way.
 func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productID uuid.UUID) error {
-	if err := s.canDisconnect(ctx, ownerID, productID); err != nil {
+	if err := s.revenueDisconnectAllowed(ctx, ownerID, productID, "stripe"); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, "stripe")
@@ -416,6 +401,9 @@ func (s *RevenueService) Run(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			loop.Run(ctx, func(ctx context.Context) {
+				safego.Run(ctx, "revenue handover", func() {
+					s.RetireSellerSources(ctx)
+				})
 				safego.Run(ctx, "revenue importer", func() {
 					s.SyncDue(ctx)
 				})
@@ -519,8 +507,20 @@ func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 	}
 	note := strings.Join(res.Warnings, " ")
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := repos.SaveConnectorMetrics(ctx, tx, src.ProductID, src.Kind, res.Months); err != nil {
+		changed, err := repos.SaveConnectorMetrics(ctx, tx, src.ProductID, src.Kind, res.Months, src.ImportFrom)
+		if err != nil {
 			return err
+		}
+		if !changed.IsZero() {
+			// Only figures that actually changed raise an event, once per month.
+			listingID, err := repos.WatchableListingForProduct(ctx, tx, src.ProductID)
+			if err == nil {
+				if err := notifyWatchers(ctx, tx, listingID, WatchNewMetrics, "", "new_metrics:"+src.ProductID.String()+":"+changed.Format("2006-01")); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, repos.ErrNotFound) {
+				return err
+			}
 		}
 		return repos.FinishSync(ctx, tx, src.ID, "", note, now.Add(revenueSyncEvery))
 	})

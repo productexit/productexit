@@ -176,15 +176,12 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
 		return p, err
 	}
+	// The seller's processor links stay on their archive and the new owner's
+	// own links on the owner's Studio. Neither sees the other's (F-19).
+	p.Sources = sourcesForViewer(p.Sources, archive)
 	if !archive {
-		former, err := repos.ProductFormerOwner(ctx, s.pool, productID)
-		if err != nil {
+		if p.RevenueHandover, err = repos.RevenueHandoverFor(ctx, s.pool, productID); err != nil {
 			return p, err
-		}
-		// The seller's processor account stays on their archive. The buyer
-		// does not see it and cannot use the token (F-19).
-		if former != uuid.Nil {
-			p.Sources = omitSellerRevenueSources(p.Sources)
 		}
 	}
 	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID); err != nil {
@@ -937,22 +934,6 @@ func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 	default:
 		return false, nil
 	}
-}
-
-// omitSellerRevenueSources drops the seller's processor links from the buyer's
-// Studio. The sealed token stays in the database for earnouts and for the
-// seller's disconnect; it is not part of the product the buyer was given.
-func omitSellerRevenueSources(in []models.Source) []models.Source {
-	out := make([]models.Source, 0, len(in))
-	for _, src := range in {
-		switch src.Kind {
-		case "stripe", "paddle", "lemon_squeezy":
-			continue
-		default:
-			out = append(out, src)
-		}
-	}
-	return out
 }
 
 // soldProductConflict refuses edits and relists of a product that has sold.

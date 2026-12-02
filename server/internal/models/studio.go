@@ -100,6 +100,29 @@ type Source struct {
 	DisconnectedAt *time.Time `json:"disconnectedAt"`
 	// PromptDisconnect asks the seller to disconnect a revenue source after the sale.
 	PromptDisconnect bool `json:"promptDisconnect"`
+	// HeldForEarnout is a sold product's seller connector that still imports
+	// because an earnout measurement needs it (F-19).
+	HeldForEarnout bool `json:"heldForEarnout"`
+	// RetiredAt is when the connector was disconnected automatically after a sale.
+	RetiredAt *time.Time `json:"retiredAt"`
+	// SellerHeld is a revenue connector made before the product changed hands:
+	// the former owner's credential, never shown to the new owner.
+	SellerHeld bool `json:"-"`
+}
+
+// RevenueHandover is the new owner's view of the revenue feed after a sale
+// (F-19). The seller's token is never theirs; they connect their own account.
+type RevenueHandover struct {
+	TransferredAt time.Time `json:"transferredAt"`
+	// SellerFeedKinds are the seller's connectors still importing for an earnout.
+	SellerFeedKinds []string `json:"sellerFeedKinds"`
+	// EarnoutLastMeasureOn is the last pending earnout measurement, if any.
+	EarnoutLastMeasureOn *time.Time `json:"earnoutLastMeasureOn"`
+	// ConnectPrompt asks the owner to connect their own revenue account.
+	ConnectPrompt bool `json:"connectPrompt"`
+	// ImportFrom is the first month the owner's connector writes; earlier
+	// months keep the seller's figures.
+	ImportFrom time.Time `json:"importFrom"`
 }
 
 // StudioListing is the seller-editable part of a listing.
@@ -261,6 +284,9 @@ type StudioProduct struct {
 	ActiveDealID   *uuid.UUID      `json:"activeDealId"`
 	// DeleteBlockedReason is empty when the product can be deleted, else why not.
 	DeleteBlockedReason string `json:"deleteBlockedReason"`
+	// RevenueHandover is set for the owner of a product bought on Product
+	// Exit; nil otherwise and in the seller's archive.
+	RevenueHandover *RevenueHandover `json:"revenueHandover"`
 }
 
 // AutofillDraft is what Product Exit could read from a product's website to

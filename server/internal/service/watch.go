@@ -133,6 +133,17 @@ func notifyWatchers(ctx context.Context, tx repos.DBTX, listingID uuid.UUID, kin
 		return err
 	}
 	for _, uid := range watchers {
+		detail := detail
+		if kind == WatchNewMetrics {
+			// Never reveal figures, and say less to a watcher the NDA hides them from.
+			hidden, err := repos.FinancialsHiddenFor(ctx, tx, listingID, uid)
+			if err != nil {
+				return err
+			}
+			if hidden {
+				detail = "generic"
+			}
+		}
 		fresh, err := repos.InsertWatchEvent(ctx, tx, uid, listingID, kind, detail, listingID.String()+":"+key)
 		if err != nil {
 			return err
@@ -170,6 +181,9 @@ func watchEventTitle(kind, name, detail string) string {
 	case WatchPublished:
 		return name + " is back on the market"
 	case WatchNewMetrics:
+		if detail == "generic" {
+			return name + " has updated metrics"
+		}
 		return name + " has new verified metrics"
 	}
 	return name + " changed"

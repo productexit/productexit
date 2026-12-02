@@ -323,3 +323,75 @@ func TestRevokedTokenDisconnectsOnSync(t *testing.T) {
 		}
 	}
 }
+
+func TestImportRaisesNewMetricsOncePerChangedMonth(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	fake := newFakeConnect(t)
+	svc := newRevenueTest(t, pool, fake)
+
+	seller, open, hiddenW := newUser(t, pool, "Seller"), newUser(t, pool, "Open"), newUser(t, pool, "Hidden")
+	cleanupUsers(t, pool, seller, open, hiddenW)
+	product, listing := insertPricedListing(t, pool, seller, 100000, false, false)
+	// Watchers rows and events go with the users; the listing with the seller.
+	exec(t, pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = '{financials}' WHERE id = $1`, product)
+	for _, u := range []uuid.UUID{open, hiddenW} {
+		if err := repos.Watch(ctx, pool, u, listing); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One watcher has signed the NDA and so may see the figures.
+	exec(t, pool, `UPDATE products SET nda_mode = 'none' WHERE id = $1`, product)
+	if _, err := svc.StripeCallback(ctx, "good-code", stateOf(t, mustURL(t, svc, seller, product))); err != nil {
+		t.Fatal(err)
+	}
+	sync := func() {
+		src, err := repos.RevenueSource(ctx, pool, product, "stripe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.syncSource(ctx, src)
+	}
+	count := func(user uuid.UUID) int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*)::int FROM watch_events WHERE user_id = $1 AND kind = 'new_metrics'`, user).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	sync()
+	if count(open) != 1 || count(hiddenW) != 1 {
+		t.Fatalf("first import events = %d, %d, want 1 each", count(open), count(hiddenW))
+	}
+	sync() // identical data
+	if count(open) != 1 || count(hiddenW) != 1 {
+		t.Fatalf("identical re-import raised events: %d, %d", count(open), count(hiddenW))
+	}
+	// A past month's stored figures change; the re-import restores them.
+	exec(t, pool, `UPDATE product_metrics SET mrr_cents = mrr_cents + 1
+		WHERE product_id = $1 AND source = 'stripe'
+		  AND period = date_trunc('month', now() AT TIME ZONE 'UTC')::date - interval '1 month'`, product)
+	sync()
+	if count(open) != 2 || count(hiddenW) != 2 {
+		t.Fatalf("changed month events = %d, %d, want 2 each", count(open), count(hiddenW))
+	}
+	sync()
+	if count(open) != 2 {
+		t.Fatalf("re-import after the change raised an event: %d", count(open))
+	}
+
+	// With financials hidden, the bell text stays generic and shows no figures.
+	exec(t, pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = '{financials}' WHERE id = $1`, product)
+	exec(t, pool, `UPDATE product_metrics SET mrr_cents = mrr_cents + 1
+		WHERE product_id = $1 AND source = 'stripe'
+		  AND period = date_trunc('month', now() AT TIME ZONE 'UTC')::date - interval '2 month'`, product)
+	sync()
+	var detail string
+	if err := pool.QueryRow(ctx, `SELECT detail FROM watch_events WHERE user_id = $1 AND kind = 'new_metrics' ORDER BY id DESC LIMIT 1`, hiddenW).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail != "generic" || !strings.Contains(watchEventTitle(WatchNewMetrics, "X", detail), "updated metrics") {
+		t.Fatalf("hidden watcher detail = %q", detail)
+	}
+}

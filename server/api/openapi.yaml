@@ -7095,7 +7095,7 @@ components:
       enum: [github, stripe, paddle, lemon_squeezy, plausible, domain]
     Source:
       type: object
-      required: [kind, externalRef, connectedAt, lastSyncedAt, syncStatus, syncNote, disconnectedAt, promptDisconnect]
+      required: [kind, externalRef, connectedAt, lastSyncedAt, syncStatus, syncNote, disconnectedAt, promptDisconnect, heldForEarnout, retiredAt]
       properties:
         kind: { $ref: "#/components/schemas/SourceKind" }
         externalRef: { type: string }
@@ -7105,6 +7105,8 @@ components:
         syncNote: { type: string, description: The last failure, or a remark such as skipped currencies }
         disconnectedAt: { $ref: "#/components/schemas/NullableTime" }
         promptDisconnect: { type: boolean, description: The product sold; ask the seller to disconnect the source }
+        heldForEarnout: { type: boolean, description: "A sold product's seller connector that still imports because an earnout measurement needs it (F-19)" }
+        retiredAt: { type: [string, "null"], format: date-time, description: When the connector was disconnected automatically after the sale }
     DomainChallenge:
       type: object
       description: TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts.
@@ -7190,6 +7192,17 @@ components:
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" }, description: Pending offers on the listing }
         activeDealId: { type: [string, "null"], format: uuid }
         deleteBlockedReason: { type: string, description: Empty when the product can be deleted; otherwise why it can't }
+        revenueHandover: { oneOf: [{ $ref: "#/components/schemas/RevenueHandover" }, { type: "null" }], description: "For the owner of a product bought on Product Exit; null otherwise and in the seller's archive" }
+    RevenueHandover:
+      type: object
+      description: "The new owner's revenue feed after a sale (F-19). The seller's token is never theirs: they connect their own account."
+      required: [transferredAt, sellerFeedKinds, earnoutLastMeasureOn, connectPrompt, importFrom]
+      properties:
+        transferredAt: { type: string, format: date-time }
+        sellerFeedKinds: { type: array, items: { $ref: "#/components/schemas/SourceKind" }, description: "The seller's connectors still importing for an earnout" }
+        earnoutLastMeasureOn: { type: [string, "null"], format: date-time, description: The last pending earnout measurement }
+        connectPrompt: { type: boolean, description: The owner has no live revenue connector of their own }
+        importFrom: { type: string, format: date-time, description: "First month the owner's connector writes; earlier months keep the seller's figures" }
     CreateProductRequest:
       type: object
       required: [name, category, billingModel, stage]

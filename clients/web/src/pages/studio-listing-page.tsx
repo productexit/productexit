@@ -35,6 +35,7 @@ import { BoostCard } from '../features/promotions/boost-card'
 import { MatchesCard } from '../features/matching/matches-card'
 import { PlanStep } from '../features/promotions/plan-step'
 import { ConnectStripeButton } from '../features/studio/revenue-source'
+import { RevenueHandoverCard } from '../features/studio/revenue-handover'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
 
 function readinessTitle(key: ReadinessKey, stage: StudioProduct['stage']): string {
@@ -491,6 +492,7 @@ function ProductDetail({ id }: { id: string }) {
         <ListingContentPanel product={p} />
       </div>
       <div className="space-y-6">
+        <RevenueHandoverCard product={p} />
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
         <BoostCard product={p} />

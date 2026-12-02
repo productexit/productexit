@@ -167,8 +167,20 @@ export const sourceSchema = z.object({
   syncNote: z.string().default(''),
   disconnectedAt: time.nullable().default(null),
   promptDisconnect: z.boolean().default(false),
+  heldForEarnout: z.boolean().default(false),
+  retiredAt: time.nullable().default(null),
 })
 export type Source = z.infer<typeof sourceSchema>
+
+/** The new owner's revenue feed after a sale (F-19). */
+export const revenueHandoverSchema = z.object({
+  transferredAt: time,
+  sellerFeedKinds: z.array(sourceKindSchema),
+  earnoutLastMeasureOn: time.nullable(),
+  connectPrompt: z.boolean(),
+  importFrom: time,
+})
+export type RevenueHandover = z.infer<typeof revenueHandoverSchema>
 
 export const productStatsSchema = z.object({
   mrrCents: cents.nullable(),
@@ -221,6 +233,7 @@ export const studioProductSchema = z.object({
   offers: z.array(offerSchema),
   activeDealId: z.uuid().nullable(),
   deleteBlockedReason: z.string(),
+  revenueHandover: revenueHandoverSchema.nullable().default(null),
 })
 export type StudioProduct = z.infer<typeof studioProductSchema>
 

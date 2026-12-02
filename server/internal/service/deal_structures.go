@@ -587,9 +587,10 @@ func (s *DealStructuresService) ConfirmMeasurement(ctx context.Context, userID, 
 	return nil
 }
 
-// measure works out one earnout measurement from the product's metrics. Only
-// the seller's own metrics are used: a buyer who keeps the connector after
-// close isn't modelled yet.
+// measure works out one earnout measurement from the product's metrics. For
+// each month a connector the buyer linked after the sale wins over the
+// seller's (repos.MetricSeries); the seller's connector, held only while a
+// measurement is due, fills the months the buyer's doesn't cover (F-19).
 func (s *DealStructuresService) measure(ctx context.Context, e repos.EarnoutRow, productID uuid.UUID) (mrr, trailing int64, achieved bool, payment int64, err error) {
 	series, err := repos.MetricSeries(ctx, s.pool, productID)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
@@ -110,6 +111,37 @@ func publishAuction(t *testing.T, pool *pgxpool.Pool, seller uuid.UUID, startCen
 	return p
 }
 
+// closeOwnAuction closes one due auction through the same closeAuction path as
+// CloseDue, but never touches other listings. CloseDue closes every due auction
+// in the database, which would end seeded demo auctions on a shared dev database.
+func closeOwnAuction(t *testing.T, pool *pgxpool.Pool, listingID uuid.UUID) int {
+	t.Helper()
+	ctx := context.Background()
+	terms, err := loadDealTerms(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := 0
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM listings
+			WHERE id = $1 AND listing_type = 'auction' AND status = 'published' AND ends_at <= now()
+			FOR UPDATE SKIP LOCKED`, listingID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		closed = 1
+		return closeAuction(ctx, tx, terms, id, pool)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return closed
+}
+
 func TestAuctionReserveNotMet(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
@@ -155,8 +187,8 @@ func TestAuctionReserveNotMet(t *testing.T) {
 
 	// Time's up: the reserve wasn't met, so the listing ends without a deal.
 	exec(t, pool, `UPDATE listings SET ends_at = now() - interval '1 second' WHERE id = $1`, listingID)
-	if _, err := auctions.CloseDue(ctx); err != nil {
-		t.Fatal(err)
+	if n := closeOwnAuction(t, pool, listingID); n != 1 {
+		t.Fatalf("closed %d auctions, want 1", n)
 	}
 	wantAPICode(t, auctions.PlaceBid(ctx, alice, listingID, 500_000), "CONFLICT")
 	if got := len(outboxRows(t, pool, seller, "auction_reserve_not_met")); got != 1 {
@@ -202,9 +234,8 @@ func TestAuctionReserveMetOpensDeal(t *testing.T) {
 	}
 
 	exec(t, pool, `UPDATE listings SET ends_at = now() - interval '1 second' WHERE id = $1`, listingID)
-	n, err := auctions.CloseDue(ctx)
-	if err != nil || n < 1 {
-		t.Fatalf("close: %d %v", n, err)
+	if n := closeOwnAuction(t, pool, listingID); n != 1 {
+		t.Fatalf("closed %d auctions, want 1", n)
 	}
 	if len(outboxRows(t, pool, alice, "auction_won")) != 1 || len(outboxRows(t, pool, seller, "auction_ended_seller")) != 1 {
 		t.Fatal("the winner and the seller should each get one email when the auction closes")

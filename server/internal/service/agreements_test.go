@@ -36,6 +36,7 @@ func TestEmptyAgreementCannotBeSigned(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := t.Context()
 	seller, buyer := newUser(t, pool, "Seller Name"), newUser(t, pool, "Buyer Name")
+	cleanupUsers(t, pool, seller, buyer)
 	deals := NewDealService(pool)
 
 	for _, saleType := range []string{models.SaleAsset, models.SaleShare} {
@@ -76,6 +77,7 @@ func TestRepairVoidsSignaturesOnEmptyAgreements(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := t.Context()
 	seller, buyer := newUser(t, pool, "Seller Name"), newUser(t, pool, "Buyer Name")
+	cleanupUsers(t, pool, seller, buyer)
 	deals := NewDealService(pool)
 
 	// Signed with no text and waiting for funding: sent back to be signed again.

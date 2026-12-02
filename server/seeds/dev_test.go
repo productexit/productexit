@@ -2,9 +2,14 @@ package seeds_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"log/slog"
+	"net/url"
 	"os"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/db"
 	"github.com/productexit/productexit/server/internal/migrate"
@@ -12,15 +17,50 @@ import (
 	"github.com/productexit/productexit/server/seeds"
 )
 
-// Runs the dev seed twice inside a transaction that is rolled back, so the
-// shared dev database is left untouched. Requires TEST_DATABASE_URL.
+// scratchDatabase creates an empty database next to the one TEST_DATABASE_URL
+// names, drops it when the test ends, and returns its URL. The seed test runs
+// there because the shared dev database drifts (seeded auctions close on their
+// own, months roll over, other tests and people edit rows).
+func scratchDatabase(t *testing.T, base string) string {
+	t.Helper()
+	ctx := context.Background()
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	name := "productexit_seedtest_" + hex.EncodeToString(b)
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ident := pgx.Identifier{name}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
+		_ = admin.Close(ctx)
+		t.Fatalf("create scratch database (needs CREATEDB): %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop scratch database %s: %v", name, err)
+		}
+		_ = admin.Close(ctx)
+	})
+	u.Path = "/" + name
+	return u.String()
+}
+
+// Runs the dev seed twice on a fresh scratch database, so the result does not
+// depend on the state of the shared dev database. Requires TEST_DATABASE_URL.
 func TestDevSeedApplies(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" || testing.Short() {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" || testing.Short() {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := db.NewPool(ctx, url)
+	pool, err := db.NewPool(ctx, scratchDatabase(t, base))
 	if err != nil {
 		t.Fatal(err)
 	}

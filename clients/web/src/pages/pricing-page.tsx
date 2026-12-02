@@ -42,7 +42,7 @@ export function PricingPage() {
       ) : !settings.data ? (
         <p className="mt-8 text-slate-500 animate-loading">Loading…</p>
       ) : (
-        <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+        <div className="relative mt-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="w-full text-left text-[15px]">
             <thead>
               <tr className="border-b border-slate-200">

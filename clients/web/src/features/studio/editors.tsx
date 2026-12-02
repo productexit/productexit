@@ -230,7 +230,8 @@ export function HandoverTermsEditor({ product, onDone }: EditorProps) {
       <p className="text-sm text-slate-600">
         These terms are a contract. Signing them here is required before the listing can publish. You and the buyer both sign this same contract again when an offer is accepted.
       </p>
-      <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-700">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+      <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-700">
         {handoverContract(product.name, supportDays, nonCompeteMonths)}
       </pre>
       <div className="grid gap-3 sm:grid-cols-2">

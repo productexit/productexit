@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState } from 'react'
+import { MAIN_CONTENT_ID, SkipLink } from './skip-link'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
 import { Logo } from './logo'
@@ -103,6 +104,7 @@ export function Layout() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <SkipLink />
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <nav aria-label="Main">
           <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5 xl:gap-6 xl:px-10">
@@ -165,7 +167,7 @@ export function Layout() {
       <CookieNotice />
 
       <PageTransition className="flex-1">
-        <main>
+        <main id={MAIN_CONTENT_ID} tabIndex={-1} className="focus:outline-none">
           <Suspense fallback={<RouteFallback />}>
             <Outlet />
           </Suspense>

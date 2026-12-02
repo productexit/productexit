@@ -1,9 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { onTermsReacceptance } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { legalSlug, useAcceptLegal, usePendingLegal, useRefreshPendingLegal } from './api'
 import { longDate } from '../../lib/format'
+import { useFocusTrap } from '../../components/use-focus-trap'
 
 /**
  * A blocking notice when updated Terms or Privacy Policy need accepting. It
@@ -15,12 +16,15 @@ export function ReacceptanceHost() {
   const accept = useAcceptLegal()
   const refresh = useRefreshPendingLegal()
   useEffect(() => onTermsReacceptance(refresh), [refresh])
+  const panel = useRef<HTMLDivElement>(null)
+  const open = auth.status === 'authenticated' && !!pending.data && pending.data.length > 0
+  useFocusTrap(panel, open)
 
   if (auth.status !== 'authenticated' || !pending.data || pending.data.length === 0) return null
   const docs = pending.data
   return (
     <div role="presentation" className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/70 p-4">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="reaccept-title" aria-describedby="reaccept-body" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+      <div ref={panel} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="reaccept-title" aria-describedby="reaccept-body" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl focus:outline-none">
         <h2 id="reaccept-title" className="text-xl font-bold tracking-tight">We've updated our terms</h2>
         <div id="reaccept-body" className="mt-3 text-slate-700">
           <p>Review and accept the updated documents to keep making offers, bidding and messaging.</p>

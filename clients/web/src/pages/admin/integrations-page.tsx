@@ -86,9 +86,9 @@ function GroupCard({ group }: { group: IntegrationList['groups'][number] }) {
             <div key={s.key}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <label htmlFor={id} className="text-sm font-medium text-slate-700">
-                  {s.label} <span className="font-mono text-xs text-slate-400">{s.key}</span>
+                  {s.label} <span className="font-mono text-xs text-slate-500">{s.key}</span>
                 </label>
-                <span className={`text-sm ${s.set ? 'text-slate-600' : 'text-slate-400'}`}>
+                <span className={`text-sm ${s.set ? 'text-slate-600' : 'text-slate-500'}`}>
                   {willClear ? 'Will be removed' : sourceLabel(s)}
                   {s.secret && s.set && !willClear ? ` · ${s.hint}` : ''}
                 </span>

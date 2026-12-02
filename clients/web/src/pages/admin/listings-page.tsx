@@ -77,7 +77,7 @@ export function AdminListingsPage() {
         </button>
       </form>
 
-      <section className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-live="polite">
+      <section className="relative mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-live="polite">
         {listings.isPending ? (
           <p className="p-6 text-slate-500 animate-loading">Loading listings…</p>
         ) : listings.isError ? (
@@ -143,7 +143,7 @@ function Row({ l }: { l: AdminListingRow }) {
         {l.openFlags > 0 ? (
           <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">{l.openFlags}</span>
         ) : (
-          <span className="text-slate-400">0</span>
+          <span className="text-slate-500">0</span>
         )}
       </td>
     </tr>

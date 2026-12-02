@@ -18,7 +18,7 @@ export function Logo({ variant = 'color', className }: { variant?: LogoVariant; 
 
   return (
     <span className={`inline-flex items-center gap-3 ${className ?? ''}`}>
-      <img src="/brand/mark.svg" alt="" aria-hidden className="block h-8 w-auto shrink-0 sm:h-9" />
+      <img src="/brand/mark.svg" alt="" aria-hidden className="block h-6 w-auto shrink-0 sm:h-7" />
       <span className="hidden leading-none text-xl font-bold tracking-[-0.035em] text-ink sm:inline">
         Product Exit
       </span>

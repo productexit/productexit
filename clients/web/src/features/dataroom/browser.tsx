@@ -77,7 +77,8 @@ function FilePreview({ file }: { file: DataRoomFile }) {
     return <img src={url} alt={file.name} className="mt-3 max-h-96 rounded-lg" />
   }
   if (text) {
-    return <pre className="mt-3 max-h-96 overflow-auto rounded-lg bg-slate-50 p-4 text-sm whitespace-pre-wrap">{text}</pre>
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it
+    return <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-3 max-h-96 overflow-auto rounded-lg bg-slate-50 p-4 text-sm whitespace-pre-wrap">{text}</pre>
   }
   if (!url && !text && !error && (file.mime === 'application/pdf' || file.mime.startsWith('image/') || file.mime.startsWith('text/'))) {
     return <p className="mt-3 text-sm text-slate-500">Opening…</p>
@@ -113,7 +114,7 @@ export function DataRoomBrowser({
       {room.folders.length === 0 ? (
         <p className="mt-4 text-[15px] text-slate-600">Nothing has been shared yet.</p>
       ) : (
-        <div className="mt-5 grid gap-4 md:grid-cols-[12rem_1fr]">
+        <div className="mt-5 grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
           <ul className="space-y-1">
             {room.folders.map((item) => (
               <li key={item.id}>
@@ -121,7 +122,7 @@ export function DataRoomBrowser({
                   type="button"
                   aria-current={folder?.id === item.id ? 'true' : undefined}
                   onClick={() => { setFolderId(item.id); setOpenId(null) }}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-[15px] ${folder?.id === item.id ? 'bg-slate-100 font-semibold' : 'hover:bg-slate-50'}`}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-[15px] [overflow-wrap:anywhere] ${folder?.id === item.id ? 'bg-slate-100 font-semibold' : 'hover:bg-slate-50'}`}
                 >
                   {item.name}
                 </button>
@@ -129,7 +130,7 @@ export function DataRoomBrowser({
             ))}
           </ul>
           {folder && (
-            <div>
+            <div className="min-w-0">
               <p className="text-sm text-slate-500">{accessLabel(folder.access)}</p>
               {folder.viewOnly && (
                 <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
@@ -143,7 +144,7 @@ export function DataRoomBrowser({
                   {folder.files.map((file) => (
                     <li key={file.id} className="py-3">
                       <div className="flex flex-wrap items-center gap-3">
-                        <p className="min-w-0 flex-1 font-medium">
+                        <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
                           {file.name}
                           {file.new && <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">New</span>}
                         </p>

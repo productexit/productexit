@@ -200,7 +200,7 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
 
   return (
     <form ref={formRef} role="search" onSubmit={onSubmit} className="relative mt-8 max-w-2xl">
-      <div className="flex items-center rounded-xl bg-white p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.28)]">
+      <div className="flex items-center rounded-xl bg-white p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.28)] focus-within:ring-2 focus-within:ring-brand-400">
         <SearchIcon className="pointer-events-none ml-3 size-4 shrink-0 text-slate-400" />
         <input
           type="search"

@@ -107,7 +107,8 @@ export function OfferDecision({
               <p className="text-sm text-slate-600">
                 Accepting signs this contract, declines the other open offers, and opens a deal room. The buyer signs the same contract there.
               </p>
-              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+              <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {handoverContract(productName, supportDays, nonCompeteMonths)}
               </pre>
               <SignatureFields signing={signing} />

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { CloseIcon } from './icons'
+import { useFocusTrap } from './use-focus-trap'
 
 /** A modal. Escape or a click on the backdrop closes it; focus moves in and returns on close. */
 export function Dialog({
@@ -20,17 +21,15 @@ export function Dialog({
     onCloseRef.current = onClose
   })
 
+  // Focus moves in, Tab stays inside, and focus returns on close.
+  useFocusTrap(panel)
+
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    panel.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      previous?.focus()
-    }
+    return () => document.removeEventListener('keydown', onKey)
   }, [])
 
   return (

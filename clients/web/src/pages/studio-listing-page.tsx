@@ -95,10 +95,12 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
   const done = required.filter((r) => r.done).length
   const left = required.length - done
   const source = (kind: SourceKind) => product.sources.find((s) => s.kind === kind)
+  // Names each step's button by its step ("Start" alone is ambiguous to a screen reader).
+  const stepTitleId = (key: ReadinessKey) => `readiness-${product.id}-${key}`
 
   function action(key: ReadinessKey, isDone: boolean): ReactNode {
     const edit = (k: EditorKey, start: string) => (
-      <button type="button" className={actionButtonClass} onClick={() => setEditing(editing === k ? null : k)}>
+      <button type="button" className={actionButtonClass} aria-expanded={editing === k} aria-describedby={stepTitleId(key)} onClick={() => setEditing(editing === k ? null : k)}>
         {isDone ? 'Edit' : start}
       </button>
     )
@@ -121,7 +123,7 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
         }
         if (isDone || product.domainChallenge || product.noDomainKind) return null
         return (
-          <button type="button" className={actionButtonClass} onClick={() => setEditing(editing === 'domain' ? null : 'domain')}>
+          <button type="button" className={actionButtonClass} aria-expanded={editing === 'domain'} aria-describedby={stepTitleId(key)} onClick={() => setEditing(editing === 'domain' ? null : 'domain')}>
             Verify
           </button>
         )
@@ -215,7 +217,7 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
                 {item.done && <CheckIcon className="size-4" />}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[17px] font-medium">
+                <p id={stepTitleId(item.key)} className="text-[17px] font-medium">
                   {readinessTitle(item.key, product.stage)}
                   {item.key === 'verify_domain' && product.noDomainKind && !item.done && <UnverifiedDomainBadge className="ml-2" />}
                   <span className="sr-only">{item.done ? ' (done)' : ' (to do)'}</span>
@@ -390,7 +392,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
           {signingBid && l && !loi && (
             <div className="mt-4 max-w-xl space-y-3">
               <p className="text-sm text-slate-600">Selling to the highest bidder signs this contract. The buyer signs it in the deal room.</p>
-              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+              <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {handoverContract(product.name, l.supportDays ?? 0, l.nonCompeteMonths ?? 0)}
               </pre>
               <SignatureFields signing={signing} />
@@ -445,6 +448,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   )
 }
 
+const SECTION_TABS = ['listing', 'data', 'analytics'] as const
+
 function ProductDetail({ id }: { id: string }) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -466,19 +471,32 @@ function ProductDetail({ id }: { id: string }) {
   return (
     <div>
       <div role="tablist" aria-label="Listing sections" className="mb-6 flex gap-2">
-        {(['listing', 'data', 'analytics'] as const).map((key) => (
+        {SECTION_TABS.map((key, index) => (
           <button
             key={key}
             type="button"
             role="tab"
+            id={`listing-tab-${key}`}
+            aria-controls="listing-tabpanel"
             aria-selected={tab === key}
+            tabIndex={tab === key ? 0 : -1}
             onClick={() => selectTab(key)}
+            onKeyDown={(e) => {
+              // Arrow keys move between tabs, as on any tab strip.
+              const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+              if (step === 0) return
+              e.preventDefault()
+              const next = SECTION_TABS[(index + step + SECTION_TABS.length) % SECTION_TABS.length]!
+              selectTab(next)
+              document.getElementById(`listing-tab-${next}`)?.focus()
+            }}
             className={`rounded-lg px-4 py-2 text-[15px] font-semibold ${tab === key ? 'bg-ink text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'}`}
           >
             {key === 'listing' ? 'Listing' : key === 'data' ? 'Data room' : 'Analytics'}
           </button>
         ))}
       </div>
+      <div role="tabpanel" id="listing-tabpanel" aria-labelledby={`listing-tab-${tab}`}>
       {tab === 'analytics' ? <ListingAnalyticsPanel productId={id} /> : tab === 'data' ? <DataRoomManage productId={id} /> : (
     <div className="grid gap-6 xl:grid-cols-[1fr_26rem]">
       <div className="min-w-0 space-y-6">
@@ -515,6 +533,7 @@ function ProductDetail({ id }: { id: string }) {
       </div>
     </div>
       )}
+      </div>
     </div>
   )
 }

@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --project=csp",
     "test:e2e:money": "playwright test --project=money",
+    "test:e2e:a11y": "playwright test --project=a11y",
     "e2e:escrow-stub": "node e2e/stubs/escrow-com.mjs",
     "openapi:types": "npx --yes openapi-typescript@7 ../../server/api/openapi.yaml -o src/lib/generated/openapi-types.ts"
   },
@@ -29,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",

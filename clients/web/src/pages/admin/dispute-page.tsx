@@ -108,7 +108,8 @@ function Detail({ d }: { d: AdminDisputeDetail }) {
       </Section>
 
       <Section title="Deal activity">
-        <ol className="max-h-[28rem] space-y-3 overflow-y-auto" aria-label="Deal activity, newest first">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+        <ol tabIndex={0} className="max-h-[28rem] space-y-3 overflow-y-auto rounded-md focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none" aria-label="Deal activity, newest first">
           {deal.activity.map((a) => (
             <li key={a.id}>
               <p className="text-sm text-slate-500"><span className="font-semibold text-ink">{a.type === 'message' ? a.actorName : 'System'}</span> · {activityTime(a.createdAt)}</p>
@@ -148,7 +149,7 @@ function SignedCopies({ d }: { d: AdminDisputeDetail }) {
                 path={`/api/v1/admin/disputes/${d.id}/documents/${doc.id}?party=${doc.role}`}
                 filename={doc.filename}
                 label="Download PDF"
-                name={`Download the ${doc.role}’s copy of ${doc.title}`}
+                name={`Download PDF: the ${doc.role}’s copy of ${doc.title}`}
               />
             ) : (
               <span className="text-sm text-slate-500">Preparing the PDF…</span>

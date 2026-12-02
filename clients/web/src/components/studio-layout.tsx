@@ -1,4 +1,5 @@
 import { Suspense, type ComponentType, type SVGProps } from 'react'
+import { MAIN_CONTENT_ID, SkipLink } from './skip-link'
 import { Link, Outlet, useLocation } from 'react-router'
 import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
 import { StepUpHost } from '../features/security/step-up-dialog'
@@ -14,7 +15,7 @@ import { PageTransition } from './page-transition'
 import { RouteFallback } from './route-fallback'
 import { UserMenu } from './user-menu'
 
-type NavItem = { label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; to?: string; badge?: number }
+type NavItem = { label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; to: string; badge?: number }
 
 type NavGroup = { label: string; items: NavItem[] }
 
@@ -45,14 +46,6 @@ function NavBadge({ n }: { n: number }) {
 
 function NavRow({ item, pathname, hash }: { item: NavItem; pathname: string; hash: string }) {
   const Icon = item.icon
-  if (!item.to) {
-    // Not built yet: shown so the workspace's shape is clear, but not a link.
-    return (
-      <span aria-disabled="true" title="Coming soon" className="flex cursor-default items-center gap-3 px-4 py-3 text-[17px] whitespace-nowrap text-slate-400">
-        <Icon className="size-5" /> {item.label}
-      </span>
-    )
-  }
   const on = itemCurrent(pathname, hash, item.to)
   return (
     <Link to={item.to} aria-current={on ? 'page' : undefined} className={navItemClass(on)}>
@@ -99,9 +92,10 @@ export function StudioLayout() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
+      <SkipLink />
       <header className="border-b border-slate-200 bg-white">
         <div className="flex items-center gap-4 px-6 py-3.5">
-          <Link to="/studio" aria-label="Product Exit Studio" className="inline-flex items-center gap-2.5">
+          <Link to="/studio" className="inline-flex items-center gap-2.5">
             <Logo />
             <span className="rounded-md bg-ink px-2 py-0.5 font-mono text-xs leading-none text-white">studio</span>
           </Link>
@@ -132,7 +126,7 @@ export function StudioLayout() {
                 aria-label={group.label}
                 className={index > 0 ? 'contents md:mt-3 md:block md:border-t md:border-slate-200 md:pt-3' : 'contents md:block'}
               >
-                <p aria-hidden="true" className="hidden px-4 pb-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase md:block">
+                <p aria-hidden="true" className="hidden px-4 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase md:block">
                   {group.label}
                 </p>
                 <ul className="contents md:flex md:flex-col md:gap-1">
@@ -146,7 +140,7 @@ export function StudioLayout() {
             ))}
           </div>
         </nav>
-        <main className="min-w-0 flex-1 p-6 md:pt-8 md:pr-10">
+        <main id={MAIN_CONTENT_ID} tabIndex={-1} className="min-w-0 flex-1 p-6 focus:outline-none md:pt-8 md:pr-10">
           <PageTransition>
             <Suspense fallback={<RouteFallback />}>
               <Outlet />

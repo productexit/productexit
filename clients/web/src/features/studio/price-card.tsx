@@ -74,7 +74,7 @@ function SuggestedRangeBlock({ product, price }: { product: StudioProduct; price
           Your price is above this range. Listings priced above the range tend to take longer to sell, and buyers may counter lower.
         </p>
       )}
-      <p className="mt-2 text-xs text-slate-500">An estimate, not financial advice. <a href="/valuation" className="underline">How it works</a></p>
+      <p className="mt-2 text-xs text-slate-600">An estimate, not financial advice. <a href="/valuation" className="underline">How it works</a></p>
     </div>
   )
 }

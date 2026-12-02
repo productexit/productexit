@@ -53,7 +53,8 @@ function AgreementDialog({ nda, onClose }: { nda: NDASignature; onClose: () => v
   const filename = nda.kind === 'custom' ? nda.documentName : `NDA - ${nda.signedName}.txt`
   return (
     <Dialog title={`NDA signed by ${nda.signedName}`} onClose={onClose} wide>
-      <pre className="max-h-[60vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+      <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-[60vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
         {nda.agreementText}
       </pre>
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}

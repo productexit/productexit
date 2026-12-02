@@ -71,11 +71,11 @@ export function AdminLayout() {
             </ul>
           </nav>
         </aside>
-        <main className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           <Suspense fallback={<RouteFallback />}>
             <Outlet />
           </Suspense>
-        </main>
+        </div>
       </div>
     </div>
   )

@@ -60,7 +60,7 @@ function Row({ item }: { item: ApiKey }) {
   const revoke = useRevokeApiKey()
   const [confirming, setConfirming] = useState(false)
   return (
-    <tr className={item.revokedAt ? 'text-slate-400' : ''}>
+    <tr className={item.revokedAt ? 'text-slate-500' : ''}>
       <td className="px-4 py-3">
         <span className="font-semibold">{item.name}</span>
         <span className="block text-sm">{item.owner}</span>
@@ -101,7 +101,7 @@ export function AdminApiKeysPage() {
       {keys.isError && <p role="alert" className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-700">{keys.error.message}</p>}
       {keys.data && keys.data.length === 0 && <p className="mt-6 text-slate-600">No keys yet.</p>}
       {keys.data && keys.data.length > 0 && (
-        <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="relative mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-left text-[15px]">
             <thead className="bg-slate-50 text-sm text-slate-600">
               <tr>

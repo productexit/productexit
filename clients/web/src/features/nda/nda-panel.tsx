@@ -53,7 +53,8 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
               <CustomDocument listingId={listing.id} name={agreement.data.documentName} />
             </>
           ) : (
-            <pre className="max-h-[50vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it
+            <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-[50vh] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap text-slate-700">
               {agreement.data.text}
             </pre>
           )}

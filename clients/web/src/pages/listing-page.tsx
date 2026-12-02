@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { CheckIcon, ShieldCheckIcon } from '../components/icons'
 import { ProductLogo } from '../components/product-logo'
@@ -211,6 +211,16 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   const messageId = useId()
   const viewer = listing.viewer
   const asking = money(listing.askingPriceCents, listing.currency)
+  // The buttons and the form replace each other, so focus would fall to the
+  // page. Move it into the form on open and back to the button on close.
+  const formRef = useRef<HTMLFormElement>(null)
+  const offerButtonRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (mode) formRef.current?.querySelector<HTMLElement>('input, textarea, button')?.focus()
+    else if (wasOpen.current) offerButtonRef.current?.focus()
+    wasOpen.current = mode !== null
+  }, [mode])
 
   function open(next: 'offer' | 'buy') {
     if (auth.status !== 'authenticated') {
@@ -277,7 +287,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
 
   if (mode) {
     return (
-      <form onSubmit={submit} className="mt-6 animate-enter space-y-4">
+      <form ref={formRef} onSubmit={submit} aria-label={mode === 'buy' ? 'Buy at asking price' : 'Make an offer'} className="mt-6 animate-enter space-y-4">
         {mode === 'offer' ? (
           <div>
             <label htmlFor={amountId} className="text-sm font-medium">Your offer</label>
@@ -340,7 +350,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
 
   return (
     <div className="mt-6 space-y-3">
-      <button type="button" onClick={() => open('offer')} className="w-full rounded-xl bg-brand-600 py-3.5 font-semibold text-white hover:bg-brand-700">
+      <button ref={offerButtonRef} type="button" onClick={() => open('offer')} className="w-full rounded-xl bg-brand-600 py-3.5 font-semibold text-white hover:bg-brand-700">
         Make an offer
       </button>
       <button type="button" onClick={() => open('buy')} className="w-full rounded-xl border-2 border-ink py-3 font-semibold hover:bg-slate-50">

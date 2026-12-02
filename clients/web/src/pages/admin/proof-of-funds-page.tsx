@@ -111,7 +111,7 @@ export function AdminProofOfFundsPage() {
     <div>
       <h2 className="text-3xl font-bold tracking-tight">Proof of funds</h2>
       <p className="mt-1 text-slate-600">Set a tier from the statement, or reject it. The file is removed 30 days after you decide.</p>
-      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Proof status">
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Proof status">
         {filters.map((filter) => (
           <button
             key={filter.label}

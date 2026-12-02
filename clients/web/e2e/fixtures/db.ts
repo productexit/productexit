@@ -114,3 +114,21 @@ export function markDomainVerified(productId: string, domain: string): void {
     { product_id: assertUuid(productId), domain: assertDomain(domain) },
   )
 }
+
+const a11yAdminPattern = /^a11y-admin@productexit\.invalid$/
+
+// Makes the a11y scan's own account an admin with a verified address and no
+// second factor, so the test can enrol a fresh TOTP secret it knows. Only the
+// dedicated a11y account is touched; a missing account is a no-op.
+export function prepareA11yAdmin(email: string): void {
+  if (!a11yAdminPattern.test(email)) throw new Error(`refusing to change ${email}`)
+  execSql(
+    `BEGIN;
+     UPDATE users SET platform_role = 'admin', email_verified_at = COALESCE(email_verified_at, now())
+      WHERE email = :'email';
+     DELETE FROM mfa_recovery_codes WHERE user_id IN (SELECT id FROM users WHERE email = :'email');
+     DELETE FROM user_mfa WHERE user_id IN (SELECT id FROM users WHERE email = :'email');
+     COMMIT;`,
+    { email },
+  )
+}

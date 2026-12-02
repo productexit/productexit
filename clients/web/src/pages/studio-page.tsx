@@ -158,7 +158,7 @@ export function StudioPage() {
       ) : (
         <>
           {listings.data && listings.data.length > 0 && <ListingStats listings={listings.data} />}
-          <div className="mt-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+          <div className="relative mt-8 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
             {rows.length === 0 ? (
               <div className="px-7 py-10">
                 {(products.data ?? []).length === 0 ? (

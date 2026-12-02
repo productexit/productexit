@@ -35,7 +35,7 @@ function Status({ document }: { document: SignedDocument }) {
           path={`/api/v1/signed-documents/${document.id}/file`}
           filename={document.filename}
           label="Download PDF"
-          name={`Download ${document.title}`}
+          name={`Download PDF: ${document.title}`}
         />
       )
     default: {

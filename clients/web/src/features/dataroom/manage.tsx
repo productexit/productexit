@@ -365,7 +365,7 @@ function Activity({ room }: { room: DataRoom }) {
       {rows.length === 0 ? (
         <p className="mt-2 text-[15px] text-slate-600">No one has opened a file yet.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
+        <div className="relative mt-4 overflow-x-auto">
           <table className="w-full text-left text-[15px]">
             <thead className="text-sm text-slate-500">
               <tr className="border-b border-slate-200">

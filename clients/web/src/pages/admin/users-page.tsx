@@ -87,7 +87,7 @@ function Results({ people, total, filtered, query }: { people: AdminUser[]; tota
       {people.length === 0 ? (
         <p className="mt-4 text-slate-600">No accounts match that search.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto">
+        <div className="relative mt-3 overflow-x-auto">
           <table className="w-full min-w-[34rem] text-left">
             <thead>
               <tr className="border-b border-slate-200 text-sm text-slate-500">

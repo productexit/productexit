@@ -66,7 +66,8 @@ export function LOIPanel({ deal }: { deal: Deal }) {
         <div><dt className="text-slate-500">Governing law</dt><dd>{loi.governingLaw || 'Not set'}</dd></div>
       </dl>
 
-      <pre className="mt-6 max-h-96 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">{loi.text}</pre>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+      <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-6 max-h-96 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">{loi.text}</pre>
 
       {draft && !staff && (
         <>
@@ -219,7 +220,8 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           <p className="text-[15px] text-slate-700">
             {mine ? 'You proposed' : `${open.proposedBy === 'buyer' ? deal.buyer.displayName : deal.seller.displayName} proposed`} an end of {longDate(open.exclusivityEndsAt)}.
           </p>
-          <pre className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{open.body}</pre>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+          <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{open.body}</pre>
           {!mine && (
             <div className="mt-3">
               <SignButton label="Sign amendment" pending={action.isPending}

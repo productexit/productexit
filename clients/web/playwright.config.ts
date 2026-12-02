@@ -31,6 +31,21 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: sharedURL ?? 'http://localhost:3000' },
     },
     {
+      // Axe scans. Tagged @a11y. Runs against make dev (Vite on :5173).
+      name: 'a11y',
+      grep: /@a11y/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: process.env.E2E_A11Y_URL ?? sharedURL ?? 'http://localhost:5173',
+      },
+    },
+    {
+      // Phone-width layout checks. Needs `make dev` with demo data.
+      name: 'mobile',
+      testMatch: /mobile\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: process.env.E2E_MONEY_URL ?? sharedURL ?? 'http://localhost:5173' },
+    },
+    {
       // Tagged @money. `npm run test:e2e` does not select this project.
       name: 'money',
       grep: /@money/,

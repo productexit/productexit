@@ -51,9 +51,9 @@ describe('signed documents', () => {
       }),
     )
     renderApp('/account/data')
-    const button = await screen.findByRole('button', { name: 'Download Asset purchase agreement' })
+    const button = await screen.findByRole('button', { name: 'Download PDF: Asset purchase agreement' })
     expect(screen.getByText('Preparing the PDF…')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Download Letter of intent' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Download PDF: Letter of intent' })).not.toBeInTheDocument()
 
     await userEvent.click(button)
     expect(await screen.findByText('Couldn’t download it. Try again.')).toBeInTheDocument()

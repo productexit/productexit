@@ -57,7 +57,10 @@ export function SignupPage() {
       <form onSubmit={onSubmit} className="mt-8 space-y-4">
         <Field label="Display name" name="displayName" autoComplete="nickname" maxLength={80} required />
         <Field label="Email" name="email" type="email" autoComplete="email" required />
-        <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={12} required />
+        <div>
+          <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={12} required aria-describedby="signup-password-hint" />
+          <p id="signup-password-hint" className="mt-1 text-sm text-slate-500">At least 12 characters.</p>
+        </div>
         <label className="block text-sm font-medium text-slate-700">
           Country of residence
           <select

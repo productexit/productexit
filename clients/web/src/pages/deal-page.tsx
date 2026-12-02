@@ -486,7 +486,8 @@ function ActivityCard({ deal, inputRef }: { deal: Deal; inputRef: React.RefObjec
   return (
     <Card>
       <h2 className="text-2xl font-bold tracking-tight">Activity</h2>
-      <ol className="mt-4 max-h-[28rem] space-y-5 overflow-y-auto" aria-label="Deal activity, newest first">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+      <ol tabIndex={0} className="mt-4 max-h-[28rem] space-y-5 overflow-y-auto rounded-md focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none" aria-label="Deal activity, newest first">
         {deal.activity.map((a) => (
           <li key={a.id}>
             <p className="text-sm text-slate-500">

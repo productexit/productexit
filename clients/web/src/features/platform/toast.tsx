@@ -16,16 +16,19 @@ export function RateLimitToastHost() {
     const timer = setTimeout(() => setMessage(null), 8000)
     return () => clearTimeout(timer)
   }, [message])
-  if (!message) return null
+  // The live region stays mounted so screen readers announce the text when it
+  // arrives; a region inserted together with its text is often missed. It is
+  // aria-live without role="status", so page status messages stay the only status role.
   return (
-    <div
-      role="status"
-      className="fixed bottom-4 left-1/2 z-50 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-white shadow-lg"
-    >
-      <span>{message}</span>
-      <button type="button" onClick={() => setMessage(null)} className="font-semibold underline underline-offset-2">
-        Dismiss
-      </button>
+    <div aria-live="polite" aria-atomic="true" className="fixed bottom-4 left-1/2 z-50 max-w-md -translate-x-1/2">
+      {message && (
+        <div className="flex items-center gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-white shadow-lg">
+          <span>{message}</span>
+          <button type="button" onClick={() => setMessage(null)} className="font-semibold underline underline-offset-2">
+            Dismiss
+          </button>
+        </div>
+      )}
     </div>
   )
 }

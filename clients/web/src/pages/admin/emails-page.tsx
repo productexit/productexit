@@ -153,7 +153,7 @@ function Deliveries({ templates }: { templates: EmailTemplate[] }) {
       ) : query.data.length === 0 ? (
         <p className="mt-4 text-slate-600">No emails yet.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
+        <div className="relative mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-slate-500">
               <tr>

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -75,10 +76,18 @@ func (f ListingFilter) where() (string, []any) {
 	if f.Query != "" {
 		p := arg("%" + escapeLike(f.Query) + "%")
 		// Confidential fields must not match, or a search would confirm them.
+		// Substring matches and (for queries of 4+ characters with no %, _ or \\) typo-tolerant
+		// matches share the trigram indexes from migration 068. The fuzzy
+		// match covers only name and tagline; the name stays masked.
+		fuzzy := ""
+		if utf8.RuneCountInString(f.Query) >= 4 && escapeLike(f.Query) == f.Query {
+			raw := arg(f.Query)
+			fuzzy = fmt.Sprintf(` OR (%[1]s <%% p.name AND NOT %[2]s) OR %[1]s <%% p.tagline`, raw, ndaHidesSQL(models.NDASectionIdentity))
+		}
 		conds = append(conds, fmt.Sprintf(
 			`((p.name ILIKE %[1]s AND NOT %[2]s) OR p.tagline ILIKE %[1]s OR replace(p.category, '_', ' ') ILIKE %[1]s
-			  OR (array_to_string(p.tech_stack, ' ') ILIKE %[1]s AND NOT %[3]s))`,
-			p, ndaHidesSQL(models.NDASectionIdentity), ndaHidesSQL(models.NDASectionTech)))
+			  OR (pe_tech_text(p.tech_stack) ILIKE %[1]s AND NOT %[3]s)%[4]s)`,
+			p, ndaHidesSQL(models.NDASectionIdentity), ndaHidesSQL(models.NDASectionTech), fuzzy))
 	}
 	if len(f.IDs) > 0 {
 		conds = append(conds, "l.id = ANY("+arg(f.IDs)+")")

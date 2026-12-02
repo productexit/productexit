@@ -101,6 +101,8 @@ Each is a Claude Code scheduled cloud task. Its instructions live in the repo at
 - Exact prompt wording for each agent, and the schedule times.
 - Column order and sheet formatting (validation lists for status and tier help).
 - How the cloud task reaches the sheet. **Verify first** that scheduled cloud tasks can use the Google Drive / Sheets connector with write access; if they can't, fall back to the agent writing a CSV to a private location the founder imports, and say so.
+  - **Verified 2026-12-02 (`WRITE_PATH` = `drive-files`).** The claude.ai Google Drive connector works in a scheduled cloud task (a one-time task created and read back a sheet). But it can only **create** a file (CSV converted to a Google Sheet) and **read** one: it has no tool to append rows to or edit cells in an existing sheet, and no Sheets connector is available. So agents never write to the master sheet. Each run creates its own new sheet in a `GTM inbox` Drive folder, which also serves as the run marker; the founder pastes the week's rows into the master (about 3 minutes a week, step 2 of `docs/go-to-market/agents/weekly-hour.md`). This also guarantees agents can't overwrite the founder's edits. Details: `docs/go-to-market/agents/README.md`.
+  - Scheduled cloud tasks could not see the `productexit/productexit` repository on 2026-12-02 (`repo_access_denied`). The agents read their instructions from the repo, so the Claude GitHub app needs access to it before they can be scheduled.
 - How many leads per source per week, within the ~50 total.
 
 ## Pre-launch call to action (builder's call, approved with the doc)

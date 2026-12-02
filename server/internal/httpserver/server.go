@@ -305,6 +305,8 @@ func NewHandler(d Deps) http.Handler {
 					h.billingAdminRoutes(r)
 					r.Get("/billing/report", withUser(h.adminBillingReport))
 					r.Get("/kpis", withUser(h.adminKPIs))
+					r.Get("/settings/identity-threshold", withUser(h.adminGetIdentityThreshold))
+					r.Put("/settings/identity-threshold", withUser(h.adminSetIdentityThreshold))
 					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))

@@ -86,6 +86,7 @@ func TestRemoveAndRestoreListing(t *testing.T) {
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, seller, buyer)
 	adminID, support := newStaff(t, pool, models.RoleAdmin), newStaff(t, pool, models.RoleSupport)
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
 
 	p := readyDraft(t, pool, seller, "Removable")
 	p, err := studio.Publish(ctx, seller, p.ID)
@@ -168,6 +169,7 @@ func TestRemoveUnderOfferNeedsForce(t *testing.T) {
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, seller, buyer)
 	adminID := newStaff(t, pool, models.RoleAdmin)
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
 
 	p := readyDraft(t, pool, seller, "Underoffer")
 	p, err := studio.Publish(ctx, seller, p.ID)

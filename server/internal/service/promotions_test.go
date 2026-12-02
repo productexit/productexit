@@ -96,6 +96,7 @@ func TestListingPlans(t *testing.T) {
 	promos := NewPromotionService(pool, slog.New(slog.DiscardHandler))
 	admin := newStaff(t, pool, models.RoleAdmin)
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
 	cleanupUsers(t, pool, seller, buyer, admin)
 	plus, premium, featured := planProducts(t, pool, b, admin)
 

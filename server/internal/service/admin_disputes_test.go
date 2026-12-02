@@ -28,6 +28,7 @@ func openDispute(t *testing.T, name string) disputeFixture {
 	f := disputeFixture{pool: pool, deals: NewDealService(pool)}
 	f.admin = NewAdminService(pool).WithDeals(f.deals)
 	f.seller, f.buyer = newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, f.buyer) // offers of $10,000+ need it
 	cleanupUsers(t, pool, f.seller, f.buyer)
 	f.adminID, f.supportID = newStaff(t, pool, models.RoleAdmin), newStaff(t, pool, models.RoleSupport)
 

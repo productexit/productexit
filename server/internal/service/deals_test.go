@@ -58,6 +58,7 @@ func TestStudioToDealFlow(t *testing.T) {
 	studio, offers, deals := NewStudioService(pool), NewOfferService(pool), NewDealService(pool)
 
 	seller, buyer, other := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer"), newUser(t, pool, "Stranger")
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = ANY($1)`, []uuid.UUID{buyer, other}) // offers of $10,000+ need it
 	cleanupUsers(t, pool, seller, buyer, other)
 
 	// --- Studio: create and prepare a product.

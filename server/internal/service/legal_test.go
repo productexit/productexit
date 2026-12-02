@@ -203,6 +203,7 @@ func TestReacceptanceBlocksMarketActions(t *testing.T) {
 	svc := NewLegalService(pool)
 	studio, offers := NewStudioService(pool), NewOfferService(pool)
 	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
 	cleanupUsers(t, pool, seller, buyer)
 	// Migration 056 leaves an unpublished terms draft, so number past it.
 	var last int

@@ -3011,6 +3011,39 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/settings/identity-threshold:
+    get:
+      summary: Amount at or above which bids and offers need a verified identity (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current threshold in USD cents (0 means the check is off)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityThreshold" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Change the identity threshold (admin only, audited)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountCents]
+              properties:
+                amountCents: { type: integer, format: int64, minimum: 0, maximum: 10000000000, description: USD cents; 0 turns the check off }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityThreshold" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/listings:
     get:
       summary: Every listing in any state, names unmasked (support and admin)
@@ -7911,6 +7944,13 @@ components:
         currency: { type: string }
         count: { type: integer }
         amountCents: { type: integer, format: int64 }
+    IdentityThreshold:
+      type: object
+      required: [amountCents, currency, label]
+      properties:
+        amountCents: { type: integer, format: int64 }
+        currency: { type: string, enum: [USD] }
+        label: { type: string }
     AdminKPIs:
       type: object
       required: [window, since, generatedAt, users, listingsByStatus, dealsByStatus, gmv, escrowSecured, billingRevenue,

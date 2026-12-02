@@ -26,6 +26,7 @@ func newNegotiation(t *testing.T, name string) negotiation {
 	pool := newTestPool(t)
 	n := negotiation{studio: NewStudioService(pool), offers: NewOfferService(pool), deals: NewDealService(pool)}
 	n.seller, n.buyer, n.other = newUser(t, pool, "Seller"), newUser(t, pool, "Buyer"), newUser(t, pool, "Other")
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = ANY($1)`, []uuid.UUID{n.buyer, n.other}) // offers of $10,000+ need it
 	cleanupUsers(t, pool, n.seller, n.buyer, n.other)
 	t.Cleanup(func() {
 		for _, u := range []uuid.UUID{n.seller, n.buyer, n.other} {

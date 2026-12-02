@@ -18,6 +18,7 @@ const nav: NavItem[] = [
   { to: '/admin/api-keys', label: 'API keys', hint: 'Partner access to listings', adminOnly: true },
   { to: '/admin/integrations', label: 'Integrations', hint: 'Stripe, Checkr, Escrow.com, Turnstile, email', adminOnly: true },
   { to: '/admin/kpis', label: 'KPIs', hint: 'Signups, GMV, revenue, queues', adminOnly: true },
+  { to: '/admin/settings', label: 'Settings', hint: 'Identity check threshold', adminOnly: true },
   { to: '/admin/billing', label: 'Billing', hint: 'Revenue, catalog, review calls', adminOnly: true },
   { to: '/admin/emails', label: 'Email templates', hint: 'What people receive', adminOnly: true },
   { to: '/admin/waitlist', label: 'Waitlist', hint: 'Launch mode and signups', adminOnly: true },

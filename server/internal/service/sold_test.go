@@ -36,6 +36,7 @@ func openSoldDeal(t *testing.T, name string) soldFixture {
 	f.sold = NewSoldService(pool, f.deals)
 	f.seller, f.buyer = newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
 	cleanupUsers(t, pool, f.seller, f.buyer)
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, f.buyer) // offers of $10,000+ need it
 	p, err := NewStudioService(pool).Publish(ctx, f.seller, readyDraft(t, pool, f.seller, name).ID)
 	if err != nil {
 		t.Fatal(err)

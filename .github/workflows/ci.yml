@@ -79,17 +79,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Start the stack (prod images, dev seeds)
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
-      - name: Wait for the marketplace API
-        run: |
-          for i in $(seq 1 90); do
-            if curl -fsS http://localhost:3000/api/v1/listings >/dev/null 2>&1; then
-              echo "API is up"; exit 0
-            fi
-            sleep 2
-          done
-          echo "API did not come up"; docker compose logs --tail=200; exit 1
+      # Install before starting Docker so no container step can leave a
+      # root-owned node_modules behind (Q-2).
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -101,6 +92,17 @@ jobs:
       - name: Install Chromium
         working-directory: clients/web
         run: npx playwright install --with-deps chromium
+      - name: Start the stack (prod images, dev seeds)
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
+      - name: Wait for the marketplace API
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/api/v1/listings >/dev/null 2>&1; then
+              echo "API is up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not come up"; docker compose logs --tail=200; exit 1
       - name: CSP smoke test
         working-directory: clients/web
         run: npm run test:e2e

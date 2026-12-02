@@ -15,4 +15,8 @@ services:
       target: prod
     ports:
       - "3000:3000"
+    # The prod image serves built files, so drop the dev overlay's bind mount and
+    # anonymous node_modules volume. Docker would otherwise create a root-owned
+    # clients/web/node_modules on the host and break `npm ci` (CI csp-smoke).
+    volumes: !reset []
     restart: unless-stopped

@@ -5,7 +5,8 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { server } from '../../test/mocks/server'
 import { studioProduct, productId } from '../../test/mocks/fixtures'
-import { LowerPriceCard, validateLowerPrice } from './lower-price'
+import { LowerPriceCard } from './lower-price'
+import { validateLowerPrice } from './lower-price-rules'
 
 describe('validateLowerPrice', () => {
   it('accepts a lower price', () => {

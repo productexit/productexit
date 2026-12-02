@@ -184,7 +184,7 @@ func ReportedMessageIDs(ctx context.Context, db DBTX, status string, limit int) 
 func ReportedMessage(ctx context.Context, db DBTX, messageID uuid.UUID) (models.ReportedMessage, error) {
 	var m models.ReportedMessage
 	err := db.QueryRow(ctx, `
-		SELECT m.id, m.conversation_id, p.name, m.body, m.removed_at IS NOT NULL, m.created_at,
+		SELECT m.id, m.conversation_id, p.name, `+chatBodySQL("m")+`, m.removed_at IS NOT NULL, m.created_at,
 		       u.id, u.display_name, u.suspended_at IS NOT NULL,
 		       CASE WHEN EXISTS (SELECT 1 FROM message_reports r WHERE r.message_id = m.id AND r.status = 'open') THEN 'open' ELSE 'closed' END
 		FROM conversation_messages m
@@ -216,7 +216,7 @@ func ReportedMessage(ctx context.Context, db DBTX, messageID uuid.UUID) (models.
 	m.Context = []models.ContextMessage{}
 	crows, err := db.Query(ctx, `
 		SELECT id, name, body, created_at, reported FROM (
-		  SELECT x.id, u.display_name AS name, x.body, x.created_at, (x.id = $2) AS reported,
+		  SELECT x.id, u.display_name AS name, `+chatBodySQL("x")+` AS body, x.created_at, (x.id = $2) AS reported,
 		         row_number() OVER (ORDER BY x.created_at, x.id) AS rn,
 		         (SELECT rn FROM (SELECT y.id, row_number() OVER (ORDER BY y.created_at, y.id) AS rn
 		                          FROM conversation_messages y WHERE y.conversation_id = $1) q WHERE q.id = $2) AS target

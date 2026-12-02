@@ -87,6 +87,8 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM notifications WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
 		`DELETE FROM password_reset_tokens WHERE user_id = $1`,
+		`DELETE FROM buyer_team_members WHERE user_id = $1`,
+		`DELETE FROM buyer_teams WHERE owner_id = $1`,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {

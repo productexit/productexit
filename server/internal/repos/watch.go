@@ -226,8 +226,7 @@ func AlertingSearches(ctx context.Context, db DBTX, freeLimit int, membership st
 	rows, err := db.Query(ctx, `
 		WITH ranked AS (
 			SELECT s.*, row_number() OVER (PARTITION BY s.user_id ORDER BY s.created_at, s.id) AS n,
-			       EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = s.user_id AND e.subject_type = 'user'
-			         AND e.subject_id = s.user_id AND `+grantsSQL("$2")+` AND `+activeEntitlementSQL+`) AS member
+			       `+userRightSQL("s.user_id", "$2::text")+` AS member
 			FROM saved_searches s JOIN users u ON u.id = s.user_id WHERE u.suspended_at IS NULL
 		)
 		SELECT `+savedCols+`, member FROM ranked

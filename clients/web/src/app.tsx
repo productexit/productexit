@@ -70,6 +70,8 @@ const AccountBillingPage = lazyPage(() => import('./pages/account-billing-page')
 const SecurityPage = lazyPage(() => import('./pages/security-page').then((m) => m.SecurityPage))
 const AccountDataPage = lazyPage(() => import('./pages/account-data-page').then((m) => m.AccountDataPage))
 const AccountReferralsPage = lazyPage(() => import('./pages/account-referrals-page').then((m) => m.AccountReferralsPage))
+const AccountTeamPage = lazyPage(() => import('./pages/account-team-page').then((m) => m.AccountTeamPage))
+const TeamJoinPage = lazyPage(() => import('./pages/team-join-page').then((m) => m.TeamJoinPage))
 const BillingReturnPage = lazyPage(() => import('./pages/billing-return-page').then((m) => m.BillingReturnPage))
 const BuyerProfilePage = lazyPage(() => import('./pages/buyer-profile-page').then((m) => m.BuyerProfilePage))
 
@@ -149,6 +151,8 @@ export function App() {
             <Route path="account/security" element={<RequireAuth><SecurityPage /></RequireAuth>} />
             <Route path="account/data" element={<RequireAuth><AccountDataPage /></RequireAuth>} />
             <Route path="account/referrals" element={<RequireAuth><AccountReferralsPage /></RequireAuth>} />
+            <Route path="account/team" element={<RequireAuth><AccountTeamPage /></RequireAuth>} />
+            <Route path="team/join" element={<TeamJoinPage />} />
             <Route path="billing/return" element={<RequireAuth><BillingReturnPage /></RequireAuth>} />
             <Route path="account/buyer-profile" element={<RequireAuth><BuyerProfilePage /></RequireAuth>} />
             <Route path="messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />

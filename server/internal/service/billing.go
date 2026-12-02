@@ -145,6 +145,15 @@ func (in *ProductInput) validate() error {
 			return apierr.Validation("A buyer_pro plan is a subscription for the user.")
 		}
 	}
+	if v, ok := in.Metadata["seats"]; ok {
+		n, isNum := v.(float64)
+		if !isNum || n < 1 || n > 1000 || n != float64(int(n)) {
+			return apierr.Validation("metadata.seats must be a whole number from 1 to 1000.")
+		}
+	}
+	if in.Metadata["grants"] == models.BuyerProSeat && in.Metadata["subject"] == models.SubjectListing {
+		return apierr.Validation("A buyer_pro_seat add-on is for the user.")
+	}
 	if v, ok := in.Metadata["duration_days"]; ok {
 		n, isNum := v.(float64)
 		if !isNum || n < 1 || n > 3660 || n != float64(int(n)) {
@@ -286,7 +295,14 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 		}
 		subject = ListingSubject(*in.ProductID)
 	}
-	if product.Kind == models.BillingKindSubscription {
+	// Team seats extend the buyer's own Pro membership, and more than one can be bought.
+	if product.Grants() == models.BuyerProSeat {
+		if has, err := repos.HasEntitlement(ctx, s.pool, userID, models.BuyerPro, models.SubjectUser, userID); err != nil {
+			return CheckoutResult{}, err
+		} else if !has {
+			return CheckoutResult{}, apierr.Conflict("Team seats add to a Pro buyer membership. Subscribe to Pro first.")
+		}
+	} else if product.Kind == models.BillingKindSubscription {
 		if has, err := repos.HasEntitlement(ctx, s.pool, userID, product.Grants(), subject.Type, subject.ID); err != nil {
 			return CheckoutResult{}, err
 		} else if has {

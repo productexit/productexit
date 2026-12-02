@@ -41,7 +41,8 @@ func NewEntitlementService(pool *pgxpool.Pool) *EntitlementService {
 
 // Has reports whether the user holds an active entitlement for key on subject.
 // Active means not revoked, started, and not past its end or grace period. A
-// key also matches catalog entries whose metadata.grants names it.
+// key also matches catalog entries whose metadata.grants names it. For
+// buyer_pro on the user, a covered seat on a Pro buyer's team counts too.
 func (s *EntitlementService) Has(ctx context.Context, userID uuid.UUID, key string, subject Subject) (bool, error) {
 	return hasEntitlement(ctx, s.pool, userID, key, subject)
 }
@@ -51,7 +52,8 @@ func hasEntitlement(ctx context.Context, db repos.DBTX, userID uuid.UUID, key st
 	id := subject.ID
 	switch subject.Type {
 	case models.SubjectUser:
-		id = userID
+		// A covered seat on a Pro buyer's team counts as the membership.
+		return repos.HasUserRight(ctx, db, userID, key)
 	case models.SubjectListing:
 	default:
 		return false, nil

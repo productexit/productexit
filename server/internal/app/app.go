@@ -315,6 +315,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			EmailSuppression:  emailSuppression,
 			Reviews:           reviews,
 			Newsletter:        newsletterSvc,
+			Teams:             service.NewTeamService(pool, logger, appMailer, cfg.PublicWebOrigin),
 			Waitlist:          service.NewWaitlistService(pool),
 			Matching:          service.NewMatchingService(pool),
 			PublicAPI:         service.NewPublicAPIService(pool, adminSvc, listingSvc, cfg.PublicWebOrigin),

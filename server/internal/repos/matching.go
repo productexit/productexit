@@ -141,8 +141,7 @@ var invitableSQL = `m.listing_id = $1
 	AND NOT EXISTS (SELECT 1 FROM bids b WHERE b.listing_id = $1 AND b.bidder_id = m.buyer_id)
 	AND (SELECT count(*) FROM listing_invitations i
 	     WHERE i.buyer_id = m.buyer_id AND i.created_at > now() - interval '7 days') < $2
-	AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = m.buyer_id AND e.subject_type = 'user'
-	     AND e.subject_id = m.buyer_id AND ` + grantsSQL("$4") + ` AND ` + activeEntitlementSQL + `))`
+	AND (NOT $3::boolean OR ` + userRightSQL("m.buyer_id", "$4::text") + `)`
 
 // MatchCounts returns how many buyers match a listing and how many can be invited now.
 func MatchCounts(ctx context.Context, db DBTX, listingID uuid.UUID, weeklyCap int, membersOnly bool) (matched, invitable int, err error) {

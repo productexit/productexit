@@ -224,8 +224,7 @@ func BuyerSummaries(ctx context.Context, db DBTX, ids []uuid.UUID) (map[uuid.UUI
 		         WHERE pf.user_id = u.id AND pf.status = 'verified' AND pf.expires_at > now()
 		         ORDER BY pf.expires_at DESC LIMIT 1),
 		       `+ratingAvgSQL("u.id")+`, `+ratingCountSQL("u.id")+`,
-		       EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = u.id AND e.subject_type = 'user'
-		         AND e.subject_id = u.id AND `+grantsSQL("$2")+` AND `+activeEntitlementSQL+`)
+		       `+userRightSQL("u.id", "$2::text")+`
 		FROM users u
 		LEFT JOIN buyer_profiles bp ON bp.user_id = u.id
 		WHERE u.id = ANY($1)`, ids, models.BuyerPro)

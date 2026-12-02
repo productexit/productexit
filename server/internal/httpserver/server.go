@@ -68,6 +68,7 @@ type Deps struct {
 	Guides         *service.GuideService
 	Reviews        *service.ReviewService
 	Newsletter     *service.NewsletterService
+	Teams          *service.TeamService
 	Waitlist       *service.WaitlistService
 	Matching       *service.MatchingService
 	PublicAPI      *service.PublicAPIService
@@ -209,6 +210,7 @@ func NewHandler(d Deps) http.Handler {
 			r.Use(h.requireActive)
 			r.Get("/me", h.me)
 			r.Patch("/me", withUser(h.updateProfile))
+			h.teamRoutes(r)
 			r.Get("/me/buyer-profile", withUser(h.getBuyerProfile))
 			r.Put("/me/buyer-profile", withUser(h.saveBuyerProfile))
 			r.With(h.limitUser("upload_user")).Post("/me/proof-of-funds", withUser(h.uploadProof))

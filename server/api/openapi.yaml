@@ -5217,6 +5217,95 @@ paths:
         "204": { description: Subscribed }
         "400": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/me/team:
+    get:
+      summary: The caller's team on the Pro buyer membership
+      description: >-
+        An owner sees seats, members and open invitations. A member sees only who manages the team
+        and whether their seat is covered, never the owner's billing.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/TeamState" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/team/invites:
+    post:
+      summary: Invite someone to the team by email
+      description: >-
+        Needs the caller's own active Pro membership and a free seat (open invitations hold one).
+        The single-use link is emailed directly and expires after 7 days; only its SHA-256 is stored.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties: { email: { type: string, format: email } }
+      responses:
+        "201":
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invite]
+                properties: { invite: { $ref: "#/components/schemas/TeamInvite" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/me/team/invites/{inviteId}:
+    parameters: [{ name: inviteId, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete:
+      summary: Revoke an open invitation
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/me/team/members/{memberId}:
+    parameters: [{ name: memberId, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete:
+      summary: Remove a member from the caller's team
+      description: The member's shared benefits end at once.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/me/team/leave:
+    post:
+      summary: Leave the team the caller is on
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Left }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/team-invites/accept:
+    post:
+      summary: Accept a team invitation
+      description: >-
+        The caller's confirmed email must equal the invited address (403 TEAM_INVITE_EMAIL_MISMATCH leaves
+        the link unused). 400 TEAM_INVITE_INVALID for a used, revoked or expired link, 409 TEAM_FULL or
+        TEAM_ALREADY_MEMBER.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/TeamState" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /api/v1/studio/products/{productId}/matches:
     parameters: [{ $ref: "#/components/parameters/ProductId" }]
     get:
@@ -5387,6 +5476,14 @@ components:
       scheme: bearer
       bearerFormat: JWT
   responses:
+    TeamState:
+      description: The caller's team
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [team]
+            properties: { team: { $ref: "#/components/schemas/TeamState" } }
     StudioProduct:
       description: The product's Studio detail
       content:
@@ -5443,6 +5540,35 @@ components:
     DeclineReason:
       type: string
       enum: [price, category, revenue, tech, not_buying, other]
+    TeamInvite:
+      type: object
+      required: [id, email, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    TeamMember:
+      type: object
+      required: [userId, displayName, joinedAt, active]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        joinedAt: { type: string, format: date-time }
+        active: { type: boolean, description: False for a member beyond the seats the owner pays for now }
+    TeamState:
+      type: object
+      required: [role, proActive, seats, used, members, invites, ownerName, active, joinedAt]
+      properties:
+        role: { type: string, enum: [none, owner, member] }
+        proActive: { type: boolean, description: The caller's own Pro membership (owner and none) }
+        seats: { type: integer, description: Seats including the owner's own; 0 without an active Pro }
+        used: { type: integer, description: Owner plus members plus open invitations }
+        members: { type: array, items: { $ref: "#/components/schemas/TeamMember" } }
+        invites: { type: array, items: { $ref: "#/components/schemas/TeamInvite" } }
+        ownerName: { type: string, description: Who manages the team (member role only) }
+        active: { type: boolean, description: Whether the member's seat is covered (member role only) }
+        joinedAt: { type: string, format: date-time, nullable: true }
     ListingMatchSummary:
       type: object
       required: [listingId, matched, invitable, invited, remaining, declined, declineReasons, earlyAccess]

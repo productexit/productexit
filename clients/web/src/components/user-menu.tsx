@@ -63,6 +63,7 @@ export function UserMenu({ showName = true }: { showName?: boolean }) {
         { label: 'Profile', to: '/profile', icon: UserIcon },
         { label: 'Buyer profile', to: '/account/buyer-profile', icon: UserIcon },
         { label: 'Billing', to: '/account/billing', icon: CardIcon },
+        { label: 'Team', to: '/account/team', icon: UserIcon },
         { label: 'Security', to: '/account/security', icon: ShieldCheckIcon },
         { label: 'Your data', to: '/account/data', icon: UserIcon },
         { label: 'Referrals', to: '/account/referrals', icon: TransferIcon },

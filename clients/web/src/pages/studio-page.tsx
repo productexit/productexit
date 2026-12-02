@@ -4,6 +4,7 @@ import { formatCount, money } from '../lib/format'
 import { useNow } from '../lib/use-now'
 import { useStudioListings, useStudioProducts } from '../features/studio/api'
 import { columnLabel, listingStatusLabel, listingStatusTone } from '../features/studio/labels'
+import { SellerOnboarding } from '../features/onboarding/panel'
 import { DeleteListingButton } from '../features/studio/delete-listing'
 import { ListingStats, PastListings } from '../features/studio/listing-history'
 import type { ListingStatus, StudioColumn, StudioProductCard } from '../features/studio/schemas'
@@ -147,6 +148,8 @@ export function StudioPage() {
           New Listing
         </button>
       </div>
+
+      <SellerOnboarding />
 
       {products.isPending ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading your listings…</p>

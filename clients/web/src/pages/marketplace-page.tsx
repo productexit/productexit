@@ -10,6 +10,7 @@ import { emptyFilters, readFilters, writeFilters, type MarketplaceFilters } from
 import { listingSorts, sortLabel, stageLabel } from '../features/marketplace/labels'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { listingSortSchema, type Stage } from '../features/marketplace/schemas'
+import { BuyerOnboarding } from '../features/onboarding/panel'
 import { FeaturedStrip } from '../features/promotions/featured-strip'
 import { SaveSearchButton } from '../features/watch/save-search'
 import { WaitlistPanel } from '../features/waitlist/waitlist-panel'
@@ -296,6 +297,7 @@ export function MarketplacePage() {
   return (
     <>
       <Hero />
+      <BuyerOnboarding className="mx-auto max-w-7xl px-6 pt-10 lg:px-10" />
       <FeaturedStrip className="mx-auto max-w-7xl px-6 pt-16 lg:px-10" />
       <Listings />
       <Features />

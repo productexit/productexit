@@ -36,7 +36,7 @@ func MonthlyEquivalent(it Item) *big.Rat {
 		count = 1
 	}
 	per := new(big.Rat).SetFrac(
-		new(big.Int).Mul(big.NewInt(it.UnitAmount), big.NewInt(int64(it.Quantity))),
+		new(big.Int).Mul(big.NewInt(it.UnitAmount), big.NewInt(it.Quantity)),
 		big.NewInt(count),
 	)
 	switch it.Interval {

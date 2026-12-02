@@ -23,11 +23,11 @@ func fakeHIBP(t *testing.T, pwned string, status int, calls *atomic.Int32, gotPa
 			http.Error(w, "boom", status)
 			return
 		}
-		w.Write([]byte("0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n"))
+		_, _ = w.Write([]byte("0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n"))
 		if pwned != "" {
 			sum := sha1.Sum([]byte(pwned)) //nolint:gosec
 			h := strings.ToUpper(hex.EncodeToString(sum[:]))
-			w.Write([]byte(h[5:] + ":42\r\n"))
+			_, _ = w.Write([]byte(h[5:] + ":42\r\n"))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -70,7 +70,7 @@ func TestCheckPasswordBreachFailsOpenAndToggle(t *testing.T) {
 	svc := newTestAuthService(t) // needs the database for the platform setting
 	ctx := context.Background()
 	reset := func() {
-		svc.pool.Exec(ctx, `DELETE FROM platform_settings WHERE key = 'password_breach_check'`)
+		_, _ = svc.pool.Exec(ctx, `DELETE FROM platform_settings WHERE key = 'password_breach_check'`)
 	}
 	reset()
 	t.Cleanup(reset)

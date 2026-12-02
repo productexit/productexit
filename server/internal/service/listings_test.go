@@ -165,7 +165,7 @@ func TestListingSearch(t *testing.T) {
 	// USD needs a rate for price sorting; keep a real one if the database has it.
 	if tag, err := pool.Exec(ctx, `INSERT INTO fx_rates (base, quote, rate_numeric, as_of)
 		VALUES ('EUR','USD',1.1,current_date) ON CONFLICT DO NOTHING`); err == nil && tag.RowsAffected() == 1 {
-		t.Cleanup(func() { pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote = 'USD'`) })
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote = 'USD'`) })
 	}
 	insertListings(t, pool, token, []testListing{
 		{name: "Alpha", category: "developer_tools", billing: "subscription", stage: "post_revenue", status: "published",
@@ -293,7 +293,7 @@ func TestListingPriceSortAcrossCurrencies(t *testing.T) {
 		t.Skipf("cannot insert fx rates: %v", err)
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote IN ('AAA','BBB')`)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM fx_rates WHERE quote IN ('AAA','BBB')`)
 	})
 
 	insertListings(t, pool, token, []testListing{

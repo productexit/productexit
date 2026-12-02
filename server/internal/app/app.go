@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -65,8 +66,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	}
 
 	pool, err := db.NewPoolWithOptions(ctx, cfg.DatabaseURL, db.Options{
-		MaxConns:         int32(cfg.DBMaxConns),
-		MinConns:         int32(cfg.DBMinConns),
+		MaxConns:         clampInt32(cfg.DBMaxConns),
+		MinConns:         clampInt32(cfg.DBMinConns),
 		StatementTimeout: cfg.DBStatementTimeout,
 		IdleInTxTimeout:  cfg.DBIdleInTxTimeout,
 	})
@@ -366,4 +367,15 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// clampInt32 bounds n to the int32 range (and at least zero) for pool sizes.
+func clampInt32(n int) int32 {
+	if n < 0 {
+		return 0
+	}
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(n)
 }

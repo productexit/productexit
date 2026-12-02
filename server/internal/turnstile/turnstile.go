@@ -110,7 +110,7 @@ func (c *Client) Verify(ctx context.Context, token, remoteIP, action string) err
 		return apierr.New(http.StatusBadRequest, "TURNSTILE_FAILED", "The bot check failed. Try again.")
 	}
 
-	payload, err := json.Marshal(siteverifyRequest{
+	payload, err := json.Marshal(siteverifyRequest{ //nolint:gosec // Turnstile API requires the secret in the body
 		Secret:   c.secret(),
 		Response: token,
 		RemoteIP: strings.TrimSpace(remoteIP),
@@ -129,7 +129,7 @@ func (c *Client) Verify(ctx context.Context, token, remoteIP, action string) err
 	if err != nil {
 		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "The bot check could not be completed. Try again shortly.")
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
 	if err != nil || res.StatusCode != http.StatusOK {
 		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "The bot check could not be completed. Try again shortly.")

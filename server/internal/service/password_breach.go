@@ -61,7 +61,7 @@ func (b *BreachChecker) Pwned(ctx context.Context, password string) (bool, error
 		// The error text carries the URL (prefix only), never the password.
 		return false, errors.New("password breach lookup failed")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return false, errors.New("password breach lookup returned status " + resp.Status)
 	}

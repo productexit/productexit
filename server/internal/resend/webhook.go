@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/mail"
 	"regexp"
 	"strconv"
@@ -117,16 +118,16 @@ type verifyError struct{ msg string }
 func (e *verifyError) Error() string { return "resend webhook: " + e.msg }
 
 // NotConfigured reports a missing secret outside development.
-func NotConfigured(err error) bool { return err == errNoSecret }
+func NotConfigured(err error) bool { return errors.Is(err, errNoSecret) }
 
 // BadSignature reports a signature or secret that did not verify.
-func BadSignature(err error) bool { return err == errBadSignature }
+func BadSignature(err error) bool { return errors.Is(err, errBadSignature) }
 
 // Stale reports a timestamp outside SignatureTolerance.
-func Stale(err error) bool { return err == errStale }
+func Stale(err error) bool { return errors.Is(err, errStale) }
 
 // BadBody reports JSON that is not a Resend event.
-func BadBody(err error) bool { return err == errBadBody }
+func BadBody(err error) bool { return errors.Is(err, errBadBody) }
 
 type payload struct {
 	Type string `json:"type"`

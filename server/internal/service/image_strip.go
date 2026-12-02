@@ -89,7 +89,7 @@ func stripWebP(data []byte) ([]byte, error) {
 		}
 		pos = end
 	}
-	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
+	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8)) //nolint:gosec // RIFF sizes are 32-bit and the input is size-limited
 	if _, err := webp.DecodeConfig(bytes.NewReader(out)); err != nil {
 		return nil, errBadImage
 	}

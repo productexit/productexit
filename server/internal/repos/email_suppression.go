@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -114,7 +115,7 @@ func SuppressAddress(ctx context.Context, db DBTX, email, reason string) (Applie
 		WHERE email = $1
 		  AND (suppressed_at IS NULL OR (suppressed_reason = 'hard_bounce' AND $2 = 'complaint'))
 		RETURNING id`, email, reason).Scan(&out.SubscriberID)
-	if translate(err) == ErrNotFound {
+	if errors.Is(translate(err), ErrNotFound) {
 		return out, nil
 	}
 	return out, err
@@ -172,7 +173,7 @@ func SyncUserSuppression(ctx context.Context, db DBTX, userID uuid.UUID, email s
 	err := db.QueryRow(ctx, `
 		SELECT suppressed_reason FROM newsletter_subscribers
 		WHERE email = $1 AND suppressed_at IS NOT NULL`, email).Scan(&reason)
-	if translate(err) == ErrNotFound {
+	if errors.Is(translate(err), ErrNotFound) {
 		_, err = db.Exec(ctx, `
 			UPDATE users
 			SET email_suppressed_at = NULL, email_suppressed_reason = NULL, updated_at = now()

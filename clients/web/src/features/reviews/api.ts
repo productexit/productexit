@@ -1,10 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiFetch } from '../../lib/api'
 import { dealReviewResponseSchema, reportedReviewSchema, reviewSchema } from './schemas'
 
 export const reviewKeys = {
   deal: (dealId: string) => ['deals', 'review', dealId] as const,
+}
+
+const reviewPageSchema = z.object({
+  reviews: z.array(reviewSchema),
+  nextCursor: z.string().nullable(),
+})
+
+/** Further pages of a profile's reviews. Starts only when `enabled`, so the profile's own first page is not fetched twice. */
+export function useProfileReviewPages(userId: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: ['profile', userId, 'reviews'],
+    enabled,
+    initialPageParam: '',
+    queryFn: async ({ pageParam, signal }) => {
+      const query = new URLSearchParams({ limit: '50' })
+      if (pageParam) query.set('cursor', pageParam)
+      return apiFetch(`/api/v1/profiles/${userId}/reviews?${query.toString()}`, reviewPageSchema, { signal })
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
 }
 
 export type ReviewInput = {

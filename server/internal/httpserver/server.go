@@ -185,6 +185,7 @@ func NewHandler(d Deps) http.Handler {
 		r.Get("/categories", h.listCategories)
 		r.Get("/categories/{category}", h.getCategory)
 		r.Get("/profiles/{userId}", h.publicProfile)
+		r.Get("/profiles/{userId}/reviews", h.profileReviews)
 		r.Get("/avatars/{userId}", h.avatar)
 		r.Get("/logos/{productId}", h.logo)
 		r.Get("/product-images/{imageId}", h.productImage)

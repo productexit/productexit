@@ -62,7 +62,7 @@ export function PublicProfilePage() {
         <p className="mt-2 whitespace-pre-wrap text-slate-700">{person.about || 'No bio yet.'}</p>
       </section>
 
-      <TrackRecordSection track={person.track} reviews={person.reviews} proofOfFunds={person.buyer?.proofOfFunds ?? false} mine={mine} />
+      <TrackRecordSection userId={person.id} track={person.track} reviews={person.reviews} proofOfFunds={person.buyer?.proofOfFunds ?? false} mine={mine} />
 
       {person.buyer && (
         <section className="mt-8">

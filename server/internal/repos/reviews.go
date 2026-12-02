@@ -191,7 +191,33 @@ func InsertReviewReport(ctx context.Context, db DBTX, reviewID, reporterID uuid.
 // ProfileReviews lists a user's visible reviews, newest first.
 func ProfileReviews(ctx context.Context, db DBTX, userID uuid.UUID, limit int) ([]models.Review, error) {
 	rows, err := db.Query(ctx, reviewSelect+` WHERE r.reviewee_id = $1 AND r.published_at IS NOT NULL AND r.hidden_at IS NULL
-		ORDER BY r.published_at DESC LIMIT $2`, userID, limit)
+		ORDER BY r.published_at DESC, r.id DESC LIMIT $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.Review{}
+	for rows.Next() {
+		r, err := scanReview(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ProfileReviewsAfter lists a user's visible reviews, newest first, starting
+// after the keyset (publishedAt, id) when after is set. It uses the same
+// visibility rule and listing-name mask as ProfileReviews.
+func ProfileReviewsAfter(ctx context.Context, db DBTX, userID uuid.UUID, limit int, afterAt time.Time, afterID uuid.UUID, after bool) ([]models.Review, error) {
+	q := reviewSelect + ` WHERE r.reviewee_id = $1 AND r.` + visibleReviewSQL
+	args := []any{userID, limit}
+	if after {
+		q += ` AND (r.published_at, r.id) < ($3, $4)`
+		args = append(args, afterAt, afterID)
+	}
+	rows, err := db.Query(ctx, q+` ORDER BY r.published_at DESC, r.id DESC LIMIT $2`, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -1687,6 +1687,32 @@ paths:
                 properties:
                   profile: { $ref: "#/components/schemas/PublicProfile" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/profiles/{userId}/reviews:
+    get:
+      summary: A page of a profile's published reviews
+      description: >
+        Same visibility as the profile: only published, unhidden reviews, newest
+        first, with listing names masked when an NDA hides identity. Pass the
+        previous page's `nextCursor` as `cursor`; `nextCursor` is null on the last page.
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of reviews
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reviews, nextCursor]
+                properties:
+                  reviews:
+                    type: array
+                    items: { $ref: "#/components/schemas/Review" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/avatars/{userId}:
     get:
       summary: Profile photo

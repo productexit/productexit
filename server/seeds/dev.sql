@@ -980,3 +980,74 @@ ON CONFLICT (id) DO UPDATE SET ends_at = EXCLUDED.ends_at, revoked_at = NULL;
 UPDATE listings SET plan = 'plus', plan_entitlement_id = 'e0000000-0000-4000-8000-000000000003'
 WHERE product_id = '10000000-0000-4000-8000-000000000004' AND status = 'published'
   AND NOT EXISTS (SELECT 1 FROM listings x WHERE x.plan_entitlement_id = 'e0000000-0000-4000-8000-000000000003');
+
+-- ---------------------------------------------------------------- past sales and reviews
+-- Four completed deals (two per demo seller, two per demo buyer) with a
+-- published review from each side, so profile pages show ratings. Each sale
+-- is hidden from /sold (sale_visibility) so it doesn't feed public medians.
+-- Ownership has already moved to the buyer, as markReleased does.
+INSERT INTO products (id, owner_id, former_owner_id, name, tagline, description, category, billing_model, stage, tech_stack, started_on) VALUES
+    ('10000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e0',
+     'Pingboard', 'Uptime pings with a shared team board.', '', 'developer_tools', 'subscription', 'post_revenue', '{Go,Postgres}', current_date - interval '20 months'),
+    ('10000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e0',
+     'Notepass', 'Shared notes for small support teams.', '', 'productivity', 'seat_based', 'post_revenue', '{TypeScript,Postgres}', current_date - interval '18 months'),
+    ('10000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e2',
+     'Mailglide', 'Drip email for indie apps.', '', 'marketing', 'subscription', 'post_revenue', '{Ruby,Postgres}', current_date - interval '24 months'),
+    ('10000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e2',
+     'Slidekit', 'Branded slide templates for founders.', '', 'media', 'usage_based', 'post_revenue', '{Svelte}', current_date - interval '15 months')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO listings (id, product_id, status, asking_price_cents, published_at, sale_reason, support_days, non_compete_months, price_confirmed_at) VALUES
+    (pg_temp.seed_listing_id(201), '10000000-0000-4000-8000-000000000021', 'sold', 3200000, now() - interval '80 days', 'Moving on to a new project.', 30, 12, now() - interval '81 days'),
+    (pg_temp.seed_listing_id(202), '10000000-0000-4000-8000-000000000022', 'sold', 1800000, now() - interval '75 days', 'Not enough time to grow it.', 30, 12, now() - interval '76 days'),
+    (pg_temp.seed_listing_id(203), '10000000-0000-4000-8000-000000000023', 'sold', 2600000, now() - interval '70 days', 'Focusing on a different product.', 30, 12, now() - interval '71 days'),
+    (pg_temp.seed_listing_id(204), '10000000-0000-4000-8000-000000000024', 'sold',  900000, now() - interval '65 days', 'Closing out side projects.', 14, 6, now() - interval '66 days')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO offers (id, listing_id, buyer_id, amount_cents, currency, message, status, created_at, decided_at) VALUES
+    ('40000000-0000-4000-8000-000000000021', pg_temp.seed_listing_id(201), '00000000-0000-4000-8000-00000000d3e1', 3000000, 'USD', '', 'accepted', now() - interval '60 days', now() - interval '59 days'),
+    ('40000000-0000-4000-8000-000000000022', pg_temp.seed_listing_id(202), '00000000-0000-4000-8000-00000000d3e3', 1700000, 'USD', '', 'accepted', now() - interval '58 days', now() - interval '57 days'),
+    ('40000000-0000-4000-8000-000000000023', pg_temp.seed_listing_id(203), '00000000-0000-4000-8000-00000000d3e1', 2500000, 'USD', '', 'accepted', now() - interval '55 days', now() - interval '54 days'),
+    ('40000000-0000-4000-8000-000000000024', pg_temp.seed_listing_id(204), '00000000-0000-4000-8000-00000000d3e3',  850000, 'USD', '', 'accepted', now() - interval '50 days', now() - interval '49 days')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO deals (id, listing_id, offer_id, buyer_id, seller_id, amount_cents, asking_price_cents, currency, fee_bps,
+                   inspection_days, support_days, non_compete_months, status, agreements_signed_at, funded_at, completed_at,
+                   created_at, sale_visibility) VALUES
+    ('30000000-0000-4000-8000-000000000021', pg_temp.seed_listing_id(201), '40000000-0000-4000-8000-000000000021',
+     '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e0', 3000000, 3200000, 'USD', 500,
+     7, 30, 12, 'completed', now() - interval '56 days', now() - interval '55 days', now() - interval '40 days', now() - interval '59 days', 'hidden'),
+    ('30000000-0000-4000-8000-000000000022', pg_temp.seed_listing_id(202), '40000000-0000-4000-8000-000000000022',
+     '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e0', 1700000, 1800000, 'USD', 500,
+     7, 30, 12, 'completed', now() - interval '54 days', now() - interval '53 days', now() - interval '38 days', now() - interval '57 days', 'hidden'),
+    ('30000000-0000-4000-8000-000000000023', pg_temp.seed_listing_id(203), '40000000-0000-4000-8000-000000000023',
+     '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e2', 2500000, 2600000, 'USD', 500,
+     7, 30, 12, 'completed', now() - interval '52 days', now() - interval '51 days', now() - interval '36 days', now() - interval '54 days', 'hidden'),
+    ('30000000-0000-4000-8000-000000000024', pg_temp.seed_listing_id(204), '40000000-0000-4000-8000-000000000024',
+     '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e2', 850000, 900000, 'USD', 500,
+     7, 14, 6, 'completed', now() - interval '47 days', now() - interval '46 days', now() - interval '30 days', now() - interval '49 days', 'hidden')
+ON CONFLICT (id) DO NOTHING;
+
+-- Reviewer = buyer: reviews of the seller (accuracy and handover asked).
+-- Reviewer = seller: reviews of the buyer (neither asked). All published.
+INSERT INTO deal_reviews (id, deal_id, reviewer_id, reviewee_id, rating, accuracy, communication, handover, body, created_at, published_at, reply_body, replied_at) VALUES
+    ('50000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e0',
+     5, 5, 5, 5, 'Everything in the listing matched what I received. Priya answered questions within hours and the handover checklist was complete.',
+     now() - interval '35 days', now() - interval '33 days', 'Thanks Marcus, it was a pleasure working with you.', now() - interval '32 days'),
+    ('50000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-00000000d3e0', '00000000-0000-4000-8000-00000000d3e1',
+     5, NULL, 5, NULL, 'Quick to decide, clear about what he wanted, and funded escrow right away.', now() - interval '34 days', now() - interval '33 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e0',
+     4, 4, 5, 3, 'Good communication. Revenue figures were accurate, but a couple of credentials took a few extra days to transfer.',
+     now() - interval '30 days', now() - interval '28 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-00000000d3e0', '00000000-0000-4000-8000-00000000d3e3',
+     4, NULL, 4, NULL, 'Reasonable throughout. Took a little longer than expected to confirm the handover items.', now() - interval '29 days', now() - interval '28 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-00000000d3e1', '00000000-0000-4000-8000-00000000d3e2',
+     4, 3, 4, 4, 'Solid product and a smooth transfer. Churn was a bit higher than the listing suggested.',
+     now() - interval '25 days', now() - interval '23 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-00000000d3e2', '00000000-0000-4000-8000-00000000d3e1',
+     5, NULL, 5, NULL, 'Professional and easy to deal with.', now() - interval '24 days', now() - interval '23 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000007', '30000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-00000000d3e3', '00000000-0000-4000-8000-00000000d3e2',
+     5, 5, 4, 5, 'Fast and honest. Exactly as described.', now() - interval '20 days', now() - interval '18 days', '', NULL),
+    ('50000000-0000-4000-8000-000000000008', '30000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-00000000d3e2', '00000000-0000-4000-8000-00000000d3e3',
+     3, NULL, 3, NULL, 'Paid on time, though replies were slow and it took several nudges to finish the handover.', now() - interval '19 days', now() - interval '18 days', '', NULL)
+ON CONFLICT (deal_id, reviewer_id) DO NOTHING;

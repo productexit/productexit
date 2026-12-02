@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/mail"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -123,6 +125,66 @@ func (s *ProfileService) Public(ctx context.Context, id uuid.UUID) (models.Publi
 		return models.PublicProfile{}, err
 	}
 	return p, nil
+}
+
+const (
+	reviewPageDefault = 20
+	reviewPageMax     = 50
+)
+
+// ProfileReviewPage is one page of a profile's reviews. NextCursor is empty on the last page.
+type ProfileReviewPage struct {
+	Reviews    []models.Review `json:"reviews"`
+	NextCursor *string         `json:"nextCursor"`
+}
+
+// Reviews returns a page of a user's published, unhidden reviews, newest first.
+// limit <= 0 means the default; the cursor comes from a previous page.
+func (s *ProfileService) Reviews(ctx context.Context, id uuid.UUID, limit int, cursor string) (ProfileReviewPage, error) {
+	if limit <= 0 {
+		limit = reviewPageDefault
+	}
+	if limit > reviewPageMax {
+		limit = reviewPageMax
+	}
+	var at time.Time
+	var after uuid.UUID
+	hasCursor := cursor != ""
+	if hasCursor {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		micros, idText, ok := strings.Cut(string(raw), "|")
+		var n int64
+		if err == nil && ok {
+			n, err = strconv.ParseInt(micros, 10, 64)
+		}
+		if err == nil && ok {
+			after, err = uuid.Parse(idText)
+		}
+		if err != nil || !ok {
+			return ProfileReviewPage{}, apierr.Validation("Invalid cursor.")
+		}
+		at = time.UnixMicro(n).UTC()
+	}
+	if _, err := repos.GetPublicProfile(ctx, s.pool, id); errors.Is(err, repos.ErrNotFound) {
+		return ProfileReviewPage{}, apierr.NotFound("Profile not found.")
+	} else if err != nil {
+		return ProfileReviewPage{}, err
+	}
+	rows, err := repos.ProfileReviewsAfter(ctx, s.pool, id, limit+1, at, after, hasCursor)
+	if err != nil {
+		return ProfileReviewPage{}, err
+	}
+	page := ProfileReviewPage{Reviews: rows}
+	if len(rows) > limit {
+		page.Reviews = rows[:limit]
+		last := page.Reviews[limit-1]
+		if last.PublishedAt == nil {
+			return ProfileReviewPage{}, errors.New("review without publish time")
+		}
+		next := base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(last.PublishedAt.UnixMicro(), 10) + "|" + last.ID.String()))
+		page.NextCursor = &next
+	}
+	return page, nil
 }
 
 // Update saves the owner's profile. The display name becomes "First Last".

@@ -3,6 +3,7 @@ package httpserver
 import (
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -117,6 +118,32 @@ func (h *handlers) publicProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]models.PublicProfile{"profile": profile})
+}
+
+func (h *handlers) profileReviews(w http.ResponseWriter, r *http.Request) {
+	profiles, err := h.profileService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	id, err := uuidParam(r, "userId")
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 {
+			apierr.Write(w, r, apierr.Validation("limit must be a positive number."))
+			return
+		}
+	}
+	page, err := profiles.Reviews(r.Context(), id, limit, r.URL.Query().Get("cursor"))
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *handlers) avatar(w http.ResponseWriter, r *http.Request) {

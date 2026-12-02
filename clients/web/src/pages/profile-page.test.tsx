@@ -229,6 +229,62 @@ describe('profile', () => {
     expect(screen.queryByText('seller@example.com')).not.toBeInTheDocument()
   })
 
+  it('loads further reviews on a public profile with Show more', async () => {
+    const review = (n: number) => ({
+      id: `00000000-0000-4000-8000-0000000000${n}0`,
+      dealId: '00000000-0000-4000-8000-000000000001',
+      reviewerId: '00000000-0000-4000-8000-000000000002',
+      reviewerName: 'Reviewer',
+      reviewerAvatarUrl: '',
+      reviewerRole: 'buyer',
+      revieweeId: testUser.id,
+      rating: 5,
+      accuracy: 5,
+      communication: 5,
+      handover: 5,
+      body: `Review number ${n}`,
+      createdAt: '2026-01-01T00:00:00Z',
+      publishedAt: '2026-01-02T00:00:00Z',
+      reply: null,
+      hidden: false,
+      listingName: 'Listing',
+    })
+    const urls: string[] = []
+    server.use(
+      http.get('*/api/v1/profiles/:id/reviews', ({ request }) => {
+        urls.push(request.url)
+        return HttpResponse.json({ reviews: [review(1), review(2)], nextCursor: null })
+      }),
+      http.get('*/api/v1/profiles/:id', () =>
+        HttpResponse.json({
+          profile: {
+            id: testUser.id,
+            displayName: 'Ada Lovelace',
+            firstName: 'Ada',
+            lastName: 'Lovelace',
+            headline: '',
+            about: '',
+            expertise: [],
+            avatarUrl: '',
+            backgroundClear: false,
+            identityVerified: false,
+            memberSince: '2026-01-01T00:00:00Z',
+            buyer: null,
+            track: { ...noTrack, ratingCount: 3, ratingAverage: 5 },
+            reviews: [review(1)],
+          },
+        }),
+      ),
+    )
+    renderApp(`/u/${testUser.id}`)
+    expect(await screen.findByText('Review number 1')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(await screen.findByText('Review number 2')).toBeInTheDocument()
+    expect(screen.getAllByText('Review number 1')).toHaveLength(1)
+    expect(urls[0]).toContain('limit=50')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument())
+  })
+
   it('shows the seller badge on a listing', async () => {
     server.use(
       http.get('*/api/v1/listings/:id', () =>

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -226,5 +227,57 @@ func TestSEOOGImage(t *testing.T) {
 		if _, err := seo.OGImage(ctx, bad); err == nil {
 			t.Errorf("%q should not render", bad)
 		}
+	}
+}
+
+func TestSEOProfileAggregateRating(t *testing.T) {
+	f := openReviewDeal(t, "Ratedco")
+	ctx := context.Background()
+	seo := newSEO(t, f.pool)
+	path := "/u/" + f.seller.String()
+
+	// No visible review yet: a ProfilePage, but no rating.
+	page, err := seo.Render(ctx, path)
+	if err != nil || page.Status != 200 {
+		t.Fatalf("render: %v %d", err, page.Status)
+	}
+	if !strings.Contains(page.HTML, `"@type":"ProfilePage"`) || !strings.Contains(page.HTML, `"@type":"Person"`) {
+		t.Errorf("profile page markup missing:\n%s", page.HTML)
+	}
+	if strings.Contains(page.HTML, "AggregateRating") {
+		t.Error("no rating should be marked up before a review is visible")
+	}
+
+	// Published reviews count; an unpublished or hidden one never does.
+	f.complete(t, time.Hour)
+	extra := []uuid.UUID{newUser(t, f.pool, "R1"), newUser(t, f.pool, "R2"), newUser(t, f.pool, "R3")}
+	cleanupUsers(t, f.pool, extra...)
+	for _, r := range []struct {
+		reviewer          uuid.UUID
+		rating            int
+		published, hidden bool
+	}{{f.buyer, 4, true, false}, {extra[0], 5, true, false}, {extra[1], 1, false, false}, {extra[2], 1, true, true}} {
+		exec(t, f.pool, `
+			INSERT INTO deal_reviews (deal_id, reviewer_id, reviewee_id, rating, accuracy, communication, handover, published_at, hidden_at)
+			VALUES ($1, $2, $3, $4, 5, 5, 5, CASE WHEN $5 THEN now() END, CASE WHEN $6 THEN now() END)`,
+			f.dealID, r.reviewer, f.seller, r.rating, r.published, r.hidden)
+	}
+	// The deal's listing hides its identity: the profile markup names no listing anyway.
+	exec(t, f.pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = ARRAY['identity'] WHERE owner_id = $1`, f.seller)
+
+	page, err = seo.Render(ctx, path)
+	if err != nil || page.Status != 200 {
+		t.Fatalf("render: %v %d", err, page.Status)
+	}
+	for _, want := range []string{
+		`"@type":"AggregateRating"`, `"ratingValue":"4.5"`, `"ratingCount":2`, `"bestRating":5`,
+		`"itemReviewed":{"@id":"https://productexit.test` + path + `#person"`,
+	} {
+		if !strings.Contains(page.HTML, want) {
+			t.Errorf("missing %q in\n%s", want, page.HTML)
+		}
+	}
+	if strings.Contains(page.HTML, "Ratedco") {
+		t.Error("an NDA-hidden listing name leaked into the profile page")
 	}
 }

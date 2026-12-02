@@ -301,10 +301,50 @@ func (s *SEOService) profileMeta(ctx context.Context, ref string) (pageMeta, str
 	if desc == "" {
 		desc = p.DisplayName + " on Product Exit."
 	}
+	desc = clip(desc, 200)
 	return pageMeta{
-		Status: http.StatusOK, Title: p.DisplayName + " · Product Exit", Description: clip(desc, 200), Path: path,
-		Noscript: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(clip(desc, 200)) + "</p>",
+		Status: http.StatusOK, Title: p.DisplayName + " · Product Exit", Description: desc, Path: path,
+		JSONLD:   profileLD(p, desc, s.opts.Origin+path, s.opts.Origin),
+		Noscript: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(desc) + "</p>",
 	}, "", nil
+}
+
+// profileLD is the structured data for a public profile: a ProfilePage about
+// a Person and, once the person has a visible review, an AggregateRating whose
+// itemReviewed is that Person.
+//
+// schema.org gives Person no aggregateRating property, and Google shows review
+// stars only for its listed types (Product, Organization, LocalBusiness...),
+// not for people. Putting the rating on the ProfilePage would claim the page
+// itself was rated, and on a listing's Product it would pass reviews of the
+// seller off as reviews of the business. A standalone AggregateRating with
+// itemReviewed is valid markup that says exactly what was rated: the person,
+// by the counterparties of their completed deals. The figures are p.Track's,
+// which count only published, unhidden reviews (visibleReviewSQL), and name no
+// listing, so NDA masks are not involved.
+func profileLD(p models.PublicProfile, desc, url, origin string) []any {
+	personID := url + "#person"
+	person := map[string]any{"@type": "Person", "@id": personID, "name": p.DisplayName, "url": url}
+	if desc != "" {
+		person["description"] = desc
+	}
+	if p.AvatarURL != "" {
+		person["image"] = origin + p.AvatarURL
+	}
+	out := []any{map[string]any{
+		"@context": "https://schema.org", "@type": "ProfilePage", "url": url,
+		"dateCreated": p.MemberSince.UTC().Format("2006-01-02"), "mainEntity": person,
+	}}
+	if p.Track.RatingCount > 0 && p.Track.RatingAverage != nil {
+		out = append(out, map[string]any{
+			"@context": "https://schema.org", "@type": "AggregateRating",
+			"itemReviewed": map[string]any{"@type": "Person", "@id": personID, "name": p.DisplayName},
+			"ratingValue":  fmt.Sprintf("%.1f", *p.Track.RatingAverage),
+			"ratingCount":  p.Track.RatingCount,
+			"bestRating":   5, "worstRating": 1,
+		})
+	}
+	return out
 }
 
 func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, string, error) {

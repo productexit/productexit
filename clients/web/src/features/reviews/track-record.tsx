@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { shortDate } from '../../lib/format'
+import { useProfileReviewPages } from './api'
 import { responseTimeLabel } from './format'
 import { RatingSummary } from './rating'
 import { ReviewCard } from './review-card'
@@ -14,7 +16,13 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** The verified history on a public profile: deals, volume band, rating, response time and reviews. */
-export function TrackRecordSection({ track, reviews, proofOfFunds, mine = false }: { track: TrackRecord; reviews: Review[]; proofOfFunds: boolean; mine?: boolean }) {
+export function TrackRecordSection({ userId, track, reviews, proofOfFunds, mine = false }: { userId: string; track: TrackRecord; reviews: Review[]; proofOfFunds: boolean; mine?: boolean }) {
+  const [more, setMore] = useState(false)
+  const pages = useProfileReviewPages(userId, more)
+  const shown = new Set(reviews.map((r) => r.id))
+  const extra = (pages.data?.pages ?? []).flatMap((p) => p.reviews).filter((r) => !shown.has(r.id))
+  const all = [...reviews, ...extra]
+  const hasMore = more ? pages.hasNextPage || pages.isFetching : all.length < track.ratingCount
   const deals = track.dealsAsBuyer + track.dealsAsSeller
   return (
     <section className="mt-8" aria-labelledby="track-heading">
@@ -42,12 +50,23 @@ export function TrackRecordSection({ track, reviews, proofOfFunds, mine = false 
         </>
       )}
       <h3 className="mt-5 font-semibold">Reviews</h3>
-      {reviews.length === 0 ? (
+      {all.length === 0 ? (
         <p className="mt-2 text-slate-600">No reviews yet.</p>
       ) : (
         <div className="mt-2 space-y-3">
-          {reviews.map((r) => <ReviewCard key={r.id} review={r} mine={mine} />)}
+          {all.map((r) => <ReviewCard key={r.id} review={r} mine={mine} />)}
         </div>
+      )}
+      {pages.isError && <p role="alert" className="mt-2 text-sm text-red-700">Could not load more reviews.</p>}
+      {hasMore && (
+        <button
+          type="button"
+          disabled={pages.isFetching}
+          onClick={() => (more ? void pages.fetchNextPage() : setMore(true))}
+          className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
+        >
+          {pages.isFetching ? 'Loading…' : 'Show more'}
+        </button>
       )}
     </section>
   )

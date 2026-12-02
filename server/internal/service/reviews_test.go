@@ -235,3 +235,84 @@ func TestVolumeBand(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileReviewsPaging(t *testing.T) {
+	f := openReviewDeal(t, "Reviewpage")
+	ctx := context.Background()
+	f.complete(t, 0)
+	profiles := NewProfileService(f.pool, nil, ProfileOptions{})
+
+	// Seven published reviews, two sharing a timestamp, one hidden, one unpublished.
+	base := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
+	ids := map[uuid.UUID]bool{}
+	for i := 0; i < 9; i++ {
+		reviewer := newUser(t, f.pool, "Reviewer")
+		cleanupUsers(t, f.pool, reviewer)
+		at := base.Add(time.Duration(i/2) * time.Minute) // pairs share a published_at
+		var id uuid.UUID
+		if err := f.pool.QueryRow(ctx, `
+			INSERT INTO deal_reviews (deal_id, reviewer_id, reviewee_id, rating, accuracy, communication, handover, published_at, hidden_at)
+			VALUES ($1, $2, $3, 5, 5, 5, 5,
+			        CASE WHEN $5 THEN NULL ELSE $4::timestamptz END,
+			        CASE WHEN $6 THEN now() ELSE NULL END)
+			RETURNING id`, f.dealID, reviewer, f.seller, at, i == 7, i == 3).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if i != 7 && i != 3 {
+			ids[id] = true
+		}
+	}
+
+	seen := map[uuid.UUID]bool{}
+	var order []models.Review
+	cursor, pages := "", 0
+	for {
+		page, err := profiles.Reviews(ctx, f.seller, 3, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		for _, r := range page.Reviews {
+			if seen[r.ID] {
+				t.Fatalf("duplicate review %s across pages", r.ID)
+			}
+			if !ids[r.ID] {
+				t.Fatalf("hidden or unpublished review %s returned", r.ID)
+			}
+			seen[r.ID] = true
+			order = append(order, r)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = *page.NextCursor
+		if pages > 10 {
+			t.Fatal("cursor never ends")
+		}
+	}
+	if len(seen) != len(ids) || pages != 3 {
+		t.Fatalf("saw %d of %d reviews in %d pages", len(seen), len(ids), pages)
+	}
+	for i := 1; i < len(order); i++ {
+		a, b := order[i-1], order[i]
+		if a.PublishedAt.Before(*b.PublishedAt) || (a.PublishedAt.Equal(*b.PublishedAt) && a.ID.String() < b.ID.String()) {
+			t.Fatalf("order broken at %d", i)
+		}
+	}
+
+	// The limit is capped, a bad cursor is rejected, an unknown profile is 404.
+	if p, err := profiles.Reviews(ctx, f.seller, 500, ""); err != nil || len(p.Reviews) != len(ids) || p.NextCursor != nil {
+		t.Fatalf("capped page: %v %+v", err, p)
+	}
+	_, err := profiles.Reviews(ctx, f.seller, 3, "not-a-cursor")
+	wantCode(t, err, "VALIDATION_FAILED")
+	_, err = profiles.Reviews(ctx, uuid.New(), 3, "")
+	wantCode(t, err, "NOT_FOUND")
+
+	// Listing names are masked the same way as on the profile.
+	exec(t, f.pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = ARRAY['identity'] WHERE owner_id = $1`, f.seller)
+	p, err := profiles.Reviews(ctx, f.seller, 3, "")
+	if err != nil || p.Reviews[0].ListingName != "a SaaS business in "+models.CategoryLabel("developer_tools") {
+		t.Fatalf("mask: %v %+v", err, p.Reviews)
+	}
+}

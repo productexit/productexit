@@ -25,7 +25,7 @@ What sets us apart from Flippa (big, noisy, low trust) and Acquire.com (curated,
 | "What's it worth?" | Free valuation tool, real sold multiples by category. | `/valuation`, `/sold` |
 | "Listing costs a lot." | Listing is **free**. We earn when the deal closes. | Fees page |
 
-**One-line pitch for sellers:** *List your software product free, prove your numbers in two clicks, and sell through escrow. You pay 5% only when it sells.*
+**One-line pitch for sellers:** *List your software product free, prove your numbers in two clicks, and sell through escrow. You pay 1.5% only when it sells.*
 
 **One-line pitch for buyers:** *Browse verified software businesses with real revenue data, make offers, and close through escrow with the contracts already written.*
 
@@ -51,16 +51,16 @@ Sell to the narrowest group that can make the marketplace feel full, then widen.
 
 | Revenue line | Price today | Notes |
 |---|---|---|
-| Success fee | 5% of sale price (`success_fee_bps` 500), seller pays | The main revenue line. Premium plan lowers it to 3.5%. |
+| Success fee | 1.5% of sale price (`success_fee_bps` 150), seller pays; no buyer fee | Set on 2026-12-02 to match the seller's share on TrustMRR (migration 075, `docs/go-to-market/sellers.md`). Escrow.com's fee is paid by the buyer (`escrow_fee_payer`). |
 | Plus listing | $49 one-time | Badge, ranks first in newest-first, weekly digest priority |
-| Premium listing | $299 one-time | Homepage days, review call, 3.5% fee. Pays for itself on any deal over ~$20k |
+| Premium listing | $299 one-time | Homepage days and a review call. No fee discount since the base fee fell to 1.5% |
 | Featured | $39 / 7 days, $119 / 30 days | Featured strip, never reorders search |
 | Valuation report | $149 | Frozen report with comps |
 | Assisted due diligence | $499 | Reviewer checks the data room |
 | Managed sale | Custom fee, deals ≥ $250k | Broker-assisted |
 | Pro buyer | $49/month or $490/year | Early access (48 h), instant alerts, full MRR history, CSV, team seats |
 
-**Unit economics to aim for:** at a typical small-SaaS deal of $40k, the success fee is $2,000. If 1 in 4 serious listings sells within 6 months, a seller is worth about **$500 in expected fees**, plus add-ons. That number sets how much we can spend to acquire a listing: **up to $100–$150 per qualified listing** in the first year is fine. A buyer is worth little alone but is the reason sellers stay; Pro membership is a bonus, not the engine.
+**Unit economics to aim for:** at a typical small-SaaS deal of $40k, the 1.5% success fee is $600. If 1 in 4 serious listings sells within 6 months, a seller is worth about **$150 in expected fees**, plus plans and add-ons (Plus $49, Premium $299, featuring, the valuation report). That number sets how much we can spend to acquire a listing: **up to $30–$50 per qualified listing** in the first year. At this fee, paid plans, featuring and Pro buyer memberships carry as much of the revenue as success fees do, so selling them is part of the plan, not a bonus. Volume matters more than before: the low fee is the reason a seller picks us, and we earn it back on the number of deals.
 
 ---
 
@@ -87,7 +87,7 @@ Nothing in this phase scales, on purpose.
    - Our own network: every founder we know.
 2. **Personal outreach** (templates in [Appendix A](#appendix-a-outreach-templates)). One message per person, mentioning their product by name. No sequences of five follow-ups: one message, one follow-up after 5 days.
 3. **White-glove onboarding.** For each yes, a 20-minute call where we help them connect Stripe, verify the domain, write the listing and pick a price with the valuation tool. Use the "New Listing" autofill from their website to save time.
-4. **Founding seller offer:** free Premium plan (3.5% fee, homepage days, review call) for the first 50 sellers who publish with a verified revenue source. Grant it as an admin entitlement (`/admin/billing/entitlements`, audited). This costs us 1.5 points of fee on early deals and buys the thing we need most: credible, verified supply.
+4. **Founding seller offer:** free Premium plan (homepage days, review call, valuation report) for the first 50 sellers who publish with a verified revenue source. Grant it as an admin entitlement (`/admin/billing/entitlements`, audited). It costs no cash (about $15k of list price) and buys the thing we need most: credible, verified supply.
 5. **Turn on early access from day one.** Listings get the 48-hour Pro window, which gives the Pro plan something real to sell at launch.
 
 **Quality bar for seeded listings:** real product, owner verified by email and DNS, a revenue or traffic connector or a clear pre-revenue label, at least 3 gallery images. Ten great listings beat 100 thin ones. Turn on `listing_review_mode = first_listing` so every new seller's first listing is reviewed by us.
@@ -174,7 +174,7 @@ Also reach out to **buyers** directly: people who post "looking to acquire a Saa
 
 | Partner | What they get | What we get |
 |---|---|---|
-| **Business brokers too busy for small deals** | Referral share on deals they send us (use the referral program, 20% of our fee, `referral_reward_bps`) | Sub-$100k deals they'd turn down |
+| **Business brokers too busy for small deals** | Referral share on deals they send us (use the referral program: 20% of our fee, `referral_reward_bps`; at a 1.5% fee that's 0.3% of the price, so consider raising it for partners) | Sub-$100k deals they'd turn down |
 | **Fractional CFOs, bookkeepers for SaaS** (e.g. firms that do SaaS accounting) | A referral share; a quality-of-books story for their clients | Pre-diligenced sellers |
 | **M&A lawyers who do small deals** | Introductions to deal parties who need counsel | Trust, and a referral path for buyers who want a lawyer |
 | **Acquisition-financing lenders (SBA lenders, revenue-based financing)** | Deal flow of financeable businesses | Buyers who can actually close bigger deals |
@@ -284,7 +284,7 @@ Trust is our product. Say it in the open:
 | Liquidity | Median days to first offer | — | 21 | 14 | 10 |
 | Deals | Deals completed | 3 | 6 | 12 | 25 |
 | Revenue | GMV completed | $100k | $250k | $500k | $1.2M |
-| Revenue | Success fees + plans + add-ons | $5k | $14k | $30k | $70k |
+| Revenue | Success fees + plans + add-ons + Pro | $3k | $9k | $19k | $45k |
 | Revenue | Pro members | 20 | 60 | 150 | 400 |
 
 These are targets for planning, not forecasts. Revisit them at the end of month 2 with real data.
@@ -318,7 +318,7 @@ First hire (month 4–6, once deals are steady): a **deal manager**, part supply
 |---|---|---|
 | Newsletter sponsorships | $1,500–3,000 | From month 2, measure each one |
 | Search ads | $0–1,500 | From month 3, only if CAC < $150 per listing |
-| Founding-seller fee discounts | ~$1,500 (forgone fees) | Premium for the first 50 |
+| Founding-seller Premium plans | $0 cash (~$15k list price) | Premium for the first 50 |
 | Tools (CRM, scheduling, design) | $200 | |
 | Product Hunt / launch assets | $500 one-off | |
 | **Total cash** | **~$2–5k/month** | |
@@ -341,7 +341,7 @@ First hire (month 4–6, once deals are steady): a **deal manager**, part supply
 | Sellers overprice, listings go stale | Low offer rate, high price vs. suggested range | Price coaching on calls; "price check" email to listings with 0 offers after 30 days. |
 | Buyers ghost after NDA | NDAs signed, few offers | Proof-of-funds badges, matchmaking only to complete profiles, seller response-time coaching. |
 | Deals stall in legal | Deals stuck in `awaiting_signatures` | Counsel-approved templates are a launch blocker (L-3); deal-room support from a person. |
-| Competitors match us on verification | Flippa/Acquire launch similar connectors | Compete on price (free listing, 5% only on success), small-deal focus, and the full deal flow in one place. |
+| Competitors match us on verification | Flippa/Acquire launch similar connectors | Compete on price (free listing, 1.5% only on success, no buyer fee), small-deal focus, and the full deal flow in one place. |
 | Founders burn out on manual outreach | Outreach drops below 30/week | Hire the deal manager earlier; automate research (lists), never the message. |
 | Regulatory questions (brokering, referral payouts) | Counsel memo (L-5) not done | No referral payouts or managed-sale fees until counsel signs off. |
 
@@ -369,7 +369,7 @@ Always personalise the first line. Never send these unedited, and never send mor
 
 **Seller, cold (X DM / email)**
 
-> Hi {name}, I've been following {product} since {specific thing: launch post, MRR update}. Not sure if you've thought about selling, but if you ever do: we built Product Exit, a marketplace just for software products. Listing is free, you connect Stripe read-only so buyers trust the numbers, and the deal runs through Escrow.com with contracts included. 5% only if it sells.
+> Hi {name}, I've been following {product} since {specific thing: launch post, MRR update}. Not sure if you've thought about selling, but if you ever do: we built Product Exit, a marketplace just for software products. Listing is free, you connect Stripe read-only so buyers trust the numbers, and the deal runs through Escrow.com with contracts included. 1.5% only if it sells, and no fee for the buyer.
 >
 > Happy to run a free valuation for {product} either way. Worth a look?
 
@@ -387,7 +387,7 @@ Always personalise the first line. Never send these unedited, and never send mor
 
 **Partner (broker / bookkeeper)**
 
-> Hi {name}, we run Product Exit, a marketplace for software businesses with verified revenue and escrow built in. Brokers often turn down deals under $100k; we're built for them. If you send us a client who sells, you get 20% of our fee. Open to a 15-minute call?
+> Hi {name}, we run Product Exit, a marketplace for software businesses with verified revenue and escrow built in. Brokers often turn down deals under $100k; we're built for them. If you send us a client who sells, you get a share of our fee. Open to a 15-minute call?
 
 ## Appendix B: launch assets to prepare
 

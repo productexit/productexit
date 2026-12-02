@@ -13,9 +13,10 @@ const shillFlagReason = "possible_shill"
 
 // linkedAccounts lists signup signals shared by two accounts. The comparison
 // is the same one referrals use: a company email domain (public mail providers
-// are ignored), the signup IP hash, and the signup device hash. Those hashes
-// are the values hashSignal stored at signup; this does not hash anything new.
-// Blank hashes never match.
+// are ignored) and the signup IP hash (the keyed value signupIPHash stored at
+// signup; this does not hash anything new). Blank hashes never match. There is
+// no device signal: a User-Agent is shared by everyone on the same browser and
+// OS, so it flagged unrelated people (B-20).
 //
 // A shared signup IP is reported on its own, without the referral 24-hour
 // window. Referrals compare a live address with an account that was just
@@ -28,9 +29,6 @@ func linkedAccounts(a, b repos.SignupFingerprint) []string {
 	}
 	if a.IPHash != "" && a.IPHash == b.IPHash {
 		flags = append(flags, "same_ip")
-	}
-	if a.DeviceHash != "" && a.DeviceHash == b.DeviceHash {
-		flags = append(flags, "same_device")
 	}
 	return flags
 }

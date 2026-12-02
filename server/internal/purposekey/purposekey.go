@@ -15,6 +15,7 @@ const (
 	AnalyticsSalt = "productexit/analytics-salt/v1"
 	OAuthState    = "productexit/oauth-state-key/v1"
 	GitHubState   = "productexit/github-state/v1"
+	SignupSignals = "productexit/signup-signals/v1"
 )
 
 // Derive returns a 32-byte key for purpose from secret (HKDF-SHA256, no salt).

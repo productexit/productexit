@@ -118,6 +118,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		return err
 	}
 	authSvc.WithBreachChecker(service.NewBreachChecker())
+	authSvc.WithSignupSignalKey(purposekey.Derive(cfg.JWTSecret, purposekey.SignupSignals))
 	mfaSvc := service.NewMFAService(pool, authSvc, integrationStore)
 	// One driver for both. Local files use two directories; S3 uses one bucket
 	// and image keys keep a prefix. Switching drivers does not copy objects.

@@ -100,6 +100,16 @@ type AuthService struct {
 	breach *BreachChecker // nil skips the breached-password check
 
 	skipVerification bool // dev only: addresses count as confirmed
+
+	signalKey []byte // HMAC key for signup IP hashes; nil stores none
+}
+
+// WithSignupSignalKey sets the key that signup IP hashes are HMACed with
+// (purposekey.SignupSignals). Without it no IP hash is stored, so referral and
+// shill checks fall back to the email domain.
+func (s *AuthService) WithSignupSignalKey(key string) *AuthService {
+	s.signalKey = []byte(key)
+	return s
 }
 
 // WithMailer lets the service send password emails. webOrigin is the public
@@ -207,7 +217,7 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 		if err := acceptSignup(ctx, tx, user.ID, in); err != nil {
 			return err
 		}
-		if err := attributeSignup(ctx, tx, user.ID, in); err != nil {
+		if err := attributeSignup(ctx, tx, s.signalKey, user.ID, in); err != nil {
 			return err
 		}
 		if verifyToken, user, err = s.startVerification(ctx, tx, user); err != nil {

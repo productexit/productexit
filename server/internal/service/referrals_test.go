@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -13,27 +15,28 @@ import (
 
 func TestReferralFlagsRules(t *testing.T) {
 	now := time.Now()
-	ref := repos.SignupFingerprint{Email: "a@acme-corp.example", IPHash: "ip1", DeviceHash: "dev1", CreatedAt: now.Add(-time.Hour)}
+	ref := repos.SignupFingerprint{Email: "a@acme-corp.example", IPHash: "ip1", CreatedAt: now.Add(-time.Hour)}
 	newcomer := repos.SignupFingerprint{Email: "b@acme-corp.example"}
-	if got := referralFlags(ref, newcomer, "other-ip", "other-dev"); len(got) != 1 || got[0] != "same_email_domain" {
+	if got := referralFlags(ref, newcomer, "other-ip"); len(got) != 1 || got[0] != "same_email_domain" {
 		t.Fatalf("same company domain: flags = %v", got)
 	}
 	// Public mail providers don't count as a shared company.
 	ref.Email, newcomer.Email = "a@gmail.com", "b@gmail.com"
-	if got := referralFlags(ref, newcomer, "other-ip", "other-dev"); len(got) != 0 {
+	if got := referralFlags(ref, newcomer, "other-ip"); len(got) != 0 {
 		t.Fatalf("shared public provider flagged: %v", got)
 	}
-	if got := referralFlags(ref, newcomer, "ip1", "dev1"); len(got) != 2 {
-		t.Fatalf("same ip and device: flags = %v", got)
+	if got := referralFlags(ref, newcomer, "ip1"); len(got) != 1 || got[0] != "same_ip_24h" {
+		t.Fatalf("same ip within a day: flags = %v", got)
 	}
 	// An IP match alone doesn't count once the referrer's account is older than a day.
 	ref.CreatedAt = now.Add(-72 * time.Hour)
-	if got := referralFlags(ref, newcomer, "ip1", "other-dev"); len(got) != 0 {
+	if got := referralFlags(ref, newcomer, "ip1"); len(got) != 0 {
 		t.Fatalf("old account on same ip flagged: %v", got)
 	}
 	// Blank signals never match each other.
-	ref.IPHash, ref.DeviceHash = "", ""
-	if got := referralFlags(ref, newcomer, "", ""); len(got) != 0 {
+	ref.IPHash = ""
+	ref.CreatedAt = now.Add(-time.Hour)
+	if got := referralFlags(ref, newcomer, ""); len(got) != 0 {
 		t.Fatalf("blank signals matched: %v", got)
 	}
 }
@@ -49,8 +52,33 @@ func TestReferralCodeShape(t *testing.T) {
 			t.Errorf("%q should be invalid", bad)
 		}
 	}
-	if hashSignal("ip", "") != "" || hashSignal("ip", "1.2.3.4") == "1.2.3.4" {
-		t.Fatal("signals must be hashed and blank stays blank")
+}
+
+func TestSignupIPHashIsKeyed(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	const ip = "203.0.113.7"
+	got := signupIPHash(key, ip)
+	if got == "" || got == ip {
+		t.Fatalf("hash = %q", got)
+	}
+	if got != signupIPHash(key, " "+ip+" ") {
+		t.Fatal("hash must be deterministic for one key and ignore surrounding space")
+	}
+	// Not a plain (or the old prefixed) SHA-256 anyone could recompute over IPv4.
+	for _, unkeyed := range []string{ip, "referral/ip/v1:" + ip, "referral/ip/v2:" + ip} {
+		sum := sha256.Sum256([]byte(unkeyed))
+		if got == hex.EncodeToString(sum[:]) {
+			t.Fatalf("hash equals unkeyed SHA-256 of %q", unkeyed)
+		}
+	}
+	if got == signupIPHash([]byte("another-key-another-key-another-k"), ip) {
+		t.Fatal("hash must depend on the key")
+	}
+	if signupIPHash(key, "198.51.100.1") == got {
+		t.Fatal("different addresses share a hash")
+	}
+	if signupIPHash(key, "") != "" || signupIPHash(nil, ip) != "" {
+		t.Fatal("blank address or missing key must store nothing")
 	}
 }
 

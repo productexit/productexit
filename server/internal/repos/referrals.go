@@ -69,25 +69,24 @@ func ReferrerByCode(ctx context.Context, db DBTX, code string) (uuid.UUID, bool,
 
 // SignupFingerprint is what a referral check compares between two accounts.
 type SignupFingerprint struct {
-	Email      string
-	IPHash     string
-	DeviceHash string
-	CreatedAt  time.Time
+	Email     string
+	IPHash    string // keyed HMAC of the signup IP; blank when unknown
+	CreatedAt time.Time
 }
 
 // GetSignupFingerprint reads the signup signals for one account.
 func GetSignupFingerprint(ctx context.Context, db DBTX, userID uuid.UUID) (SignupFingerprint, error) {
 	var f SignupFingerprint
 	err := db.QueryRow(ctx,
-		`SELECT email::text, signup_ip_hash, signup_device_hash, created_at FROM users WHERE id = $1`, userID).
-		Scan(&f.Email, &f.IPHash, &f.DeviceHash, &f.CreatedAt)
+		`SELECT email::text, COALESCE(signup_ip_hash, ''), created_at FROM users WHERE id = $1`, userID).
+		Scan(&f.Email, &f.IPHash, &f.CreatedAt)
 	return f, translate(err)
 }
 
-// SetSignupFingerprint stores the signup signals (hashed) for a new account.
-func SetSignupFingerprint(ctx context.Context, db DBTX, userID uuid.UUID, ipHash, deviceHash string) error {
-	_, err := db.Exec(ctx, `UPDATE users SET signup_ip_hash = $2, signup_device_hash = $3 WHERE id = $1`,
-		userID, ipHash, deviceHash)
+// SetSignupFingerprint stores the signup IP hash for a new account. The
+// device column (migration 046) is no longer written; see migration 074.
+func SetSignupFingerprint(ctx context.Context, db DBTX, userID uuid.UUID, ipHash string) error {
+	_, err := db.Exec(ctx, `UPDATE users SET signup_ip_hash = $2 WHERE id = $1`, userID, ipHash)
 	return err
 }
 

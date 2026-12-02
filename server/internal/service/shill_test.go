@@ -14,22 +14,19 @@ import (
 )
 
 func TestLinkedAccounts(t *testing.T) {
-	seller := repos.SignupFingerprint{Email: "a@acme-corp.example", IPHash: "ip1", DeviceHash: "dev1"}
-	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "other", DeviceHash: "other"}); len(got) != 0 {
+	seller := repos.SignupFingerprint{Email: "a@acme-corp.example", IPHash: "ip1"}
+	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "other"}); len(got) != 0 {
 		t.Fatalf("unrelated accounts flagged: %v", got)
 	}
-	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "ip1", DeviceHash: "other"}); len(got) != 1 || got[0] != "same_ip" {
+	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "ip1"}); len(got) != 1 || got[0] != "same_ip" {
 		t.Fatalf("shared signup ip: %v", got)
 	}
-	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "other", DeviceHash: "dev1"}); len(got) != 1 || got[0] != "same_device" {
-		t.Fatalf("shared device: %v", got)
-	}
-	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@acme-corp.example", IPHash: "other", DeviceHash: "other"}); len(got) != 1 || got[0] != "same_email_domain" {
+	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@acme-corp.example", IPHash: "other"}); len(got) != 1 || got[0] != "same_email_domain" {
 		t.Fatalf("shared company domain: %v", got)
 	}
 	// A public mail provider is not a company.
 	seller.Email = "a@gmail.com"
-	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "other", DeviceHash: "other"}); len(got) != 0 {
+	if got := linkedAccounts(seller, repos.SignupFingerprint{Email: "b@gmail.com", IPHash: "other"}); len(got) != 0 {
 		t.Fatalf("shared public provider flagged: %v", got)
 	}
 	// Blank hashes never match each other.
@@ -44,9 +41,9 @@ func TestShillBidAndOffer(t *testing.T) {
 	ctx := context.Background()
 	seller, linked, stranger := newUser(t, pool, "Seller"), newUser(t, pool, "Linked"), newUser(t, pool, "Stranger")
 	cleanupUsers(t, pool, seller, linked, stranger)
-	setFingerprint(t, pool, seller, "seller-"+uuid.NewString()+"@shillco.example", "ip-shared", "dev-shared")
-	setFingerprint(t, pool, linked, "linked-"+uuid.NewString()+"@gmail.com", "ip-shared", "dev-linked")
-	setFingerprint(t, pool, stranger, "stranger-"+uuid.NewString()+"@gmail.com", "ip-other", "dev-other")
+	setFingerprint(t, pool, seller, "seller-"+uuid.NewString()+"@shillco.example", "ip-shared")
+	setFingerprint(t, pool, linked, "linked-"+uuid.NewString()+"@gmail.com", "ip-shared")
+	setFingerprint(t, pool, stranger, "stranger-"+uuid.NewString()+"@gmail.com", "ip-other")
 
 	auctions := NewAuctionService(pool, slog.New(slog.DiscardHandler))
 	auction := publishAuction(t, pool, seller, 100_000, 500_000)
@@ -82,8 +79,8 @@ func TestShillBidAndOffer(t *testing.T) {
 	offers := NewOfferService(pool)
 	fixed := publishFixed(t, pool, seller)
 	fixedID := fixed.Listing.ID
-	// Same device and company domain, different address.
-	setFingerprint(t, pool, linked, "buyer-"+uuid.NewString()+"@shillco.example", "ip-buyer", "dev-shared")
+	// Same company domain, different address.
+	setFingerprint(t, pool, linked, "buyer-"+uuid.NewString()+"@shillco.example", "ip-buyer")
 
 	if _, err := offers.MakeOffer(ctx, seller, fixedID, MakeOfferInput{AmountCents: 100_000}); err == nil {
 		t.Fatal("seller offer should be refused")
@@ -103,20 +100,19 @@ func TestShillBidAndOffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	flags = shillFlags(t, pool, fixedID)
-	if len(flags) != 1 || !strings.Contains(flags[0].Detail, "same_email_domain") || !strings.Contains(flags[0].Detail, "same_device") {
+	if len(flags) != 1 || !strings.Contains(flags[0].Detail, "same_email_domain") || strings.Contains(flags[0].Detail, "same_device") {
 		t.Fatalf("offer shill flag = %+v", flags)
 	}
 	audits = shillAuditData(t, pool, fixedID, "offer.possible_shill")
-	if len(audits) != 1 || !strings.Contains(audits[0], "same_email_domain") || !strings.Contains(audits[0], "same_device") ||
+	if len(audits) != 1 || !strings.Contains(audits[0], "same_email_domain") || strings.Contains(audits[0], "same_device") ||
 		!strings.Contains(audits[0], seller.String()) || !strings.Contains(audits[0], linked.String()) || !strings.Contains(audits[0], fixedID.String()) {
 		t.Fatalf("offer audit = %v", audits)
 	}
 }
 
-func setFingerprint(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, email, ipHash, deviceHash string) {
+func setFingerprint(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, email, ipHash string) {
 	t.Helper()
-	exec(t, pool, `UPDATE users SET email = $2, signup_ip_hash = $3, signup_device_hash = $4 WHERE id = $1`,
-		id, email, ipHash, deviceHash)
+	exec(t, pool, `UPDATE users SET email = $2, signup_ip_hash = $3 WHERE id = $1`, id, email, ipHash)
 }
 
 func shillFlags(t *testing.T, pool *pgxpool.Pool, listingID uuid.UUID) []models.ListingFlag {

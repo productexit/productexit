@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -47,21 +48,25 @@ var publicMailDomains = map[string]bool{
 // ValidReferralCode reports whether a value has the shape of a referral code.
 func ValidReferralCode(code string) bool { return referralCodeRE.MatchString(code) }
 
-// hashSignal keeps a signup signal (address or browser) as a hash, so the
-// database never holds the raw value.
-func hashSignal(kind, value string) string {
-	if strings.TrimSpace(value) == "" {
+// signupIPHash keeps the signup address as an HMAC-SHA256 under a server key
+// (derived from JWT_SECRET, purposekey.SignupSignals), so the database never
+// holds the raw value and a leaked hash can't be reversed by trying every IPv4
+// address. With no key or no address it returns blank, which never matches.
+func signupIPHash(key []byte, ip string) string {
+	ip = strings.TrimSpace(ip)
+	if ip == "" || len(key) == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte("referral/" + kind + "/v1:" + strings.TrimSpace(value)))
-	return hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("referral/ip/v2:" + ip))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // attributeSignup records the signup's fingerprint and, when the visitor came
 // through a referral link, the referral. It runs inside the signup transaction.
-func attributeSignup(ctx context.Context, tx pgx.Tx, userID uuid.UUID, in SignupInput) error {
-	ipHash, deviceHash := hashSignal("ip", in.IP), hashSignal("device", in.UserAgent)
-	if err := repos.SetSignupFingerprint(ctx, tx, userID, ipHash, deviceHash); err != nil {
+func attributeSignup(ctx context.Context, tx pgx.Tx, signalKey []byte, userID uuid.UUID, in SignupInput) error {
+	ipHash := signupIPHash(signalKey, in.IP)
+	if err := repos.SetSignupFingerprint(ctx, tx, userID, ipHash); err != nil {
 		return err
 	}
 	if in.Referral == "" || !ValidReferralCode(in.Referral) {
@@ -79,7 +84,7 @@ func attributeSignup(ctx context.Context, tx pgx.Tx, userID uuid.UUID, in Signup
 	if err != nil {
 		return err
 	}
-	flags := referralFlags(referrer, newcomer, ipHash, deviceHash)
+	flags := referralFlags(referrer, newcomer, ipHash)
 	status := "active"
 	if len(flags) > 0 {
 		status = "flagged"
@@ -97,14 +102,14 @@ func attributeSignup(ctx context.Context, tx pgx.Tx, userID uuid.UUID, in Signup
 }
 
 // referralFlags lists the reasons a referral needs an admin's look: the same
-// company email domain, the same address within a day, or the same browser.
-// The domain and device checks are linkedAccounts. A shared address counts
-// only when the referrer signed up within a day, and is recorded as
-// same_ip_24h; shill checks keep the stored-hash match (same_ip).
-func referralFlags(referrer, newcomer repos.SignupFingerprint, ipHash, deviceHash string) []string {
+// company email domain or the same address within a day. The domain check is
+// linkedAccounts. A shared address counts only when the referrer signed up
+// within a day, and is recorded as same_ip_24h; shill checks keep the
+// stored-hash match (same_ip). There is no browser/device signal: a
+// User-Agent is shared by everyone on the same browser and OS (B-20).
+func referralFlags(referrer, newcomer repos.SignupFingerprint, ipHash string) []string {
 	compared := newcomer
 	compared.IPHash = ipHash
-	compared.DeviceHash = deviceHash
 	var flags []string
 	for _, f := range linkedAccounts(referrer, compared) {
 		if f != "same_ip" {

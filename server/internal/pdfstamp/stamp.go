@@ -3,6 +3,7 @@ package pdfstamp
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"unicode"
 
@@ -11,29 +12,25 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
-func init() {
-	api.DisableConfigDir()
-}
-
 // Confidential stamps every page with a light diagonal mark and a footer line
 // such as "Confidential · Priya Shah · 24 Nov 2026". Images are not passed here.
-func Confidential(pdf []byte, line string) ([]byte, error) {
+func Confidential(ctx context.Context, pdf []byte, line string) ([]byte, error) {
 	line = oneLine(line)
-	conf := model.NewDefaultConfiguration()
-	diag, err := api.TextWatermark("Confidential", "font:Helvetica, points:48, scale:1 abs, pos:c, rot:45, fillc:#9ca3af, op:0.18", true, false, types.POINTS)
+	conf := model.NewStatelessConfiguration()
+	diag, err := api.TextWatermark(ctx, "Confidential", "font:Helvetica, points:48, scale:1 abs, pos:c, rot:45, fillc:#9ca3af, op:0.18", true, false, types.POINTS, conf)
 	if err != nil {
 		return nil, err
 	}
 	var mid bytes.Buffer
-	if err := api.AddWatermarks(bytes.NewReader(pdf), &mid, nil, diag, conf); err != nil {
+	if err := api.AddWatermarks(ctx, bytes.NewReader(pdf), &mid, nil, diag, conf); err != nil {
 		return nil, err
 	}
-	footer, err := api.TextWatermark(line, "font:Helvetica, points:9, scale:1 abs, pos:bc, off:0 18, fillc:#374151, op:1, rot:0", true, false, types.POINTS)
+	footer, err := api.TextWatermark(ctx, line, "font:Helvetica, points:9, scale:1 abs, pos:bc, off:0 18, fillc:#374151, op:1, rot:0", true, false, types.POINTS, conf)
 	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
-	if err := api.AddWatermarks(bytes.NewReader(mid.Bytes()), &out, nil, footer, conf); err != nil {
+	if err := api.AddWatermarks(ctx, bytes.NewReader(mid.Bytes()), &out, nil, footer, conf); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

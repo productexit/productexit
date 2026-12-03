@@ -259,8 +259,8 @@ func tinyPNG() []byte {
 func tinyPDF(t *testing.T) []byte {
 	t.Helper()
 	var pdf bytes.Buffer
-	conf := model.NewDefaultConfiguration()
-	if err := api.ImportImages(nil, &pdf, []io.Reader{bytes.NewReader(tinyPNG())}, pdfcpu.DefaultImportConfig(), conf); err != nil {
+	conf := model.NewStatelessConfiguration()
+	if err := api.ImportImages(t.Context(), nil, &pdf, []io.Reader{bytes.NewReader(tinyPNG())}, pdfcpu.DefaultImportConfig(), conf); err != nil {
 		t.Fatal(err)
 	}
 	return pdf.Bytes()

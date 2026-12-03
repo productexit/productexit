@@ -9,6 +9,7 @@ package pdfblanks
 
 import (
 	"bytes"
+	"context"
 	"regexp"
 	"strings"
 	"unicode"
@@ -17,10 +18,6 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
-
-func init() {
-	api.DisableConfigDir()
-}
 
 const (
 	maxPages    = 60
@@ -42,8 +39,8 @@ type Result struct {
 
 // Find extracts the PDF's text and lists its blanks. A file pdfcpu can't open
 // (encrypted, damaged) is unreadable, not an error.
-func Find(pdf []byte) Result {
-	text, ok := Text(pdf)
+func Find(c context.Context, pdf []byte) Result {
+	text, ok := Text(c, pdf)
 	if !ok {
 		return Result{}
 	}
@@ -52,17 +49,17 @@ func Find(pdf []byte) Result {
 
 // Text returns the text a PDF shows, page by page, and whether enough of it was
 // readable to trust.
-func Text(pdf []byte) (string, bool) {
-	conf := model.NewDefaultConfiguration()
+func Text(c context.Context, pdf []byte) (string, bool) {
+	conf := model.NewStatelessConfiguration()
 	conf.ValidationMode = model.ValidationRelaxed
-	ctx, err := api.ReadAndValidate(bytes.NewReader(pdf), conf)
+	ctx, err := api.ReadAndValidate(c, bytes.NewReader(pdf), conf)
 	if err != nil {
 		return "", false
 	}
 	var b strings.Builder
 	budget := maxContent
 	for page := 1; page <= ctx.PageCount && page <= maxPages && budget > 0; page++ {
-		d, _, _, err := ctx.PageDict(page, true)
+		d, _, _, err := ctx.PageDict(c, page, true)
 		if err != nil || d == nil {
 			continue
 		}
@@ -102,7 +99,7 @@ func formContents(ctx *model.Context, page types.Dict, budget *int) [][]byte {
 		if st := sd.Subtype(); st == nil || *st != "Form" {
 			continue
 		}
-		if err := sd.Decode(); err != nil {
+		if err := sd.DecodeWithLimit(ctx.DecodeLimit()); err != nil {
 			continue
 		}
 		*budget -= len(sd.Content)

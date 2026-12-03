@@ -60,7 +60,7 @@ func sample() Document {
 // attached returns the files attached to a PDF.
 func attached(t *testing.T, pdf []byte) map[string][]byte {
 	t.Helper()
-	list, err := api.ExtractAttachmentsRaw(bytes.NewReader(pdf), "", nil, conf())
+	list, err := api.ExtractAttachmentsRaw(t.Context(), bytes.NewReader(pdf), "", nil, conf())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,15 +87,15 @@ func writeSample(t *testing.T, name string, pdf []byte) {
 func TestRender(t *testing.T) {
 	d := sample()
 	d.TextSHA256 = hash([]byte(d.Text))
-	pdf, err := Render(d)
+	pdf, err := Render(t.Context(), d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeSample(t, "agreement.pdf", pdf)
-	if err := api.Validate(bytes.NewReader(pdf), conf()); err != nil {
+	if err := api.Validate(t.Context(), bytes.NewReader(pdf), conf(), nil); err != nil {
 		t.Fatalf("invalid PDF: %v", err)
 	}
-	pages, err := pageCount(pdf)
+	pages, err := pageCount(t.Context(), pdf)
 	if err != nil || pages < 5 {
 		t.Fatalf("pages = %d, %v", pages, err)
 	}
@@ -217,12 +217,12 @@ func TestRenderOverTheSellersFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pdf, err := Render(fileDocument(original))
+	pdf, err := Render(t.Context(), fileDocument(original))
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeSample(t, "custom-nda.pdf", pdf)
-	pages, err := pageCount(pdf)
+	pages, err := pageCount(t.Context(), pdf)
 	if err != nil || pages < 4 {
 		t.Fatalf("pages = %d, %v", pages, err)
 	}
@@ -232,7 +232,7 @@ func TestRenderOverTheSellersFile(t *testing.T) {
 
 	// A file the library can't read is carried inside the certificate instead.
 	broken := []byte("%PDF-1.7\nnot really a pdf")
-	pdf, err = Render(fileDocument(broken))
+	pdf, err = Render(t.Context(), fileDocument(broken))
 	if err != nil {
 		t.Fatal(err)
 	}

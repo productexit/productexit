@@ -414,7 +414,7 @@ func (s *ExecutedDocumentService) generate(ctx context.Context, tx pgx.Tx, job r
 		if copyRole == "seller" {
 			userID = job.SellerID
 		}
-		pdf, err := execdoc.Render(copyOf(doc, signers, copyRole, userID))
+		pdf, err := execdoc.Render(ctx, copyOf(doc, signers, copyRole, userID))
 		if err != nil {
 			return fmt.Errorf("render the %s's copy: %w", copyRole, err)
 		}

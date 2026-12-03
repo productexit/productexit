@@ -18,13 +18,13 @@ func TestConfidentialStampsAPDF(t *testing.T) {
 	if err := png.Encode(&pngBuf, img); err != nil {
 		t.Fatal(err)
 	}
-	conf := model.NewDefaultConfiguration()
+	conf := model.NewStatelessConfiguration()
 	var pdf bytes.Buffer
-	if err := api.ImportImages(nil, &pdf, []io.Reader{bytes.NewReader(pngBuf.Bytes())}, pdfcpu.DefaultImportConfig(), conf); err != nil {
+	if err := api.ImportImages(t.Context(), nil, &pdf, []io.Reader{bytes.NewReader(pngBuf.Bytes())}, pdfcpu.DefaultImportConfig(), conf); err != nil {
 		t.Fatal(err)
 	}
 	in := append([]byte(nil), pdf.Bytes()...)
-	out, err := Confidential(in, "Confidential · Priya Shah · 24 Nov 2026")
+	out, err := Confidential(t.Context(), in, "Confidential · Priya Shah · 24 Nov 2026")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestConfidentialStampsAPDF(t *testing.T) {
 	if bytes.Equal(out, in) {
 		t.Fatal("watermark did not change the PDF")
 	}
-	if _, err := api.ReadAndValidate(bytes.NewReader(out), conf); err != nil {
+	if _, err := api.ReadAndValidate(t.Context(), bytes.NewReader(out), conf); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -411,7 +411,7 @@ func (s *StudioService) UploadNDADocumentConfirmed(ctx context.Context, ownerID,
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	check, blanks := checkNDABlanks(data)
+	check, blanks := checkNDABlanks(ctx, data)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err

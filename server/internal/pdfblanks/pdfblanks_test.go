@@ -16,7 +16,7 @@ func TestFindBlanks(t *testing.T) {
 		"See clause [1] and the (parenthesised) note.",
 		"Recipient: [RECIPIENT LEGAL NAME]",
 	)
-	got := Find(pdf)
+	got := Find(t.Context(), pdf)
 	if !got.Readable {
 		t.Fatal("simple PDF should be readable")
 	}
@@ -27,18 +27,18 @@ func TestFindBlanks(t *testing.T) {
 }
 
 func TestFindNoBlanks(t *testing.T) {
-	got := Find(SimplePDF("NDA between Acme Ltd and Ada Lovelace", filler, "Governed by the laws of England."))
+	got := Find(t.Context(), SimplePDF("NDA between Acme Ltd and Ada Lovelace", filler, "Governed by the laws of England."))
 	if !got.Readable || len(got.Blanks) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
 
 func TestUnreadable(t *testing.T) {
-	if got := Find([]byte("%PDF-1.4 not really")); got.Readable {
+	if got := Find(t.Context(), []byte("%PDF-1.4 not really")); got.Readable {
 		t.Fatal("garbage should be unreadable")
 	}
 	// A page with almost no text (a scan) can't be checked.
-	if got := Find(SimplePDF("x")); got.Readable {
+	if got := Find(t.Context(), SimplePDF("x")); got.Readable {
 		t.Fatal("near-empty page should be unreadable")
 	}
 }

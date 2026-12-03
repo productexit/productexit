@@ -732,7 +732,7 @@ func (s *DataRoomService) OpenFile(ctx context.Context, userID, fileID uuid.UUID
 			return nil, "", "", err
 		}
 		line := "Confidential · " + buyer + " · " + time.Now().UTC().Format("2 Jan 2006")
-		stamped, err := pdfstamp.Confidential(body, line)
+		stamped, err := pdfstamp.Confidential(ctx, body, line)
 		if err != nil {
 			return nil, "", "", apierr.New(http.StatusUnprocessableEntity, "UNREADABLE_PDF", "This PDF couldn't be prepared. Ask the seller to upload it again.")
 		}

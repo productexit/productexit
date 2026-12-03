@@ -44,7 +44,7 @@ func (f *failingStore) Put(ctx context.Context, key string, body []byte, content
 
 func pdfAttachments(t *testing.T, pdf []byte) map[string]string {
 	t.Helper()
-	list, err := api.ExtractAttachmentsRaw(bytes.NewReader(pdf), "", nil, model.NewDefaultConfiguration())
+	list, err := api.ExtractAttachmentsRaw(t.Context(), bytes.NewReader(pdf), "", nil, model.NewStatelessConfiguration())
 	if err != nil {
 		t.Fatal(err)
 	}

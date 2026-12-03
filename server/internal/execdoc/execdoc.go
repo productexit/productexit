@@ -10,6 +10,7 @@ package execdoc
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,10 +20,6 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
-
-func init() {
-	api.DisableConfigDir()
-}
 
 // How a signer's SHA-256 was taken.
 const (
@@ -90,12 +87,12 @@ const maxEmbeddedOriginal = 7 << 20
 
 // Render returns the PDF. The exact signed texts are also attached to it as
 // files, byte for byte, so their hashes can be checked.
-func Render(d Document) ([]byte, error) {
+func Render(c context.Context, d Document) ([]byte, error) {
 	if len(d.Signers) == 0 {
 		return nil, errors.New("execdoc: a document needs a signer")
 	}
 	if d.Original != nil {
-		return renderOverFile(d)
+		return renderOverFile(c, d)
 	}
 	if strings.TrimSpace(d.Text) == "" {
 		return nil, errors.New("execdoc: a document needs its text")
@@ -104,7 +101,7 @@ func Render(d Document) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return attach(pdf, textFiles(d), d.GeneratedAt)
+	return attach(c, pdf, textFiles(d), d.GeneratedAt)
 }
 
 type file struct {
@@ -123,13 +120,13 @@ func textFiles(d Document) []file {
 // renderOverFile adds the certificate after the seller's own PDF. A file that
 // can't be combined (encrypted or damaged) is attached to the certificate
 // instead.
-func renderOverFile(d Document) ([]byte, error) {
+func renderOverFile(c context.Context, d Document) ([]byte, error) {
 	var files []file
 	if d.Text != "" {
 		files = textFiles(d)
 	}
 	embed := len(d.Original) <= maxEmbeddedOriginal
-	pages, countErr := pageCount(d.Original)
+	pages, countErr := pageCount(c, d.Original)
 	if countErr == nil {
 		note := []string{fmt.Sprintf("The first %d page(s) of this PDF are the file as the seller uploaded it. "+
 			"Only the pages after page %d were written by Product Exit, whatever the earlier pages look like.", pages, pages)}
@@ -144,8 +141,8 @@ func renderOverFile(d Document) ([]byte, error) {
 		if embed {
 			attached = append(attached[:len(attached):len(attached)], originalFile(d))
 		}
-		if out, err := merge(d.Original, cert); err == nil {
-			if withFiles, err := attach(out, attached, d.GeneratedAt); err == nil {
+		if out, err := merge(c, d.Original, cert); err == nil {
+			if withFiles, err := attach(c, out, attached, d.GeneratedAt); err == nil {
 				return withFiles, nil
 			}
 		}
@@ -157,7 +154,7 @@ func renderOverFile(d Document) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return attach(cert, append(files, originalFile(d)), d.GeneratedAt)
+	return attach(c, cert, append(files, originalFile(d)), d.GeneratedAt)
 }
 
 func originalFile(d Document) file {
@@ -166,47 +163,47 @@ func originalFile(d Document) file {
 
 // pageCount and merge read a user's file, so a panic in the PDF library is an
 // error here.
-func pageCount(pdf []byte) (n int, err error) {
+func pageCount(c context.Context, pdf []byte) (n int, err error) {
 	defer recoverAs(&err)
-	n, err = api.PageCount(bytes.NewReader(pdf), conf())
+	n, err = api.PageCount(c, bytes.NewReader(pdf), conf())
 	if err == nil && n < 1 {
 		err = errors.New("execdoc: the file has no pages")
 	}
 	return n, err
 }
 
-func merge(first, second []byte) (out []byte, err error) {
+func merge(c context.Context, first, second []byte) (out []byte, err error) {
 	defer recoverAs(&err)
 	var buf bytes.Buffer
-	if err := api.MergeRaw([]io.ReadSeeker{bytes.NewReader(first), bytes.NewReader(second)}, &buf, false, conf()); err != nil {
+	if err := api.MergeRaw(c, []io.ReadSeeker{bytes.NewReader(first), bytes.NewReader(second)}, &buf, false, conf()); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
-func attach(pdf []byte, files []file, when time.Time) (out []byte, err error) {
+func attach(c context.Context, pdf []byte, files []file, when time.Time) (out []byte, err error) {
 	if len(files) == 0 {
 		return pdf, nil
 	}
 	defer recoverAs(&err)
-	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(pdf), conf())
+	ctx, err := api.ReadValidateAndOptimize(c, bytes.NewReader(pdf), conf(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("execdoc: read the PDF: %w", err)
 	}
 	for _, f := range files {
 		a := model.Attachment{Reader: bytes.NewReader(f.data), ID: f.name, FileName: f.name, Desc: f.desc, ModTime: &when}
-		if err := ctx.AddAttachment(a, false); err != nil {
+		if err := ctx.AddAttachment(c, a, false); err != nil {
 			return nil, fmt.Errorf("execdoc: attach %s: %w", f.name, err)
 		}
 	}
 	var buf bytes.Buffer
-	if err := api.WriteContext(ctx, &buf); err != nil {
+	if err := api.WriteContext(c, ctx, &buf); err != nil {
 		return nil, fmt.Errorf("execdoc: write the PDF: %w", err)
 	}
 	return buf.Bytes(), nil
 }
 
-func conf() *model.Configuration { return model.NewDefaultConfiguration() }
+func conf() *model.Configuration { return model.NewStatelessConfiguration() }
 
 func recoverAs(err *error) {
 	if v := recover(); v != nil {

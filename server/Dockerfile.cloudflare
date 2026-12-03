@@ -7,7 +7,7 @@
 # binary. Containers run linux/amd64.
 
 # Keep in step with the toolchain line in go.mod.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 WORKDIR /src

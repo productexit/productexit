@@ -78,6 +78,9 @@ jobs:
   # The accessibility project (U-5) runs on the same stack.
   csp-smoke:
     runs-on: ubuntu-latest
+    # A normal run takes a few minutes; fail a hang (seen in the browser
+    # install) instead of waiting for GitHub's 6-hour default.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # Install before starting Docker so no container step can leave a
@@ -90,11 +93,59 @@ jobs:
       - name: Install dependencies
         working-directory: clients/web
         run: npm ci
-      - name: Install Chromium
+      - name: Playwright version
+        id: pw
         working-directory: clients/web
-        run: npx playwright install --with-deps chromium
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # The browser installs in the background while the images build; the
+      # "Wait for Chromium" step joins it. On a cache hit only the system
+      # packages are installed.
+      - name: Install Chromium (background)
+        working-directory: clients/web
+        env:
+          CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" = "true" ]; then
+            cmd="npx playwright install-deps chromium"
+          else
+            cmd="npx playwright install --with-deps chromium"
+          fi
+          nohup bash -c "$cmd; echo \$? > /tmp/pw-install.status" > /tmp/pw-install.log 2>&1 &
+      # Build the prod images with the GitHub Actions layer cache, tagged with
+      # the names compose gives them, so `compose up --no-build` uses them.
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          target: prod
+          load: true
+          tags: productexit-server:latest
+          cache-from: type=gha,scope=ci-server
+          cache-to: type=gha,scope=ci-server,mode=max
+      - name: Build the web image
+        uses: docker/build-push-action@v6
+        with:
+          context: clients/web
+          target: prod
+          load: true
+          tags: productexit-web:latest
+          cache-from: type=gha,scope=ci-web
+          cache-to: type=gha,scope=ci-web,mode=max
       - name: Start the stack (prod images, dev seeds)
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --no-build -d
+      - name: Wait for Chromium
+        timeout-minutes: 5
+        run: |
+          until [ -f /tmp/pw-install.status ]; do sleep 2; done
+          cat /tmp/pw-install.log
+          exit "$(cat /tmp/pw-install.status)"
       - name: Wait for the marketplace API
         id: api
         run: |
@@ -120,7 +171,9 @@ jobs:
         working-directory: clients/web
         env:
           E2E_A11Y_URL: http://localhost:3000
-        run: npm run test:e2e:a11y
+        # Two workers: the page scans and the keyboard flows (serial within
+        # their file) run side by side. Locally the script keeps one worker.
+        run: npx playwright test --project=a11y --workers=2
       - name: Stack logs on failure
         if: failure()
         run: docker compose logs --tail=300

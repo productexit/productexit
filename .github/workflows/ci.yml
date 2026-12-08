@@ -45,6 +45,8 @@ jobs:
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: go build -o bin/server ./cmd/server
+      - name: Shellcheck the droplet deploy scripts
+        run: shellcheck ../scripts/deploy/*.sh
 
   web:
     runs-on: ubuntu-latest

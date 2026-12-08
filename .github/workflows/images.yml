@@ -2,17 +2,23 @@ name: Build images
 
 # Builds the API and web images for the droplet (docs/DEPLOYMENT.md) and pushes
 # them to GitHub's container registry. The droplet only pulls: it is too small
-# to build. Manual only. There is one environment, production (no staging for
-# now), and the web image has its VITE_* values built in. Tags:
+# to build. Runs by itself after CI passes on a push to main (then Deploy,
+# .github/workflows/deploy.yml, ships it), or by hand on main or a tag. There
+# is one environment, production (no staging for now), and the web image has
+# its VITE_* values built in. Tags:
 #   ghcr.io/<owner>/productexit-server:production-<sha7>
 #   ghcr.io/<owner>/productexit-web:production-<sha7>
-# Put production-<sha7> in IMAGE_TAG in the droplet's .env. The environment
-# prefix stays so a staging build can be added later without retagging.
+# The environment prefix stays so a staging build can be added later without
+# retagging.
 #
 # Optional variables on the GitHub environment "production" (not secrets: they
 # end up in the browser bundle anyway): VITE_SENTRY_DSN, VITE_PLAUSIBLE_DOMAIN.
 # Launch runs without them (unset turns browser Sentry and Plausible off).
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 env:
@@ -28,24 +34,37 @@ concurrency:
 
 jobs:
   build:
-    # Production ships from main or a tag only.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    # Production ships from main or a tag only. After CI, only a passing run
+    # for a push to main (a workflow_run's github.sha is main's latest commit,
+    # not the one CI tested, so the commit comes from the event).
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Names
         id: names
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          tag="$ENVIRONMENT-${GITHUB_SHA::7}"
+          tag="$ENVIRONMENT-${COMMIT::7}"
           {
             echo "server=ghcr.io/$owner/productexit-server:$tag"
             echo "web=ghcr.io/$owner/productexit-web:$tag"
             echo "tag=$tag"
-            echo "release=${GITHUB_SHA::7}"
+            echo "release=${COMMIT::7}"
+            echo "commit=$COMMIT"
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
@@ -87,10 +106,10 @@ jobs:
           {
             echo "### Images for ${{ env.ENVIRONMENT }}"
             echo ""
-            echo "On the droplet, set \`IMAGE_TAG=${{ steps.names.outputs.tag }}\` in \`.env\`, then:"
+            echo "Built \`${{ steps.names.outputs.tag }}\` from ${{ steps.names.outputs.commit }}."
+            echo "Builds from main are deployed by the **Deploy** workflow. To deploy by hand, on the droplet:"
             echo ""
             echo '```'
-            echo 'git checkout ${{ github.sha }}'
-            echo 'sudo scripts/backup/cron.sh && docker compose pull && docker compose up -d'
+            echo 'scripts/deploy/ssh-entry.sh deploy ${{ steps.names.outputs.commit }}'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

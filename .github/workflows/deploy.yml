@@ -1,0 +1,119 @@
+name: Deploy
+
+# Ships a build to the droplet (docs/DEPLOYMENT.md, "Automatic deploys"). Runs
+# by itself when Build images succeeds for a commit on main, or by hand to
+# redeploy or roll back to an earlier commit whose images are in the registry.
+# It only connects over SSH with a key that the droplet pins to
+# scripts/deploy/ssh-entry.sh, which checks out the commit, takes the
+# pre-deploy dump, restarts, waits for /health/ready and rolls back on failure.
+#
+# On the GitHub environment "production":
+#   secrets   DEPLOY_SSH_KEY      private key (the droplet's authorized_keys
+#                                 entry has command="...ssh-entry.sh")
+#             DEPLOY_HOST         the reserved IP or a hostname
+#             DEPLOY_USER         the droplet user that owns /srv/productexit
+#             DEPLOY_KNOWN_HOSTS  output of ssh-keyscan -t ed25519 <host>
+#   variable  DEPLOY_URL          optional, https://<domain>; checked from
+#                                 outside after the deploy
+on:
+  workflow_run:
+    workflows: [Build images]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit sha on main (empty = the latest commit on main)
+        required: false
+        default: ""
+      rollback:
+        description: Allow a commit older than the deployed one
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Queued, never cancelled: a deploy stopped halfway leaves the droplet between
+# releases. When several wait, GitHub keeps the newest.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Commit
+        id: commit
+        env:
+          FROM_RUN: ${{ github.event.workflow_run.head_sha }}
+          FROM_INPUT: ${{ inputs.commit }}
+          DISPATCH_SHA: ${{ github.sha }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          commit="${FROM_RUN:-${FROM_INPUT:-$DISPATCH_SHA}}"
+          if ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a full 40-character sha"
+            exit 1
+          fi
+          cmd="deploy $commit"
+          [ "$ROLLBACK" = true ] && cmd="$cmd --rollback"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "cmd=$cmd" >> "$GITHUB_OUTPUT"
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS must be set on the production environment"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Deploy
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          CMD: ${{ steps.commit.outputs.cmd }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ServerAliveInterval=30 \
+            -o ConnectTimeout=20 \
+            "$USER_NAME@$HOST" "$CMD"
+
+      - name: Check from outside
+        if: vars.DEPLOY_URL != ''
+        env:
+          URL: ${{ vars.DEPLOY_URL }}
+        run: curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -o /dev/null "$URL/health/ready"
+
+      - name: Summary
+        if: always()
+        env:
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          {
+            echo "### Deploy: $OUTCOME"
+            echo ""
+            echo "Commit \`$COMMIT\` (image tag \`production-${COMMIT::7}\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

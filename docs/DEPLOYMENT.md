@@ -2,7 +2,9 @@
 
 Launch runs on **one small DigitalOcean droplet** (1 GB RAM, 1 vCPU, about
 USD 6/month) with Docker Compose: images built by GitHub Actions
-(`.github/workflows/images.yml`) and pulled from GitHub's container registry,
+(`.github/workflows/images.yml`) and pulled from GitHub's container registry
+(every merge to `main` that passes CI is built and deployed by itself, see
+[Everyday deploys](#everyday-deploys)),
 Caddy on the host for TLS, Postgres in a container on the droplet, and uploads
 in a DigitalOcean Spaces bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
 The older Cloudflare plan is parked in
@@ -29,7 +31,8 @@ visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SP
 | TLS | Caddy on the host, automatic Let's Encrypt | One small config file, renews itself. |
 | Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
 | Uploads | One private Spaces bucket through the app's S3 driver (`STORAGE_DRIVER=s3`) | Files survive losing the droplet, and a second droplet can share them later. The API serves every file; the bucket is never public. |
-| Migrations | At API startup (`RUN_MIGRATIONS=true`, the compose default) | One instance, so nothing races. A failed migration keeps the API down: take a dump before every deploy. |
+| Migrations | At API startup (`RUN_MIGRATIONS=true`, the compose default) | One instance, so nothing races. A failed migration keeps the API down: take a dump before every deploy (the deploy script does). |
+| Deploys | CI passes on `main` → **Build images** → **Deploy** (`.github/workflows/deploy.yml`) connects over SSH with a key pinned to `scripts/deploy/ssh-entry.sh` | No one has to log in to ship. The key can only ask for a commit on `main` to be deployed, never open a shell. |
 | Secrets | `/srv/productexit/.env`, mode 600, plus Admin → Integrations (encrypted in the database) | Never in the repository. |
 
 The prod overlay publishes the web container on **127.0.0.1:3000** and Postgres
@@ -60,8 +63,10 @@ service.
    Droplet backups are crash-consistent disk images: a convenience, not the
    database backup.
 2. Assign a **Reserved IP** so the address survives rebuilding the droplet.
-3. Cloud Firewall: inbound TCP 22 (from your own addresses if you can), 80 and
-   443; everything else closed. Outbound open.
+3. Cloud Firewall: inbound TCP 22, 80 and 443; everything else closed.
+   Outbound open. Automatic deploys connect from GitHub's hosted runners,
+   whose addresses change, so port 22 stays open to all: keep SSH key-only
+   (step 5).
 4. DNS: `A` (and `AAAA` if you enable IPv6) for `<domain>` and `www.<domain>` to
    the reserved IP.
 5. On the droplet: a non-root sudo user, SSH password login off, unattended
@@ -128,9 +133,11 @@ sudo cp ~/.docker/config.json /root/.docker/config.json 2>/dev/null || true   # 
 touch .env && chmod 600 .env
 ```
 
-In GitHub, create the environment `production` (no variables needed: launch
-runs without Sentry and Plausible). Then run **Actions → Build images** on
-`main`; its summary gives the `IMAGE_TAG` and the commit to check out.
+In GitHub, create the environment `production` (launch runs without Sentry
+and Plausible, so it needs only the deploy secrets of
+[step 8](#8-automatic-deploys)). Then run **Actions → Build images** on
+`main`; its summary gives the image tag and the commit. For the first start,
+`git checkout` that commit and put the tag in `IMAGE_TAG`.
 
 `.env` (beside `docker-compose.yml`). Keep comments on their own lines:
 Compose reads `KEY=   # comment` as the value `# comment`, so a blank key
@@ -140,7 +147,8 @@ short:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
-# production-<sha7>, from the Build images summary
+# production-<sha7>: from the Build images summary for the first start,
+# then rewritten by scripts/deploy/deploy.sh on every deploy
 IMAGE_TAG=
 
 # Core (startup refuses weak or shipped values in production)
@@ -246,6 +254,39 @@ Event lists are in the launch configuration checklist in `launch.md`. The
 droplet's reserved IP is a fixed outbound address if a partner asks for an
 allowlist.
 
+### 8. Automatic deploys
+
+**Deploy** (`.github/workflows/deploy.yml`) logs in with its own SSH key, as
+the user that owns `/srv/productexit` (that user already has the docker group,
+the GHCR login and the repository's deploy key). On the droplet, as that user:
+
+```bash
+# Once: the checkout must already contain scripts/deploy (later deploys keep it current).
+cd /srv/productexit && git fetch && git checkout --detach origin/main
+ssh-keygen -t ed25519 -N '' -C 'github-deploy' -f /tmp/github-deploy
+# Pin the key to the deploy entry point: it can't open a shell or forward ports.
+echo "command=\"/srv/productexit/scripts/deploy/ssh-entry.sh\",restrict $(cat /tmp/github-deploy.pub)" >> ~/.ssh/authorized_keys
+# The deploy takes the pre-deploy dump as root, without a password:
+echo "$USER ALL=(root) NOPASSWD: /srv/productexit/scripts/backup/cron.sh" | sudo tee /etc/sudoers.d/productexit-deploy
+sudo chmod 440 /etc/sudoers.d/productexit-deploy && sudo visudo -c
+cat /tmp/github-deploy        # copy into DEPLOY_SSH_KEY, then:
+rm /tmp/github-deploy /tmp/github-deploy.pub
+```
+
+The sudo rule adds no real power: membership of the docker group is already
+root-equivalent. On the GitHub environment `production`, add the secrets
+`DEPLOY_SSH_KEY` (the private key), `DEPLOY_HOST` (the reserved IP),
+`DEPLOY_USER` (that user) and `DEPLOY_KNOWN_HOSTS` (run
+`ssh-keyscan -t ed25519 <reserved IP>` from your laptop and check the
+fingerprint against `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the
+droplet), and the variable `DEPLOY_URL` (`https://<domain>`, checked from
+outside after each deploy). To approve each deploy by hand instead, add
+yourself as a required reviewer on the environment. Build images uses the
+same environment, so the approval would then be asked for twice.
+
+Rotate the key by adding a new `authorized_keys` line, updating the secret
+and deleting the old line.
+
 ## Before launch: test, then reset
 
 With no staging, the production droplet is the test environment until launch.
@@ -315,21 +356,38 @@ There is no staging, so test a change before it reaches the droplet:
   throwaway droplet from the latest droplet backup or a fresh setup with test
   keys, try it, destroy it.
 
-Then:
+Then merge to `main`. The rest happens by itself:
 
-1. GitHub → Actions → **Build images** → run it on `main` (or a tag). Its
-   summary shows the image tag and the commit.
-2. On the droplet:
+1. **CI** runs on the push.
+2. When it passes, **Build images** builds that commit and pushes
+   `production-<sha7>`. A failed CI run builds nothing.
+3. When the build succeeds, **Deploy** connects to the droplet and runs
+   `deploy <sha>`. `scripts/deploy/ssh-entry.sh` checks that the commit is on
+   `origin/main`, checks it out and hands over to that commit's
+   `scripts/deploy/deploy.sh`, which:
+   * pulls the new images (the old containers keep serving; a missing image
+     stops here and nothing changes),
+   * takes the pre-deploy dump (`scripts/backup/cron.sh`; a failed backup
+     stops here too),
+   * writes `IMAGE_TAG` in `.env` and runs `docker compose up -d`,
+   * waits up to five minutes for `/health/ready` on `127.0.0.1:3000`,
+   * on success, prunes old images; on failure, puts the previous `IMAGE_TAG`
+     and commit back, restarts on them and fails the workflow.
+4. Deploy then checks `DEPLOY_URL/health/ready` from outside.
 
-   ```bash
-   cd /srv/productexit
-   git fetch && git checkout <commit>      # compose files and scripts match the images
-   # set IMAGE_TAG=production-<sha7> in .env
-   sudo scripts/backup/cron.sh             # dump (and upload) before migrating
-   docker compose pull && docker compose up -d
-   docker compose ps && curl -fsS https://<domain>/health/ready
-   docker image prune -f                   # the disk is small; keeps the running images
-   ```
+Deploys queue rather than overlap (one workflow concurrency group, and a lock
+on the droplet). If several merges land close together, GitHub drops the
+older queued runs, and the droplet skips a commit older than the one it
+already runs, so a slow run can't undo a newer deploy. The droplet logs
+nothing but what the run shows; read `docker compose logs server` there when a
+deploy rolled itself back.
+
+To deploy or redeploy by hand, run **Actions → Deploy** (an empty commit means
+the latest on `main`), or on the droplet:
+
+```bash
+cd /srv/productexit && scripts/deploy/ssh-entry.sh deploy <full sha>
+```
 
 `pull` fetches the new images while the old containers keep serving, so the
 outage is the restart (seconds), plus migration time. Background loops pick up
@@ -340,10 +398,13 @@ first, remove in a later release. Never run two deploys at once.
 
 ## Rollback
 
-1. Put the previous `IMAGE_TAG` back in `.env`, `git checkout` its commit, then
-   `docker compose pull && docker compose up -d`. Tags stay in the registry, so
-   any earlier build can be redeployed. Applied migrations stay; the migrator
-   ignores ones it doesn't know about.
+1. A release that never becomes ready is rolled back by the deploy itself. To
+   go back from one that is ready but wrong, run **Actions → Deploy** with the
+   earlier commit and **rollback** ticked (or, on the droplet,
+   `scripts/deploy/ssh-entry.sh deploy <sha> --rollback`). Tags stay in the
+   registry, so any earlier build can be redeployed. Applied migrations stay;
+   the migrator ignores ones it doesn't know about. The next merge to `main`
+   deploys again, so revert the bad change there first.
 2. Bad data: stop the API (`docker compose stop server`), restore the pre-deploy
    dump into a **new** database (see the backup runbook), point the API at it,
    start it. Files in Spaces are not rewound with it.
@@ -431,7 +492,9 @@ the real client address. Before launch:
 * 1 GB of memory leaves little headroom: a burst of logins, PDF stamping or a
   large export can push the host into swap and slow every request. There is no
   room for Prometheus on the droplet (`MONITORING.md`).
-* Deploys are by hand: run the workflow, then pull on the droplet.
+* Every passing merge to `main` goes live within minutes, with no staging in
+  between: test first ([Everyday deploys](#everyday-deploys)), or add a
+  required reviewer on the `production` environment.
 
 ## What is not verified
 
@@ -449,8 +512,11 @@ Confirm each on the droplet before launch (before the go-live reset):
 * [ ] A reboot brings everything back without help.
 * [ ] Memory after a day of normal use, and during the load test (T-4): `free -m`
       shows swap barely used at rest.
-* [ ] `docker compose pull` works with the read-only token, and a deploy and a
-      rollback by `IMAGE_TAG` each work.
+* [ ] `docker compose pull` works with the read-only token, and an automatic
+      deploy, a deploy that rolls itself back (a release whose API won't
+      start) and a rollback from Actions → Deploy each work.
+* [ ] The deploy key can't open a shell: `ssh -i <key> <user>@<host>` prints the
+      usage line and exits.
 * [ ] The Escrow.com token appears in no log (`docker compose logs web | grep escrowcom`).
 * [ ] `npm run test:e2e` (CSP) with `E2E_BASE_URL` set to the droplet.
 * [ ] A backup, a restore drill and a rollback.

@@ -213,6 +213,11 @@ func (s *LegalService) SaveDraft(ctx context.Context, actorID uuid.UUID, in Save
 	if in.EffectiveAt.IsZero() {
 		return models.AdminLegalDocument{}, apierr.Validation("Choose when it takes effect.")
 	}
+	// Only Terms and Privacy are ever re-accepted (PendingLegalFor). On another
+	// kind the flag would email everyone and impose 14 days' notice for nothing.
+	if in.RequiresReacceptance && in.Kind != models.LegalTerms && in.Kind != models.LegalPrivacy {
+		return models.AdminLegalDocument{}, apierr.Validation("Only the Terms of Service and the Privacy Policy can ask people to accept them again.")
+	}
 	id, err := repos.SaveLegalDraft(ctx, s.pool, in.Kind, body, in.EffectiveAt, in.RequiresReacceptance, actorID)
 	if err != nil {
 		return models.AdminLegalDocument{}, err
@@ -248,9 +253,8 @@ func (s *LegalService) Publish(ctx context.Context, actorID, id uuid.UUID) (mode
 		if r.PublishedAt != nil {
 			return apierr.Conflict("This version is already published.")
 		}
-		if found := legalBlanks(r.Body); len(found) > 0 {
-			return apierr.New(http.StatusConflict, CodeLegalHasPlaceholders,
-				"This version still has blanks for counsel to fill in: "+strings.Join(found, ", ")+". Replace each one (and delete the draft note) before publishing.")
+		if err := legalPublishCheck(r.Body); err != nil {
+			return err
 		}
 		notify := r.RequiresReacceptance && r.Version > 1
 		if notify && r.EffectiveAt.Before(time.Now().Add(noticeDays*24*time.Hour-time.Minute)) {
@@ -299,6 +303,52 @@ const CodeLegalHasPlaceholders = "LEGAL_HAS_PLACEHOLDERS"
 // such as [COMPANY LEGAL NAME] or [SQUARE BRACKETS]. Citations ([1]), Markdown
 // links ([Fees](/legal/fees)) and mixed-case brackets don't match.
 var legalBlank = regexp.MustCompile(`\[[A-Z][A-Z0-9 ,.'/&;:()-]{2,}\]`)
+
+// legalDraftNote matches the "> **DRAFT FOR LEGAL REVIEW..." note at the top
+// of a shipped draft. It comes out when counsel signs the text off.
+var legalDraftNote = regexp.MustCompile(`(?m)^>\s*\*\*DRAFT\b`)
+
+// legalToken matches a {{placeholder}} filled when the document is read.
+var legalToken = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
+
+// legalPublishCheck refuses a version that isn't finished: one with
+// all-capitals [BRACKETED] blanks, the draft note, or a {{placeholder}} that
+// render doesn't know (it would show to readers as raw braces). Known
+// placeholders such as {{success_fee_percent}} are not blanks. The error lists
+// every problem in Missing, in order.
+func legalPublishCheck(body string) *apierr.Error {
+	missing := legalBlanks(body)
+	blanks := len(missing)
+	seen := map[string]bool{}
+	var unknown []string
+	for _, m := range legalToken.FindAllStringSubmatch(body, -1) {
+		if legalPlaceholders[m[1]] == nil && !seen[m[0]] {
+			seen[m[0]] = true
+			unknown = append(unknown, m[0])
+		}
+	}
+	missing = append(missing, unknown...)
+	note := legalDraftNote.MatchString(body)
+	if note {
+		missing = append(missing, "the DRAFT FOR LEGAL REVIEW note")
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	var parts []string
+	if blanks > 0 {
+		parts = append(parts, "it still has blanks to fill in: "+strings.Join(missing[:blanks], ", "))
+	}
+	if len(unknown) > 0 {
+		parts = append(parts, "it uses placeholders that don't exist: "+strings.Join(unknown, ", "))
+	}
+	if note {
+		parts = append(parts, "the draft note at the top is still there (delete it once counsel has approved the text)")
+	}
+	e := apierr.New(http.StatusConflict, CodeLegalHasPlaceholders, "This version can't be published yet: "+strings.Join(parts, "; ")+".")
+	e.Missing = missing
+	return e
+}
 
 // legalBlanks lists the distinct blanks in a document, in order.
 func legalBlanks(body string) []string {

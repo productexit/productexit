@@ -23,7 +23,7 @@ export function AdminUserPage() {
 
   return (
     <div>
-      <p><Link to="/admin/users" className="text-sm font-semibold text-brand-700 hover:text-brand-900">← People</Link></p>
+      <p><Link to="/admin/users" className="text-sm font-semibold text-brand-700 hover:text-brand-900">← Accounts</Link></p>
       {query.isPending ? (
         <p className="mt-4 text-slate-500 animate-loading">Loading account…</p>
       ) : query.isError ? (

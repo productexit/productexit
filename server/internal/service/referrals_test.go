@@ -159,6 +159,22 @@ func TestReferralRewardLifecycle(t *testing.T) {
 	if err := svc.PayReward(ctx, buyer.User.ID, rewardID, "  "); err == nil {
 		t.Fatal("paid without a reference")
 	}
+	// No payout to a referrer with no country on file, or a sanctioned one.
+	exec(t, acc.pool, `UPDATE users SET residence_country = NULL WHERE id = $1`, referrer.User.ID)
+	err = svc.PayReward(ctx, buyer.User.ID, rewardID, "WISE-123")
+	wantCode(t, err, CodeSanctionsCheckFailed)
+	exec(t, acc.pool, `UPDATE users SET residence_country = 'IR' WHERE id = $1`, referrer.User.ID)
+	err = svc.PayReward(ctx, buyer.User.ID, rewardID, "WISE-123")
+	wantCode(t, err, CodeSanctionsCheckFailed)
+	var refusals int
+	if err := acc.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'sanctions.refused' AND entity_id = $1`,
+		rewardID.String()).Scan(&refusals); err != nil || refusals != 2 {
+		t.Fatalf("payout refusals audited = %d, %v", refusals, err)
+	}
+	t.Cleanup(func() {
+		_, _ = acc.pool.Exec(context.Background(), `DELETE FROM audit_log WHERE action = 'sanctions.refused' AND entity_id = $1`, rewardID.String())
+	})
+	exec(t, acc.pool, `UPDATE users SET residence_country = 'US' WHERE id = $1`, referrer.User.ID)
 	if err := svc.PayReward(ctx, buyer.User.ID, rewardID, "WISE-123"); err != nil {
 		t.Fatal(err)
 	}

@@ -66,6 +66,13 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if err != nil {
 			return err
 		}
+		// Refused here rather than only when the seller accepts, so a seller is
+		// never asked to accept an offer that can't become a deal.
+		if err := screenParty(ctx, tx, s.pool, buyerID, partyScreen{
+			stage: stageOffer, entityType: "listing", entityID: listingID, actor: &buyerID,
+		}); err != nil {
+			return err
+		}
 		if listing.SellerID == buyerID {
 			return apierr.Forbidden("You can't make an offer on your own listing.")
 		}
@@ -345,7 +352,7 @@ type dealOrigin struct {
 // under offer. Shared by accepted offers and closed auctions. A letter of
 // intent pauses the other offers instead of declining them.
 func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.ListingForOffer, o dealOrigin) (uuid.UUID, error) {
-	if err := screenDealParties(ctx, tx, o.auditPool, listing.ID, o.buyerID, listing.SellerID, o.actorID); err != nil {
+	if err := screenDealParties(ctx, tx, o.auditPool, stageDealOpen, listing.ID, o.buyerID, listing.SellerID, o.actorID); err != nil {
 		return uuid.Nil, err
 	}
 	terms = terms.forListing(listing)

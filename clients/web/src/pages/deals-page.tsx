@@ -54,7 +54,11 @@ export function DealsPage() {
           ) : offers.isError ? (
             <p role="alert" className="mt-4 text-red-700">{offers.error.message}</p>
           ) : offers.data.length === 0 ? (
-            <p className="mt-4 text-slate-600">You haven't made any offers.</p>
+            <p className="mt-4 text-slate-600">
+              You haven't made any offers. Open a listing on the <Link to="/" className="font-semibold text-brand-600">marketplace</Link> and
+              choose “Make an offer”, or <Link to="/account/saved-searches" className="font-semibold text-brand-600">save a search</Link> to
+              hear about new ones.
+            </p>
           ) : (
             <ul className="mt-4 divide-y divide-slate-200">
               {offers.data.map((o) => (

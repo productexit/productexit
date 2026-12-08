@@ -28,20 +28,26 @@ func TestResidenceCountries(t *testing.T) {
 			t.Fatalf("%q should be rejected", code)
 		}
 	}
-	for code := range sanctionedResidenceCountries {
-		if _, ok := residenceCountries[code]; !ok {
-			t.Fatalf("sanctioned code %s is not a residence country", code)
-		}
-		if !SanctionedResidence(code) {
+}
+
+func TestSanctionedCountries(t *testing.T) {
+	set, invalid := NewSanctionedCountries(DefaultSanctionedCountries)
+	if len(invalid) != 0 || len(set) != len(DefaultSanctionedCountries) {
+		t.Fatalf("defaults: set %v, invalid %v", set, invalid)
+	}
+	for _, code := range DefaultSanctionedCountries {
+		if !set.Has(strings.ToLower(code)) {
 			t.Fatalf("%s should be sanctioned", code)
 		}
 	}
-	if SanctionedResidence("US") || SanctionedResidence("ru") || SanctionedResidence("") {
-		t.Fatal("only the comprehensive-embargo codes are refused")
+	if set.Has("US") || set.Has("ru") || set.Has("") {
+		t.Fatal("only the listed codes are refused")
 	}
-	for _, code := range []string{"CU", "IR", "KP", "SY"} {
-		if !SanctionedResidence(strings.ToLower(code)) {
-			t.Fatalf("%s should be sanctioned", code)
-		}
+	set, invalid = NewSanctionedCountries([]string{" ru ", "by", "XX", "Crimea"})
+	if !set.Has("RU") || !set.Has("BY") || len(set) != 2 {
+		t.Fatalf("set = %v", set)
+	}
+	if len(invalid) != 2 || invalid[0] != "XX" || invalid[1] != "Crimea" {
+		t.Fatalf("invalid = %v", invalid)
 	}
 }

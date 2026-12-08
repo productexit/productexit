@@ -65,7 +65,7 @@ describe('admin portal', () => {
       }),
       http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: detail(buyer) })),
     )
-    renderApp('/admin')
+    renderApp('/admin/users')
     const user = userEvent.setup()
     expect(await screen.findByText('buyer@example.com')).toBeInTheDocument()
     expect(screen.getByText('2 accounts')).toBeInTheDocument()

@@ -203,8 +203,8 @@ func insertUser(t *testing.T, pool *pgxpool.Pool, prefix string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(), `
-		INSERT INTO users (email, password_hash, display_name, email_verified_at)
-		VALUES ($1, 'x', $2, now()) RETURNING id`,
+		INSERT INTO users (email, password_hash, display_name, email_verified_at, residence_country, eligibility_attested_at)
+		VALUES ($1, 'x', $2, now(), 'US', now()) RETURNING id`,
 		prefix+"-"+uuid.NewString()+"@example.com", prefix).Scan(&id)
 	if err != nil {
 		t.Fatal(err)

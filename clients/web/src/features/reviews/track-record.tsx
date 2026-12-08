@@ -51,7 +51,7 @@ export function TrackRecordSection({ userId, track, reviews, proofOfFunds, mine 
       )}
       <h3 className="mt-5 font-semibold">Reviews</h3>
       {all.length === 0 ? (
-        <p className="mt-2 text-slate-600">No reviews yet.</p>
+        <p className="mt-2 text-slate-600">No reviews yet. Both sides review each other after a deal completes.</p>
       ) : (
         <div className="mt-2 space-y-3">
           {all.map((r) => <ReviewCard key={r.id} review={r} mine={mine} />)}

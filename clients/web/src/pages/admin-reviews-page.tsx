@@ -12,7 +12,7 @@ export function AdminReviewsPage() {
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Assisted reviews</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Assisted due diligence</h2>
         <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as (typeof filters)[number])} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
           {filters.map((f) => (
             <option key={f || 'all'} value={f}>{f || 'All'}</option>

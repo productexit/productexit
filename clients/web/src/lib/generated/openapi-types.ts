@@ -2936,7 +2936,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Raise an issue; pauses the deal and escrow */
+        /** Raise an issue; pauses the deal room (not the Escrow.com transaction) */
         post: {
             parameters: {
                 query?: never;
@@ -9510,7 +9510,7 @@ export interface paths {
         };
         /**
          * Create or replace the draft of a document (admin only)
-         * @description There is one draft per kind. Saving again replaces it.
+         * @description There is one draft per kind. Saving again replaces it. requiresReacceptance may be true only for terms and privacy (the only kinds people are asked to accept again); otherwise 400 VALIDATION_FAILED.
          */
         put: {
             parameters: {
@@ -9565,7 +9565,7 @@ export interface paths {
         put?: never;
         /**
          * Publish a draft permanently (admin only)
-         * @description A published version never changes. A change that requires re-acceptance must take effect at least 14 days out, and every active user is emailed a terms_updated notice. A draft that still has all-capitals [BRACKETED] blanks for counsel is refused with 409 LEGAL_HAS_PLACEHOLDERS; the message lists each blank.
+         * @description A published version never changes. A change that requires re-acceptance must take effect at least 14 days out, and every active user is emailed a terms_updated notice. A draft that still has all-capitals [BRACKETED] blanks, the "> **DRAFT FOR LEGAL REVIEW" note, or a {{placeholder}} the fees renderer doesn't know is refused with 409 LEGAL_HAS_PLACEHOLDERS; the message and the error's `missing` array list each one. Known placeholders such as {{success_fee_percent}} are not blanks.
          */
         post: {
             parameters: {
@@ -10889,8 +10889,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Referral landing: set the ref cookie and redirect to the valuation tool
-         * @description Served at the site root, outside /api/v1. An unknown code still redirects, without a cookie.
+         * Referral landing: redirect to signup with the code in the query
+         * @description Served at the site root, outside /api/v1. Sets no cookie: the SPA keeps the code in sessionStorage for the tab and sends it as referralCode on signup. A code with the wrong shape redirects to /signup without it. A leftover `ref` cookie from the old handler is expired.
          */
         get: {
             parameters: {
@@ -10903,7 +10903,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to /valuation with the ref cookie set (90 days) */
+                /** @description Redirect to /signup?referral=<code> */
                 302: {
                     headers: {
                         [name: string]: unknown;
@@ -14126,8 +14126,8 @@ export interface components {
                  */
                 code: string;
                 message: string;
-                /** @description Set on BUYER_REQUIREMENTS_NOT_MET. Each code is a requirement the buyer has not met. */
-                missing?: ("identity" | "proof_of_funds")[];
+                /** @description Set on BUYER_REQUIREMENTS_NOT_MET (each item is a requirement the buyer has not met: identity or proof_of_funds), and on DOCUMENT_HAS_PLACEHOLDERS and LEGAL_HAS_PLACEHOLDERS (each item is a blank, unknown placeholder or draft note still in the document). */
+                missing?: string[];
             };
         };
         /** @description Cloudflare Turnstile token for this form (widget action signup, login, valuation, valuation_report or newsletter). Required when TURNSTILE_SECRET_KEY is set: a missing token is 400 TURNSTILE_REQUIRED and a rejected one is 400 TURNSTILE_FAILED. With the secret unset, development skips the check and production answers 503 UNAVAILABLE. */
@@ -14147,6 +14147,8 @@ export interface components {
             /** @description Must be true. The person confirms they are 18 or older and eligible to use Product Exit. The server stores the time of that attestation. */
             eligibilityAttested: boolean;
             turnstileToken?: components["schemas"]["TurnstileToken"];
+            /** @description The code from a /r/{code} referral link, if the visitor arrived through one. Eight letters or digits; any other value, an unknown code or the person's own code is ignored silently. */
+            referralCode?: string;
         };
         LoginRequest: {
             /** Format: email */
@@ -14643,6 +14645,13 @@ export interface components {
             count: number;
         };
         PublicSettings: {
+            /** @description A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) */
+            publishRequiresKyc: boolean;
+            /**
+             * @description Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing
+             * @enum {string}
+             */
+            listingReviewMode: "off" | "first_listing" | "all";
             /**
              * @description Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer)
              * @enum {string}

@@ -66,13 +66,27 @@ With the stub, the offer test continues: fund → handover (seller marks every a
 
 ## Accessibility scan
 
-`npm run test:e2e:a11y` runs axe (`@axe-core/playwright`, WCAG 2.1 A and AA tags) on the marketplace, a listing, login, signup, help, the legal pages and the newsletter page, then signed in as Priya on Studio, her first Studio listing and her first deal room (each skipped if she has none). It fails on serious and critical violations only; moderate and minor ones are not checked. No rules are disabled. Signed-in pages use one login, because the login rate limit (per email and IP) blocks repeated runs for several minutes. This is an automated check and does not replace a screen reader and keyboard pass.
+`npm run test:e2e:a11y` (one worker) runs axe (`@axe-core/playwright`, WCAG 2.1 A and AA tags; helpers in `e2e/fixtures/a11y.ts`) on the marketplace, a listing, login, signup, help, the legal pages and the newsletter page, then signed in as Priya on Studio, her first Studio listing and her first deal room (each skipped if she has none). Public and signed-in pages are scanned at 1280 px and at 390 px. CI runs it in the `csp-smoke` job against the prod web image (`E2E_A11Y_URL=http://localhost:3000`).
+
+`e2e/a11y-flows.spec.ts` (same project) walks the U-5 flows with the keyboard only (Tab, Shift+Tab, Enter, Space, Escape) and runs axe on every state at both widths:
+
+- **Signup:** the first Tab is the skip link and Enter moves focus to `main`; the fields come in reading order with a visible focus indicator; the password hint is the field's description; a failed submit (the API answer is stubbed, so no account is made) shows an alert and focus stays on the button.
+- **Offer:** Priya publishes a fresh listing (as in the money tests). Marcus tabs to "Make an offer"; focus moves to the amount field, Cancel returns it to the button, and after "Send offer" focus lands on the offer summary.
+- **Counter dialog and accept:** focus moves into the dialog, Tab and Shift+Tab stay inside, Escape closes it and focus returns to "Counter". Accept moves focus to the handover contract, Cancel returns it to Accept, and the seller signs and accepts with the keyboard.
+- **Deal room:** the agreement texts are focusable named regions; Marcus signs every agreement with the keyboard, and focus moves to that agreement's "Signed by you" status each time.
+- **Studio checklist:** on a fresh draft, the progress bar has a value, each step's button is described by its step and reports `aria-expanded`, and every step's action can be reached with Tab.
+
+Every Tab stop on the way must draw a focus indicator (an outline or ring). The listing and the draft are deleted afterwards through `fixtures/db.ts`. It fails on serious and critical violations only; moderate and minor ones are not checked. No rules are disabled. Signed-in pages use one login, because the login rate limit (per email and IP) blocks repeated runs for several minutes. This is an automated check and does not replace a screen reader and keyboard pass.
 
 The admin portal is scanned too (every section in the admin menu, plus the first person and listing detail pages). Demo users stay without two-factor because the money tests sign in as them, so the scan uses its own account, `a11y-admin@productexit.invalid` (`e2e/fixtures/admin.ts`). On the first run it signs that account up. On every run it makes the account an admin in the dev database, deletes its two-factor rows, and enrols a fresh TOTP secret through `/me/mfa/setup` and `/me/mfa/confirm`, with codes computed in the test. That needs the same database access as the money tests (`E2E_DATABASE_URL` or `docker compose exec`), `SKIP_EMAIL_VERIFICATION=true` and no Turnstile. Each page is checked with `expect.soft`, so one run lists every failing page. Before each scan the test waits for page-transition animations to finish, because content caught mid-fade shows false contrast failures.
 
 ## Phone layout
 
 `npx playwright test --project=mobile` (`e2e/mobile.spec.ts`) uses a 390 × 844 touch viewport against `make dev`. It covers Studio, the Studio listing page and its data room manager, the deal room, and the buyer's data room on a listing. For the last one, the seller shares a temporary folder on Formwell with Marcus (grant), uploads a CSV with a long unbroken file name, and deletes the folder at the end. The width check compares the document with the configured viewport width, not `window.innerWidth`, because on a mobile viewport overflowing content widens the layout viewport to fit it. An absolutely positioned `sr-only` cell inside a table's sideways scroller escapes it unless the scroller is `relative`.
+
+## Onboarding panels
+
+`npx playwright test --project=onboarding` (`e2e/onboarding.spec.ts`) against `make dev`. It signs up a new buyer and a new seller (so `SKIP_EMAIL_VERIFICATION=true`, no Turnstile, and room under the `signup_ip` limit of 5 an hour; a 429 skips the test). The buyer's checklist ticks off a saved search made through the API and stays dismissed after a reload. The seller's panel is checked with review mode, KYC and the escrow fee payer answered in the browser only (`page.route` on `/api/v1/settings`), then with the real settings, a draft (the server's readiness count), and a published listing, after which the panel hides. Platform settings are never changed. The seller part skips unless `listing_review_mode` is `off` and `publish_requires_kyc` is false. Products are deleted afterwards; the users stay.
 
 ## Manual accessibility pass (needs a person)
 

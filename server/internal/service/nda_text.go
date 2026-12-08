@@ -51,7 +51,9 @@ This Non-Disclosure Agreement (the "Agreement") is made on {{Date}} between:
 
 9. Remedies. Unauthorized use or disclosure may cause irreparable harm, so the Disclosing Party may seek injunctive relief in addition to any other remedy available to it.
 
-10. General. This Agreement is the parties' entire agreement on its subject and may be changed only in writing signed by both parties. If any provision is unenforceable, the rest remains in effect. It is governed by the laws of the place where the Disclosing Party resides. Product Exit is not a party to this Agreement and has no liability under it. Signing electronically has the same effect as signing on paper.
+10. Governing law and jurisdiction. This Agreement, and any dispute or claim arising out of or in connection with it (including non-contractual disputes or claims), is governed by the law of the place where the Disclosing Party resides or, if the Disclosing Party is a company or other organisation, where it has its principal place of business. The courts of that place have jurisdiction over any such dispute, and each party submits to them. The Disclosing Party may also seek injunctive or other urgent relief in any court that has jurisdiction over the Receiving Party or where a breach occurs.
+
+11. General. This Agreement is the parties' entire agreement on its subject and may be changed only in writing signed by both parties. If any provision is unenforceable, the rest remains in effect. The Receiving Party may not transfer this Agreement without the Disclosing Party's written consent; the Disclosing Party may transfer it to a buyer of the Business. Product Exit is not a party to this Agreement and has no liability under it. Signing electronically has the same effect as signing on paper.
 
 Signed electronically on Product Exit by the Receiving Party:
 

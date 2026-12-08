@@ -144,10 +144,12 @@ describe('marketplace', () => {
     expect(within(group).queryByRole('checkbox', { name: 'Finance' })).not.toBeInTheDocument()
   })
 
-  it('shows an empty state', async () => {
+  it('shows an empty state when filters match nothing', async () => {
     server.use(http.get('*/api/v1/listings', () => HttpResponse.json({ listings: [], total: 0, limit: 24, offset: 0 })))
-    renderApp('/')
-    expect(await screen.findByText('No listings match these filters.')).toBeInTheDocument()
+    renderApp('/?stage=pre_revenue')
+    const empty = await screen.findByRole('group', { name: 'No listings match these filters.' })
+    expect(within(empty).getByRole('button', { name: 'Save this search' })).toBeInTheDocument()
+    expect(within(empty).getByRole('button', { name: 'Clear all filters' })).toBeInTheDocument()
   })
 
   it('shows an error with retry', async () => {

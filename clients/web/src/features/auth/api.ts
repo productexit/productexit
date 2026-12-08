@@ -12,6 +12,8 @@ export type SignupInput = LoginInput & {
   acceptedPrivacyVersion: number
   country: string
   eligibilityAttested: boolean
+  /** From a /r/<code> link (features/referrals/referral-code.ts). */
+  referralCode?: string
 }
 
 export const authKeys = {

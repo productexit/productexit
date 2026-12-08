@@ -10,7 +10,7 @@ export function AdminCategoriesPage() {
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="font-display text-4xl">Category pages</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Category pages</h2>
         <p className="mt-2 max-w-3xl text-slate-600">
           The intro paragraph shown at the top of each category landing page and used in its search-result description.
         </p>

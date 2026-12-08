@@ -92,7 +92,7 @@ export function CategoryField({ id, value, onChange }: Props) {
           aria-label="Categories"
           className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
         >
-          {matches.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">No categories match.</li>}
+          {matches.length === 0 && <li role="option" aria-disabled="true" aria-selected="false" className="px-3 py-2 text-sm text-slate-500">No categories match.</li>}
           {matches.map((category, index) => (
             <li key={category} role="none">
               <button

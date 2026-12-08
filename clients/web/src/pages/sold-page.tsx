@@ -1,4 +1,6 @@
 import { Link, useSearchParams } from 'react-router'
+import { EmptyState } from '../components/empty-state'
+import { useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
 import { useCaseStudies, useSoldAggregates, useSoldSales } from '../features/sold/api'
 import { badgeLabels, saleMultiple, salePrice, saleTitle } from '../features/sold/format'
 import type { SoldSale } from '../features/sold/schemas'
@@ -12,6 +14,9 @@ export function SoldPage() {
   const aggregates = useSoldAggregates()
   const stories = useCaseStudies()
   const categories = aggregates.data?.categories.filter((c) => c.sampleSize > 0) ?? []
+  const sell = useSellAction()
+  // No public sale anywhere yet: one panel replaces the empty table and the empty list.
+  const nothingSold = aggregates.isSuccess && categories.length === 0 && (stories.data?.length ?? 0) === 0
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-12 lg:px-10">
@@ -27,12 +32,27 @@ export function SoldPage() {
         and how long it took to sell. Sellers choose how much they show.
       </p>
 
+      {nothingSold ? (
+        <EmptyState
+          title="The first sales will appear here"
+          headingLevel={2}
+          className="mt-10"
+          actions={[valuationAction, { to: '/guides/how-to-value-a-saas', label: 'How to value a SaaS business' }, sell]}
+        >
+          <p>
+            When a deal closes on Product Exit, the seller chooses whether the sale is shown here, by name or anonymously. Category
+            medians appear once a category has {aggregates.data.minSample} public sales.
+          </p>
+          <p>Until then, the valuation calculator prices a software or SaaS business from its revenue, growth and churn.</p>
+        </EmptyState>
+      ) : (
+      <>
       <section aria-labelledby="medians-heading" className="mt-10">
         <h2 id="medians-heading" className="font-display text-2xl">Category medians</h2>
         {aggregates.isPending ? (
           <p className="mt-4 text-slate-500" aria-busy="true">Loading…</p>
         ) : categories.length === 0 ? (
-          <p className="mt-4 text-slate-600">No sales are public yet.</p>
+          <p className="mt-4 text-slate-600">No sales are public yet. Medians appear once a category has {aggregates.data?.minSample ?? 5} public sales.</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[32rem] text-left text-[15px]">
@@ -86,15 +106,27 @@ export function SoldPage() {
         ) : sales.isError ? (
           <p role="alert" className="mt-6 text-red-700">{sales.error.message}</p>
         ) : sales.data.length === 0 ? (
-          <p className="mt-6 rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-600">
-            No public sales in {category ? 'this category' : 'the marketplace'} yet.
-          </p>
+          <EmptyState
+            title={category ? 'No public sales in this category yet' : 'No public sales yet'}
+            className="mt-6"
+            actions={[valuationAction]}
+            extra={category ? (
+              <button type="button" onClick={() => setParams({})} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[15px] font-semibold text-ink hover:border-slate-400">
+                Show all categories
+              </button>
+            ) : undefined}
+          >
+            <p>Sellers choose whether a closed deal is shown here. The valuation calculator gives a price range in the meantime.</p>
+          </EmptyState>
         ) : (
           <ul className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {sales.data.map((s) => <li key={s.id} className="flex"><SaleCard sale={s} /></li>)}
           </ul>
         )}
       </section>
+
+      </>
+      )}
 
       {stories.data && stories.data.length > 0 && (
         <section aria-labelledby="stories-heading" className="mt-14">

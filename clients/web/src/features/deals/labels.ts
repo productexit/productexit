@@ -96,7 +96,7 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
       return `Every asset is confirmed. The ${days ?? ''}${days ? '-day ' : ''}inspection window has started`
     }
     case 'issue_raised':
-      return `${actor} raised an issue. The deal and escrow are paused`
+      return `${actor} raised an issue. The deal is paused until Product Exit support resolves it`
     case 'escrow_started':
       return `${actor} opened the escrow transaction on Escrow.com`
     case 'escrow_cancelled':

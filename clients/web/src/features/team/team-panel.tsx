@@ -3,9 +3,9 @@ import { Link } from 'react-router'
 import { FormError } from '../../components/form'
 import { longDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
-import { intervalLabel, useBillingCatalog, useCheckout } from '../billing/api'
+import { intervalLabel, useBillingCatalog, useCheckout, type BillingProduct } from '../billing/api'
 import {
-  BUYER_PRO_SEAT,
+  seatAddOnsOnSale,
   seatsOf,
   useInviteToTeam,
   useLeaveTeam,
@@ -71,8 +71,11 @@ function OwnerView({ state }: { state: TeamState }) {
   const invite = useInviteToTeam()
   const revoke = useRevokeTeamInvite()
   const remove = useRemoveTeamMember()
+  const catalog = useBillingCatalog()
   const [email, setEmail] = useState('')
   const free = Math.max(state.seats - state.used, 0)
+  // Only seats that can be bought now are offered (F-29).
+  const addOns = seatAddOnsOnSale(catalog.data ?? [])
 
   if (!state.proActive) {
     return (
@@ -129,7 +132,11 @@ function OwnerView({ state }: { state: TeamState }) {
             {invite.isPending ? 'Sending…' : 'Send invitation'}
           </button>
         </form>
-        {free === 0 && <p className="mt-2 text-sm text-slate-600">Every seat is taken. Add seats below or remove someone.</p>}
+        {free === 0 && (
+          <p className="mt-2 text-sm text-slate-600">
+            {addOns.length > 0 ? 'Every seat is taken. Add seats below or remove someone.' : 'Every seat is taken. Remove someone to free a seat.'}
+          </p>
+        )}
         {invite.isSuccess && <p role="status" className="mt-2 text-sm text-green-800">Invitation sent. The link works for 7 days.</p>}
         <FormError error={invite.error} />
         <FormError error={revoke.error ?? remove.error} />
@@ -158,7 +165,7 @@ function OwnerView({ state }: { state: TeamState }) {
           </>
         )}
       </section>
-      <SeatAddOns />
+      <SeatAddOns addOns={addOns} />
     </div>
   )
 }
@@ -197,10 +204,8 @@ function MemberList({ state, onRemove, busy }: { state: TeamState; onRemove: (id
 }
 
 /** Seat add-ons from the billing catalog; prices are never in code. */
-function SeatAddOns() {
-  const catalog = useBillingCatalog()
+function SeatAddOns({ addOns }: { addOns: BillingProduct[] }) {
   const checkout = useCheckout()
-  const addOns = (catalog.data ?? []).filter((p) => p.metadata.grants === BUYER_PRO_SEAT && p.active)
   if (addOns.length === 0) return null
   return (
     <section aria-labelledby="seats-heading" className="rounded-2xl border border-slate-200 bg-white p-6">

@@ -65,10 +65,10 @@ const detail = (canAct: boolean, status = 'pending_review') => ({
 describe('listing moderation', () => {
   it('lists listings for support, who see the queue but not the people menu', async () => {
     server.use(asRole('support'), queues, http.get('*/api/v1/admin/listings', () => HttpResponse.json({ listings: [row], nextCursor: '' })))
-    renderApp('/admin')
+    renderApp('/admin/listings')
     expect(await screen.findByRole('link', { name: 'Invoicely' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'In review' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /People/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Accounts/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Audit log/ })).not.toBeInTheDocument()
     expect(await screen.findByLabelText('1 waiting')).toBeInTheDocument()
   })

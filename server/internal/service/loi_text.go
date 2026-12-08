@@ -7,7 +7,7 @@ import (
 
 // LOITextVersion is the built-in letter of intent. A signed copy stores this
 // version's wording, the way a signed NDA stores builtinNDA.
-const LOITextVersion = 1
+const LOITextVersion = 2
 
 // LOITerms fills in the built-in letter of intent.
 type LOITerms struct {
@@ -31,8 +31,10 @@ type LOITerms struct {
 }
 
 // LOIText renders the letter of intent. Empty signature names stay as placeholders
-// until that party signs. The exclusivity and confidentiality clauses are the
-// only binding parts.
+// until that party signs. Exclusivity, confidentiality, costs, ending the
+// letter, governing law and signatures are binding; the commercial terms are
+// not. The governing law is the parties' own choice ("[governing law]" until
+// they set it), so the letter has no blank for counsel.
 func LOIText(t LOITerms) string {
 	assets := strings.TrimSpace(t.Assets)
 	if assets == "" {
@@ -84,28 +86,32 @@ const loiTemplate = `LETTER OF INTENT (version {{Version}})
 
 This letter of intent ("LOI") is between {{Buyer}} (the "Buyer") and {{Seller}} (the "Seller") for the purchase of {{Product}} through Product Exit, deal {{Reference}}.
 
-THIS LOI IS NON-BINDING, EXCEPT FOR THE EXCLUSIVITY AND CONFIDENTIALITY CLAUSES BELOW, WHICH ARE BINDING. It does not oblige either party to complete a purchase. A purchase happens only if both parties later sign a binding asset purchase agreement. Product Exit is a venue, not a party to this LOI.
+THIS LOI IS NOT BINDING, EXCEPT FOR CLAUSES 4 (EXCLUSIVITY), 5 (CONFIDENTIALITY), 9 (COSTS), 10 (ENDING THIS LOI), 11 (GOVERNING LAW AND DISPUTES) AND 12 (SIGNATURES), WHICH ARE BINDING. It does not oblige either party to complete a purchase or to keep negotiating. A purchase happens only if both parties later sign the binding purchase agreements in the deal room. Product Exit is a venue, not a party to this LOI.
 
-1. Price. The proposed price is {{Amount}}, paid as {{Payment}}.
+1. Price. The proposed price is {{Amount}}, paid as {{Payment}}. Money paid at close is paid into escrow with Escrow.com and released to the Seller on Escrow.com's terms.
 
 2. Assets included.
 {{Assets}}
 
-3. Due diligence. The Buyer has {{DDDays}} days after both parties sign this LOI to review the business (the "Due Diligence Period"). The Seller will cooperate with reasonable requests. The Buyer may walk away during that period.
+3. Due diligence. The Buyer has {{DDDays}} days after both parties sign this LOI to review the business (the "Due Diligence Period"). The Seller will give the Buyer reasonable access to information about the business, through the deal room and its data room, and answer reasonable questions. The Buyer may walk away at any time during that period.
 
-4. Exclusivity (binding). For {{ExclusivityDays}} days after both parties sign this LOI (the "Exclusivity Period"), the Seller will not solicit, encourage, or accept an offer from anyone else to buy the business, and will not share the business with a new buyer for that purpose. This clause is binding.
+4. Exclusivity (binding). For {{ExclusivityDays}} days after both parties sign this LOI, or until a later date both parties sign in an amendment (the "Exclusivity Period"), the Seller will not, directly or through anyone else, solicit, encourage, negotiate or accept an offer from anyone else to buy the business or a material part of it, and will not share non-public information about the business with another prospective buyer. Offers that were pending when this LOI was signed stay paused. The Exclusivity Period ends early if the Buyer walks away, or if both parties sign the purchase agreements. If the Seller walks away before it ends, the Seller remains bound by this clause until the Exclusivity Period ends.
 
-5. Confidentiality (binding). Each party will keep the other's non-public information confidential and use it only to evaluate and negotiate this purchase, on the same terms as any non-disclosure agreement already signed for this listing. This clause is binding and lasts for two years.
+5. Confidentiality (binding). Each party will keep the existence and terms of this LOI, and the other's non-public information, confidential, and use that information only to evaluate and negotiate this purchase, on terms at least as protective as any non-disclosure agreement already signed for this listing, which also continues. Each party may share it with its own advisers and financing sources who need it and are bound by confidentiality, or as the law requires. This clause lasts for two years after this LOI ends.
 
-6. Target close. The parties aim to sign a binding purchase agreement and close by {{TargetClose}}. That date is a target, not a promise.
+6. Target close. The parties aim to sign the binding purchase agreements and close by {{TargetClose}}. That date is a target, not a promise.
 
 7. Transition support. {{Support}}
 
 8. Conditions. {{Conditions}}
 
-9. Governing law. This LOI is governed by {{Law}}.
+9. Costs (binding). Each party pays its own costs of evaluating and negotiating this purchase, including its advisers. If the sale completes, the Seller pays Product Exit's success fee as set out in Product Exit's fees page.
 
-10. Signatures. Signing electronically has the same effect as signing on paper. This LOI takes effect when both parties have signed, and the text in effect is the text at that moment.
+10. Ending this LOI (binding). Either party may end this LOI at any time by walking away in the deal room. Clause 4 then applies as it says, and clauses 5, 9, 11 and 12 continue. Neither party is liable to the other for ending this LOI or for not reaching a binding agreement, except for a breach of a binding clause.
+
+11. Governing law and disputes (binding). Governing law: {{Law}}. This LOI is governed by that law. The courts of that place decide any dispute about it and each party submits to them, but either party may ask any competent court for urgent relief, such as an injunction, to enforce clause 4 or 5.
+
+12. Signatures (binding). Signing electronically has the same effect as signing on paper. This LOI takes effect when both parties have signed, and the text in effect is the text at that moment. A change to it is valid only in an amendment both parties sign in the deal room.
 
 Buyer: {{BuyerSigned}}
 Date: {{BuyerOn}}

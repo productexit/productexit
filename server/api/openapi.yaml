@@ -1248,7 +1248,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/issues:
     post:
-      summary: Raise an issue; pauses the deal and escrow
+      summary: Raise an issue; pauses the deal room (not the Escrow.com transaction)
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DealId" }]
       requestBody:
@@ -3964,7 +3964,10 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     put:
       summary: Create or replace the draft of a document (admin only)
-      description: There is one draft per kind. Saving again replaces it.
+      description: >
+        There is one draft per kind. Saving again replaces it.
+        requiresReacceptance may be true only for terms and privacy (the only
+        kinds people are asked to accept again); otherwise 400 VALIDATION_FAILED.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -3996,8 +3999,11 @@ paths:
         A published version never changes. A change that requires re-acceptance
         must take effect at least 14 days out, and every active user is emailed
         a terms_updated notice. A draft that still has all-capitals [BRACKETED]
-        blanks for counsel is refused with 409 LEGAL_HAS_PLACEHOLDERS; the
-        message lists each blank.
+        blanks, the "> **DRAFT FOR LEGAL REVIEW" note, or a {{placeholder}}
+        the fees renderer doesn't know is refused with 409
+        LEGAL_HAS_PLACEHOLDERS; the message and the error's `missing` array
+        list each one. Known placeholders such as {{success_fee_percent}} are
+        not blanks.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DocumentId" }]
       responses:
@@ -4538,12 +4544,15 @@ paths:
         "204": { description: Done }
   /r/{code}:
     get:
-      summary: "Referral landing: set the ref cookie and redirect to the valuation tool"
-      description: Served at the site root, outside /api/v1. An unknown code still redirects, without a cookie.
+      summary: "Referral landing: redirect to signup with the code in the query"
+      description: >
+        Served at the site root, outside /api/v1. Sets no cookie: the SPA keeps the code in
+        sessionStorage for the tab and sends it as referralCode on signup. A code with the wrong
+        shape redirects to /signup without it. A leftover `ref` cookie from the old handler is expired.
       parameters:
         - $ref: "#/components/parameters/ReferralCode"
       responses:
-        "302": { description: Redirect to /valuation with the ref cookie set (90 days) }
+        "302": { description: "Redirect to /signup?referral=<code>" }
   /api/v1/auth/login/mfa:
     post:
       summary: Finish a login that needs a second factor
@@ -5985,8 +5994,11 @@ components:
             message: { type: string }
             missing:
               type: array
-              items: { type: string, enum: [identity, proof_of_funds] }
-              description: Set on BUYER_REQUIREMENTS_NOT_MET. Each code is a requirement the buyer has not met.
+              items: { type: string }
+              description: >
+                Set on BUYER_REQUIREMENTS_NOT_MET (each item is a requirement the buyer has not met:
+                identity or proof_of_funds), and on DOCUMENT_HAS_PLACEHOLDERS and LEGAL_HAS_PLACEHOLDERS
+                (each item is a blank, unknown placeholder or draft note still in the document).
     TurnstileToken:
       type: string
       maxLength: 2048
@@ -6014,6 +6026,11 @@ components:
           type: boolean
           description: Must be true. The person confirms they are 18 or older and eligible to use Product Exit. The server stores the time of that attestation.
         turnstileToken: { $ref: "#/components/schemas/TurnstileToken" }
+        referralCode:
+          type: string
+          description: >
+            The code from a /r/{code} referral link, if the visitor arrived through one. Eight letters
+            or digits; any other value, an unknown code or the person's own code is ignored silently.
     LoginRequest:
       type: object
       required: [email, password]
@@ -6523,8 +6540,10 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode]
       properties:
+        publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
+        listingReviewMode: { type: string, enum: ["off", first_listing, all], description: "Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing" }
         escrowFeePayer: { type: string, enum: [buyer, seller, split], description: Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer) }
         waitlistMode: { type: boolean, description: When true the home page and marketplace show a join-the-waitlist panel instead of listings }
         turnstileSiteKey: { type: string, description: Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. }

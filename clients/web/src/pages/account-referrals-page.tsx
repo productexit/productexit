@@ -36,7 +36,7 @@ export function AccountReferralsPage() {
       <section aria-labelledby="link-heading" className="space-y-3">
         <h2 id="link-heading" className="text-xl font-bold">Your link</h2>
         <p className="text-sm text-slate-600">
-          Share it with sellers you know. When a seller you referred completes a sale, you earn a share of our success fee.
+          Share it with sellers you know. When a seller you referred completes a sale, you earn a share of our success fee. It counts when they create their account after opening your link, in the same browser tab.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <code className="break-all rounded-lg bg-slate-100 px-3 py-2 text-sm">{s.link}</code>

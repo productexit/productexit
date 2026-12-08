@@ -8,7 +8,7 @@ import { alertFrequencySchema, frequencyLabel, useSaveSearch, type AlertFrequenc
 import { defaultSearchName, toSavedQuery } from './search-query'
 
 /** "Save search": keeps the current filters and emails when a new listing matches. */
-export function SaveSearchButton({ filters }: { filters: MarketplaceFilters }) {
+export function SaveSearchButton({ filters, label = 'Save search', className }: { filters: MarketplaceFilters; label?: string; className?: string }) {
   const auth = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -19,9 +19,9 @@ export function SaveSearchButton({ filters }: { filters: MarketplaceFilters }) {
       <button
         type="button"
         onClick={() => (auth.status === 'authenticated' ? setOpen(true) : void navigate('/login', { state: { from: location.pathname + location.search } }))}
-        className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[15px] font-medium hover:border-slate-400"
+        className={className ?? 'rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[15px] font-medium hover:border-slate-400'}
       >
-        Save search
+        {label}
       </button>
       {open && <SaveDialog filters={filters} onClose={() => setOpen(false)} />}
     </>

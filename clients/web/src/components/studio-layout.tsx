@@ -9,7 +9,7 @@ import { useUnreadCount } from '../features/messages/api'
 import { NotificationBell } from '../features/notifications/bell'
 import { useSellerNdas } from '../features/nda/api'
 import { useStudioProducts } from '../features/studio/api'
-import { BoxIcon, CardIcon, ChatIcon, GearIcon, LockIcon, MessageIcon, TransferIcon } from './icons'
+import { BoxIcon, ChatIcon, GearIcon, LockIcon, MessageIcon, TransferIcon } from './icons'
 import { Logo } from './logo'
 import { PageTransition } from './page-transition'
 import { RouteFallback } from './route-fallback'
@@ -26,27 +26,23 @@ function navItemClass(on: boolean): string {
 }
 
 /** Listings covers the table and a single listing. Messages covers a thread. Other links are exact. */
-function itemCurrent(pathname: string, hash: string, to: string): boolean {
-  const [path = to, fragment] = to.split('#')
-  if (path === '/studio') return pathname === '/studio' || pathname.startsWith('/studio/listings')
-  if (path === '/studio/messages' || path === '/studio/archive') return pathname === path || pathname.startsWith(`${path}/`)
-  if (pathname !== path) return false
-  // Deep-links (Payouts → #payouts) own the highlight for their hash; Settings only when none is set.
-  if (fragment) return hash === `#${fragment}`
-  return !hash
+function itemCurrent(pathname: string, to: string): boolean {
+  if (to === '/studio') return pathname === '/studio' || pathname.startsWith('/studio/listings')
+  if (to === '/studio/messages' || to === '/studio/archive') return pathname === to || pathname.startsWith(`${to}/`)
+  return pathname === to
 }
 
 function NavBadge({ n }: { n: number }) {
   return (
-    <span className="ml-auto rounded-full bg-orange-600 px-2 text-sm font-semibold text-white" aria-label={`${n} pending`}>
+    <span className="ml-auto rounded-full bg-orange-700 px-2 text-sm font-semibold text-white" aria-label={`${n} pending`}>
       {n}
     </span>
   )
 }
 
-function NavRow({ item, pathname, hash }: { item: NavItem; pathname: string; hash: string }) {
+function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
   const Icon = item.icon
-  const on = itemCurrent(pathname, hash, item.to)
+  const on = itemCurrent(pathname, item.to)
   return (
     <Link to={item.to} aria-current={on ? 'page' : undefined} className={navItemClass(on)}>
       <Icon className="size-5" /> {item.label}
@@ -57,7 +53,7 @@ function NavRow({ item, pathname, hash }: { item: NavItem; pathname: string; has
 
 /** Seller workspace chrome: Studio header and sidebar. */
 export function StudioLayout() {
-  const { pathname, hash } = useLocation()
+  const { pathname } = useLocation()
   const products = useStudioProducts()
   const unreadMessages = useUnreadCount().data ?? 0
   const pendingOffers = products.data?.reduce((n, p) => n + p.pendingOffers, 0) ?? 0
@@ -81,7 +77,6 @@ export function StudioLayout() {
       items: [
         { label: 'Deals & handovers', icon: TransferIcon, to: '/studio/deals' },
         { label: 'Sold archive', icon: BoxIcon, to: '/studio/archive' },
-        { label: 'Payouts', icon: CardIcon, to: '/studio/settings#payouts' },
       ],
     },
     {
@@ -132,7 +127,7 @@ export function StudioLayout() {
                 <ul className="contents md:flex md:flex-col md:gap-1">
                   {group.items.map((item) => (
                     <li key={item.label} className="shrink-0">
-                      <NavRow item={item} pathname={pathname} hash={hash} />
+                      <NavRow item={item} pathname={pathname} />
                     </li>
                   ))}
                 </ul>

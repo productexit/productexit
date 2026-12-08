@@ -15,17 +15,32 @@ import (
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
-// The consent to sign electronically that every signer gives (ESIGN/UETA). This
-// is the only copy of the wording: the web app fetches it. It is a draft that
-// counsel has not approved. Change ESignConsentVersion whenever the text
-// changes, because each signature records the version the signer agreed to.
+// The consent to sign electronically that every signer gives (ESIGN Act,
+// 15 U.S.C. 7001(c), and UETA). This is the only copy of the wording: the web
+// app fetches it and shows it before the signature box. It is a complete draft
+// written without counsel (L-3). Change ESignConsentVersion whenever the text
+// changes, because each signature records the version the signer agreed to and
+// a signature against an older version is refused. Paragraphs are separated by
+// a blank line.
 const (
-	ESignConsentVersion = "draft-2026-11-30.2"
-	ESignConsentText    = "[Draft wording, pending legal review] I agree to use electronic records and signatures for this document. " +
-		"My typed name is my signature and has the same effect as signing on paper, to the extent the law allows. " +
-		"I can read what I sign before I sign it. Once everyone required to sign a sale document or NDA has signed, " +
-		"Product Exit emails me a PDF copy with an audit certificate and keeps it for me to download. " +
-		"If I don't agree, I will not sign here."
+	ESignConsentVersion = "2026-12-03.1"
+	ESignConsentText    = `Consent to electronic records and signatures
+
+What this covers. By ticking this box I agree that Product Exit may give me, and I may sign, the documents for this transaction electronically: deal agreements, letters of intent and their amendments, non-disclosure agreements, seller notes, earnouts and handover terms, together with the notices, signature certificates and executed copies that go with them. My consent covers this document and every other document I sign on Product Exit until I withdraw it.
+
+My signature. My typed name is my signature and has the same legal effect as signing on paper, to the extent the law allows. I can read the whole document before I sign, and the text I sign is the text that is kept. With my signature Product Exit records the date and time, my IP address and my browser, and keeps them in the signature certificate.
+
+My copies. Once everyone required to sign a sale document or NDA has signed, Product Exit emails me a PDF copy with a signature certificate and keeps it for me to download from the signed documents list on my account's data page and in the deal room, also after the deal ends or my account is deleted.
+
+Paper copies. I can ask for a paper copy of any document I signed electronically, free of charge, by emailing support@productexit.com from the address on my account or through the Help page. Asking for a paper copy does not withdraw my consent.
+
+Withdrawing consent. I can withdraw this consent at any time, free of charge, by emailing support@productexit.com, or simply by not signing. Withdrawing does not affect the validity of anything I signed before. Because Product Exit signs documents only electronically, after withdrawing I cannot sign documents on Product Exit, so a deal that needs my signature cannot go ahead here.
+
+Keeping my details current. Documents and notices are sent to the email address on my account. I will keep it current by changing it on my profile page; a new address has to be confirmed before it is used.
+
+What I need. To receive, read and keep electronic records I need an internet connection; a current version of Chrome, Firefox, Safari or Edge with JavaScript and cookies enabled; an email account that can receive messages and attachments up to 10 MB; software that opens PDF files; and somewhere to save files or a printer. If these requirements change in a way that could stop me reading or keeping my records, Product Exit will tell me and ask for my consent again before I sign anything else.
+
+I confirm that I can open and read this consent on my device, which shows that I can access the electronic records described here. If I don't agree, I will not sign here.`
 )
 
 // Error codes the signing surfaces return.
@@ -63,9 +78,9 @@ func (s Signing) checkConsent() error {
 	return nil
 }
 
-// The blanks the built-in documents leave for counsel or the parties
+// The blanks the built-in documents leave for the parties or fill from the deal
 // (agreement_fields.go says which are which, and which the parties fill in the
-// deal room). They are
+// deal room; since L-3 no template leaves one for counsel). They are
 // matched exactly, so brackets someone typed (a product called "Acme [Beta]")
 // and Markdown links don't count. TestTemplatePlaceholdersAreListed fails when
 // a template gains a bracketed blank that isn't here. The signature lines
@@ -78,6 +93,7 @@ var templatePlaceholders = []string{
 	"[NUMBER AND CLASS OF SHARES, AND THE PERCENTAGE OF THE COMPANY THEY REPRESENT]",
 	"[JURISDICTION OF REGISTRATION]",
 	"[TARGET CLOSE DATE]",
+	placeholderLaw,
 	"[PRICE]",
 	"[deal reference]",
 	"[price]",

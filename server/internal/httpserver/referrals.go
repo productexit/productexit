@@ -5,6 +5,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -14,34 +16,53 @@ import (
 	"github.com/productexit/productexit/server/internal/service"
 )
 
-const referralCookie = "ref"
+// legacyReferralCookie is the cookie /r/<code> used to set (before L-7). It is
+// no longer set or read; a visitor who still has one gets it expired.
+const legacyReferralCookie = "ref"
 
-// referralLanding handles a visit to /r/<code>. It sets the first-party cookie
-// that signup reads, then sends the visitor to the valuation tool. An unknown
-// code still redirects, without a cookie.
+// referralParam carries a referral code from /r/<code> to the signup page. It
+// is not "ref", which listing pages already use for the analytics source.
+const referralParam = "referral"
+
+// referralLanding handles a visit to /r/<code>. It sets no cookie: it sends
+// the visitor to the signup page with the code in the query, the SPA keeps it
+// in sessionStorage for that tab, and signup sends it as referralCode. A code
+// with the wrong shape still redirects, without it.
 func (h *handlers) referralLanding(w http.ResponseWriter, r *http.Request) {
-	code := chi.URLParam(r, "code")
-	if service.ValidReferralCode(code) {
-		http.SetCookie(w, &http.Cookie{
-			Name:     referralCookie,
-			Value:    code,
-			Path:     "/",
-			MaxAge:   int(service.ReferralCookieMaxAge / time.Second),
-			HttpOnly: true,
-			Secure:   h.deps.CookieSecure,
-			SameSite: http.SameSiteLaxMode,
-		})
+	h.expireLegacyReferralCookie(w, r)
+	target := "/signup"
+	if code := chi.URLParam(r, "code"); service.ValidReferralCode(code) {
+		target += "?" + url.Values{referralParam: {code}}.Encode()
 	}
-	http.Redirect(w, r, "/valuation", http.StatusFound)
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
-// referralCodeFromCookie returns the referral code a visitor arrived with.
-func referralCodeFromCookie(r *http.Request) string {
-	c, err := r.Cookie(referralCookie)
-	if err != nil || !service.ValidReferralCode(c.Value) {
+// expireLegacyReferralCookie deletes a "ref" cookie left by the old landing
+// handler, scoped exactly as it was set (Path=/, host-only, HttpOnly, Lax).
+func (h *handlers) expireLegacyReferralCookie(w http.ResponseWriter, r *http.Request) {
+	if _, err := r.Cookie(legacyReferralCookie); err != nil {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     legacyReferralCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+		HttpOnly: true,
+		Secure:   h.deps.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// signupReferralCode normalises the referralCode a signup body carries. A
+// value with the wrong shape is dropped silently, as an unknown code is.
+func signupReferralCode(raw string) string {
+	code := strings.TrimSpace(raw)
+	if !service.ValidReferralCode(code) {
 		return ""
 	}
-	return c.Value
+	return code
 }
 
 func (h *handlers) referralSummary(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

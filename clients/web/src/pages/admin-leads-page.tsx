@@ -14,12 +14,12 @@ export function AdminLeadsPage() {
   return (
     <div className="space-y-10">
       <header>
-        <h1 className="text-2xl font-bold">Managed sales</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Managed sale inquiries</h2>
         <p className="mt-1 text-sm text-slate-600">Enquiries from sellers above the threshold. Set the agreed fee and broker on the listing.</p>
       </header>
       <section aria-labelledby="leads-heading" className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="leads-heading" className="text-lg font-bold">Enquiries</h2>
+          <h3 id="leads-heading" className="text-lg font-bold">Enquiries</h3>
           <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
             <option value="">All</option>
             {statuses.map((s) => (
@@ -83,7 +83,7 @@ function TermsForm() {
   }
   return (
     <section aria-labelledby="terms-heading" className="space-y-4 rounded-xl border border-slate-200 p-5">
-      <h2 id="terms-heading" className="text-lg font-bold">Fee and broker</h2>
+      <h3 id="terms-heading" className="text-lg font-bold">Fee and broker</h3>
       <p className="text-sm text-slate-600">
         Fee in basis points (350 is 3.5%). Leave it blank to use the plan's fee. The broker is a staff member who can read this listing's inquiries. Every view is logged.
       </p>

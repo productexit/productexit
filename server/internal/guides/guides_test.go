@@ -63,6 +63,8 @@ func TestShippedGuides(t *testing.T) {
 	want := map[string]bool{
 		"how-to-value-a-saas": false, "preparing-for-due-diligence": false, "asset-sale-vs-share-sale": false,
 		"how-escrow-works": false, "transferring-stripe-domains-and-github": false, "writing-a-listing-that-sells": false,
+		// Help articles linked from /help and the deal room (F-3); tagged "help".
+		"deal-room": false, "escrow-steps": false, "disputes": false, "contacting-support": false,
 	}
 	for _, g := range out {
 		if _, ok := want[g.Slug]; ok {

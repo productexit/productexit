@@ -12,11 +12,11 @@ export function AdminManagedPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold">Managed listing inquiries</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Managed listing inquiries</h2>
         <p className="mt-1 text-sm text-slate-600">{view.data.inquiries.length} conversations. This view is logged.</p>
       </header>
       <section className="rounded-xl border border-slate-200 p-4 text-sm">
-        <h2 className="font-semibold">{view.data.studio.name}</h2>
+        <h3 className="font-semibold">{view.data.studio.name}</h3>
         <p className="text-slate-600">{view.data.studio.tagline}</p>
         <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
           <dt className="text-slate-500">Seller</dt>
@@ -38,7 +38,7 @@ export function AdminManagedPage() {
       </section>
       {view.data.inquiries.map((c) => (
         <section key={c.conversationId} className="rounded-xl border border-slate-200 p-4">
-          <h2 className="font-semibold">{c.buyerName} <span className="font-normal text-slate-500">· {longDateTime(c.lastMessageAt)}</span></h2>
+          <h3 className="font-semibold">{c.buyerName} <span className="font-normal text-slate-500">· {longDateTime(c.lastMessageAt)}</span></h3>
           <ol className="mt-3 space-y-2 text-sm">
             {c.messages.map((m, i) => (
               <li key={i}>

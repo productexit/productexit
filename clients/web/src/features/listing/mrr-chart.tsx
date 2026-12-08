@@ -111,6 +111,7 @@ function MrrBars({ points, currency }: { points: MrrPoint[]; currency: string })
           const height = Math.max(2, (p.mrrCents / max) * 100)
           const labelled = i === 0 || i === last || i === active
           return (
+            // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
             <div
               key={p.period}
               className="group relative flex h-full flex-1 flex-col items-center justify-end px-[3px] sm:px-2"
@@ -180,6 +181,7 @@ function MovementBars({ points, currency }: { points: MrrPoint[]; currency: stri
     <>
       <div className="relative flex h-56 gap-[2px]" aria-hidden="true">
         {points.map((p, i) => (
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
           <div
             key={p.period}
             className="relative flex h-full flex-1 flex-col px-[3px] sm:px-2"
@@ -264,6 +266,7 @@ function ProfitBars({ points, currency, monthlyCostsCents }: { points: MrrPoint[
     <>
       <div className="relative flex h-56 items-end gap-[2px] border-b border-slate-200" aria-hidden="true">
         {rows.map((r, i) => (
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
           <div
             key={r.p.period}
             className="relative flex h-full flex-1 items-end justify-center gap-[1px] px-[2px] sm:px-1"

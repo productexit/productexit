@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { EmptyState } from '../components/empty-state'
 import { FormError } from '../components/form'
 import { writeFilters } from '../features/marketplace/filters'
 import {
@@ -31,9 +32,9 @@ export function SavedSearchesPage() {
         ) : searches.isError ? (
           <p role="alert" className="text-red-700">{searches.error.message}</p>
         ) : searches.data.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-600">
-            No saved searches yet. Filter the <Link to="/" className="font-semibold text-brand-700">marketplace</Link>, then choose “Save search”.
-          </p>
+          <EmptyState title="No saved searches yet" headingLevel={2} actions={[{ to: '/', label: 'Search the marketplace' }]}>
+            <p>Filter the marketplace by category, price or metrics, then choose “Save search”. We'll email you when a new listing matches.</p>
+          </EmptyState>
         ) : (
           <ul className="space-y-4">
             {searches.data.map((s) => <Row key={s.id} search={s} />)}

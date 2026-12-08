@@ -9,7 +9,7 @@ export function AdminSettingsPage() {
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="font-display text-4xl">Settings</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Settings</h2>
         <p className="mt-2 max-w-3xl text-slate-600">Platform rules. Every change is written to the audit log.</p>
       </header>
       {threshold.isPending ? (
@@ -39,7 +39,7 @@ function ThresholdForm({ current }: { current: IdentityThreshold }) {
 
   return (
     <form onSubmit={submit} noValidate className="max-w-2xl space-y-3 rounded-2xl border border-slate-200 bg-white p-6">
-      <h2 className="text-lg font-bold">Identity check threshold</h2>
+      <h3 className="text-lg font-bold">Identity check threshold</h3>
       <p className="text-sm text-slate-600">
         A bid, offer or accepted counter at or above this amount needs a verified identity. Other currencies are compared in USD.
         Enter 0 to turn the check off.

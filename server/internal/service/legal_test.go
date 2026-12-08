@@ -119,9 +119,19 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	ctx := context.Background()
 	svc := NewLegalService(pool)
 	adminID := newStaff(t, pool, models.RoleAdmin)
-	user := newUser(t, pool, "Notified")
-	cleanupUsers(t, pool, user)
-	dropLegalVersions(t, pool, "cookies", 2)
+	user, gone := newUser(t, pool, "Notified"), newUser(t, pool, "Deleted")
+	cleanupUsers(t, pool, user, gone)
+	exec(t, pool, `UPDATE users SET deleted_at = now() WHERE id = $1`, gone)
+	// Re-acceptance is only for Terms and Privacy, so this runs on Privacy. The
+	// migration's draft is put back afterwards.
+	kind := models.LegalPrivacy
+	stashLegalDraft(t, pool, kind)
+	base := lastPublished(t, pool, kind)
+	dropLegalVersions(t, pool, kind, base)
+	inForce, err := svc.Get(ctx, models.LegalSlug(kind), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	started := time.Now().Add(-time.Minute)
 	t.Cleanup(func() {
 		// Publishing notifies every active user, not just the test user, so
@@ -131,22 +141,28 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	})
 
 	wantCode2 := func(err error, code string) { t.Helper(); wantCode(t, err, code) }
-	_, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "bogus", Body: "x", EffectiveAt: time.Now()})
+	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "bogus", Body: "x", EffectiveAt: time.Now()})
 	wantCode2(err, "VALIDATION_FAILED")
-	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: " ", EffectiveAt: time.Now()})
+	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: " ", EffectiveAt: time.Now()})
 	wantCode2(err, "VALIDATION_FAILED")
+	// Re-acceptance only gates Terms and Privacy, so other kinds can't ask for it
+	// (it would email everyone and impose 14 days without gating anyone).
+	for _, other := range []string{models.LegalCookies, models.LegalAcceptableUse, models.LegalFees} {
+		_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: other, Body: "x", EffectiveAt: time.Now().Add(15 * 24 * time.Hour), RequiresReacceptance: true})
+		wantCode2(err, "VALIDATION_FAILED")
+	}
 
 	// A second save replaces the draft instead of adding a version.
-	d1, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "First draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
-	if err != nil || !d1.Draft || d1.Version != 3 {
+	d1, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "First draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
+	if err != nil || !d1.Draft || d1.Version != base+1 {
 		t.Fatalf("draft: %v %+v", err, d1)
 	}
-	d2, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
+	d2, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true})
 	if err != nil || d2.ID != d1.ID || d2.Body != "Second draft" {
 		t.Fatalf("draft replace: %v %+v", err, d2)
 	}
 	// A draft with a blank for counsel can't be published, and the error names it.
-	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Governed by [GOVERNING LAW].", EffectiveAt: time.Now().Add(15 * 24 * time.Hour)})
+	_, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "Governed by [GOVERNING LAW].", EffectiveAt: time.Now().Add(15 * 24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,14 +171,14 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	if !strings.Contains(err.Error(), "[GOVERNING LAW]") {
 		t.Fatalf("error should list the blank: %v", err)
 	}
-	if _, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true}); err != nil {
+	if _, err = svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "Second draft", EffectiveAt: time.Now().Add(24 * time.Hour), RequiresReacceptance: true}); err != nil {
 		t.Fatal(err)
 	}
 	// Re-acceptance needs 14 days of notice.
 	_, err = svc.Publish(ctx, adminID, d2.ID)
 	wantCode2(err, "VALIDATION_FAILED")
 
-	d3, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Final text", EffectiveAt: time.Now().Add(15 * 24 * time.Hour), RequiresReacceptance: true})
+	d3, err := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "Final text", EffectiveAt: time.Now().Add(15 * 24 * time.Hour), RequiresReacceptance: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,9 +190,12 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	if rows := outboxRows(t, pool, user, "terms_updated"); len(rows) != 1 || rows[0].Status != "pending" {
 		t.Fatalf("notice emails = %+v", rows)
 	}
-	// Not yet in force, so readers still see the renamed v2 and the new one is "upcoming".
-	cur, err := svc.Get(ctx, "cookies", 0)
-	if err != nil || cur.Version != 2 || cur.Upcoming == nil || cur.Upcoming.Version != 3 {
+	if rows := outboxRows(t, pool, gone, "terms_updated"); len(rows) != 0 {
+		t.Fatalf("a deleted account is not emailed: %+v", rows)
+	}
+	// Not yet in force, so readers still see the old version and the new one is "upcoming".
+	cur, err := svc.Get(ctx, models.LegalSlug(kind), 0)
+	if err != nil || cur.Version != inForce.Version || cur.Upcoming == nil || cur.Upcoming.Version != base+1 {
 		t.Fatalf("current vs upcoming: %v %+v", err, cur)
 	}
 	// Published versions never change, and can't be deleted.
@@ -191,7 +210,7 @@ func TestPublishLegalNoticeAndImmutability(t *testing.T) {
 	wantCode2(svc.DeleteDraft(ctx, pub.ID), "NOT_FOUND")
 
 	// A draft can be discarded.
-	d4, _ := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: "cookies", Body: "Scrap me", EffectiveAt: time.Now().Add(24 * time.Hour)})
+	d4, _ := svc.SaveDraft(ctx, adminID, SaveDraftInput{Kind: kind, Body: "Scrap me", EffectiveAt: time.Now().Add(24 * time.Hour)})
 	if err := svc.DeleteDraft(ctx, d4.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -268,5 +287,40 @@ func TestLegalPlaceholders(t *testing.T) {
 		if g := legalBlanks(clean); len(g) != 0 {
 			t.Fatalf("%q matched %v", clean, g)
 		}
+	}
+}
+
+func TestLegalPublishCheck(t *testing.T) {
+	// A finished document: links, citations and live fee placeholders are fine.
+	clean := "# Terms\n\nThe fee is {{success_fee_percent}}, paid by {{escrow_fee_payer}}. See [Fees](/legal/fees) and [1]."
+	if err := legalPublishCheck(clean); err != nil {
+		t.Fatalf("clean document refused: %v", err)
+	}
+	// A note mid-text that quotes the word is not the draft note.
+	if err := legalPublishCheck("Text.\n\nThis is not a > **DRAFT note."); err != nil {
+		t.Fatalf("only a leading blockquote note counts: %v", err)
+	}
+
+	body := "> **DRAFT FOR LEGAL REVIEW. NOT IN FORCE.** Delete me.\n\n" +
+		"Between [COMPANY LEGAL NAME] of [REGISTERED ADDRESS] and you. Fee {{success_fee_percent}}, " +
+		"law {{governing_law}} and {{governing_law}} again, [COMPANY LEGAL NAME]."
+	err := legalPublishCheck(body)
+	if err == nil {
+		t.Fatal("an unfinished document must be refused")
+	}
+	if err.Code != CodeLegalHasPlaceholders || err.Status != 409 {
+		t.Fatalf("code = %s %d", err.Code, err.Status)
+	}
+	want := []string{"[COMPANY LEGAL NAME]", "[REGISTERED ADDRESS]", "{{governing_law}}", "the DRAFT FOR LEGAL REVIEW note"}
+	if strings.Join(err.Missing, "|") != strings.Join(want, "|") {
+		t.Fatalf("missing = %v", err.Missing)
+	}
+	for _, s := range []string{"[COMPANY LEGAL NAME]", "{{governing_law}}", "draft note"} {
+		if !strings.Contains(err.Message, s) {
+			t.Errorf("message should mention %q: %s", s, err.Message)
+		}
+	}
+	if strings.Contains(err.Message, "success_fee_percent") {
+		t.Errorf("a known placeholder is not a problem: %s", err.Message)
 	}
 }

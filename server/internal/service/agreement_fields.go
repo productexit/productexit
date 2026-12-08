@@ -23,9 +23,12 @@ import (
 //   - party facts (legal names, addresses, company details, the governing law
 //     the parties choose), filled in the deal room by the parties before
 //     signing and substituted into the text while nothing using them is signed;
-//   - counsel wording (warranties, liability, dispute resolution: every other
-//     "[...: to be agreed by the parties]"), which only a lawyer can supply and
-//     which keeps a document from being signed in production;
+//   - counsel wording (every "[...: to be agreed by the parties]"), which only a
+//     lawyer can supply and which keeps a document from being signed in
+//     production. Since L-3 the templates have none (warranties, liability,
+//     disputes and the rest are written out, with defaults the parties can
+//     change in writing), but text written from older templates may still
+//     carry them until it is reissued;
 //   - system values (price, reference, the NDA signer's name and date), filled
 //     from the deal's own data.
 //

@@ -261,25 +261,51 @@ var residenceCountries = map[string]string{
 	"ZW": "Zimbabwe",
 }
 
-// sanctionedResidenceCountries are refused when a deal opens.
+// DefaultSanctionedCountries is the denylist used when
+// platform_settings.sanctioned_residence_countries is missing, unreadable or
+// empty (migration 080 seeds the setting with the same codes). The setting is
+// the list in force; this is only the fail-closed fallback.
 //
-// They are the ISO codes for jurisdictions under a comprehensive US (OFAC)
-// embargo: Cuba, Iran, North Korea, and Syria. Crimea, Donetsk, and Luhansk
-// are not separate country codes, so this list cannot represent them.
+// They are the ISO codes chosen before launch for jurisdictions under a
+// comprehensive US (OFAC) embargo: Cuba, Iran, North Korea, and Syria. Syria's
+// program was revoked in 2025 (EO 14312; the Syrian Sanctions Regulations were
+// removed from the CFR in August 2025), so whether SY stays is for counsel
+// (docs/legal/regulatory-position.md). Crimea, Donetsk, and Luhansk are not
+// separate country codes, so no country list can represent them.
 //
 // Not included, and left for counsel: Russia (RU) and Belarus (BY) are heavily
 // sanctioned but are not comprehensive embargoes. Venezuela, Myanmar, and
 // others are targeted programs. Payment and escrow partners may refuse more
-// countries than this list; counsel decides what to add.
+// countries than this list.
 //
 // This is not an OFAC screening and it does not call a sanctions API. Stripe
-// Identity and Escrow.com cover deeper party screening. Counsel still has to
-// review this list, and the age and eligibility attestation, before launch.
-var sanctionedResidenceCountries = map[string]struct{}{
-	"CU": {},
-	"IR": {},
-	"KP": {},
-	"SY": {},
+// Identity and Escrow.com cover deeper party screening.
+var DefaultSanctionedCountries = []string{"CU", "IR", "KP", "SY"}
+
+// SanctionedCountries is a set of ISO 3166-1 alpha-2 codes whose residents
+// can't take part in a deal or receive a payout.
+type SanctionedCountries map[string]struct{}
+
+// NewSanctionedCountries builds the set from codes, case-insensitively. Codes
+// that are not residence countries are left out and returned in invalid.
+func NewSanctionedCountries(codes []string) (set SanctionedCountries, invalid []string) {
+	set = SanctionedCountries{}
+	for _, raw := range codes {
+		code, ok := CanonicalResidenceCountry(raw)
+		if !ok {
+			invalid = append(invalid, raw)
+			continue
+		}
+		set[code] = struct{}{}
+	}
+	return set, invalid
+}
+
+// Has reports whether code is in the set. Matching is case-insensitive.
+func (s SanctionedCountries) Has(code string) bool {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	_, ok := s[code]
+	return ok
 }
 
 // ResidenceCountryCount is the number of codes signup accepts.
@@ -293,12 +319,4 @@ func CanonicalResidenceCountry(code string) (string, bool) {
 		return "", false
 	}
 	return code, true
-}
-
-// SanctionedResidence reports whether code is on the comprehensive-sanctions
-// denylist used before a deal opens. Matching is case-insensitive.
-func SanctionedResidence(code string) bool {
-	code = strings.ToUpper(strings.TrimSpace(code))
-	_, ok := sanctionedResidenceCountries[code]
-	return ok
 }

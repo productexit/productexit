@@ -216,6 +216,15 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   const formRef = useRef<HTMLFormElement>(null)
   const offerButtonRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
+  // After sending, the form gives way to the offer summary. Focus moves there
+  // so keyboard and screen reader users land on the result, not the page top.
+  const justSent = useRef(false)
+  const focusSent = (el: HTMLDivElement | null) => {
+    if (el && justSent.current) {
+      justSent.current = false
+      el.focus()
+    }
+  }
   useEffect(() => {
     if (mode) formRef.current?.querySelector<HTMLElement>('input, textarea, button')?.focus()
     else if (wasOpen.current) offerButtonRef.current?.focus()
@@ -245,7 +254,12 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
         currency: listing.currency,
         ...(saleType === 'share' ? { saleType: 'share' as const } : {}),
       },
-      { onSuccess: () => setMode(null) },
+      {
+        onSuccess: () => {
+          justSent.current = true
+          setMode(null)
+        },
+      },
     )
   }
 
@@ -273,7 +287,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   if (viewer?.pendingOffer) {
     const offer = viewer.pendingOffer
     return (
-      <div className="mt-6 animate-enter rounded-xl bg-slate-50 p-4">
+      <div ref={focusSent} tabIndex={-1} className="mt-6 animate-enter rounded-xl bg-slate-50 p-4 focus:outline-none">
         {offer.awaiting === 'seller' && (
           <p className="text-[15px] text-slate-800">
             Your offer of <span className="font-semibold">{money(offer.amountCents, listing.currency)}</span> is with the

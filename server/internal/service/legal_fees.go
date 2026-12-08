@@ -24,6 +24,7 @@ const (
 	noFeaturedText    = "No featured placements are on sale at the moment."
 	noProText         = "Pro is not on sale at the moment."
 	noRewardsText     = "No referral rewards are offered at the moment."
+	noTeamSeatsText   = "Team seats are not offered at the moment, because Pro is not on sale."
 	valuationKey      = "valuation_report"
 	ddReviewKey       = "dd_review"
 	defaultGraceDays  = 7
@@ -52,6 +53,7 @@ var legalPlaceholders = map[string]func(*legalValues) (string, error){
 	"featured_placements":     (*legalValues).featuredPlacements,
 	"referral_perk":           (*legalValues).referralPerk,
 	"buyer_pro_plans":         (*legalValues).buyerProPlans,
+	"team_seats":              (*legalValues).teamSeats,
 	"early_access_benefit":    (*legalValues).earlyAccessBenefit,
 	"free_saved_search_limit": (*legalValues).freeSavedSearchLimit,
 	"free_watchlist_limit":    (*legalValues).freeWatchlistLimit,
@@ -280,6 +282,71 @@ func (v *legalValues) buyerProPlans() (string, error) {
 	return priceList(offers), nil
 }
 
+// isSeatOffer is a team seat add-on: anything granting buyer_pro_seat, under
+// that key or metadata.grants, as checkout and the seat count find it.
+func isSeatOffer(p models.BillingProduct) bool {
+	return p.Grants() == models.BuyerProSeat && p.Subject() == models.SubjectUser
+}
+
+// seatCount is the seats a catalog entry gives: metadata.seats, or 1, as
+// repos.seatCountSQL reads it.
+func seatCount(p models.BillingProduct) int {
+	var n int
+	switch v := p.Metadata["seats"].(type) {
+	case float64:
+		n = int(v)
+	case int:
+		n = v
+	}
+	return max(n, 1)
+}
+
+func (v *legalValues) teamSeats() (string, error) {
+	pro, err := v.sellable(isProOffer)
+	if err != nil {
+		return "", err
+	}
+	addOns, err := v.sellable(isSeatOffer)
+	if err != nil {
+		return "", err
+	}
+	return teamSeatsText(pro, addOns), nil
+}
+
+// teamSeatsText lists the seats each Pro plan on sale includes and the seat
+// add-ons on sale. Add-ons only count alongside the buyer's own Pro, so with no
+// Pro on sale nothing about seats is offered.
+func teamSeatsText(pro, addOns []models.BillingProduct) string {
+	if len(pro) == 0 {
+		return noTeamSeatsText
+	}
+	slices.SortStableFunc(pro, func(a, b models.BillingProduct) int { return intervalRank(a.Interval) - intervalRank(b.Interval) })
+	same := true
+	for _, p := range pro {
+		same = same && seatCount(p) == seatCount(pro[0])
+	}
+	var included string
+	if same {
+		included = plural(seatCount(pro[0]), "seat")
+	} else {
+		parts := make([]string, len(pro))
+		for i, p := range pro {
+			parts[i] = plural(seatCount(p), "seat") + " with " + escapeMarkdown(p.Name)
+		}
+		included = strings.Join(parts, ", ")
+	}
+	lines := []string{"- **Included with Pro:** " + included + ", counting the subscriber's own."}
+	if len(addOns) == 0 {
+		lines = append(lines, "- **Extra seats:** "+notOnSaleText)
+	}
+	slices.SortStableFunc(addOns, func(a, b models.BillingProduct) int { return intervalRank(a.Interval) - intervalRank(b.Interval) })
+	for _, p := range addOns {
+		lines = append(lines, "- **"+escapeMarkdown(p.Name)+":** "+formatPrice(p.AmountCents, p.Currency)+", "+priceTerms(p)+
+			", for "+plural(seatCount(p), "extra seat")+".")
+	}
+	return strings.Join(lines, "\n")
+}
+
 func intervalRank(interval string) int {
 	switch interval {
 	case "month":
@@ -294,16 +361,20 @@ func intervalRank(interval string) int {
 func priceList(offers []models.BillingProduct) string {
 	lines := make([]string, len(offers))
 	for i, p := range offers {
-		terms := "paid once"
-		switch {
-		case p.Kind == models.BillingKindSubscription:
-			terms = "per " + p.Interval
-		case p.DurationDays() > 0:
-			terms = "paid once, for " + plural(p.DurationDays(), "day")
-		}
-		lines[i] = "- **" + escapeMarkdown(p.Name) + ":** " + formatPrice(p.AmountCents, p.Currency) + ", " + terms + "."
+		lines[i] = "- **" + escapeMarkdown(p.Name) + ":** " + formatPrice(p.AmountCents, p.Currency) + ", " + priceTerms(p) + "."
 	}
 	return strings.Join(lines, "\n")
+}
+
+// priceTerms says how an entry is paid: "per month", "paid once, for 7 days".
+func priceTerms(p models.BillingProduct) string {
+	switch {
+	case p.Kind == models.BillingKindSubscription:
+		return "per " + p.Interval
+	case p.DurationDays() > 0:
+		return "paid once, for " + plural(p.DurationDays(), "day")
+	}
+	return "paid once"
 }
 
 func (v *legalValues) earlyAccessBenefit() (string, error) {
@@ -369,7 +440,7 @@ func (v *legalValues) otherProducts() (string, error) {
 		return "", err
 	}
 	offers, err := v.sellable(func(p models.BillingProduct) bool {
-		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p)
+		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isSeatOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p)
 	})
 	if err != nil || len(offers) == 0 {
 		return "", err

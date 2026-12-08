@@ -6,7 +6,10 @@ cmd = "go build -o ./tmp/server ./cmd/server"
 entrypoint = ["./tmp/server"]
 include_ext = ["go", "sql", "yaml"]
 exclude_dir = ["tmp", "bin"]
-delay = 500
+# Tests never change the running server; skip them so editing them is free.
+exclude_regex = ["_test\\.go$"]
+# Wait for a burst of edits to settle so builds do not pile up in the container.
+delay = 2000
 # Docker Desktop bind mounts often skip fsnotify; poll so `make dev` reloads.
 poll = true
 poll_interval = 500

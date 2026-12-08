@@ -26,10 +26,8 @@ import (
 )
 
 const (
-	// ReferralCookieMaxAge is how long a referral link stays in the browser.
-	ReferralCookieMaxAge = 90 * 24 * time.Hour
-	referralWindow       = 24 * time.Hour
-	maxW9Bytes           = 2 << 20
+	referralWindow = 24 * time.Hour
+	maxW9Bytes     = 2 << 20
 
 	CodeTaxFormRequired  = "TAX_FORM_REQUIRED"
 	CodeRewardNotPayable = "REWARD_NOT_PAYABLE"
@@ -347,6 +345,12 @@ func (s *ReferralService) PayReward(ctx context.Context, actorID, rewardID uuid.
 		}
 		if r.Status != "approved" {
 			return apierr.New(http.StatusConflict, CodeRewardNotPayable, fmt.Sprintf("This reward is %s, so it can't be paid.", r.Status))
+		}
+		if err := screenParty(ctx, tx, s.pool, r.ReferrerID, partyScreen{
+			stage: stageReferralPayout, entityType: "referral_reward", entityID: rewardID, actor: &actorID,
+			message: "This referrer's country of residence is missing or on the sanctioned list, so the reward can't be paid.",
+		}); err != nil {
+			return err
 		}
 		threshold, err := w9Threshold(ctx, tx)
 		if err != nil {

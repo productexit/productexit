@@ -1,8 +1,10 @@
 import { useId, type ComponentType, type SVGProps } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { EmptyState } from '../components/empty-state'
 import { DocumentIcon, LockIcon, ShieldCheckIcon, TransferIcon } from '../components/icons'
 import { useAuth } from '../features/auth/auth-context'
 import { LISTINGS_PAGE_SIZE, useListingFacets, useListings } from '../features/marketplace/api'
+import { listingsEmptyKind, useBuyerUpdatesAction, useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
 import { FilterSidebar } from '../features/marketplace/filter-sidebar'
 import { useDisplayCurrency } from '../features/currency/use-display-currency'
 import { HeroSearch } from '../features/marketplace/hero-search'
@@ -103,6 +105,9 @@ function Listings() {
   const pages = listings.data?.pages ?? []
   const items = pages.flatMap((p) => p.listings)
   const total = pages[0]?.total
+  // Settled empty results only: not while loading, failing, or with a bad price range.
+  const emptyKind = !invalidRange && listings.isSuccess ? listingsEmptyKind(filters, items.length) : 'results'
+  const noSupply = emptyKind === 'no_supply'
 
   return (
     <section id="listings" aria-labelledby="listings-heading" className="mx-auto max-w-7xl scroll-mt-20 px-6 py-16 lg:px-10">
@@ -112,7 +117,9 @@ function Listings() {
             SaaS for sale
           </h2>
           <p className="mt-1.5 text-slate-500" aria-live="polite">
-            {total === undefined ? ' ' : `${total} ${total === 1 ? 'listing' : 'listings'}`}
+            {noSupply
+              ? 'New listings appear here as sellers publish them.'
+              : total === undefined ? ' ' : `${total} ${total === 1 ? 'listing' : 'listings'}`}
             {filters.q && total !== undefined && (
               <>
                 {' '}
@@ -121,7 +128,7 @@ function Listings() {
             )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        {!noSupply && <div className="flex flex-wrap items-center gap-3">
           <SaveSearchButton filters={filters} />
           <label htmlFor={sortId} className="text-sm text-slate-500">
             Sort by
@@ -141,10 +148,10 @@ function Listings() {
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>
 
-      <div className="mt-8 grid gap-10 lg:grid-cols-[17rem_1fr]">
+      {noSupply ? <NoSupply /> : <div className="mt-8 grid gap-10 lg:grid-cols-[17rem_1fr]">
         <aside aria-label="Filters">
           {/* Collapsible on small screens, always open on desktop. */}
           <details className="group rounded-xl border border-slate-200 p-4 lg:hidden">
@@ -202,16 +209,23 @@ function Listings() {
                 </button>
               </div>
             ) : items.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-12 text-center">
-                <p className="font-semibold">No listings match these filters.</p>
-                <button
-                  type="button"
-                  onClick={() => update({ ...emptyFilters, sort: filters.sort })}
-                  className="mt-3 text-sm font-semibold text-brand-600 hover:text-brand-800"
-                >
-                  Clear all filters
-                </button>
-              </div>
+              <EmptyState
+                title="No listings match these filters."
+                extra={
+                  <>
+                    <SaveSearchButton filters={filters} label="Save this search" className={primaryButton} />
+                    <button
+                      type="button"
+                      onClick={() => update({ ...emptyFilters, sort: filters.sort })}
+                      className={secondaryButton}
+                    >
+                      Clear all filters
+                    </button>
+                  </>
+                }
+              >
+                <p>Save this search and we'll email you when a software or SaaS business that matches is listed, or widen the filters.</p>
+              </EmptyState>
             ) : (
               <>
                 <ul className={`grid gap-5 transition-opacity duration-200 md:grid-cols-2 ${listings.isPlaceholderData ? 'opacity-60' : ''}`}>
@@ -238,8 +252,40 @@ function Listings() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
     </section>
+  )
+}
+
+const primaryButton = 'press rounded-lg bg-ink px-4 py-2.5 text-[15px] font-semibold text-white hover:bg-ink-soft'
+const secondaryButton = 'rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[15px] font-semibold text-ink hover:border-slate-400'
+
+/**
+ * Nothing is listed at all and no filter is set. Instead of "0 listings" and
+ * an empty grid: one panel for buyers, one for sellers.
+ */
+function NoSupply() {
+  const updates = useBuyerUpdatesAction('empty_marketplace')
+  const sell = useSellAction()
+  return (
+    <div className="mt-8 grid gap-5 md:grid-cols-2">
+      <EmptyState
+        title="Hear about new listings first"
+        actions={[updates]}
+        extra={<SaveSearchButton filters={emptyFilters} label="Get listing alerts" className={secondaryButton} />}
+      >
+        <p>
+          Nothing is for sale right now. Turn on listing alerts and we'll email you when a software or SaaS business is listed, or
+          subscribe to the weekly digest.
+        </p>
+      </EmptyState>
+      <EmptyState title="Selling a software product?" actions={[sell, valuationAction]}>
+        <p>
+          List it now and it's among the first businesses buyers see here. Not sure what to ask? The valuation calculator gives you a
+          price range from your revenue and growth.
+        </p>
+      </EmptyState>
+    </div>
   )
 }
 

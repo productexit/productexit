@@ -358,9 +358,21 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 		return pageMeta{}, "", err
 	}
 	title := page.Label + " software and SaaS businesses for sale · Product Exit"
+	// The page stays indexable with no listings: its intro is the content. The
+	// description is the intro's first paragraph, or a plain line if an intro was never written.
+	paras := IntroParagraphs(page.Intro)
+	desc := "Buy and sell " + strings.ToLower(page.Label) + " software and SaaS businesses on Product Exit, with verified figures, escrow and a guided handover."
+	if len(paras) > 0 {
+		desc = clip(paras[0], 200)
+	}
+	var noscript strings.Builder
+	noscript.WriteString("<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1>")
+	for _, p := range paras {
+		noscript.WriteString("<p>" + html.EscapeString(p) + "</p>")
+	}
 	return pageMeta{
-		Status: http.StatusOK, Title: title, Description: clip(page.Intro, 200), Path: path,
-		Noscript: "<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1><p>" + html.EscapeString(page.Intro) + "</p>",
+		Status: http.StatusOK, Title: title, Description: desc, Path: path,
+		Noscript: noscript.String(),
 	}, "", nil
 }
 

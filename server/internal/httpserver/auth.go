@@ -38,6 +38,8 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 		Country                string `json:"country"`
 		EligibilityAttested    bool   `json:"eligibilityAttested"`
 		TurnstileToken         string `json:"turnstileToken"`
+		// The code from a /r/<code> link, kept by the SPA for this tab.
+		ReferralCode string `json:"referralCode"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		apierr.Write(w, r, err)
@@ -52,12 +54,13 @@ func (h *handlers) signup(w http.ResponseWriter, r *http.Request) {
 		AcceptedTerms: req.AcceptedTermsVersion, AcceptedPrivacy: req.AcceptedPrivacyVersion,
 		Country: req.Country, EligibilityAttested: req.EligibilityAttested,
 		IP: h.clientIP(r), UserAgent: truncate(r.UserAgent(), 300),
-		Referral: referralCodeFromCookie(r),
+		Referral: signupReferralCode(req.ReferralCode),
 	})
 	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
+	h.expireLegacyReferralCookie(w, r)
 	h.writeSession(w, http.StatusCreated, sess)
 }
 

@@ -13,7 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --project=csp",
     "test:e2e:money": "playwright test --project=money",
-    "test:e2e:a11y": "playwright test --project=a11y",
+    "test:e2e:a11y": "playwright test --project=a11y --workers=1",
     "e2e:escrow-stub": "node e2e/stubs/escrow-com.mjs",
     "openapi:types": "npx --yes openapi-typescript@7 ../../server/api/openapi.yaml -o src/lib/generated/openapi-types.ts"
   },

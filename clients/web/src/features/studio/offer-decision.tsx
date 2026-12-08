@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { money } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
@@ -45,12 +45,25 @@ export function OfferDecision({
   const threshold = settings.data?.loiThresholdCents
   const loi = useLoi || (threshold !== undefined && amountCents >= threshold)
   const ready = loi || signing.ready
+  // Accept and "Accept and open deal" are the same button, which is disabled
+  // until the contract is signed; Cancel swaps itself for Counter and Decline.
+  // Either change would drop keyboard focus to the page, so move it ourselves:
+  // into the contract on open, back to Accept on cancel.
+  const acceptRef = useRef<HTMLButtonElement>(null)
+  const contractRef = useRef<HTMLPreElement>(null)
+  const wasConfirming = useRef(false)
+  useEffect(() => {
+    if (confirming) contractRef.current?.focus()
+    else if (wasConfirming.current) acceptRef.current?.focus()
+    wasConfirming.current = confirming
+  }, [confirming])
 
   return (
     <div>
       <div className="flex flex-wrap gap-2">
         {confirming ? (
           <button
+            ref={acceptRef}
             type="button"
             disabled={busy || !ready}
             onClick={() => accept.mutate({ offerId, signing: loi ? {} : signing.body }, { onSuccess: (dealId) => navigate(`/deals/${dealId}`) })}
@@ -59,7 +72,7 @@ export function OfferDecision({
             {accept.isPending ? 'Opening deal…' : loi ? 'Open letter of intent' : 'Accept and open deal'}
           </button>
         ) : (
-          <button type="button" onClick={() => setConfirming(true)} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft">
+          <button ref={acceptRef} type="button" onClick={() => setConfirming(true)} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft">
             Accept
           </button>
         )}
@@ -108,7 +121,7 @@ export function OfferDecision({
                 Accepting signs this contract, declines the other open offers, and opens a deal room. The buyer signs the same contract there.
               </p>
               {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
-              <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+              <pre ref={contractRef} tabIndex={0} role="region" aria-label="Handover contract" className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                 {handoverContract(productName, supportDays, nonCompeteMonths)}
               </pre>
               <SignatureFields signing={signing} />

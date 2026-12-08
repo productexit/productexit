@@ -15,6 +15,8 @@ export const publicSettingsSchema = z.object({
   waitlistMode: z.boolean(),
   turnstileSiteKey: z.string().default(''),
   escrowFeePayer: z.enum(['buyer', 'seller', 'split']),
+  publishRequiresKyc: z.boolean().default(false),
+  listingReviewMode: z.enum(['off', 'first_listing', 'all']).default('off'),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
 

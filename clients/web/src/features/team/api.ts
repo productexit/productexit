@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
+import type { BillingProduct } from '../billing/api'
 
 const time = z.iso.datetime({ offset: true })
 
@@ -92,4 +93,16 @@ export const BUYER_PRO_SEAT = 'buyer_pro_seat'
 export function seatsOf(metadata: Record<string, unknown>): number {
   const n = metadata.seats
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 1
+}
+
+/**
+ * Seat add-ons that can be bought now: active, priced in Stripe (synced) and
+ * granting buyer_pro_seat under metadata.grants or their own key, as the server
+ * finds them. Anything else must not be offered.
+ */
+export function seatAddOnsOnSale(catalog: readonly BillingProduct[]): BillingProduct[] {
+  return catalog.filter((p) => {
+    const grants = typeof p.metadata.grants === 'string' && p.metadata.grants !== '' ? p.metadata.grants : p.key
+    return p.active && p.synced && grants === BUYER_PRO_SEAT && p.metadata.subject !== 'listing'
+  })
 }

@@ -147,7 +147,8 @@ type SignupInput struct {
 	// older and eligible to use Product Exit. HTTP signup requires true.
 	EligibilityAttested bool
 	IP, UserAgent       string
-	// Referral is the referral code from the ref cookie, if the visitor came through a link.
+	// Referral is the referral code from a /r/<code> link (the signup body's
+	// referralCode), if the visitor came through one. No cookie carries it.
 	Referral string
 }
 

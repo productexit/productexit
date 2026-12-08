@@ -32,12 +32,21 @@ export function FormError({ error }: { error: Error | null }) {
   )
 }
 
+/**
+ * While pending the button is aria-disabled, not disabled: disabling the
+ * focused button would drop keyboard focus to the page, and a screen reader
+ * user would lose their place before the result (or error) arrives.
+ */
 export function SubmitButton({ pending, disabled = false, children }: { pending: boolean; disabled?: boolean; children: string }) {
   return (
     <button
       type="submit"
-      disabled={pending || disabled}
-      className="w-full rounded-md bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+      disabled={disabled}
+      aria-disabled={pending || undefined}
+      onClick={(e) => {
+        if (pending) e.preventDefault()
+      }}
+      className="w-full rounded-md bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60 aria-disabled:opacity-60"
     >
       {pending ? 'Please wait…' : children}
     </button>

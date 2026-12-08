@@ -75,6 +75,7 @@ jobs:
 
   # CSP smoke test (epic 27.1): the CSP lives in nginx, so run the real prod web
   # image against the API with the dev seeds and fail on any CSP violation.
+  # The accessibility project (U-5) runs on the same stack.
   csp-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -95,6 +96,7 @@ jobs:
       - name: Start the stack (prod images, dev seeds)
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build -d
       - name: Wait for the marketplace API
+        id: api
         run: |
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:3000/api/v1/listings >/dev/null 2>&1; then
@@ -106,6 +108,19 @@ jobs:
       - name: CSP smoke test
         working-directory: clients/web
         run: npm run test:e2e
+      # U-5: axe (WCAG 2.1 A/AA, serious and critical) on the public pages, the
+      # signed-in seller pages and the admin portal at desktop and phone width,
+      # plus the keyboard-only signup, offer, deal-room signing and Studio
+      # checklist flows. It reuses this stack (prod web image, dev seeds) rather
+      # than building a second one; fixtures/db.ts reaches Postgres with
+      # `docker compose exec`. It runs even when the CSP check fails, so
+      # both results are reported.
+      - name: Accessibility (axe and keyboard)
+        if: ${{ !cancelled() && steps.api.outcome == 'success' }}
+        working-directory: clients/web
+        env:
+          E2E_A11Y_URL: http://localhost:3000
+        run: npm run test:e2e:a11y
       - name: Stack logs on failure
         if: failure()
         run: docker compose logs --tail=300

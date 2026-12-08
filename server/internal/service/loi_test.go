@@ -18,7 +18,7 @@ func TestLOITextSaysWhatIsBinding(t *testing.T) {
 		DDDays: 21, ExclusivityDays: 21, TargetClose: "March 1, 2027", SupportDays: 14,
 		GoverningLaw: "Delaware",
 	})
-	for _, want := range []string{"NON-BINDING", "EXCLUSIVITY", "CONFIDENTIALITY", "version 1"} {
+	for _, want := range []string{"NOT BINDING", "EXCLUSIVITY", "CONFIDENTIALITY", "COSTS", "GOVERNING LAW", "Governing law: Delaware.", "version 2"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("letter of intent missing %q", want)
 		}
@@ -109,7 +109,7 @@ func TestLOIAndExclusivity(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT body FROM deal_agreements WHERE deal_id = $1 AND kind = 'loi'`, dealID).Scan(&body); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "NON-BINDING") || !strings.Contains(body, "Buyer Name") || !strings.Contains(body, "Seller Name") {
+	if !strings.Contains(body, "NOT BINDING") || !strings.Contains(body, "Buyer Name") || !strings.Contains(body, "Seller Name") {
 		t.Fatalf("frozen letter = %s", body)
 	}
 	if err := pool.QueryRow(ctx, `SELECT status, paused_at FROM offers WHERE id = $1`, otherRef.ID).Scan(&otherStatus, &paused); err != nil {

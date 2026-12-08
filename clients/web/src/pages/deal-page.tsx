@@ -224,8 +224,8 @@ function Checklist({ deal }: { deal: Deal }) {
       </ul>
       <p className="mt-6 rounded-xl bg-slate-50 p-5 text-[17px] leading-relaxed text-slate-700">
         {deal.status === 'inspection' && deal.inspectionEndsAt
-          ? `Every asset is confirmed. Inspection ends ${longDate(deal.inspectionEndsAt)}; raise an issue before then and the escrow pauses.`
-          : `Your ${deal.inspectionDays}-day inspection window starts when the last asset is confirmed. Raise an issue any time and the escrow pauses.`}
+          ? `Every asset is confirmed. Inspection ends ${longDate(deal.inspectionEndsAt)}. If something is wrong, raise an issue here before then and don't accept on Escrow.com.`
+          : `Your ${deal.inspectionDays}-day inspection window starts when the last asset is confirmed. If something is wrong, raise an issue here and don't accept on Escrow.com.`}
       </p>
     </Card>
   )
@@ -425,13 +425,23 @@ function AgreementRow({
   const blocked = deal.blanksBlockSigning && blanks.length > 0
   const canSign = hasText && !mine && deal.viewerRole !== 'staff' && deal.status === 'awaiting_signatures'
   const draft = deal.status === 'loi' || deal.status === 'due_diligence'
+  // Signing removes the form that had focus. Move focus to this row's status
+  // ("Signed by you…") so keyboard and screen reader users hear the result.
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  const signedHere = useRef(false)
+  useEffect(() => {
+    if (mine && signedHere.current) {
+      signedHere.current = false
+      statusRef.current?.focus()
+    }
+  }, [mine])
   return (
     <li className="py-4">
       <div className="flex items-center gap-3">
         <FileIcon className="size-6 shrink-0 text-slate-500" />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{label}</p>
-          <p className="text-sm text-slate-500">{status}</p>
+          <p ref={statusRef} tabIndex={-1} className="text-sm text-slate-500 focus:outline-none">{status}</p>
         </div>
       </div>
       <div className="mt-3 space-y-3 pl-9">
@@ -455,12 +465,15 @@ function AgreementRow({
           <form aria-label={`Sign ${label}`} className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault()
-              if (signing.ready) onSign(signing.body)
+              if (pending || !signing.ready) return
+              signedHere.current = true
+              onSign(signing.body)
             }}>
             <BlanksNote blanks={blanks} blocking={false} />
             <SignatureFields signing={signing} />
-            <button type="submit" disabled={pending || !signing.ready}
-              className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+            {/* aria-disabled while pending: disabling the focused button would drop focus to the page. */}
+            <button type="submit" disabled={!signing.ready} aria-disabled={pending || undefined}
+              className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60 aria-disabled:opacity-60">
               Sign agreement
             </button>
           </form>
@@ -527,7 +540,11 @@ function IssueForm({ deal, onDone }: { deal: Deal; onDone: () => void }) {
       className="mt-6 animate-enter rounded-2xl border border-red-200 bg-red-50 p-5"
     >
       <label htmlFor={id} className="font-semibold text-red-900">What's wrong?</label>
-      <p className="text-sm text-red-800">Raising an issue pauses the deal and the escrow until the Product Exit team resolves it.</p>
+      <p className="text-sm text-red-800">
+        Raising an issue pauses the deal here until Product Exit support resolves it. It does not pause Escrow.com: if
+        Escrow.com holds the payment, don't accept it there and raise the problem with Escrow.com too.{' '}
+        <Link to="/guides/disputes" className="font-semibold underline">How disputes work</Link>
+      </p>
       <textarea id={id} required rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)}
         className="mt-3 w-full rounded-lg border border-red-200 bg-white p-3 focus:ring-2 focus:ring-red-200 focus:outline-none" />
       {action.error && <p role="alert" className="mt-2 text-sm text-red-700">{action.error.message}</p>}
@@ -554,6 +571,7 @@ function DealRoom({ deal }: { deal: Deal }) {
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className="font-mono text-sm text-slate-600">Deal {deal.reference} · opened {longDate(deal.createdAt)} · {dealStatusLabel(deal.status)}</p>
+          <Link to="/guides/deal-room" className="text-sm font-semibold text-brand-700 hover:text-brand-800">How the deal room works</Link>
           <h1 className="font-display mt-2 text-5xl">Deal room: {deal.productName}</h1>
           <p className="mt-2 text-lg text-slate-600">
             You ({deal.viewerRole}) and {other.displayName} ({buyer ? 'seller' : 'buyer'}).{' '}
@@ -579,7 +597,7 @@ function DealRoom({ deal }: { deal: Deal }) {
       {raising && <IssueForm deal={deal} onDone={() => setRaising(false)} />}
       {deal.openIssue && (
         <div role="status" className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900">
-          <p className="font-semibold">Issue open: the deal and escrow are paused</p>
+          <p className="font-semibold">Issue open: the deal is paused</p>
           <p className="mt-1">“{deal.openIssue.reason}” · raised by {deal.openIssue.openedByName} on {shortDate(deal.openIssue.openedAt)}</p>
         </div>
       )}

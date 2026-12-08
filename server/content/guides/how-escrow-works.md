@@ -14,7 +14,9 @@ Product Exit uses Escrow.com to hold the buyer's money until the handover is don
 2. **Fund escrow.** The buyer starts escrow from the deal page. Escrow.com creates a transaction for the agreed price. The buyer pays Escrow.com directly.
 3. **Handover.** Once the money is secured, the seller transfers each item on the checklist and marks it as sent. The buyer confirms each one as it arrives.
 4. **Inspection.** The buyer has an inspection period to check the business. The period is agreed in the deal and cannot run past 30 days, which is Escrow.com's limit.
-5. **Release.** When the buyer accepts the handover, or the inspection period ends without an issue being raised, Escrow.com pays the seller. Product Exit's success fee is taken at this point.
+5. **Release.** When the buyer accepts the transaction on Escrow.com, or Escrow.com's inspection period ends without a problem being raised there, Escrow.com pays the seller. Product Exit's success fee is taken at this point.
+
+The agreeing, paying, shipping, receiving and accepting all happen **on Escrow.com**; the deal room mirrors the status. For each click, see [Escrow, step by step](/guides/escrow-steps).
 
 ## Who pays what
 
@@ -22,7 +24,7 @@ The success fee is a percentage of the sale price, shown on the listing and in t
 
 ## If something goes wrong
 
-If the buyer raises an issue during the inspection period, the deal moves to a dispute. Product Exit's support team reviews the deal room with both parties. Escrow.com does not release funds to either side while a dispute is open, and a refund goes to the buyer only if the deal is cancelled before release.
+Either party can raise an issue in the deal room, which pauses the deal while Product Exit's support team reviews it. That does not pause Escrow.com: once Escrow.com holds the money, only Escrow.com can release it or refund it, through its own dispute process. A buyer with a problem should not accept the transaction on Escrow.com and should raise it there before the inspection period ends. See [Disputes](/guides/disputes).
 
 ## Good habits
 

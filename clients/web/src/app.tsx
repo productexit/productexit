@@ -4,7 +4,6 @@ import { AdminLayout } from './components/admin-layout'
 import { Layout } from './components/layout'
 import { RouteErrorOutlet, RoutedErrorBoundary } from './components/route-error-boundary'
 import { StudioLayout } from './components/studio-layout'
-import { useAuth } from './features/auth/auth-context'
 import { RequireAdmin } from './features/auth/require-admin'
 import { RequireAuth } from './features/auth/require-auth'
 import { RequireStaff } from './features/auth/require-staff'
@@ -38,6 +37,7 @@ function lazyPage<T extends ComponentType>(load: () => Promise<T>) {
   return lazy(() => load().then((component) => ({ default: component })))
 }
 
+const AdminHomePage = lazyPage(() => import('./pages/admin/home-page').then((m) => m.AdminHomePage))
 const AdminListingsPage = lazyPage(() => import('./pages/admin/listings-page').then((m) => m.AdminListingsPage))
 const AdminListingPage = lazyPage(() => import('./pages/admin/listing-page').then((m) => m.AdminListingPage))
 const AdminDisputesPage = lazyPage(() => import('./pages/admin/disputes-page').then((m) => m.AdminDisputesPage))
@@ -106,13 +106,6 @@ function StudioIndex() {
   return <StudioPage />
 }
 
-/** Admins land on People; support staff, who can't open it, on the listings queue. */
-function AdminIndex() {
-  const auth = useAuth()
-  const admin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
-  return <Navigate to={admin ? 'users' : 'listings'} replace />
-}
-
 export function App() {
   return (
     <RoutedErrorBoundary>
@@ -165,7 +158,7 @@ export function App() {
           </Route>
           <Route path="admin" element={<RequireAuth><RequireStaff><AdminLayout /></RequireStaff></RequireAuth>}>
             <Route element={<RouteErrorOutlet />}>
-              <Route index element={<AdminIndex />} />
+              <Route index element={<AdminHomePage />} />
               <Route path="listings" element={<AdminListingsPage />} />
               <Route path="listings/:listingId" element={<AdminListingPage />} />
               <Route path="disputes" element={<AdminDisputesPage />} />

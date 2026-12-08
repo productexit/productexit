@@ -278,6 +278,11 @@ func TestPublicSettings(t *testing.T) {
 	default:
 		t.Fatalf("escrowFeePayer = %q", s.EscrowFeePayer)
 	}
+	switch s.ListingReviewMode {
+	case "off", "first_listing", "all":
+	default:
+		t.Fatalf("listingReviewMode = %q", s.ListingReviewMode)
+	}
 }
 
 func TestListingPriceSortAcrossCurrencies(t *testing.T) {

@@ -9,7 +9,9 @@ export default tseslint.config(
   { ignores: ['dist', 'src/lib/generated'] },
   {
     files: ['**/*.{ts,tsx}'],
-    extends: [js.configs.recommended, ...tseslint.configs.recommended, jsxA11y.flatConfigs.recommended],
+    // jsx-a11y strict (U-5), plus two rules neither preset turns on.
+    // prefer-tag-over-role stays off: it would replace role="status" regions with <output>.
+    extends: [js.configs.recommended, ...tseslint.configs.recommended, jsxA11y.flatConfigs.strict],
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.browser,
@@ -22,6 +24,21 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       '@typescript-eslint/switch-exhaustiveness-check': 'off',
+      'jsx-a11y/anchor-ambiguous-text': 'error',
+      'jsx-a11y/no-aria-hidden-on-focusable': 'error',
+      // Strict forbids <ul role="listbox">, the combobox pattern the search
+      // suggestions and category picker use; keep the recommended allowances.
+      'jsx-a11y/no-noninteractive-element-to-interactive-role': [
+        'error',
+        {
+          ul: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
+          ol: ['listbox', 'menu', 'menubar', 'radiogroup', 'tablist', 'tree', 'treegrid'],
+          li: ['menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'row', 'tab', 'treeitem'],
+          table: ['grid'],
+          td: ['gridcell'],
+          fieldset: ['radiogroup', 'presentation'],
+        },
+      ],
       'no-restricted-imports': [
         'error',
         {

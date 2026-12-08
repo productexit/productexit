@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { EmptyState } from '../components/empty-state'
 import { ListingCard } from '../features/marketplace/listing-card'
 import { useWatchlist } from '../features/watch/api'
 
@@ -15,9 +15,13 @@ export function WatchlistPage() {
         ) : list.isError ? (
           <p role="alert" className="text-red-700">{list.error.message}</p>
         ) : list.data.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-600">
-            Nothing here yet. Tap the heart on a listing to keep an eye on it. <Link to="/" className="font-semibold text-brand-700">Browse the marketplace</Link>.
-          </p>
+          <EmptyState
+            title="You're not watching anything yet"
+            headingLevel={2}
+            actions={[{ to: '/', label: 'Browse listings' }, { to: '/account/saved-searches', label: 'Your saved searches' }]}
+          >
+            <p>Tap the heart on a listing to follow it here. To hear about listings that aren't up yet, save a search instead.</p>
+          </EmptyState>
         ) : (
           <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {list.data.map((l) => {

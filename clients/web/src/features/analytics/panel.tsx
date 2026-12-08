@@ -60,6 +60,7 @@ function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
     <figure className="mt-5">
       <div className="relative flex h-48 items-end gap-px border-b border-slate-200" aria-hidden="true">
         {series.map((d, i) => (
+          // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
           <div
             key={d.day}
             className="relative flex h-full flex-1 items-end"

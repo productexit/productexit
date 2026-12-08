@@ -165,9 +165,12 @@ export function StudioPage() {
                   <>
                     <h2 className="text-2xl font-bold tracking-tight">Create your first listing</h2>
                     <p className="mt-2 text-slate-600">Paste your SaaS's website and we'll fill in what we can, or enter the details yourself.</p>
-                    <button type="button" onClick={() => navigate('/studio/listings/new')} className="mt-5 rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft">
-                      New Listing
-                    </button>
+                    <div className="mt-5 flex flex-wrap items-center gap-4">
+                      <button type="button" onClick={() => navigate('/studio/listings/new')} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft">
+                        New Listing
+                      </button>
+                      <Link to="/valuation" className="font-semibold text-brand-700 hover:underline">Not sure of the price? Value your business</Link>
+                    </div>
                   </>
                 ) : (
                   <p className="text-slate-600">Nothing in progress. Finished listings are below.</p>

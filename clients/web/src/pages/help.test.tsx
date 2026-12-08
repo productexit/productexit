@@ -16,4 +16,16 @@ describe('help', () => {
     expect(screen.getByText('What do the deal stages mean?')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'Terms' })[0]).toHaveAttribute('href', '/legal/terms')
   })
+
+  it('links the help articles', () => {
+    renderApp('/help')
+    for (const [name, href] of [
+      [/The deal room, step by step/, '/guides/deal-room'],
+      [/Escrow, step by step/, '/guides/escrow-steps'],
+      [/^Disputes/, '/guides/disputes'],
+      [/^Contacting support/, '/guides/contacting-support'],
+    ] as const) {
+      expect(screen.getAllByRole('link', { name })[0]).toHaveAttribute('href', href)
+    }
+  })
 })

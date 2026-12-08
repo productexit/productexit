@@ -194,6 +194,11 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if _, ok := escrowcom.Currency(d.Currency); !ok {
 			return apierr.Conflict(fmt.Sprintf("Escrow.com doesn't accept %s.", d.Currency))
 		}
+		// Screened again before money moves: the list may have grown since the
+		// deal opened.
+		if err := screenDealParties(ctx, tx, s.pool, stageEscrowStart, d.ListingID, d.BuyerID, d.SellerID, &userID); err != nil {
+			return err
+		}
 
 		attempts, err := repos.EscrowAttempts(ctx, tx, dealID)
 		if err != nil {

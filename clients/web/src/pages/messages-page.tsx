@@ -37,7 +37,7 @@ function InboxRow({ c, base, selected }: { c: ConversationSummary; base: string;
           <span className={`flex items-center gap-2 text-sm ${c.unreadCount ? 'font-semibold text-ink' : 'text-slate-600'}`}>
             <span className="truncate">{plainPreview(c.lastMessage) || 'Sent a file'}</span>
             {c.unreadCount > 0 && (
-              <span className="ml-auto shrink-0 rounded-full bg-orange-600 px-2 text-xs font-semibold text-white">
+              <span className="ml-auto shrink-0 rounded-full bg-orange-700 px-2 text-xs font-semibold text-white">
                 {c.unreadCount}
                 <span className="sr-only"> unread</span>
               </span>

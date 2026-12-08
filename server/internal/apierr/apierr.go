@@ -19,7 +19,9 @@ type Error struct {
 	Status  int    `json:"-"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	// Missing lists what a buyer still needs (BUYER_REQUIREMENTS_NOT_MET).
+	// Missing lists what is still needed: a buyer's requirements
+	// (BUYER_REQUIREMENTS_NOT_MET) or a document's blanks
+	// (DOCUMENT_HAS_PLACEHOLDERS, LEGAL_HAS_PLACEHOLDERS).
 	Missing []string `json:"missing,omitempty"`
 	// RetryAfter, when set, is sent as a Retry-After header.
 	RetryAfter time.Duration `json:"-"`

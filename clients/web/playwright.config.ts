@@ -46,6 +46,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], baseURL: process.env.E2E_MONEY_URL ?? sharedURL ?? 'http://localhost:5173' },
     },
     {
+      // Buyer and seller onboarding panels for fresh signups. Needs `make dev`.
+      name: 'onboarding',
+      testMatch: /onboarding\.spec\.ts/,
+      timeout: 120_000,
+      use: { ...devices['Desktop Chrome'], baseURL: process.env.E2E_MONEY_URL ?? sharedURL ?? 'http://localhost:5173' },
+    },
+    {
       // Tagged @money. `npm run test:e2e` does not select this project.
       name: 'money',
       grep: /@money/,

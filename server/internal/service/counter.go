@@ -152,6 +152,11 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		if listing.ListingType == models.ListingTypeAuction && listing.Status == models.ListingPublished {
 			return apierr.Conflict("Counter-offers aren't available while an auction is live.")
 		}
+		if err := screenParty(ctx, tx, s.pool, actorID, partyScreen{
+			stage: stageCounter, entityType: "offer", entityID: offerID, actor: &actorID,
+		}); err != nil {
+			return err
+		}
 		if !negotiable(listing) {
 			return apierr.Conflict("This listing isn't accepting offers right now.")
 		}
@@ -217,6 +222,11 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}
 		if listing.BidCount == 0 {
 			return apierr.Conflict("This auction ended with no bids, so there is nobody to counter.")
+		}
+		if err := screenParty(ctx, tx, s.pool, sellerID, partyScreen{
+			stage: stageCounter, entityType: "listing", entityID: listing.ID, actor: &sellerID,
+		}); err != nil {
+			return err
 		}
 		if err := validateCounter(ctx, tx, &in); err != nil {
 			return err

@@ -103,7 +103,7 @@ describe('share-sale deal room', () => {
     expect(form.getByRole('region', { name: 'Earnout text' })).toHaveTextContent('Deal: PE-1')
     await user.type(form.getByLabelText('Type your full name to accept'), 'Priya Nair')
     expect(button).toBeDisabled()
-    await user.click(await form.findByLabelText(testConsent.text))
+    await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(button)
     await waitFor(() => expect(signed).toEqual({ signedName: 'Priya Nair', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })

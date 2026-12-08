@@ -2,9 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,15 +18,37 @@ import (
 	"github.com/productexit/productexit/server/migrations"
 )
 
-const legalMigration = "056_legal_drafts_and_fees.sql"
+const (
+	legalMigration = "056_legal_drafts_and_fees.sql"
+	// feesMigration holds the newest fees text, loaded as a draft (L-8).
+	feesMigration = "079_fees_team_seats.sql"
+)
+
+var (
+	markdownBodyRE = regexp.MustCompile(`(?s)\$md\$(.*?)\$md\$`)
+	placeholderRE  = regexp.MustCompile(`\{\{([^}]*)\}\}`)
+)
 
 func legalMigrationSQL(t *testing.T) string {
 	t.Helper()
-	raw, err := migrations.FS.ReadFile(legalMigration)
+	return migrationSQL(t, legalMigration)
+}
+
+func migrationSQL(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := migrations.FS.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func placeholdersIn(body string) map[string]bool {
+	used := map[string]bool{}
+	for _, m := range placeholderRE.FindAllStringSubmatch(body, -1) {
+		used[m[1]] = true
+	}
+	return used
 }
 
 func TestFormatPrice(t *testing.T) {
@@ -63,25 +89,44 @@ func TestEscapeMarkdown(t *testing.T) {
 }
 
 // Every placeholder the shipped documents use must be one the service fills,
+// the newest fees text uses all of them (every paid product is on the page),
 // and the counsel drafts use none, so their text can't change after publishing.
 func TestLegalMigrationPlaceholders(t *testing.T) {
-	sql := legalMigrationSQL(t)
-	bodies := regexp.MustCompile(`(?s)\$md\$(.*?)\$md\$`).FindAllStringSubmatch(sql, -1)
+	bodies := markdownBodyRE.FindAllStringSubmatch(legalMigrationSQL(t), -1)
 	if len(bodies) != 4 {
 		t.Fatalf("expected the fees page and three drafts, got %d bodies", len(bodies))
 	}
-	token := regexp.MustCompile(`\{\{([^}]*)\}\}`)
-	used := map[string]bool{}
-	for _, m := range token.FindAllStringSubmatch(bodies[0][1], -1) {
-		used[m[1]] = true
-		if legalPlaceholders[m[1]] == nil {
-			t.Errorf("the fees page uses an unknown placeholder %q", m[1])
+	shipped := placeholdersIn(bodies[0][1])
+	for name := range shipped {
+		if legalPlaceholders[name] == nil {
+			t.Errorf("the 056 fees page uses an unknown placeholder %q", name)
+		}
+	}
+	latest := markdownBodyRE.FindAllStringSubmatch(migrationSQL(t, feesMigration), -1)
+	if len(latest) != 1 {
+		t.Fatalf("%s: expected one fees body, got %d", feesMigration, len(latest))
+	}
+	used := placeholdersIn(latest[0][1])
+	for name := range used {
+		if legalPlaceholders[name] == nil {
+			t.Errorf("the fees page uses an unknown placeholder %q", name)
 		}
 	}
 	for name := range legalPlaceholders {
 		if !used[name] {
-			t.Errorf("the fees page doesn't use %q", name)
+			t.Errorf("the newest fees page (%s) doesn't use %q", feesMigration, name)
 		}
+	}
+	for name := range shipped {
+		if !used[name] {
+			t.Errorf("the newest fees page dropped %q", name)
+		}
+	}
+	if found := legalBlanks(latest[0][1]); len(found) > 0 {
+		t.Errorf("the fees draft has counsel blanks, so it can't be published: %v", found)
+	}
+	if days := strconv.Itoa(int(teamInviteTTL / (24 * time.Hour))); !strings.Contains(latest[0][1], "expires after "+days+" days") {
+		t.Errorf("the fees page must give the team invitation lifetime (%s days)", days)
 	}
 	for _, draft := range bodies[1:] {
 		if strings.Contains(draft[1], "{{") {
@@ -89,6 +134,75 @@ func TestLegalMigrationPlaceholders(t *testing.T) {
 		}
 		if !strings.Contains(draft[1], "DRAFT FOR LEGAL REVIEW") || !strings.Contains(draft[1], "[COMPANY LEGAL NAME]") {
 			t.Error("a counsel draft must say it is a draft and leave the company name open")
+		}
+	}
+}
+
+// legalDraftsMigration holds the complete drafts of the Terms, Privacy Policy
+// and Acceptable Use Policy (L-1).
+const legalDraftsMigration = "076_legal_full_drafts.sql"
+
+// legalDraftBlanks are the facts the repo doesn't hold. They are the only
+// blanks the 076 drafts may leave; everything else is finished text.
+var legalDraftBlanks = map[string]bool{
+	"[COMPANY LEGAL NAME]":                 true,
+	"[ENTITY TYPE AND PLACE OF FORMATION]": true,
+	"[REGISTERED ADDRESS]":                 true,
+	"[GOVERNING LAW]":                      true,
+	"[ARBITRATION VENUE]":                  true,
+	"[EU AND UK REPRESENTATIVE]":           true,
+	"[DATABASE HOSTING PROVIDER]":          true,
+}
+
+func TestLegalDraftsMigration(t *testing.T) {
+	raw, err := migrations.FS.ReadFile(legalDraftsMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodies := regexp.MustCompile(`(?s)\('([a-z_]+)', \$md\$(.*?)\$md\$`).FindAllStringSubmatch(string(raw), -1)
+	kinds := []string{}
+	for _, b := range bodies {
+		kinds = append(kinds, b[1])
+		body := b[2]
+		if !models.Valid(b[1], models.LegalKinds) {
+			t.Errorf("unknown kind %q", b[1])
+		}
+		// The draft note keeps it from being published as is.
+		if err := legalPublishCheck(body); err == nil || !slices.Contains(err.Missing, "the DRAFT FOR LEGAL REVIEW note") {
+			t.Errorf("%s: the draft note must block publishing: %v", b[1], err)
+		}
+		// Without the note, only the unknown facts are left.
+		withoutNote := regexp.MustCompile(`(?m)^> \*\*DRAFT.*$`).ReplaceAllString(body, "")
+		if err := legalPublishCheck(withoutNote); err != nil {
+			for _, m := range err.Missing {
+				if !legalDraftBlanks[m] {
+					t.Errorf("%s: unexpected blank or placeholder %s", b[1], m)
+				}
+			}
+		}
+		// With the facts filled in too, it would publish.
+		filled := withoutNote
+		for blank := range legalDraftBlanks {
+			filled = strings.ReplaceAll(filled, blank, "Filled")
+		}
+		if err := legalPublishCheck(filled); err != nil {
+			t.Errorf("%s: filled draft refused: %v", b[1], err)
+		}
+		if b[1] == "privacy" && strings.Contains(body, "\"ref\"") {
+			t.Error("the privacy draft must not describe a ref cookie (L-7 removed it)")
+		}
+	}
+	if strings.Join(kinds, ",") != "terms,privacy,acceptable_use" {
+		t.Fatalf("drafts = %v", kinds)
+	}
+	// The terms quote the live fee settings rather than a number.
+	if !strings.Contains(bodies[0][2], "{{success_fee_percent}}") || !strings.Contains(bodies[0][2], "{{escrow_fee_payer}}") {
+		t.Error("the terms must use the fee placeholders")
+	}
+	for _, provider := range []string{"Stripe", "Escrow.com", "Checkr", "GitHub", "Paddle", "Lemon Squeezy", "Plausible",
+		"Cloudflare", "Turnstile", "R2", "Sentry", "Resend", "Have I Been Pwned", "[DATABASE HOSTING PROVIDER]"} {
+		if !strings.Contains(bodies[1][2], provider) {
+			t.Errorf("the privacy draft doesn't name %s", provider)
 		}
 	}
 }
@@ -333,4 +447,175 @@ func TestLegalMigrationVersionNumbers(t *testing.T) {
 		`INSERT INTO legal_documents (kind, version, body_markdown, effective_at, published_at, created_by) VALUES ('fees', 3, 'theirs', now(), now(), ADMIN)`,
 		`INSERT INTO legal_documents (kind, version, body_markdown, effective_at, created_by) VALUES ('fees', 4, 'draft', now(), ADMIN)`,
 	}, []row{{3, true, false}, {4, false, false}})
+}
+
+func catalogEntry(key, name, kind, interval, metadata string, cents int64) models.BillingProduct {
+	p := models.BillingProduct{Key: key, Name: name, Kind: kind, Interval: interval, AmountCents: cents, Currency: "usd", Active: true}
+	if err := json.Unmarshal([]byte(metadata), &p.Metadata); err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func TestTeamSeatsText(t *testing.T) {
+	month := catalogEntry("pro_m", "Pro monthly", "subscription", "month", `{"subject": "user", "grants": "buyer_pro"}`, 1900)
+	year := catalogEntry("pro_y", "Pro yearly", "subscription", "year", `{"subject": "user", "grants": "buyer_pro"}`, 19_000)
+	bigYear := catalogEntry("pro_t", "Pro team", "subscription", "year", `{"subject": "user", "grants": "buyer_pro", "seats": 3}`, 49_000)
+	seat := catalogEntry("buyer_pro_seat", "Extra seat", "subscription", "month", `{"subject": "user"}`, 1500)
+	pack := catalogEntry("seat_pack", "Seat pack", "one_time", "", `{"subject": "user", "grants": "buyer_pro_seat", "seats": 5, "duration_days": 30}`, 9900)
+
+	for _, c := range []struct {
+		name       string
+		pro, seats []models.BillingProduct
+		want       string
+	}{
+		{"no pro", nil, []models.BillingProduct{seat}, noTeamSeatsText},
+		{"pro, no seats", []models.BillingProduct{year, month}, nil,
+			"- **Included with Pro:** 1 seat, counting the subscriber's own.\n- **Extra seats:** Not on sale at the moment."},
+		{"plans differ", []models.BillingProduct{bigYear, month}, nil,
+			"- **Included with Pro:** 1 seat with Pro monthly, 3 seats with Pro team, counting the subscriber's own.\n- **Extra seats:** Not on sale at the moment."},
+		{"seats on sale", []models.BillingProduct{month}, []models.BillingProduct{pack, seat},
+			"- **Included with Pro:** 1 seat, counting the subscriber's own.\n" +
+				"- **Seat pack:** USD 99, paid once, for 30 days, for 5 extra seats.\n" +
+				"- **Extra seat:** USD 15, per month, for 1 extra seat."},
+	} {
+		if got := teamSeatsText(c.pro, c.seats); got != c.want {
+			t.Errorf("%s:\ngot  %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	// Found by the right they grant, under the key or metadata.grants, never as "other items".
+	if !isSeatOffer(seat) || !isSeatOffer(pack) || isSeatOffer(month) {
+		t.Error("isSeatOffer")
+	}
+	if seatCount(pack) != 5 || seatCount(seat) != 1 {
+		t.Error("seatCount")
+	}
+}
+
+// The team seats section follows the catalog: no seat entry, an unsynced one
+// (can't be bought, so not on sale) and a synced active one.
+func TestFeesPageTeamSeats(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	svc := NewLegalService(pool)
+	id := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	key := func(s string) string { return "t" + id + "_" + s }
+	body := markdownBodyRE.FindAllStringSubmatch(migrationSQL(t, feesMigration), -1)[0][1]
+
+	// Other sellable seat entries in the shared database would change the "none" line.
+	var others int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE active AND stripe_price_id <> ''
+		AND (key = 'buyer_pro_seat' OR metadata->>'grants' = 'buyer_pro_seat')`).Scan(&others); err != nil {
+		t.Fatal(err)
+	}
+	render := func() string {
+		t.Helper()
+		out, err := svc.render(ctx, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ReplaceAll(out, `\{\{`, ""), "{{") {
+			t.Fatalf("unfilled placeholder:\n%s", out)
+		}
+		return out
+	}
+	section := func(page string) string {
+		t.Helper()
+		start := strings.Index(page, "## Team seats")
+		end := strings.Index(page, "About team seats:")
+		if start < 0 || end < start {
+			t.Fatalf("no team seats section:\n%s", page)
+		}
+		return page[start:end]
+	}
+
+	addCatalog(t, pool, key("pro"), "Member monthly "+id, "subscription", "usd", "month", "price_1",
+		`{"subject": "user", "grants": "buyer_pro", "seats": 2}`, 1900, true)
+	if s := section(render()); !strings.Contains(s, "- **Included with Pro:** 2 seats") ||
+		(others == 0 && !strings.Contains(s, "- **Extra seats:** "+notOnSaleText)) {
+		t.Errorf("no seat entry:\n%s", s)
+	}
+
+	addCatalog(t, pool, key("seat"), "Extra seat "+id, "subscription", "usd", "month", "",
+		`{"subject": "user", "grants": "buyer_pro_seat", "seats": 3}`, 1500, true)
+	if s := section(render()); strings.Contains(s, "Extra seat "+id) || (others == 0 && !strings.Contains(s, notOnSaleText)) {
+		t.Errorf("an unsynced seat entry is not on sale:\n%s", s)
+	}
+
+	exec(t, pool, `UPDATE billing_products SET stripe_price_id = 'price_2' WHERE key = $1`, key("seat"))
+	page := render()
+	if s := section(page); !strings.Contains(s, "- **Extra seat "+id+":** USD 15, per month, for 3 extra seats.") ||
+		strings.Contains(s, "**Extra seats:** "+notOnSaleText) {
+		t.Errorf("a synced seat entry is on sale:\n%s", s)
+	}
+	if strings.Contains(page, "## Other items on sale") && strings.Contains(page[strings.Index(page, "## Other items on sale"):], "Extra seat "+id) {
+		t.Error("a seat add-on must not also be listed under other items")
+	}
+
+	exec(t, pool, `UPDATE billing_products SET active = false WHERE key = $1`, key("seat"))
+	if s := section(render()); strings.Contains(s, "Extra seat "+id) {
+		t.Errorf("an inactive seat entry is not on sale:\n%s", s)
+	}
+}
+
+// 079 loads the fees draft beside whatever is published, replaces a draft an
+// earlier migration loaded, and leaves an admin's own draft alone.
+func TestFeesTeamSeatsMigration(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	script := migrationSQL(t, feesMigration)
+	admin := newUser(t, pool, "Fees admin")
+	cleanupUsers(t, pool, admin)
+
+	type draft struct {
+		version int
+		ours    bool
+	}
+	run := func(name, setup string, want func(maxPublished int) draft) {
+		t.Run(name, func(t *testing.T) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `DELETE FROM legal_documents WHERE kind = 'fees' AND published_at IS NULL`); err != nil {
+				t.Fatal(err)
+			}
+			var maxPublished int
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM legal_documents WHERE kind = 'fees'`).Scan(&maxPublished); err != nil {
+				t.Fatal(err)
+			}
+			if setup != "" {
+				if _, err := tx.Exec(ctx, setup, maxPublished+1, admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := tx.Conn().PgConn().Exec(ctx, script).ReadAll(); err != nil {
+				t.Fatal(err)
+			}
+			var got draft
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*), max(version), bool_and(body_markdown LIKE '%{{team_seats}}%')
+				FROM legal_documents WHERE kind = 'fees' AND published_at IS NULL`).Scan(&n, &got.version, &got.ours); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 || got != want(maxPublished) {
+				t.Fatalf("drafts = %d, got %+v, want %+v", n, got, want(maxPublished))
+			}
+			var published int
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM legal_documents WHERE kind = 'fees' AND published_at IS NOT NULL`).Scan(&published); err != nil {
+				t.Fatal(err)
+			}
+			if published > maxPublished {
+				t.Fatal("the migration must not publish anything")
+			}
+		})
+	}
+	run("no draft", "", func(m int) draft { return draft{m + 1, true} })
+	run("migration draft is replaced",
+		`INSERT INTO legal_documents (kind, version, body_markdown, effective_at) SELECT 'fees', $1, 'older text', now() WHERE $2::uuid IS NOT NULL`,
+		func(m int) draft { return draft{m + 1, true} })
+	run("admin draft is kept",
+		`INSERT INTO legal_documents (kind, version, body_markdown, effective_at, created_by) VALUES ('fees', $1, 'theirs', now(), $2)`,
+		func(m int) draft { return draft{m + 1, false} })
 }

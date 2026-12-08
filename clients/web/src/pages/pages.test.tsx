@@ -245,7 +245,7 @@ describe('studio', () => {
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
     // A name alone isn't enough: the electronic records consent comes first.
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    await user.click(await screen.findByLabelText(testConsent.text))
+    await user.click(await screen.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(terms[0]).toEqual({ supportDays: 60, nonCompeteMonths: 12, signedName: 'Priya N.', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })
@@ -616,7 +616,7 @@ describe('studio settings', () => {
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
     expect(screen.getByText('seller@example.com')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: 'Payouts' })).not.toHaveAttribute('aria-current')
+    expect(screen.queryByRole('link', { name: 'Payouts' })).not.toBeInTheDocument()
     expect(await within(screen.getByRole('region', { name: 'Payouts' })).findByText(/Escrow\.com/)).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Payouts' })).getByText(/5%/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'profile' })).toHaveAttribute('href', '/profile')
@@ -646,13 +646,6 @@ describe('studio settings', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Saved.')
   })
 
-  it('highlights Payouts, not Settings, for the payouts deep-link', async () => {
-    server.use(signedIn)
-    renderApp('/studio/settings#payouts')
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Payouts' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current')
-  })
 })
 
 describe('studio deals', () => {
@@ -781,7 +774,7 @@ describe('deal room', () => {
     await user.type(screen.getByLabelText("What's wrong?"), 'Repo is missing history.')
     await user.click(screen.getByRole('button', { name: 'Raise issue' }))
     await waitFor(() => expect(issues[0]).toEqual({ reason: 'Repo is missing history.' }))
-    expect(await screen.findByText(/Issue open: the deal and escrow are paused/)).toBeInTheDocument()
+    expect(await screen.findByText(/Issue open: the deal is paused/)).toBeInTheDocument()
   })
 
   it('shows every agreement and signs each one with a typed name', async () => {
@@ -812,7 +805,7 @@ describe('deal room', () => {
     expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
     await user.type(form.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
     expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
-    await user.click(await form.findByLabelText(testConsent.text))
+    await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(form.getByRole('button', { name: 'Sign agreement' }))
     await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })
@@ -834,7 +827,7 @@ describe('deal room', () => {
     const user = userEvent.setup()
     const form = within(await screen.findByRole('form', { name: 'Sign Asset purchase agreement' }))
     await user.type(form.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
-    await user.click(await form.findByLabelText(testConsent.text))
+    await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(form.getByRole('button', { name: 'Sign agreement' }))
     expect(await screen.findByText(message)).toBeInTheDocument()
   })
@@ -874,7 +867,7 @@ describe('deal room', () => {
     expect(screen.queryByRole('button', { name: 'Sign agreement' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Handover checklist' })).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
-    await user.click(await screen.findByLabelText(testConsent.text))
+    await user.click(await screen.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(screen.getByRole('button', { name: 'Sign letter of intent' }))
     await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
   })
@@ -993,7 +986,7 @@ describe('auctions', () => {
     expect(screen.getByTestId('fee-summary')).toHaveTextContent(/success fee: .* of the price \(\$.*\), paid by the seller/i)
     expect(screen.getByTestId('fee-summary')).toHaveTextContent(/Escrow\.com fee:/)
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Priya N.')
-    await user.click(await screen.findByLabelText(testConsent.text))
+    await user.click(await screen.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(screen.getByRole('button', { name: 'Sign and open deal' }))
     await waitFor(() => expect(accepted[0]).toEqual({ signedName: 'Priya N.', electronicRecordsConsent: true, consentVersion: testConsent.version }))
     expect(await screen.findByRole('heading', { name: 'Deal room: ShipLog' })).toBeInTheDocument()

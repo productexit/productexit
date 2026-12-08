@@ -14,10 +14,20 @@ export function SignatureFields({ signing, label = 'Type your full name to sign'
           <button type="button" onClick={() => void consent.refetch()} className="font-semibold underline">Try again</button>
         </p>
       ) : consent.data ? (
-        <div className="flex items-start gap-3">
-          <input id={consentId} type="checkbox" required checked={signing.consented}
-            onChange={(e) => signing.setConsented(e.target.checked)} className="mt-1 size-4 shrink-0 accent-brand-600" />
-          <label htmlFor={consentId} className="text-sm text-slate-700">{consent.data.text}</label>
+        <div className="space-y-2">
+          {/* The full ESIGN disclosure runs to several paragraphs, so it scrolls in its own box. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it */}
+          <div role="region" aria-label="Consent to electronic records and signatures" tabIndex={0}
+            className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none max-h-48 overflow-y-auto whitespace-pre-line rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm leading-relaxed text-slate-700">
+            {consent.data.text}
+          </div>
+          <div className="flex items-start gap-3">
+            <input id={consentId} type="checkbox" required checked={signing.consented}
+              onChange={(e) => signing.setConsented(e.target.checked)} className="mt-1 size-4 shrink-0 accent-brand-600" />
+            <label htmlFor={consentId} className="text-sm text-slate-700">
+              I have read the consent to electronic records and signatures above, and I agree to sign electronically.
+            </label>
+          </div>
         </div>
       ) : (
         <p className="text-sm text-slate-500 animate-loading">Loading the consent…</p>

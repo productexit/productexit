@@ -3,6 +3,14 @@ import { Link } from 'react-router'
 
 const SUPPORT_EMAIL = 'support@productexit.com'
 
+/** Task-oriented help articles. They are guides (server/content/guides) tagged "help". */
+const articles: { slug: string; title: string; summary: string }[] = [
+  { slug: 'deal-room', title: 'The deal room, step by step', summary: 'Deal statuses, filling in and signing agreements, signed copies, the handover checklist and the data room.' },
+  { slug: 'escrow-steps', title: 'Escrow, step by step', summary: 'What the buyer and seller each do on Escrow.com, who pays which fee, and the inspection period.' },
+  { slug: 'disputes', title: 'Disputes', summary: 'How to raise an issue, what support can and can’t do, and how an issue ends.' },
+  { slug: 'contacting-support', title: 'Contacting support', summary: 'What to include, how fast we reply, and what we will never ask you for.' },
+]
+
 const faqs: { q: string; a: ReactNode }[] = [
   {
     q: 'How do I browse listings?',
@@ -52,7 +60,8 @@ const faqs: { q: string; a: ReactNode }[] = [
         Product Exit brokers the sale through Escrow.com. After agreements are signed, the buyer opens an Escrow.com
         transaction from the deal room, funds it, and both parties complete pay, ship, receive and accept on Escrow.com.
         Product Exit mirrors status into the deal room and the handover checklist. Money is held until the buyer accepts
-        (or a refund/dispute path is followed on Escrow.com).
+        (or a refund/dispute path is followed on Escrow.com). See{' '}
+        <Link to="/guides/escrow-steps" className="font-semibold text-brand-700">Escrow, step by step</Link>.
       </>
     ),
   },
@@ -92,7 +101,9 @@ const faqs: { q: string; a: ReactNode }[] = [
     a: (
       <>
         Either the buyer or the seller can raise an issue from the deal room. That pauses the deal and puts it in
-        front of Product Exit support, who read the deal room and may add notes that both parties can see.
+        front of Product Exit support, who read the deal room and may add notes that both parties can see. It does
+        not pause Escrow.com, so if Escrow.com holds the money, raise the problem there too. See{' '}
+        <Link to="/guides/disputes" className="font-semibold text-brand-700">Disputes</Link>.
       </>
     ),
   },
@@ -178,8 +189,24 @@ export function HelpPage() {
           <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-brand-700">
             {SUPPORT_EMAIL}
           </a>
-          . Include your account email and any listing or deal reference so we can find the right thread.
+          . Include your account email and any listing or deal reference so we can find the right thread. We aim to
+          reply within one business day. We will never ask for your password, a two-factor code or card details.{' '}
+          <Link to="/guides/contacting-support" className="font-semibold text-brand-700">More about contacting support</Link>
         </p>
+      </section>
+
+      <section aria-labelledby="articles-heading" className="mt-12">
+        <h2 id="articles-heading" className="font-display text-2xl">Help articles</h2>
+        <ul className="mt-6 grid gap-4 sm:grid-cols-2">
+          {articles.map((a) => (
+            <li key={a.slug}>
+              <Link to={`/guides/${a.slug}`} className="block h-full rounded-2xl border border-slate-200 bg-white p-5 hover:border-brand-600">
+                <span className="block text-lg font-semibold text-ink">{a.title}</span>
+                <span className="mt-1 block text-slate-600">{a.summary}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-labelledby="faq-heading" className="mt-12">

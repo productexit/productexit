@@ -20,7 +20,7 @@ export function AdminReferralsPage() {
   return (
     <div className="space-y-12">
       <header>
-        <h1 className="text-2xl font-bold">Referrals</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Referrals</h2>
         <p className="mt-1 text-sm text-slate-600">Check flagged referrals before they earn anything. Pay approved rewards with the bank or PayPal reference.</p>
       </header>
       <FlaggedSection />
@@ -37,7 +37,7 @@ function FlaggedSection() {
   const items = flagged.data.items
   return (
     <section aria-labelledby="flagged-heading" className="space-y-4">
-      <h2 id="flagged-heading" className="text-lg font-bold">Flagged</h2>
+      <h3 id="flagged-heading" className="text-lg font-bold">Flagged</h3>
       {items.length === 0 && <p className="text-sm text-slate-600">Nothing waiting.</p>}
       <ul className="space-y-3">
         {items.map((r) => (
@@ -74,7 +74,7 @@ function PayoutSection() {
   const items = approved.data.items
   return (
     <section aria-labelledby="payout-heading" className="space-y-4">
-      <h2 id="payout-heading" className="text-lg font-bold">Ready to pay</h2>
+      <h3 id="payout-heading" className="text-lg font-bold">Ready to pay</h3>
       {items.length === 0 && <p className="text-sm text-slate-600">No approved rewards waiting.</p>}
       <ul className="space-y-3">
         {items.map((r) => (

@@ -62,9 +62,6 @@ function SiteLinks({ signedIn, sellHref, onNavigate }: { signedIn: boolean; sell
           <Link to={{ pathname: '/', hash: 'how-it-works' }} className={navClass({ isActive: false })} onClick={onNavigate}>
             How it works
           </Link>
-          <Link to={{ pathname: '/', hash: 'pricing' }} className={navClass({ isActive: false })} onClick={onNavigate}>
-            Pricing
-          </Link>
         </>
       )}
     </>

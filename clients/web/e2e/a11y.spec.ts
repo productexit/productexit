@@ -1,28 +1,9 @@
-import AxeBuilder from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
 import { adminPage } from './fixtures/admin'
+import { scan, scanBoth } from './fixtures/a11y'
 import { test, expect } from './fixtures/auth'
 
-// Automated WCAG 2.1 A/AA scan. Fails on serious and critical violations only.
-// This does not replace a manual screen reader and keyboard pass.
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
-
-async function scan(page: Page, label: string) {
-  await page.waitForLoadState('networkidle')
-  // Page transitions fade content in; scanning mid-fade reports false contrast
-  // failures. Wait for finite animations to end (skeleton shimmers loop).
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
-  )
-  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze()
-  const blocking = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
-  const summary = blocking.map(
-    (v) =>
-      `${v.id} (${v.impact}): ${v.help}\n` +
-      v.nodes.slice(0, 3).map((n) => `    ${n.target.join(' ')}`).join('\n'),
-  )
-  expect.soft(summary, label).toEqual([])
-}
+// Page-by-page axe scans. Flows with dialogs, forms and the keyboard pass are in
+// a11y-flows.spec.ts. The helpers are in fixtures/a11y.ts.
 
 const PUBLIC_PATHS = [
   '/',
@@ -41,7 +22,7 @@ test.describe('a11y public @a11y', () => {
   for (const path of PUBLIC_PATHS) {
     test(`axe ${path}`, async ({ page }) => {
       await page.goto(path)
-      await scan(page, path)
+      await scanBoth(page, path)
     })
   }
 
@@ -51,7 +32,7 @@ test.describe('a11y public @a11y', () => {
     const first = body.listings?.[0]
     test.skip(!first, 'no published listing to scan')
     await page.goto(first!.path)
-    await scan(page, first!.path)
+    await scanBoth(page, first!.path)
   })
 })
 
@@ -59,13 +40,13 @@ test.describe('a11y public @a11y', () => {
 test('a11y signed in: studio, studio listing, deal room @a11y', async ({ seller }) => {
   const { page } = seller
   await page.goto('/studio')
-  await scan(page, '/studio')
+  await scanBoth(page, '/studio')
 
   const listing = page.locator('a[href^="/studio/listings/"]:not([href$="/new"])').first()
   if ((await listing.count()) > 0) {
     await listing.click()
     await page.waitForURL(/\/studio\/listings\/[^/]+$/)
-    await scan(page, page.url())
+    await scanBoth(page, page.url())
   }
 
   await page.goto('/deals')
@@ -74,12 +55,13 @@ test('a11y signed in: studio, studio listing, deal room @a11y', async ({ seller 
   if ((await deal.count()) > 0) {
     await deal.click()
     await page.waitForURL(/\/deals\/[^/]+$/)
-    await scan(page, page.url())
+    await scanBoth(page, page.url())
   }
 })
 
 // Every admin portal section, plus one person and one listing detail page.
 const ADMIN_PATHS = [
+  '/admin',
   '/admin/listings',
   '/admin/disputes',
   '/admin/reports',

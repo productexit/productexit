@@ -116,6 +116,13 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 		if l.SellerID == bidderID {
 			return apierr.Forbidden("You can't bid on your own auction.")
 		}
+		// A winning bid opens a deal, so an ineligible bidder is refused now
+		// instead of ending the auction unsold at close.
+		if err := screenParty(ctx, tx, s.pool, bidderID, partyScreen{
+			stage: stageBid, entityType: "listing", entityID: listingID, actor: &bidderID,
+		}); err != nil {
+			return err
+		}
 		if err := enforceBuyerRequirements(ctx, tx, bidderID, l.AskingPriceCents, l.RequireVerifiedIdentity, l.RequireProofOfFunds); err != nil {
 			return err
 		}

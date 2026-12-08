@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -32,6 +33,12 @@ type PublicSettings struct {
 	// EscrowFeePayer is who pays Escrow.com's own fee: buyer, seller or split.
 	// It is already published on the fees page.
 	EscrowFeePayer string `json:"escrowFeePayer"`
+	// PublishRequiresKYC is platform_settings.publish_requires_kyc: a verified
+	// identity is needed before a listing can be published.
+	PublishRequiresKYC bool `json:"publishRequiresKyc"`
+	// ListingReviewMode is platform_settings.listing_review_mode (off,
+	// first_listing or all): whether publishing waits for staff review.
+	ListingReviewMode string `json:"listingReviewMode"`
 }
 
 // SettingsService reads runtime platform settings.
@@ -91,6 +98,18 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 	case "buyer", "seller", "split":
 	default:
 		out.EscrowFeePayer = "buyer" // same fallback the escrow flow uses for an unknown value
+	}
+	if err := repos.GetSetting(ctx, s.pool, "publish_requires_kyc", &out.PublishRequiresKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return out, fmt.Errorf("read publish_requires_kyc: %w", err)
+	}
+	out.ListingReviewMode = models.ReviewOff
+	if err := repos.GetSetting(ctx, s.pool, "listing_review_mode", &out.ListingReviewMode); err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return out, fmt.Errorf("read listing_review_mode: %w", err)
+	}
+	switch out.ListingReviewMode {
+	case models.ReviewOff, models.ReviewFirstListing, models.ReviewAll:
+	default:
+		out.ListingReviewMode = models.ReviewOff // reviewRequired treats an unknown value as off
 	}
 	rates, err := repos.LoadFXRates(ctx, s.pool)
 	if err != nil {

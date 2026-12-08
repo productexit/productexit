@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAdminUsers, type AdminUser, type UserFilters } from '../../features/admin/api'
 import { formatCount, shortDate } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
@@ -10,8 +10,10 @@ const inputClass =
 
 /** Look up any account by name, email or id, then open it. */
 export function AdminUsersPage() {
-  const [draft, setDraft] = useState('')
-  const [filters, setFilters] = useState<UserFilters>({ query: '', role: '', status: '' })
+  const [params] = useSearchParams()
+  const initial = params.get('q')?.trim() ?? ''
+  const [draft, setDraft] = useState(initial)
+  const [filters, setFilters] = useState<UserFilters>({ query: initial, role: '', status: '' })
   const people = useAdminUsers(filters)
 
   function onSearch(e: FormEvent<HTMLFormElement>) {
@@ -21,7 +23,7 @@ export function AdminUsersPage() {
 
   return (
     <div>
-      <h2 className="text-3xl font-bold tracking-tight">People</h2>
+      <h2 className="text-3xl font-bold tracking-tight">Accounts</h2>
       <p className="mt-1 text-slate-600">Search by name, email, or account id.</p>
 
       <form onSubmit={onSearch} className="mt-5 flex flex-wrap gap-2">

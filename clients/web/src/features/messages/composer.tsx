@@ -76,6 +76,7 @@ export function Composer({ label, placeholder, submitLabel, pending, error, focu
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- drop zone for the mouse; "Attach file" is the keyboard path
     <div
       onDragOver={(e) => {
         e.preventDefault()

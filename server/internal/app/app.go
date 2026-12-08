@@ -239,6 +239,16 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 
 	listingSvc := service.NewListingService(pool).WithShareSecret(purposekey.Derive(cfg.JWTSecret, purposekey.ShareLinks))
 	categorySvc := service.NewCategoryService(pool)
+	// Default category-page intros ship with the code; only untouched ones are filled.
+	categoryIntros, err := service.LoadCategoryIntros(content.CategoryIntros, "categories")
+	if err != nil {
+		return fmt.Errorf("load category intros: %w", err)
+	}
+	if n, err := categorySvc.ApplyShippedIntros(ctx, categoryIntros); err != nil {
+		logger.Warn("category intros not applied", "err", err)
+	} else if n > 0 {
+		logger.Info("category intros applied", "count", n)
+	}
 	shellURL := cfg.WebShellURL
 	if shellURL == "" {
 		shellURL = strings.TrimRight(cfg.PublicWebOrigin, "/") + "/index.html"

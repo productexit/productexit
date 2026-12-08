@@ -1,16 +1,23 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { Field, FormError, SubmitButton } from '../components/form'
+import { ApiError } from '../lib/api'
 import { useSignup } from '../features/auth/api'
 import { residenceCountries } from '../features/auth/countries'
 import { useLegalList } from '../features/legal/api'
+import { captureReferralCode, clearReferralCode, referralParam } from '../features/referrals/referral-code'
 import { useTurnstileSiteKey } from '../features/platform/api'
 import { Turnstile } from '../features/security/turnstile'
 
 export function SignupPage() {
   const signup = useSignup()
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const queryClient = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  // A referral link lands here as ?referral=<code>. Keep it for this tab (a
+  // detour through /login comes back without the query) and send it with signup.
+  const [referralCode] = useState(() => captureReferralCode(params))
   // After signup, go where the visitor was headed: only a path on this site.
   const next = params.get('next')
   const after = next && next.startsWith('/') && !next.startsWith('//') ? next : '/profile'
@@ -20,6 +27,13 @@ export function SignupPage() {
   const [turnstileKey, setTurnstileKey] = useState(0)
   const siteKey = useTurnstileSiteKey()
   const terms = legal.data?.find((d) => d.kind === 'terms')
+
+  useEffect(() => {
+    if (!params.has(referralParam)) return
+    const rest = new URLSearchParams(params)
+    rest.delete(referralParam)
+    setParams(rest, { replace: true })
+  }, [params, setParams])
   const privacy = legal.data?.find((d) => d.kind === 'privacy')
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -39,10 +53,20 @@ export function SignupPage() {
         country,
         eligibilityAttested,
         ...(turnstileToken ? { turnstileToken } : {}),
+        ...(referralCode ? { referralCode } : {}),
       },
       {
-        onSuccess: () => navigate(after, { replace: true }),
-        onError: () => {
+        onSuccess: () => {
+          clearReferralCode()
+          navigate(after, { replace: true })
+        },
+        onError: (err) => {
+          // New terms took effect while the form was open: load the versions
+          // now in force and ask for agreement again.
+          if (err instanceof ApiError && err.code === 'TERMS_NOT_ACCEPTED') {
+            setAgreed(false)
+            void queryClient.invalidateQueries({ queryKey: ['legal', 'list'] })
+          }
           setTurnstileToken('')
           setTurnstileKey((n) => n + 1)
         },

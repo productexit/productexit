@@ -12,7 +12,7 @@ export function AdminCaseStudiesPage() {
   return (
     <div className="space-y-10">
       <header>
-        <h1 className="font-display text-4xl">Success stories</h1>
+        <h2 className="text-3xl font-bold tracking-tight">Success stories</h2>
         <p className="mt-2 max-w-3xl text-slate-600">
           A story needs both parties' consent on the deal. Its timeline and multiple are copied from the deal when it is drafted.
           Publish it to show it on Recently sold. Withdrawn consent takes it down at once.
@@ -20,7 +20,7 @@ export function AdminCaseStudiesPage() {
       </header>
       <NewStoryForm />
       <section aria-labelledby="stories-list-heading">
-        <h2 id="stories-list-heading" className="font-display text-2xl">All stories</h2>
+        <h3 id="stories-list-heading" className="text-xl font-bold">All stories</h3>
         {stories.isPending ? (
           <p className="mt-4 text-slate-500" aria-busy="true">Loading…</p>
         ) : stories.isError ? (
@@ -93,7 +93,7 @@ function NewStoryForm() {
   const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-ink'
   return (
     <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6">
-      <h2 className="font-display text-2xl">Draft a story</h2>
+      <h3 className="text-xl font-bold">Draft a story</h3>
       <p className="mt-1 text-sm text-slate-600">Paste the deal's id from its deal room address (/deals/&lt;id&gt;).</p>
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <label className="block text-sm font-semibold text-ink">

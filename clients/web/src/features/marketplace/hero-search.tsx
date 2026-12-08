@@ -241,7 +241,8 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
           className="absolute z-30 mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-ink shadow-xl"
         >
           {suggestionsQuery.isPending && suggestions.length === 1 && (
-            <li className="px-4 py-3 text-sm text-slate-500">Searching…</li>
+            // The live region above announces it; a listbox may only hold options.
+            <li aria-hidden="true" className="px-4 py-3 text-sm text-slate-500">Searching…</li>
           )}
           {suggestions.map((suggestion, index) => {
             const title =

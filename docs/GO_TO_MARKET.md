@@ -51,9 +51,9 @@ Sell to the narrowest group that can make the marketplace feel full, then widen.
 
 | Revenue line | Price today | Notes |
 |---|---|---|
-| Success fee | 5% of sale price (`success_fee_bps` 500), seller pays | The main revenue line. Premium plan lowers it to 3.5%. |
+| Success fee | 1.5% of sale price (`success_fee_bps` 150, migration 075), seller pays. No buyer fee | The main revenue line. Every plan pays the same rate. |
 | Plus listing | $49 one-time | Badge, ranks first in newest-first, weekly digest priority |
-| Premium listing | $299 one-time | Homepage days, review call, 3.5% fee. Pays for itself on any deal over ~$20k |
+| Premium listing | $299 one-time | Homepage days and a review call. It no longer lowers the fee (1.5% for everyone) |
 | Featured | $39 / 7 days, $119 / 30 days | Featured strip, never reorders search |
 | Valuation report | $149 | Frozen report with comps |
 | Assisted due diligence | $499 | Reviewer checks the data room |
@@ -87,7 +87,7 @@ Nothing in this phase scales, on purpose.
    - Our own network: every founder we know.
 2. **Personal outreach** (templates in [Appendix A](#appendix-a-outreach-templates)). One message per person, mentioning their product by name. No sequences of five follow-ups: one message, one follow-up after 5 days.
 3. **White-glove onboarding.** For each yes, a 20-minute call where we help them connect Stripe, verify the domain, write the listing and pick a price with the valuation tool. Use the "New Listing" autofill from their website to save time.
-4. **Founding seller offer:** free Premium plan (3.5% fee, homepage days, review call) for the first 50 sellers who publish with a verified revenue source. Grant it as an admin entitlement (`/admin/billing/entitlements`, audited). This costs us 1.5 points of fee on early deals and buys the thing we need most: credible, verified supply.
+4. **Founding seller offer:** free Premium plan (homepage days, review call) for the first 50 sellers who publish with a verified revenue source. Grant it as an admin entitlement (`/admin/billing/entitlements`, audited). This costs us 1.5 points of fee on early deals and buys the thing we need most: credible, verified supply.
 5. **Turn on early access from day one.** Listings get the 48-hour Pro window, which gives the Pro plan something real to sell at launch.
 
 **Quality bar for seeded listings:** real product, owner verified by email and DNS, a revenue or traffic connector or a clear pre-revenue label, at least 3 gallery images. Ten great listings beat 100 thin ones. Turn on `listing_review_mode = first_listing` so every new seller's first listing is reviewed by us.
@@ -211,7 +211,7 @@ Don't spend on paid ads until organic and outreach work, so we have a conversion
 
 Every user has a referral link (`/r/{code}`). A referrer earns 20% of our success fee when a referred seller completes a sale (KYC-verified sellers only, 14-day hold, W-9 over $600/year). Referred listings also get a free featured week.
 
-Promote it to: sellers who just closed a deal (they know other founders), partners (above), and active buyers. Put the link in the post-sale email and the success-story page. Counsel must settle the `ref` cookie and the 1099 question first (`docs/launch.md` L-5, L-7).
+Promote it to: sellers who just closed a deal (they know other founders), partners (above), and active buyers. Put the link in the post-sale email and the success-story page. Counsel must settle the 1099 question first (`docs/launch.md` L-5). The link sets no cookie: the code travels in the signup URL and the tab's `sessionStorage` (L-7).
 
 ### 3.9 PR
 

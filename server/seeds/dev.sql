@@ -961,7 +961,7 @@ ON CONFLICT (key) DO NOTHING;
 -- Listing plans and featured placements. Unsynced like the Pro plans above.
 INSERT INTO billing_products (key, name, description, kind, amount_cents, currency, metadata) VALUES
     ('listing_plan_plus', 'Plus listing', 'Plus badge and priority in newest-first results', 'one_time', 4900, 'usd', '{"subject": "listing"}'),
-    ('listing_plan_premium', 'Premium listing', 'Homepage placement, a review call and a lower success fee', 'one_time', 29900, 'usd', '{"subject": "listing"}'),
+    ('listing_plan_premium', 'Premium listing', 'Homepage placement and a review call', 'one_time', 29900, 'usd', '{"subject": "listing"}'),
     ('featured_7d', 'Featured for 7 days', 'Your listing in the featured strip', 'one_time', 3900, 'usd', '{"subject": "listing", "duration_days": 7}'),
     ('featured_30d', 'Featured for 30 days', 'Your listing in the featured strip', 'one_time', 11900, 'usd', '{"subject": "listing", "duration_days": 30}')
 ON CONFLICT (key) DO NOTHING;

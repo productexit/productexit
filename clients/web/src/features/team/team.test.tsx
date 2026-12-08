@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { signedIn } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
-import { seatsOf, type TeamState } from './api'
+import type { BillingProduct } from '../billing/api'
+import { seatAddOnsOnSale, seatsOf, type TeamState } from './api'
 
 beforeEach(() => sessionStorage.clear())
 
@@ -13,7 +14,7 @@ const base: TeamState = {
   role: 'none', proActive: true, seats: 3, used: 1, members: [], invites: [], ownerName: '', active: false, joinedAt: null,
 }
 
-const seatAddOn = {
+const seatAddOn: BillingProduct = {
   key: 'pro_seat', name: 'Extra seat', description: '', kind: 'subscription', amountCents: 1500, currency: 'usd',
   interval: 'month', active: true, synced: true, metadata: { subject: 'user', grants: 'buyer_pro_seat', seats: 2 },
 }
@@ -64,6 +65,28 @@ describe('team seats', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Revoke invitation to pat@example.com' }))
     await waitFor(() => expect(calls).toEqual(['invite pat@example.com', 'revoke']))
+  })
+
+  it('offers only seat add-ons that can be bought', () => {
+    const unsynced = { ...seatAddOn, key: 'seat_unsynced', synced: false }
+    const inactive = { ...seatAddOn, key: 'seat_off', active: false }
+    const byKey = { ...seatAddOn, key: 'buyer_pro_seat', metadata: { subject: 'user' } }
+    const pro = { ...seatAddOn, key: 'pro_m', metadata: { subject: 'user', grants: 'buyer_pro' } }
+    expect(seatAddOnsOnSale([seatAddOn, unsynced, inactive, byKey, pro]).map((p) => p.key)).toEqual(['pro_seat', 'buyer_pro_seat'])
+  })
+
+  it("doesn't advertise seats that aren't on sale", async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/me/team', () => HttpResponse.json({ team: { ...base, role: 'owner', seats: 1, used: 1 } })),
+      http.get('*/api/v1/billing/products', () =>
+        HttpResponse.json({ products: [{ ...seatAddOn, synced: false }] }),
+      ),
+    )
+    renderApp('/account/team')
+    expect(await screen.findByText('Every seat is taken. Remove someone to free a seat.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Add seats' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Extra seat/)).not.toBeInTheDocument()
   })
 
   it('shows a member only who manages the team', async () => {

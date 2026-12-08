@@ -167,14 +167,14 @@ func PendingLegalFor(ctx context.Context, db DBTX, userID uuid.UUID) ([]models.P
 }
 
 // QueueTermsUpdated writes the advance-notice email and bell notification for
-// every active user, in one statement. The dedupe key makes it safe to repeat.
+// every active user (not suspended, not deleted), in one statement. The dedupe key makes it safe to repeat.
 func QueueTermsUpdated(ctx context.Context, db DBTX, doc LegalRow, title, effective string) (int64, error) {
 	tag, err := db.Exec(ctx, `
 		INSERT INTO email_outbox (user_id, template_key, data, dedupe_key, status)
 		SELECT u.id, 'terms_updated',
 		       jsonb_build_object('Document', $2::text, 'Effective', $3::text, 'Path', '/legal/' || $4::text),
 		       'terms_updated:' || $1::text || ':' || u.id::text, 'pending'
-		FROM users u WHERE u.suspended_at IS NULL
+		FROM users u WHERE u.suspended_at IS NULL AND u.deleted_at IS NULL
 		ON CONFLICT (dedupe_key) DO NOTHING`, doc.ID, title, effective, models.LegalSlug(doc.Kind))
 	if err != nil {
 		return 0, err

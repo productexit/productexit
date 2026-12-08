@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import type { DealStatus } from './schemas'
 
 /** All explainer copy lives here so it is easy to review. */
@@ -71,6 +72,9 @@ export function EscrowHandoff({ status }: { status: DealStatus }) {
         </a>
       </p>
       <p className="mt-2 text-xs text-slate-600">{c.lag}</p>
+      <p className="mt-2 text-sm">
+        <Link to="/guides/escrow-steps" className="font-medium text-brand-700 underline">Read the escrow steps</Link>
+      </p>
     </section>
   )
 }

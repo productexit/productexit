@@ -27,7 +27,8 @@ func TestBlankClassification(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		"[SELLER AND BUYER REPRESENTATIONS AND WARRANTIES: to be agreed by the parties]": models.BlankCounsel,
-		placeholderDisputes:     models.BlankCounsel,
+		"[DISPUTE RESOLUTION AND COURTS: to be agreed by the parties]":                   models.BlankCounsel,
+		placeholderLaw:          models.BlankParty,
 		"[PRICE]":               models.BlankSystem,
 		ndaRecipientPlaceholder: models.BlankSystem,
 		"[governing law]":       models.BlankParty,
@@ -51,10 +52,16 @@ func TestBlankClassification(t *testing.T) {
 		strings.Contains(filled, placeholderLaw) || !strings.Contains(filled, "England and Wales") {
 		t.Fatalf("filled = %s", filled)
 	}
-	e := placeholderError(filled)
+	// With the party facts filled there is nothing left: no counsel blanks (L-3).
+	if hasPlaceholders(filled) || len(findBlanks(filled)) != 0 {
+		t.Fatalf("blanks left = %+v", findBlanks(filled))
+	}
+	// An agreement written from an older template still names its counsel blanks.
+	legacy := filled + "\n[LIMITS ON LIABILITY AND ANY INDEMNITY: to be agreed by the parties]"
+	e := placeholderError(legacy)
 	if e.Code != CodeDocumentHasPlaceholders || strings.Contains(e.Message, "legal name") ||
-		!strings.Contains(e.Message, "wording from a lawyer") || slices.Contains(e.Missing, placeholderLaw) ||
-		!slices.Contains(e.Missing, placeholderDisputes) {
+		!strings.Contains(e.Message, "wording from a lawyer") ||
+		!slices.Equal(e.Missing, []string{"[LIMITS ON LIABILITY AND ANY INDEMNITY: to be agreed by the parties]"}) {
 		t.Fatalf("error = %+v", e)
 	}
 	e = placeholderError(body)
@@ -117,7 +124,7 @@ func TestAgreementFieldsFillAndLock(t *testing.T) {
 		t.Fatal("an asset sale has no company fields")
 	}
 	purchase := agreementBody(t, d, "asset_purchase")
-	if !slices.ContainsFunc(purchase.Blanks, func(b models.AgreementBlank) bool { return b.Class == models.BlankCounsel }) ||
+	if slices.ContainsFunc(purchase.Blanks, func(b models.AgreementBlank) bool { return b.Class != models.BlankParty }) ||
 		!slices.ContainsFunc(purchase.Blanks, func(b models.AgreementBlank) bool { return b.FieldKey == "buyer_legal_name_address" }) {
 		t.Fatalf("blanks = %+v", purchase.Blanks)
 	}
@@ -164,7 +171,7 @@ func TestAgreementFieldsFillAndLock(t *testing.T) {
 	var refused *apierr.Error
 	if !errors.As(err, &refused) || refused.Code != CodeDocumentHasPlaceholders ||
 		!strings.Contains(refused.Message, "seller's legal name and address") ||
-		!strings.Contains(refused.Message, "wording from a lawyer") ||
+		strings.Contains(refused.Message, "wording from a lawyer") ||
 		slices.Contains(refused.Missing, "[BUYER LEGAL NAME AND ADDRESS]") ||
 		!slices.Contains(refused.Missing, "[SELLER LEGAL NAME AND ADDRESS]") {
 		t.Fatalf("refusal = %+v", err)
@@ -187,6 +194,88 @@ func TestAgreementFieldsFillAndLock(t *testing.T) {
 	}
 	if f := field(t, d, "seller_legal_name_address"); !f.Locked {
 		t.Fatalf("field = %+v", f)
+	}
+}
+
+// L-3: with the placeholder block on (production), every agreement of an asset
+// or share sale signs once the parties have filled their fields, with or
+// without a seller note and an earnout.
+func TestFilledAgreementsSignWithPlaceholderBlock(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := t.Context()
+	seller, buyer := newUser(t, pool, "Seller Name"), newUser(t, pool, "Buyer Name")
+	cleanupUsers(t, pool, seller, buyer)
+	blocking := NewDealService(pool).WithPlaceholderBlock(true)
+	structures := NewDealStructuresService(pool, nil).WithPlaceholderBlock(true)
+
+	for _, c := range []struct {
+		saleType  string
+		structure bool
+	}{{models.SaleAsset, false}, {models.SaleShare, false}, {models.SaleAsset, true}, {models.SaleShare, true}} {
+		dealID := emptyDeal(t, pool, seller, buyer, c.saleType)
+		t.Cleanup(func() { exec(t, pool, `DELETE FROM deal_fee_receivables WHERE deal_id = $1`, dealID) })
+		if c.structure {
+			if err := structures.ProposeSellerNote(ctx, buyer, dealID, SellerNoteInput{PrincipalCents: 100_000, RateBps: 500, TermMonths: 6, Frequency: "monthly"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := structures.AcceptSellerNote(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+				t.Fatal(err)
+			}
+			if err := structures.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
+				t.Fatal(err)
+			}
+			percent := 500
+			if err := structures.ProposeEarnout(ctx, buyer, dealID, EarnoutInput{Kind: "revenue_share", PercentBps: &percent, Months: 6, IntervalMonths: 3}); err != nil {
+				t.Fatal(err)
+			}
+			if err := structures.AcceptEarnout(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+				t.Fatal(err)
+			}
+			// The agreements are rewritten with the note and earnout described.
+			exec(t, pool, `UPDATE deal_agreements SET body = '' WHERE deal_id = $1`, dealID)
+		}
+		d, err := blocking.Get(ctx, buyer, dealID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range d.Agreements {
+			if slices.ContainsFunc(a.Blanks, func(b models.AgreementBlank) bool { return b.Class != models.BlankParty }) {
+				t.Fatalf("%s %s has blanks the parties can't fill: %+v", c.saleType, a.Kind, a.Blanks)
+			}
+		}
+		if c.structure {
+			if body := agreementBody(t, d, models.AgreementKindsFor(c.saleType)[0]).Body; !strings.Contains(body, "seller note accepted") ||
+				!strings.Contains(body, "revenue share of 5.00%") {
+				t.Fatalf("%s purchase agreement doesn't describe the note and earnout:\n%s", c.saleType, body)
+			}
+		}
+		for _, f := range d.AgreementFields {
+			who := buyer
+			if f.Filler == models.FillerSeller {
+				who = seller
+			}
+			if d, err = blocking.SetAgreementField(ctx, who, dealID, f.Key, "Value for "+f.Key); err != nil {
+				t.Fatalf("%s: %v", f.Key, err)
+			}
+		}
+		if d.BlanksBlockSigning {
+			for _, a := range d.Agreements {
+				if len(a.Blanks) > 0 {
+					t.Errorf("%s %s blanks left: %+v", c.saleType, a.Kind, a.Blanks)
+				}
+			}
+		}
+		for _, kind := range models.AgreementKindsFor(c.saleType) {
+			if _, err := blocking.SignAgreement(ctx, buyer, dealID, kind, esigned("Buyer Name")); err != nil {
+				t.Fatalf("%s buyer signing %s: %v", c.saleType, kind, err)
+			}
+			if _, err := blocking.SignAgreement(ctx, seller, dealID, kind, esigned("Seller Name")); err != nil {
+				t.Fatalf("%s seller signing %s: %v", c.saleType, kind, err)
+			}
+		}
+		if d, err = blocking.Get(ctx, seller, dealID); err != nil || d.Status != models.DealAwaitingFunding {
+			t.Fatalf("%s status = %s %v", c.saleType, d.Status, err)
+		}
 	}
 }
 

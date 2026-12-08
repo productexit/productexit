@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"image"
@@ -34,13 +35,34 @@ const (
 	ogMargin = 72
 )
 
+// Brand colours, shared with the default card (clients/web/scripts/brand-assets.mjs):
+// the app icon's navy plate, brand-600 for the bar and brand-300 for accents on dark.
 var (
-	ogBg     = color.RGBA{0x0f, 0x17, 0x2a, 0xff}
-	ogPanel  = color.RGBA{0x1e, 0x29, 0x3b, 0xff}
-	ogAccent = color.RGBA{0x34, 0xd3, 0x99, 0xff}
-	ogText   = color.RGBA{0xf8, 0xfa, 0xfc, 0xff}
-	ogMuted  = color.RGBA{0x94, 0xa3, 0xb8, 0xff}
+	ogBg     = color.RGBA{0x0e, 0x10, 0x24, 0xff}
+	ogPanel  = color.RGBA{0x1f, 0x21, 0x45, 0xff}
+	ogBar    = color.RGBA{0x5b, 0x2f, 0xe0, 0xff}
+	ogAccent = color.RGBA{0xb8, 0xa6, 0xfd, 0xff}
+	ogText   = color.RGBA{0xff, 0xff, 0xff, 0xff}
+	ogMuted  = color.RGBA{0xa9, 0xa7, 0xc6, 0xff}
 )
+
+// ogStyleVersion is part of the cache key: bump it when the card's design
+// changes so cached cards are redrawn.
+const ogStyleVersion = "brand-2"
+
+// ogMarkPNG is the white logo mark, generated from public/brand/mark.svg by
+// clients/web/scripts/brand-assets.mjs. Rerun that script when the logo changes.
+//
+//go:embed og_mark.png
+var ogMarkPNG []byte
+
+func ogMark() image.Image {
+	m, err := png.Decode(bytes.NewReader(ogMarkPNG))
+	if err != nil {
+		return nil
+	}
+	return m
+}
 
 type ogFaces struct{ title, body, small, big, bold font.Face }
 
@@ -129,9 +151,16 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	}
 	img := image.NewRGBA(image.Rect(0, 0, ogWidth, ogHeight))
 	fillRect(img, img.Bounds(), ogBg)
-	fillRect(img, image.Rect(0, 0, ogWidth, 10), ogAccent)
+	fillRect(img, image.Rect(0, 0, ogWidth, 10), ogBar)
 
-	drawText(img, faces.bold, ogAccent, ogMargin, 78, "Product Exit")
+	wordX := ogMargin
+	if mark := ogMark(); mark != nil {
+		mb := mark.Bounds()
+		at := image.Rect(ogMargin, 50, ogMargin+mb.Dx(), 50+mb.Dy())
+		draw.Draw(img, at, mark, mb.Min, draw.Over)
+		wordX = at.Max.X + 16
+	}
+	drawText(img, faces.bold, ogText, wordX, 78, "Product Exit")
 	label := models.CategoryLabel(d.Category) + " · " + stageText(d.Stage)
 	w := font.MeasureString(faces.small, label).Ceil()
 	drawText(img, faces.small, ogMuted, ogWidth-ogMargin-w, 78, label)
@@ -237,7 +266,7 @@ func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 	if d.Metrics.MRRCents != nil {
 		mrr = *d.Metrics.MRRCents
 	}
-	_, _ = fmt.Fprint(sum, d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|", d.AskingPriceCents, "|", d.Currency, "|", d.ListingType, "|", mrr, "|", d.LogoURL)
+	_, _ = fmt.Fprint(sum, ogStyleVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|", d.AskingPriceCents, "|", d.Currency, "|", d.ListingType, "|", mrr, "|", d.LogoURL)
 	for _, v := range d.Verifications {
 		_, _ = fmt.Fprint(sum, "|", v.Kind, v.Status)
 	}

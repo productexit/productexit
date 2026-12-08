@@ -82,6 +82,7 @@ export const staffQueuesSchema = z.object({
   openReports: z.number().int(),
   openReviewReports: z.number().int(),
 })
+export type StaffQueues = z.infer<typeof staffQueuesSchema>
 
 export type AdminListingFilters = { status: string; query: string; flagged: boolean }
 

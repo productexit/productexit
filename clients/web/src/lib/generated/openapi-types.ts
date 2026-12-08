@@ -15499,19 +15499,26 @@ export interface components {
         AnalyticsDay: {
             /** Format: date */
             day: string;
+            /** @description People and AI agents */
             views: number;
-            /** @description Counted per day */
+            /** @description The part of views by AI agents fetching for someone (ChatGPT */
+            agentViews: number;
+            /** @description People only */
             uniqueVisitors: number;
         };
         AnalyticsSource: {
             /** @enum {string} */
-            source: "search" | "direct" | "social" | "email_alert" | "internal" | "other";
+            source: "search" | "direct" | "social" | "email_alert" | "internal" | "other" | "ai_agent";
             views: number;
             /** @description Fraction of all views in the range */
             share: number;
         };
         AnalyticsFunnel: {
+            /** @description People and AI agents */
             views: number;
+            /** @description The part of views by AI agents fetching for someone */
+            agentViews: number;
+            /** @description People only */
             uniqueVisitors: number;
             /** @description Current total */
             watchers: number;

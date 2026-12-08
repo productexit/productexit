@@ -30,6 +30,26 @@ func TestIsBot(t *testing.T) {
 	}
 }
 
+func TestIsAIAgent(t *testing.T) {
+	for ua, want := range map[string]bool{
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot": true,
+		"Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)":                                true,
+		"Mozilla/5.0 (compatible; Claude-User/1.0; +Claude-User@anthropic.com)":                                     true,
+		"Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)":                         true,
+		"Mozilla/5.0 (compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)":                     true,
+		// Training crawlers are not agents fetching for someone.
+		"Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)":  false,
+		"Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)": false,
+		"CCBot/2.0 (https://commoncrawl.org/faq/)":                          false,
+		browser: false,
+		"":      false,
+	} {
+		if got := IsAIAgent(ua); got != want {
+			t.Errorf("IsAIAgent(%q) = %v, want %v", ua, got, want)
+		}
+	}
+}
+
 func TestClassifySource(t *testing.T) {
 	own := "productexit.test"
 	for _, c := range []struct{ src, ref, want string }{
@@ -117,16 +137,36 @@ func TestRecordViewsAndDashboard(t *testing.T) {
 	view(listing, &seller, "4.4.4.4", browser, "")     // the seller's own
 	view(listing, &staff, "5.5.5.5", browser, "")      // staff
 	view(draft, nil, "6.6.6.6", browser, "")           // not live
+	const chatgpt = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
+	view(listing, nil, "7.7.7.7", chatgpt, "")                                // an AI agent
+	view(listing, nil, "8.8.8.8", "Mozilla/5.0 (compatible; GPTBot/1.2)", "") // a training crawler
+	if err := s.RecordView(ctx, listing, nil, ViewContext{IP: "9.9.9.9", UserAgent: "python-requests/2.31", Agent: true}); err != nil {
+		t.Fatal(err) // a public API read
+	}
 
 	a, err := s.Analytics(ctx, seller, product, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Funnel.Views != 3 || a.Funnel.UniqueVisitors != 2 || len(a.Series) != 7 {
+	// Agents count as views, never as unique visitors.
+	if a.Funnel.Views != 5 || a.Funnel.AgentViews != 2 || a.Funnel.UniqueVisitors != 2 || len(a.Series) != 7 {
 		t.Fatalf("funnel = %+v series %d", a.Funnel, len(a.Series))
 	}
-	if len(a.Sources) != 2 || a.Sources[0].Source != "search" || a.Sources[0].Views != 2 {
+	if today := a.Series[6]; today.Views != 5 || today.AgentViews != 2 || today.UniqueVisitors != 2 {
+		t.Fatalf("today = %+v", today)
+	}
+	if a.Steps[0].Key != "visitors" || a.Steps[0].Count != 2 {
+		t.Fatalf("the funnel starts from people: %+v", a.Steps[0])
+	}
+	if len(a.Sources) != 3 || a.Sources[0].Views != 2 {
 		t.Fatalf("sources = %+v", a.Sources)
+	}
+	agentSource := false
+	for _, src := range a.Sources {
+		agentSource = agentSource || (src.Source == models.ViewSourceAIAgent && src.Views == 2)
+	}
+	if !agentSource {
+		t.Fatalf("no ai_agent source: %+v", a.Sources)
 	}
 	var raw []byte
 	if err := pool.QueryRow(ctx, `SELECT visitor_hash FROM listing_views WHERE listing_id = $1 LIMIT 1`, listing).Scan(&raw); err != nil || strings.Contains(string(raw), "1.1.1.1") {
@@ -168,7 +208,7 @@ func TestRecordViewsAndDashboard(t *testing.T) {
 	}
 	found := false
 	for _, c := range cards {
-		if c.ID == product && c.Traffic != nil && c.Traffic.Views7d == 3 && c.Traffic.Watchers == 1 {
+		if c.ID == product && c.Traffic != nil && c.Traffic.Views7d == 5 && c.Traffic.Watchers == 1 {
 			found = true
 		}
 	}
@@ -178,18 +218,18 @@ func TestRecordViewsAndDashboard(t *testing.T) {
 
 	// Rolling up keeps the totals after the raw rows are pruned.
 	old := utcDay(time.Now()).AddDate(0, 0, -40)
-	exec(t, pool, `INSERT INTO listing_views (listing_id, day, visitor_hash, source, views) VALUES ($1, $2, '\x01', 'direct', 4), ($1, $2, '\x02', 'search', 1)`, listing, old)
+	exec(t, pool, `INSERT INTO listing_views (listing_id, day, visitor_hash, source, views) VALUES ($1, $2, '\x01', 'direct', 4), ($1, $2, '\x02', 'search', 1), ($1, $2, '\x03', 'ai_agent', 3)`, listing, old)
 	if err := s.Tick(ctx, time.Now().Add(-48*time.Hour)); err != nil { // not a Monday report hour for sure? gating is checked below
 		t.Fatal(err)
 	}
 	var raws, views, uniq int
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM listing_views WHERE listing_id = $1 AND day = $2`, listing, old).Scan(&raws)
 	_ = pool.QueryRow(ctx, `SELECT views, unique_visitors FROM listing_view_daily WHERE listing_id = $1 AND day = $2`, listing, old).Scan(&views, &uniq)
-	if raws != 0 || views != 5 || uniq != 2 {
+	if raws != 0 || views != 8 || uniq != 2 {
 		t.Fatalf("after pruning: raw %d, daily views %d uniq %d", raws, views, uniq)
 	}
 	series, err := repos.ListingViewSeries(ctx, pool, listing, old)
-	if err != nil || series[0].Views != 5 {
+	if err != nil || series[0].Views != 8 || series[0].AgentViews != 3 || series[0].UniqueVisitors != 2 {
 		t.Fatalf("old days must come from the rollup: %v %+v", err, series)
 	}
 }

@@ -16,18 +16,25 @@ import (
 // never slows the page. The request's own context ends with the request, so it
 // runs on a detached one with a short deadline.
 func (h *handlers) recordView(r *http.Request, listingID uuid.UUID) {
-	if h.deps.Analytics == nil {
-		return
-	}
 	q := r.URL.Query()
 	if q.Get("view") == "0" { // a refetch of a page the visitor already opened
 		return
 	}
-	v := service.ViewContext{
+	h.saveView(r, listingID, optionalUser(r), service.ViewContext{
 		IP: h.clientIP(r), UserAgent: r.UserAgent(),
 		Ref: clip(q.Get("ref"), 200), Src: clip(q.Get("src"), 40),
+	})
+}
+
+// recordAgentView counts a public API read of a listing as an AI agent view.
+func (h *handlers) recordAgentView(r *http.Request, listingID uuid.UUID) {
+	h.saveView(r, listingID, nil, service.ViewContext{IP: h.clientIP(r), UserAgent: r.UserAgent(), Agent: true})
+}
+
+func (h *handlers) saveView(r *http.Request, listingID uuid.UUID, viewer *uuid.UUID, v service.ViewContext) {
+	if h.deps.Analytics == nil {
+		return
 	}
-	viewer := optionalUser(r)
 	ctx := context.WithoutCancel(r.Context())
 	safego.Go(ctx, "record listing view", func() {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

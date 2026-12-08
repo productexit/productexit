@@ -67,6 +67,9 @@ func TestSEOListingMeta(t *testing.T) {
 	if strings.Contains(page.HTML, "noindex") {
 		t.Error("a published listing must be indexable")
 	}
+	if page.ListingID == nil || *page.ListingID != id {
+		t.Errorf("a listing page must name its listing so agent views count: %v", page.ListingID)
+	}
 
 	// The old uuid form and a stale slug both 301 to the canonical address.
 	for _, p := range []string{"/listings/" + id.String(), "/listings/old-name-" + models.ListingShortID(id), "/listings/" + models.ListingShortID(id)} {

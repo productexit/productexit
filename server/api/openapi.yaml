@@ -7295,25 +7295,27 @@ components:
         newWatchers7d: { type: integer }
     AnalyticsDay:
       type: object
-      required: [day, views, uniqueVisitors]
+      required: [day, views, agentViews, uniqueVisitors]
       properties:
         day: { type: string, format: date }
-        views: { type: integer }
-        uniqueVisitors: { type: integer, description: Counted per day, because the visitor hash rotates daily }
+        views: { type: integer, description: People and AI agents }
+        agentViews: { type: integer, description: The part of views by AI agents fetching for someone (ChatGPT, Claude, Perplexity...) }
+        uniqueVisitors: { type: integer, description: People only, counted per day, because the visitor hash rotates daily }
     AnalyticsSource:
       type: object
       required: [source, views, share]
       properties:
-        source: { type: string, enum: [search, direct, social, email_alert, internal, other] }
+        source: { type: string, enum: [search, direct, social, email_alert, internal, other, ai_agent] }
         views: { type: integer }
         share: { type: number, description: Fraction of all views in the range }
     AnalyticsFunnel:
       type: object
-      required: [views, uniqueVisitors, watchers, watchersNew, ndaRequests, ndaApproved, ndaDeclined, conversations,
+      required: [views, agentViews, uniqueVisitors, watchers, watchersNew, ndaRequests, ndaApproved, ndaDeclined, conversations,
                  dataRoomVisitors, offers, bids, buyers, currency, highestOfferCents, medianOfferCents, highestBidCents]
       properties:
-        views: { type: integer }
-        uniqueVisitors: { type: integer }
+        views: { type: integer, description: People and AI agents }
+        agentViews: { type: integer, description: The part of views by AI agents fetching for someone }
+        uniqueVisitors: { type: integer, description: People only }
         watchers: { type: integer, description: Current total }
         watchersNew: { type: integer, description: Added in the range }
         ndaRequests: { type: integer }

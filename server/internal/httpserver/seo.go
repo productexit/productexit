@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/service"
 )
 
 // seoRender serves GET /api/v1/seo/render?path=: the SPA shell with the page's
@@ -26,6 +27,11 @@ func (h *handlers) seoRender(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	w.WriteHeader(page.Status)
 	_, _ = w.Write([]byte(page.HTML))
+	// AI agents read this HTML and never run the SPA, so their visit is
+	// counted here. People are counted when the SPA loads the listing.
+	if page.ListingID != nil && service.IsAIAgent(r.UserAgent()) {
+		h.recordView(r, *page.ListingID)
+	}
 }
 
 func (h *handlers) robots(w http.ResponseWriter, _ *http.Request) {

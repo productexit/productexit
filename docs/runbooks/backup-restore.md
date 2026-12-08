@@ -1,6 +1,6 @@
 # Backup and restore
 
-Status: tooling exists; **the restore drill has not been run yet and must be run in staging before launch.**
+Status: tooling exists; **the restore drill has not been run yet and must be run before launch** (on a laptop: there is no staging).
 
 ## What is backed up
 - Postgres: `pg_dump -Fc` of the whole database, with a `.sha256` file (`scripts/backup/backup.sh`).
@@ -30,7 +30,7 @@ Without `BACKUP_DEST` it only writes the local dump. The mirror uses `aws s3 syn
 - Take the backup from a role with read-only access to the database.
 
 ## Restore drill (monthly, and once before launch)
-1. Use a Postgres server that is not production: the staging droplet, or your laptop (`make db`, then download the dump and its `.sha256` from the backup bucket). Never the production droplet's Postgres: the drill would load it.
+1. Use a Postgres server that is not production: your laptop (`make db`, then download the dump and its `.sha256` from the backup bucket), or a throwaway droplet. There is no staging. Never the production droplet's Postgres: the drill would load it.
 2. `RESTORE_ADMIN_URL=postgres://.../postgres BACKUP_DIR=... scripts/backup/restore-drill.sh`
    Non-local hosts need `--i-know-this-is-not-production`. The script verifies the checksum, restores into a uniquely named scratch database, prints table, user and product counts, and drops the scratch database.
 3. Checklist:
@@ -38,7 +38,7 @@ Without `BACKUP_DEST` it only writes the local dump. The mirror uses `aws s3 syn
    - [ ] restore finished with no errors
    - [ ] table count matches the source (`information_schema.tables`, schema `public`)
    - [ ] users and products counts are plausible against the source at dump time
-   - [ ] start the API against a restored copy in staging and sign in with a test account
+   - [ ] start the API against the restored copy on your laptop (`make dev` with `DATABASE_URL` pointing at it) and sign in with a test account; delete the copy afterwards if it holds real user data
    - [ ] spot-check that a data-room file and a logo from the bucket mirror open
    - [ ] record elapsed time (this is the real recovery time) and the dump's age (the recovery point)
 4. Note the result and date in the launch log in `docs/launch.md`.

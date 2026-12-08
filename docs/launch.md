@@ -54,13 +54,13 @@ This replaces `docs/launch-readiness.md` (2026-11-30). Item IDs are kept from th
 - [ ] **L-7 · Cookie Policy and notice versus the `ref` cookie.** The Cookie Policy (v2) says "only essential cookies: a sign-in cookie". `GET /r/{code}` sets a 1st-party `ref` cookie (`httpserver/referrals.go`) for referral attribution. Either list it as a functional cookie, with a consent decision from counsel, or stop setting it (carry the code in `sessionStorage` through signup instead). The Cookie Policy has no counsel draft at all yet.
 - [ ] **L-8 · Fees page doesn't cover team seats.** `buyer_pro_seat` add-ons (migration 070) are a paid product, but they're not in `legalPlaceholders` (`service/legal_fees.go`) or the fees text. AGENTS.md requires every paid product to be reflected there. Add a placeholder and a new fees version, or don't sell seats at launch. Note that there is **no `buyer_pro_seat` row in the catalog** yet.
 - [ ] **L-5 · Counsel memo on regulatory position.** This is only partly done in code: the 18+ attestation, country of residence, and a block on CU/IR/KP/SY at `openDeal`. Still open: broker licensing, money transmission (Product Exit never holds funds, because Escrow.com does), a fuller sanctions process than a country list, and the 1099/W-9 position on referral rewards.
-- [ ] **L-9 · Publish counsel versions with `requires_reacceptance` where needed.** Terms and Privacy need `effective_at` at least 14 days out. Plan the date backwards from launch: publish by launch day minus 14.
+- [ ] **L-9 · Publish counsel versions with `requires_reacceptance` where needed.** Terms and Privacy need `effective_at` at least 14 days out. With the go-live reset (`DEPLOYMENT.md`) no accounts exist when you publish, so publish right after the reset, effective at once, without re-acceptance; the 14-day rule applies to later versions.
 
 ### Operations and deployment
 
-- [ ] **O-1 · Provision and deploy staging, then production on DigitalOcean** (`docs/DEPLOYMENT.md`). One **1 GB / 1 vCPU** droplet (about USD 6/month, 2 GB swap) for production, and one of the same size for staging that you destroy after testing. Images are built by `.github/workflows/images.yml` and pulled from GHCR (`docker-compose.droplet.yml`): the droplet is too small to build. Each droplet has a reserved IP, a Cloud Firewall (22, 80, 443 only), Caddy for TLS, Postgres in the compose stack, its own Spaces uploads bucket, its own `.env` and hostname. Work through every box under "What is not verified" in `DEPLOYMENT.md`, including a rollback and a reboot. The Cloudflare plan (`DEPLOYMENT-cloudflare.md`, `deploy/cloudflare/`) is parked; `deploy-cloudflare.yml` is not used.
-- [ ] **O-3 · Check that per-IP limits see real client addresses in staging.** `legal_acceptances.ip` for a test signup should be your address, including when you send a forged `X-Forwarded-For` (`TRUSTED_PROXIES=172.16.0.0/12` behind Caddy; steps in `DEPLOYMENT.md`, "Verifying client IPs"). Keep Cloudflare's proxy off the domain, or the API sees Cloudflare's addresses. Decide whether to raise `signup_ip` for offices and carrier-grade NAT.
-- [ ] **O-5 · Backups and a restore drill.** `scripts/backup/backup.sh`, `restore-drill.sh` and `docs/runbooks/backup-restore.md` exist; they haven't been run against staging. On the droplet, Postgres runs in a container with no point-in-time recovery, so the backups are the recovery plan: install `scripts/backup/cron.sh` as a daily cron job (dump uploaded to a Spaces backup bucket in another region with its own key, uploads bucket mirrored), run it before every deploy, turn on DigitalOcean droplet backups as an extra, and alert when no dump appears in 26 hours. Recovery point is up to 24 hours; move to every 6 hours or managed Postgres once deals are funded. Run the drill on staging or a laptop, never the production database, and record the recovery time and recovery point in the [launch log](#launch-log).
+- [ ] **O-1 · Provision and deploy production on DigitalOcean** (`docs/DEPLOYMENT.md`). **Production only, no staging:** one **1 GB / 1 vCPU** droplet (about USD 6/month, 2 GB swap). Until launch it is the test environment (test partner keys, Escrow.com sandbox set explicitly, waitlist on, `noindex`); every check below marked "before launch" runs there, then the **go-live reset** (`DEPLOYMENT.md`, "Before launch: test, then reset") wipes the database and uploads bucket before real users arrive. Images are built by `.github/workflows/images.yml` and pulled from GHCR (`docker-compose.droplet.yml`): the droplet is too small to build. Each droplet has a reserved IP, a Cloud Firewall (22, 80, 443 only), Caddy for TLS, Postgres in the compose stack, its own Spaces uploads bucket, its own `.env` and hostname. Work through every box under "What is not verified" in `DEPLOYMENT.md`, including a rollback and a reboot. The Cloudflare plan (`DEPLOYMENT-cloudflare.md`, `deploy/cloudflare/`) is parked; `deploy-cloudflare.yml` is not used.
+- [ ] **O-3 · Check that per-IP limits see real client addresses** on the droplet before launch. `legal_acceptances.ip` for a test signup should be your address, including when you send a forged `X-Forwarded-For` (`TRUSTED_PROXIES=172.16.0.0/12` behind Caddy; steps in `DEPLOYMENT.md`, "Verifying client IPs"). Keep Cloudflare's proxy off the domain, or the API sees Cloudflare's addresses. Decide whether to raise `signup_ip` for offices and carrier-grade NAT.
+- [ ] **O-5 · Backups and a restore drill.** `scripts/backup/backup.sh`, `restore-drill.sh` and `docs/runbooks/backup-restore.md` exist; they haven't been run against staging. On the droplet, Postgres runs in a container with no point-in-time recovery, so the backups are the recovery plan: install `scripts/backup/cron.sh` as a daily cron job (dump uploaded to a Spaces backup bucket in another region with its own key, uploads bucket mirrored), run it before every deploy, turn on DigitalOcean droplet backups as an extra, and alert when no dump appears in 26 hours. Recovery point is up to 24 hours; move to every 6 hours or managed Postgres once deals are funded. Run the drill on your laptop (there is no staging), never the production database, and record the recovery time and recovery point in the [launch log](#launch-log).
 - [ ] **O-6 · Wire up monitoring** (`docs/MONITORING.md`). Create the Sentry projects and set `SENTRY_DSN`, then `VITE_SENTRY_DSN` (it is read at build time, so rebuild). Set `METRICS_TOKEN`. Prometheus and Alertmanager don't fit on the 1 GB droplet: at launch rely on Sentry, uptime checks and DigitalOcean alerts, and add Prometheus with `deploy/monitoring/alerts.yml` (and fire a test alert) when you resize to 2 GB. Until then nothing alerts on a hung loop or an outbox backlog (`MONITORING.md`). Add outside uptime checks on `/health/ready`, `/` and one listing page. Turn on DigitalOcean monitoring with CPU, memory and **disk** alerts. Docker log rotation is set in `daemon.json`; choose whether to ship logs anywhere for longer retention. Check that `productexit_loop_leader` shows exactly one leader per loop.
 - [x] **O-7 · Use a direct or session-mode database connection.** Loop leadership (`internal/leader`) holds session advisory locks on one dedicated connection, so a transaction-mode pooler breaks it. On the droplet the API connects straight to the Postgres container over the compose network (no TLS needed, nothing leaves the host). If you later move to DigitalOcean Managed Postgres, use its direct port, not the PgBouncer pool, with `sslmode=verify-full`.
 - [ ] **O-8 · Partner accounts in production.** Work through the [configuration checklist](#5-launch-configuration-checklist) below.
@@ -80,7 +80,7 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 ### Needed for launch or right after (P1)
 
 - [ ] **F-3 · Support.** There is a public `/help` page (FAQ and `support@productexit.com`). Still needed: a monitored inbox and rota, a response-time target, and help articles on disputes, escrow steps and the deal room.
-- [ ] **F-5 · Launch-day supply.** Waitlist mode is built (Admin → Waitlist; `waitlist_mode` is `false` in dev). Recruit and vet the first sellers and real listings before turning it off. Remove leftover test listings from staging before any demo.
+- [ ] **F-5 · Launch-day supply.** Waitlist mode is built (Admin → Waitlist; `waitlist_mode` is `false` in dev). Recruit and vet the first sellers and real listings before turning it off. Test listings made on the droplet before launch are removed by the go-live reset (`DEPLOYMENT.md`); recruit real sellers to list after it.
 - [ ] **F-13 · Escrow.com steps happen on Escrow.com.** Product Exit doesn't push handover progress to Escrow.com, which needs partner approval and the `As-Customer` header. Make sure the deal room and the help page say clearly that both parties agree, pay, ship, receive and accept **on Escrow.com**.
 - [ ] **F-29 · Sell team seats, or hide them.** Team seats are built (migration 070), but there is no `buyer_pro_seat` add-on in the catalog, so only the plan's `metadata.seats` applies. Decide the price, create and sync the catalog row, and update the fees page (L-8). Otherwise make sure `/account/team` doesn't advertise seats you can't buy.
 - [ ] **F-30 · Escrow.com broker approval for real money.** Check the success fee (`success_fee_bps` = 500, 5%) and `escrow_fee_payer` (`buyer`) against the broker agreement Escrow.com signs.
@@ -104,7 +104,7 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 
 ### Security hardening
 
-- [ ] **H-6 · External penetration test** on staging, before the first real-money deal. The scope is written (`docs/security/pentest-scope.md`); fill in the `<placeholders>`, book a tester, and fix or accept the findings.
+- [ ] **H-6 · External penetration test** on the droplet before the go-live reset (test keys only), and in any case before the first real-money deal. The scope is written (`docs/security/pentest-scope.md`); fill in the `<placeholders>`, book a tester, and fix or accept the findings.
 - [ ] **H-2 · Escrow.com webhooks are unsigned.** The path token is the only check, mitigated because the body is only used to choose what to re-fetch. Rotate on a schedule (`runbooks/webhook-secret-rotation.md`), and confirm the token appears in no log: nginx skips that location, and Caddy's access log stays off.
 - [ ] **H-7 · Admins and support use two-factor.** It is enforced for admin routes. Make support staff turn it on as well, and check the admin list on the production database.
 - [ ] **H-8 · Rotate every secret that has been in a dev `.env`** before production. Production config refuses known shipped values, but not values pasted into a teammate's machine.
@@ -119,8 +119,8 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 
 ### Testing
 
-- [ ] **T-2 · Run the money-path e2e** (`npm run test:e2e:money`) against staging with the Escrow.com stub, and once by hand against the real Escrow.com sandbox. CI runs only the CSP project.
-- [ ] **T-4 · Load test.** The k6 scripts are in `loadtest/k6` (search, listing detail, auction bidding). Run them against staging, tune the thresholds (they are starting points, not SLOs), and record the results in the [launch log](#launch-log). Include the last minute of an auction (anti-sniping extension under contention) and the capacity of the 1 GB droplet (watch memory and swap during the test; resize to 2 GB if it swaps under the expected launch load).
+- [ ] **T-2 · Run the money-path e2e** (`npm run test:e2e:money`) against the droplet before the go-live reset with the Escrow.com stub, and once by hand against the real Escrow.com sandbox. CI runs only the CSP project.
+- [ ] **T-4 · Load test.** The k6 scripts are in `loadtest/k6` (search, listing detail, auction bidding). Run them against the droplet before the go-live reset, tune the thresholds (they are starting points, not SLOs), and record the results in the [launch log](#launch-log). Include the last minute of an auction (anti-sniping extension under contention) and the capacity of the 1 GB droplet (watch memory and swap during the test; resize to 2 GB if it swaps under the expected launch load).
 - [ ] **D-1 · Held dependency upgrades.** Dependabot #9, pdfcpu 0.11 → 0.16 (five minor versions): pdfcpu watermarks data-room PDFs and merges custom NDAs into executed copies, so run the `dataroom` and `executed` tests and open a stamped PDF by hand before merging. Dependabot #13, Go 1.26 → 1.27: also update `go.mod` and the CI `go-version-file`, then re-run `govulncheck`. Neither blocks launch.
 - [ ] **T-5 · Full integration suite on a fresh scratch database** with all 73 migrations (`make test-server` against a new database, not the shared dev one), then drop it.
 
@@ -128,23 +128,23 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 
 ## 5. Launch configuration checklist
 
-Check each item in staging first, then production.
+Check each item on the droplet before launch. Items stored in the database (Admin → Integrations, platform settings, the billing catalog, legal versions) are wiped by the go-live reset: enter test values first, then the live ones after the reset.
 
 **DigitalOcean** (steps in `docs/DEPLOYMENT.md`)
 - [ ] Droplet per environment (Ubuntu 24.04, Basic 1 GB / 1 vCPU / 25 GB, 2 GB swap), reserved IP, droplet backups on, monitoring agent on with a memory alert (resize to 2 GB when it fires).
-- [ ] GitHub environments `staging` and `production` with `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN`; **Build images** run; the droplet has a read-only deploy key and a `read:packages` token for `ghcr.io`; `IMAGE_TAG` set in `.env`.
+- [ ] GitHub environment `production` with `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN`; **Build images** run; the droplet has a read-only deploy key and a `read:packages` token for `ghcr.io`; `IMAGE_TAG` set in `.env`.
 - [ ] Cloud Firewall: inbound 22, 80, 443 only. Ports 3000, 5432 and 8080 unreachable from outside (the overlay binds 3000 and 5432 to loopback; Docker bypasses `ufw`).
 - [ ] DNS `A` records to the reserved IP, **not** proxied through Cloudflare. Caddy issues the certificate; `www` redirects.
 - [ ] Spaces: a private uploads bucket with a bucket-scoped key for the API, and a backup bucket in another region with its own key.
 - [ ] Docker log rotation in `/etc/docker/daemon.json`; Caddy access log off.
 - [ ] Backup cron installed (`scripts/backup/cron.sh`) and the first dump seen in the backup bucket.
-- [ ] Every box under "What is not verified" ticked in staging.
+- [ ] Every box under "What is not verified" ticked on the droplet before the reset.
 
 **Environment (API)**
 - [ ] `APP_ENV=production`, `COOKIE_SECURE=true`, `PUBLIC_WEB_ORIGIN=https://…` (no path, no trailing slash).
 - [ ] `JWT_SECRET` and `SETTINGS_ENCRYPTION_KEY`: unique, 48+ random bytes, in the secret manager. If any environment used the `JWT_SECRET` fallback, saved credentials, connector keys and TOTP secrets won't decrypt under the new key.
 - [ ] `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml`, `IMAGE_TAG` and `POSTGRES_PASSWORD` (`openssl rand -hex 32`) in `/srv/productexit/.env` (mode 600). `DATABASE_URL` unset: the overlay points it at the Postgres container. Migrations run at API startup, so dump before each deploy.
-- [ ] `TRUSTED_PROXIES=172.16.0.0/12` (Docker networks behind Caddy), checked in staging (O-3).
+- [ ] `TRUSTED_PROXIES=172.16.0.0/12` (Docker networks behind Caddy), checked before launch (O-3).
 - [ ] `STORAGE_DRIVER=s3` and `S3_*` for the environment's Spaces bucket (`S3_ENDPOINT=https://<region>.digitaloceanspaces.com`).
 - [ ] `SMTP_*` and `EMAIL_FROM` set **before** the first admin signs up (promotion needs a confirmed address). DigitalOcean often blocks outbound 25/465/587: use Resend's port **2587** (STARTTLS), not 2465.
 - [ ] `SEED_DEMO_DATA` and `SKIP_EMAIL_VERIFICATION` unset. `BOOTSTRAP_ADMIN_EMAIL` is the real owner, who signs up, confirms, and then restarts the API.
@@ -185,7 +185,7 @@ Check each item in staging first, then production.
 
 ## 6. Pre-launch QA plan
 
-A manual pass in staging with sandbox partners. Tick each flow and note bugs as B-numbers above.
+A manual pass on the production droplet before the go-live reset, with sandbox partners. Tick each flow and note bugs as B-numbers above.
 
 - [ ] **Seller:** sign up, verify email, turn on two-factor. Create a listing with autofill, logo, gallery and video. Try the no-domain path (browser extension). Verify a domain by DNS. Connect the Stripe test, Paddle sandbox and Lemon Squeezy sources. Connect Plausible with a site on the verified domain, and try a mismatched site. Link GitHub. Sign the handover terms. Pick a plan and pay with a Stripe test card. Publish. Check review mode, early access and the share link.
 - [ ] **Buyer:** browse, filter and search in two currencies. Watch a listing. Save a search with an instant alert. Sign an NDA (built-in, then a custom PDF that has blanks the seller must confirm). Get approved. Open the data room (watermarked PDF, view-only download refused). Ask a question. Message the seller with an attachment. Make an offer, counter it, accept it.
@@ -202,6 +202,7 @@ A manual pass in staging with sandbox partners. Tick each flow and note bugs as 
 
 ## 7. Launch day
 
+- [ ] Go-live reset done (`DEPLOYMENT.md`): database and uploads wiped, admin re-created, live keys, settings, catalog and legal versions entered, `noindex` removed.
 - [ ] Go/no-go meeting: every P0 above ticked, and each P1 either ticked or explicitly accepted with an owner and a date.
 - [ ] Production deploy from the tagged release candidate on the droplet (Build images for production, then `scripts/backup/cron.sh`, `docker compose pull`, `docker compose up -d`). Migrations run at startup, and smoke checks pass: `/health/ready`, signup, login, a listing page, the sitemap, an OG image, and a test Stripe live charge that you then refund.
 - [ ] Turn off `waitlist_mode`, or invite the waitlist in batches.

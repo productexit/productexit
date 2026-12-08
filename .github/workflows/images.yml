@@ -2,38 +2,35 @@ name: Build images
 
 # Builds the API and web images for the droplet (docs/DEPLOYMENT.md) and pushes
 # them to GitHub's container registry. The droplet only pulls: it is too small
-# to build. Manual only, like the deploys. The web image has the environment's
-# VITE_* values built in, so each environment gets its own tags:
-#   ghcr.io/<owner>/productexit-server:<environment>-<sha7>
-#   ghcr.io/<owner>/productexit-web:<environment>-<sha7>
-# Put <environment>-<sha7> in IMAGE_TAG in the droplet's .env.
+# to build. Manual only. There is one environment, production (no staging for
+# now), and the web image has its VITE_* values built in. Tags:
+#   ghcr.io/<owner>/productexit-server:production-<sha7>
+#   ghcr.io/<owner>/productexit-web:production-<sha7>
+# Put production-<sha7> in IMAGE_TAG in the droplet's .env. The environment
+# prefix stays so a staging build can be added later without retagging.
 #
-# Each GitHub environment (staging, production) holds these variables (not
-# secrets: they end up in the browser bundle anyway): VITE_SENTRY_DSN,
-# VITE_PLAUSIBLE_DOMAIN. Add required reviewers to "production".
+# The GitHub environment "production" holds these variables (not secrets: they
+# end up in the browser bundle anyway): VITE_SENTRY_DSN, VITE_PLAUSIBLE_DOMAIN.
 on:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: Environment the images are for
-        required: true
-        type: choice
-        options: [staging, production]
+
+env:
+  ENVIRONMENT: production
 
 permissions:
   contents: read
   packages: write
 
 concurrency:
-  group: images-${{ inputs.environment }}
+  group: images-production
   cancel-in-progress: false
 
 jobs:
   build:
     # Production ships from main or a tag only.
-    if: inputs.environment != 'production' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: production
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -42,7 +39,7 @@ jobs:
         id: names
         run: |
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          tag="${{ inputs.environment }}-${GITHUB_SHA::7}"
+          tag="$ENVIRONMENT-${GITHUB_SHA::7}"
           {
             echo "server=ghcr.io/$owner/productexit-server:$tag"
             echo "web=ghcr.io/$owner/productexit-web:$tag"
@@ -78,16 +75,16 @@ jobs:
           tags: ${{ steps.names.outputs.web }}
           build-args: |
             VITE_SENTRY_DSN=${{ vars.VITE_SENTRY_DSN }}
-            VITE_SENTRY_ENVIRONMENT=${{ inputs.environment }}
+            VITE_SENTRY_ENVIRONMENT=${{ env.ENVIRONMENT }}
             VITE_SENTRY_RELEASE=${{ steps.names.outputs.release }}
             VITE_PLAUSIBLE_DOMAIN=${{ vars.VITE_PLAUSIBLE_DOMAIN }}
-          cache-from: type=gha,scope=web-${{ inputs.environment }}
-          cache-to: type=gha,scope=web-${{ inputs.environment }},mode=max
+          cache-from: type=gha,scope=web-${{ env.ENVIRONMENT }}
+          cache-to: type=gha,scope=web-${{ env.ENVIRONMENT }},mode=max
 
       - name: Summary
         run: |
           {
-            echo "### Images for ${{ inputs.environment }}"
+            echo "### Images for ${{ env.ENVIRONMENT }}"
             echo ""
             echo "On the droplet, set \`IMAGE_TAG=${{ steps.names.outputs.tag }}\` in \`.env\` (and \`SENTRY_RELEASE=${{ steps.names.outputs.release }}\`), then:"
             echo ""

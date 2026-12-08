@@ -24,7 +24,7 @@ visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SP
 
 | Concern | Choice | Why |
 |---|---|---|
-| Compute | One droplet, Ubuntu 24.04 LTS, **Basic 1 GB / 1 vCPU / 25 GB** (about USD 6/month), with 2 GB of swap. Staging: a second one of the same size, created for testing and destroyed after (billed by the hour). | Running needs roughly 450–550 MB at rest (OS and Docker ~200, Postgres ~100–150, API ~60–100, nginx and Caddy ~40); a login adds ~64 MB while the password is hashed, and PDF stamping more. Swap absorbs the spikes. All background loops run in the one API process. Resize to 2 GB (USD 12) from the control panel if the memory alert fires: a reboot, no rebuild. |
+| Compute | One droplet, Ubuntu 24.04 LTS, **Basic 1 GB / 1 vCPU / 25 GB** (about USD 6/month), with 2 GB of swap. **Production only, no staging** for now: before launch the production droplet is the test environment, then it is reset ([Before launch](#before-launch-test-then-reset)). | Running needs roughly 450–550 MB at rest (OS and Docker ~200, Postgres ~100–150, API ~60–100, nginx and Caddy ~40); a login adds ~64 MB while the password is hashed, and PDF stamping more. Swap absorbs the spikes. All background loops run in the one API process. Resize to 2 GB (USD 12) from the control panel if the memory alert fires: a reboot, no rebuild. |
 | Images | Built in GitHub Actions, pushed to `ghcr.io`, pulled by the droplet (`docker-compose.droplet.yml`) | Installing npm packages and the Vite and Go builds need well over 1 GB. The web image has each environment's `VITE_*` values built in, so images are tagged `<environment>-<sha7>`. |
 | TLS | Caddy on the host, automatic Let's Encrypt | One small config file, renews itself. |
 | Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
@@ -44,7 +44,7 @@ trusts no upstream proxies by default). nginx in the web container appends
 Caddy's address, which is the Docker bridge gateway, and the API reads the
 header from the right, skipping trusted proxies. So `TRUSTED_PROXIES` must cover
 the Docker networks: `172.16.0.0/12` (Docker's default pool; DigitalOcean's VPC
-uses `10.x`). Check it in staging (O-3, [below](#verifying-client-ips)).
+uses `10.x`). Check it before launch (O-3, [below](#verifying-client-ips)).
 
 **Do not put Cloudflare's proxy (orange cloud) in front.** Caddy would then see
 Cloudflare's addresses as the clients. If the domain's DNS is on Cloudflare,
@@ -128,10 +128,10 @@ sudo cp ~/.docker/config.json /root/.docker/config.json 2>/dev/null || true   # 
 touch .env && chmod 600 .env
 ```
 
-In GitHub, create the environments `staging` and `production` (required
-reviewers on production) with the variables `VITE_SENTRY_DSN` and
-`VITE_PLAUSIBLE_DOMAIN`. Then run **Actions → Build images** for the
-environment; its summary gives the `IMAGE_TAG` and the commit to check out.
+In GitHub, create the environment `production` with the variables
+`VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` (empty is fine until Sentry and
+Plausible exist). Then run **Actions → Build images** on `main`; its summary
+gives the `IMAGE_TAG` and the commit to check out.
 
 `.env` (beside `docker-compose.yml`). `COMPOSE_FILE` makes plain
 `docker compose` use the prod and droplet overlays, so every command below is
@@ -139,7 +139,7 @@ short:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
-IMAGE_TAG=                  # <environment>-<sha7>, from the Build images summary
+IMAGE_TAG=                  # production-<sha7>, from the Build images summary
 SENTRY_RELEASE=             # <sha7>
 
 # Core (startup refuses weak or shipped values in production)
@@ -241,18 +241,85 @@ Event lists are in the launch configuration checklist in `launch.md`. The
 droplet's reserved IP is a fixed outbound address if a partner asks for an
 allowlist.
 
+## Before launch: test, then reset
+
+With no staging, the production droplet is the test environment until launch.
+Everything `launch.md` says to try "before launch" (the QA plan, the money-path
+e2e, the load test, the pentest, the restore drill, the legal-publish
+rehearsal) runs here, and then the database and bucket are wiped so real users
+start clean.
+
+**While testing:**
+
+* Keep `waitlist_mode` on and the site out of search engines: in the Caddyfile
+  add `header X-Robots-Tag "noindex"` inside the site block (remove it at go-live).
+  Optionally add Caddy `basic_auth` too, with `@webhooks path /api/v1/webhooks/*`
+  and `/api/v1/oauth/*` exempted so partner callbacks still arrive.
+* Use **test credentials only**: Stripe test mode (Billing, Identity, Connect),
+  a test GitHub App, Checkr's test key, and the Escrow.com **sandbox**. Because
+  `APP_ENV=production`, Escrow.com defaults to the live API: set
+  `ESCROW_API_BASE` to the sandbox base explicitly in Admin → Integrations.
+* No real cards, bank accounts, identity documents or other people's data.
+* Keep a note of every platform setting, catalog entry and email-template edit
+  you decide on: the reset removes them.
+
+**Go-live reset** (the day before opening, after the last test):
+
+```bash
+cd /srv/productexit
+docker compose down
+docker volume rm productexit_pgdata         # the whole database: users, deals, settings, integration keys
+aws s3 rm s3://<name>-uploads --recursive --endpoint-url https://<region>.digitaloceanspaces.com
+docker compose up -d                        # migrations run on an empty database
+```
+
+Delete the test dumps from the backup bucket too (`aws s3 rm s3://<name>-backups/prod/db/ --recursive …`): they hold test accounts only, but nothing needs them.
+
+Then, in this order:
+
+1. Sign up again as yourself and confirm the address, then
+   `docker compose restart server`: `BOOTSTRAP_ADMIN_EMAIL` promotes you again
+   because there is no admin. Turn on two-factor
+   ([step 6](#6-first-start-and-first-admin)).
+2. Admin → Integrations: **live** credentials (Stripe live, Escrow.com
+   production with `ESCROW_API_BASE` empty or the live base, Checkr, the
+   production GitHub App, Resend, Turnstile). Point each partner's webhooks at
+   the same URLs with the new secrets.
+3. Platform settings, billing catalog (synced to live Stripe) and email
+   templates from your note.
+4. Publish the counsel-approved legal versions. With no accounts yet they can
+   take effect at once, with no re-acceptance and no 14-day notice
+   (`runbooks/legal-publish.md`).
+5. Remove the `noindex` header (and any `basic_auth`) from the Caddyfile and
+   reload Caddy.
+6. The launch-day steps in `launch.md` §7.
+
 ## Everyday deploys
 
-Deploy the same commit to staging first.
+There is no staging, so test a change before it reaches the droplet:
 
-1. GitHub → Actions → **Build images** → run it on `main` (or a tag) for the
-   environment. Its summary shows the image tag and the commit.
+* `make dev` and the unit, integration and e2e tests as usual.
+* The production images with demo data: `docker compose -f docker-compose.yml
+  -f docker-compose.dev.yml -f docker-compose.smoke.yml up --build` (what CI's
+  `csp-smoke` job runs).
+* A change with a migration: restore the latest production dump on your laptop
+  (the restore drill, `runbooks/backup-restore.md`), run the new API against it
+  and check the migration's time and result. Delete the copy afterwards: it is
+  real user data.
+* Something risky (a partner integration, an OS or Postgres upgrade): create a
+  throwaway droplet from the latest droplet backup or a fresh setup with test
+  keys, try it, destroy it.
+
+Then:
+
+1. GitHub → Actions → **Build images** → run it on `main` (or a tag). Its
+   summary shows the image tag and the commit.
 2. On the droplet:
 
    ```bash
    cd /srv/productexit
    git fetch && git checkout <commit>      # compose files and scripts match the images
-   # set IMAGE_TAG=<environment>-<sha7> and SENTRY_RELEASE=<sha7> in .env
+   # set IMAGE_TAG=production-<sha7> and SENTRY_RELEASE=<sha7> in .env
    sudo scripts/backup/cron.sh             # dump (and upload) before migrating
    docker compose pull && docker compose up -d
    docker compose ps && curl -fsS https://<domain>/health/ready
@@ -334,11 +401,11 @@ managed Postgres for point-in-time recovery.
 ## Verifying client IPs
 
 Per-IP rate limits, login lockout and signup audit rows depend on the API seeing
-the real client address. In staging:
+the real client address. Before launch:
 
 1. From a machine whose public address you know, send a failed login with a
    forged header:
-   `curl -i -X POST https://<staging>/api/v1/auth/login -H 'Content-Type: application/json' -H 'X-Forwarded-For: 6.6.6.6' -d '{"email":"nobody@example.invalid","password":"x"}'`
+   `curl -i -X POST https://<domain>/api/v1/auth/login -H 'Content-Type: application/json' -H 'X-Forwarded-For: 6.6.6.6' -d '{"email":"nobody@example.invalid","password":"x"}'`
 2. Read the newest `audit_log` row (`login_failed`), or `legal_acceptances.ip`
    after a test signup
    (`docker compose exec postgres psql -U productexit -c '…'`). It must be your
@@ -361,7 +428,7 @@ the real client address. In staging:
 
 ## What is not verified
 
-Confirm each in staging, then production:
+Confirm each on the droplet before launch (before the go-live reset):
 
 * [ ] First start: certificate issued, `www` redirect, HSTS and the other
       headers present (`curl -sI https://<domain>`).
@@ -378,7 +445,7 @@ Confirm each in staging, then production:
 * [ ] `docker compose pull` works with the read-only token, and a deploy and a
       rollback by `IMAGE_TAG` each work.
 * [ ] The Escrow.com token appears in no log (`docker compose logs web | grep escrowcom`).
-* [ ] `npm run test:e2e` (CSP) with `E2E_BASE_URL` set to staging.
+* [ ] `npm run test:e2e` (CSP) with `E2E_BASE_URL` set to the droplet.
 * [ ] A backup, a restore drill and a rollback.
 
 ## Growing past one droplet

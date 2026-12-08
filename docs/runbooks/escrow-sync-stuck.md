@@ -48,7 +48,7 @@ to re-read Escrow.com. Never edit `deals` or `escrow_transactions` by hand.
    the Escrow.com reference is the deal reference (`-2`, `-3` after a cancelled
    attempt). With no `ESCROW_API_BASE` set, the API uses the **sandbox** unless
    `APP_ENV=production`, so look on the matching site: the Escrow.com sandbox
-   dashboard for dev and staging, the live dashboard for production. Confirm the
+   dashboard for dev (and for the droplet before the go-live reset, when `ESCROW_API_BASE` is set to the sandbox), the live dashboard for production. Confirm the
    buyer and seller emails and the amount match the deal; if they do not, go to
    Escalation (the sync refuses to move it on purpose).
 3. **Production access:** check the stored row (do not paste emails or tokens into
@@ -60,7 +60,7 @@ to re-read Escrow.com. Never edit `deals` or `escrow_transactions` by hand.
    - Status already terminal but the deal is not: escalate, do not patch.
 4. Ask a party to open the deal room and trigger `POST /deals/{id}/escrow/refresh`
    (the deal room calls it when they return from Escrow.com), or call it with
-   their session in staging. Re-check the deal.
+   their session in a local environment. Re-check the deal.
 5. Check the loop and credentials. In **production** (needs metrics token and log
    access): `productexit_loop_last_success_timestamp_seconds{loop="escrow_syncer"}`
    and `productexit_escrow_sync_failures_total`; API logs for `escrow sync`

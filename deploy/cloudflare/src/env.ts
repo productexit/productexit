@@ -1,5 +1,5 @@
 // Bindings, variables and secrets. wrangler.jsonc sets the variables; secrets
-// are set with `wrangler secret put` (docs/DEPLOYMENT.md).
+// are set with `wrangler secret put` (docs/DEPLOYMENT-cloudflare.md).
 
 /** Settings the API container needs. Startup fails without them. */
 export const REQUIRED_SETTINGS = [

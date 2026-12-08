@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys one environment: checks, builds the SPA, migrates the database, then
-# deploys the Worker and container. docs/DEPLOYMENT.md has the first-time setup.
+# deploys the Worker and container. docs/DEPLOYMENT-cloudflare.md has the first-time setup.
 #
 #   MIGRATE_DATABASE_URL=... scripts/deploy.sh staging|production
 #

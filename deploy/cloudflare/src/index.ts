@@ -1,5 +1,5 @@
 // The Worker: serves the SPA, proxies to the API container and keeps that
-// container running. docs/DEPLOYMENT.md explains the design.
+// container running. docs/DEPLOYMENT-cloudflare.md explains the design.
 
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
 

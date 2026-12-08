@@ -1,5 +1,6 @@
 # Production overlay: compiled API binary + nginx serving the built SPA on :3000,
-# with APP_ENV=production. Put a TLS terminator in front of :3000.
+# with APP_ENV=production, on 127.0.0.1:3000. Put a TLS terminator in front
+# (Caddy on the host: docs/DEPLOYMENT.md).
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 # Not for the dev overlay: use docker-compose.smoke.yml to try the prod images
 # with demo data.
@@ -18,8 +19,11 @@ services:
   postgres:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    # Only the API needs the database, over the compose network.
-    ports: !reset []
+    # The API reaches it over the compose network. Loopback only, for the
+    # backup script on the host (scripts/backup, docs/DEPLOYMENT.md); never
+    # publish it on a public interface.
+    ports: !override
+      - "127.0.0.1:5432:5432"
     restart: unless-stopped
 
   server:
@@ -91,8 +95,13 @@ services:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-}
         VITE_SENTRY_RELEASE: ${VITE_SENTRY_RELEASE:-}
+        # Plausible site, e.g. productexit.com (VITE_PLAUSIBLE_DOMAIN).
+        VITE_PLAUSIBLE_DOMAIN: ${VITE_PLAUSIBLE_DOMAIN:-}
+    # Loopback only: the TLS proxy on the host (Caddy, docs/DEPLOYMENT.md) is
+    # the public entry. Docker's published ports bypass ufw, so "3000:3000"
+    # would expose plain HTTP to the internet.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     restart: unless-stopped
 
 volumes:

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# The API image for Cloudflare Containers (docs/DEPLOYMENT.md). A container's
+# The API image for Cloudflare Containers (docs/DEPLOYMENT-cloudflare.md). A container's
 # disk is wiped on every restart, so avatars, logos, gallery images, the Open
 # Graph cache, data-room files and exports go to R2 through the S3 API. Alpine
 # is here for the entrypoint's TLS check and su-exec; the server is a static

@@ -79,7 +79,7 @@ cf-check: ## Check the Cloudflare Worker: types, tests, shell scripts
 	cd deploy/cloudflare && npm ci && npm run typecheck && npm test
 	shellcheck deploy/cloudflare/scripts/*.sh server/cloudflare/entrypoint.sh
 
-deploy-staging: ## Deploy staging to Cloudflare (needs MIGRATE_DATABASE_URL; docs/DEPLOYMENT.md)
+deploy-staging: ## Deploy staging to Cloudflare (needs MIGRATE_DATABASE_URL; docs/DEPLOYMENT-cloudflare.md)
 	deploy/cloudflare/scripts/deploy.sh staging
 
 deploy-production: ## Deploy production (also needs CONFIRM_PRODUCTION=yes)

@@ -9,7 +9,7 @@ This replaces `docs/launch-readiness.md` (2026-11-30). Item IDs are kept from th
 **Not ready to launch.** The product goes past what most competitors ship at launch. Since the last review a lot was closed (see [What changed](#what-changed-since-2026-11-30)). What still blocks launch:
 
 1. **Legal copy is not counsel-approved.** The Terms, Privacy, Acceptable Use and Cookie Policy in force are 177–511 character placeholders. Deal agreement templates still have **11 counsel blanks**, so in production **no purchase agreement can be signed** and every deal stalls at `awaiting_signatures` (L-1, L-3).
-2. **Production is not deployed.** Nothing is provisioned on Cloudflare: `wrangler.jsonc` still has `example.com` and `<ACCOUNT_ID>`, there are no backups, monitoring is not wired, and the partner accounts are not live (O-1, O-5, O-6, O-8).
+2. **Production is not deployed.** Hosting changed on 2026-12-07 from Cloudflare to **one DigitalOcean droplet** (`docs/DEPLOYMENT.md`). No droplet exists yet, there are no backups, monitoring is not wired, and the partner accounts are not live (O-1, O-5, O-6, O-8).
 
 ### Severity key
 
@@ -58,11 +58,11 @@ This replaces `docs/launch-readiness.md` (2026-11-30). Item IDs are kept from th
 
 ### Operations and deployment
 
-- [ ] **O-1 · Provision and deploy staging, then production** (`docs/DEPLOYMENT.md`). Replace `example.com` and `<ACCOUNT_ID>` in `deploy/cloudflare/wrangler.jsonc`. Each environment needs its own database, R2 bucket, secrets and hostname. Work through every box under "What is not verified" in `DEPLOYMENT.md`, including rollback. Set up GitHub environments for `deploy-cloudflare.yml`.
-- [ ] **O-3 · Check that per-IP limits see real client addresses in staging.** `legal_acceptances.ip` for a test signup should be your address, including when you send a forged `X-Forwarded-For` (`PROXY_SHARED_SECRET` on Cloudflare). Decide whether to raise `signup_ip` for offices and carrier-grade NAT.
-- [ ] **O-5 · Backups and a restore drill.** `scripts/backup/backup.sh`, `restore-drill.sh` and `docs/runbooks/backup-restore.md` exist; they haven't been run against staging. Use managed Postgres with PITR. R2 has no object versioning, so copy the bucket on a schedule to a second bucket or provider. Run the drill, and record the recovery time and recovery point in the [launch log](#launch-log).
-- [ ] **O-6 · Wire up monitoring** (`docs/MONITORING.md`). Create the Sentry projects and set `SENTRY_DSN`, then `VITE_SENTRY_DSN` (it is read at build time, so rebuild). Set `METRICS_TOKEN`. Run Prometheus and Alertmanager with `deploy/monitoring/alerts.yml` and fire a test alert. Add outside uptime checks on `/health/ready`, `/` and one listing page. Choose log retention. Check that `productexit_loop_leader` shows exactly one leader per loop.
-- [ ] **O-7 · Use a direct or session-mode database connection.** Loop leadership (`internal/leader`) holds session advisory locks on one dedicated connection, so a transaction-mode pooler such as PgBouncer or Hyperdrive breaks it. Confirm the production `DATABASE_URL` is direct, with `sslmode=verify-full`.
+- [ ] **O-1 · Provision and deploy staging, then production on DigitalOcean** (`docs/DEPLOYMENT.md`). One droplet per environment (production 4 GB / 2 vCPU or larger; staging 2 GB with swap), each with a reserved IP, a Cloud Firewall (22, 80, 443 only), Caddy for TLS, Postgres in the compose stack, its own Spaces uploads bucket, its own `.env` and hostname. Work through every box under "What is not verified" in `DEPLOYMENT.md`, including a rollback and a reboot. The Cloudflare plan (`DEPLOYMENT-cloudflare.md`, `deploy/cloudflare/`) is parked; `deploy-cloudflare.yml` is not used.
+- [ ] **O-3 · Check that per-IP limits see real client addresses in staging.** `legal_acceptances.ip` for a test signup should be your address, including when you send a forged `X-Forwarded-For` (`TRUSTED_PROXIES=172.16.0.0/12` behind Caddy; steps in `DEPLOYMENT.md`, "Verifying client IPs"). Keep Cloudflare's proxy off the domain, or the API sees Cloudflare's addresses. Decide whether to raise `signup_ip` for offices and carrier-grade NAT.
+- [ ] **O-5 · Backups and a restore drill.** `scripts/backup/backup.sh`, `restore-drill.sh` and `docs/runbooks/backup-restore.md` exist; they haven't been run against staging. On the droplet, Postgres runs in a container with no point-in-time recovery, so the backups are the recovery plan: install `scripts/backup/cron.sh` as a daily cron job (dump uploaded to a Spaces backup bucket in another region with its own key, uploads bucket mirrored), run it before every deploy, turn on DigitalOcean droplet backups as an extra, and alert when no dump appears in 26 hours. Recovery point is up to 24 hours; move to every 6 hours or managed Postgres once deals are funded. Run the drill on staging or a laptop, never the production database, and record the recovery time and recovery point in the [launch log](#launch-log).
+- [ ] **O-6 · Wire up monitoring** (`docs/MONITORING.md`). Create the Sentry projects and set `SENTRY_DSN`, then `VITE_SENTRY_DSN` (it is read at build time, so rebuild). Set `METRICS_TOKEN`. Run Prometheus and Alertmanager on the droplet's compose network with `deploy/monitoring/alerts.yml` and fire a test alert. Add outside uptime checks on `/health/ready`, `/` and one listing page. Turn on DigitalOcean monitoring with CPU, memory and **disk** alerts. Docker log rotation is set in `daemon.json`; choose whether to ship logs anywhere for longer retention. Check that `productexit_loop_leader` shows exactly one leader per loop.
+- [x] **O-7 · Use a direct or session-mode database connection.** Loop leadership (`internal/leader`) holds session advisory locks on one dedicated connection, so a transaction-mode pooler breaks it. On the droplet the API connects straight to the Postgres container over the compose network (no TLS needed, nothing leaves the host). If you later move to DigitalOcean Managed Postgres, use its direct port, not the PgBouncer pool, with `sslmode=verify-full`.
 - [ ] **O-8 · Partner accounts in production.** Work through the [configuration checklist](#5-launch-configuration-checklist) below.
 
 ---
@@ -105,7 +105,7 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 ### Security hardening
 
 - [ ] **H-6 · External penetration test** on staging, before the first real-money deal. The scope is written (`docs/security/pentest-scope.md`); fill in the `<placeholders>`, book a tester, and fix or accept the findings.
-- [ ] **H-2 · Escrow.com webhooks are unsigned.** The path token is the only check, mitigated because the body is only used to choose what to re-fetch. Rotate on a schedule (`runbooks/webhook-secret-rotation.md`), and confirm the token appears in no Cloudflare log.
+- [ ] **H-2 · Escrow.com webhooks are unsigned.** The path token is the only check, mitigated because the body is only used to choose what to re-fetch. Rotate on a schedule (`runbooks/webhook-secret-rotation.md`), and confirm the token appears in no log: nginx skips that location, and Caddy's access log stays off.
 - [ ] **H-7 · Admins and support use two-factor.** It is enforced for admin routes. Make support staff turn it on as well, and check the admin list on the production database.
 - [ ] **H-8 · Rotate every secret that has been in a dev `.env`** before production. Production config refuses known shipped values, but not values pasted into a teammate's machine.
 
@@ -120,7 +120,7 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 ### Testing
 
 - [ ] **T-2 · Run the money-path e2e** (`npm run test:e2e:money`) against staging with the Escrow.com stub, and once by hand against the real Escrow.com sandbox. CI runs only the CSP project.
-- [ ] **T-4 · Load test.** The k6 scripts are in `loadtest/k6` (search, listing detail, auction bidding). Run them against staging, tune the thresholds (they are starting points, not SLOs), and record the results in the [launch log](#launch-log). Include the last minute of an auction (anti-sniping extension under contention) and one-container capacity (see `DEPLOYMENT.md` "One instance").
+- [ ] **T-4 · Load test.** The k6 scripts are in `loadtest/k6` (search, listing detail, auction bidding). Run them against staging, tune the thresholds (they are starting points, not SLOs), and record the results in the [launch log](#launch-log). Include the last minute of an auction (anti-sniping extension under contention) and the capacity of one droplet (watch CPU and memory during the test; size the droplet from it).
 - [ ] **D-1 · Held dependency upgrades.** Dependabot #9, pdfcpu 0.11 → 0.16 (five minor versions): pdfcpu watermarks data-room PDFs and merges custom NDAs into executed copies, so run the `dataroom` and `executed` tests and open a stamped PDF by hand before merging. Dependabot #13, Go 1.26 → 1.27: also update `go.mod` and the CI `go-version-file`, then re-run `govulncheck`. Neither blocks launch.
 - [ ] **T-5 · Full integration suite on a fresh scratch database** with all 73 migrations (`make test-server` against a new database, not the shared dev one), then drop it.
 
@@ -130,23 +130,25 @@ No open bugs. New ones found during QA get the next free number (B-27 onward).
 
 Check each item in staging first, then production.
 
-**Cloudflare** (steps in `docs/DEPLOYMENT.md`)
-- [ ] Workers Paid plan, zone and zone settings. Placeholders replaced in `wrangler.jsonc`.
-- [ ] Staging and production each have their own database, R2 bucket, secrets and hostname.
+**DigitalOcean** (steps in `docs/DEPLOYMENT.md`)
+- [ ] Droplet per environment (Ubuntu 24.04; production 4 GB / 2 vCPU or larger), reserved IP, droplet backups on, monitoring agent on.
+- [ ] Cloud Firewall: inbound 22, 80, 443 only. Ports 3000, 5432 and 8080 unreachable from outside (the overlay binds 3000 and 5432 to loopback; Docker bypasses `ufw`).
+- [ ] DNS `A` records to the reserved IP, **not** proxied through Cloudflare. Caddy issues the certificate; `www` redirects.
+- [ ] Spaces: a private uploads bucket with a bucket-scoped key for the API, and a backup bucket in another region with its own key.
+- [ ] Docker log rotation in `/etc/docker/daemon.json`; Caddy access log off.
+- [ ] Backup cron installed (`scripts/backup/cron.sh`) and the first dump seen in the backup bucket.
 - [ ] Every box under "What is not verified" ticked in staging.
-- [ ] Worker invocation logs **off** (they would record the Escrow.com webhook token).
-- [ ] `make cf-check` passes, and the routes in `src/routes.ts` and `headers.ts` match `nginx.conf` and `security-headers.conf`.
 
 **Environment (API)**
 - [ ] `APP_ENV=production`, `COOKIE_SECURE=true`, `PUBLIC_WEB_ORIGIN=https://…` (no path, no trailing slash).
 - [ ] `JWT_SECRET` and `SETTINGS_ENCRYPTION_KEY`: unique, 48+ random bytes, in the secret manager. If any environment used the `JWT_SECRET` fallback, saved credentials, connector keys and TOTP secrets won't decrypt under the new key.
-- [ ] `DATABASE_URL`: managed Postgres, `sslmode=verify-full`, a direct or session connection (O-7). `RUN_MIGRATIONS=false` on the API; migrations run from `cmd/migrate` in the deploy.
-- [ ] `PROXY_SHARED_SECRET` (Cloudflare), or `TRUSTED_PROXIES` (compose) (O-3).
-- [ ] `STORAGE_DRIVER=s3` and `S3_*` for the environment's R2 bucket.
-- [ ] `SMTP_*` and `EMAIL_FROM` set **before** the first admin signs up (promotion needs a confirmed address).
+- [ ] `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` and `POSTGRES_PASSWORD` (`openssl rand -hex 32`) in `/srv/productexit/.env` (mode 600). `DATABASE_URL` unset: the overlay points it at the Postgres container. Migrations run at API startup, so dump before each deploy.
+- [ ] `TRUSTED_PROXIES=172.16.0.0/12` (Docker networks behind Caddy), checked in staging (O-3).
+- [ ] `STORAGE_DRIVER=s3` and `S3_*` for the environment's Spaces bucket (`S3_ENDPOINT=https://<region>.digitaloceanspaces.com`).
+- [ ] `SMTP_*` and `EMAIL_FROM` set **before** the first admin signs up (promotion needs a confirmed address). DigitalOcean often blocks outbound 25/465/587: use Resend's port **2587** (STARTTLS), not 2465.
 - [ ] `SEED_DEMO_DATA` and `SKIP_EMAIL_VERIFICATION` unset. `BOOTSTRAP_ADMIN_EMAIL` is the real owner, who signs up, confirms, and then restarts the API.
-- [ ] `WEB_SHELL_URL` reachable from the API (SEO renderer).
-- [ ] `SENTRY_DSN`, `METRICS_TOKEN`. At web build time: `VITE_SENTRY_DSN`, `VITE_PLAUSIBLE_DOMAIN`.
+- [ ] `WEB_SHELL_URL` reachable from the API (SEO renderer; the compose default `http://web:3000/index.html` is right).
+- [ ] `SENTRY_DSN`, `METRICS_TOKEN`. At web build time (in `.env`, then `docker compose up --build -d`): `VITE_SENTRY_DSN`, `VITE_PLAUSIBLE_DOMAIN`.
 
 **Integrations (Admin → Integrations)**
 - [ ] Email: provider credentials. `EMAIL_FROM` on a domain with SPF, DKIM and DMARC (`p=quarantine` or stricter). `RESEND_WEBHOOK_SECRET`, with Resend posting to `/api/v1/webhooks/resend`.
@@ -200,7 +202,7 @@ A manual pass in staging with sandbox partners. Tick each flow and note bugs as 
 ## 7. Launch day
 
 - [ ] Go/no-go meeting: every P0 above ticked, and each P1 either ticked or explicitly accepted with an owner and a date.
-- [ ] Production deploy from the tagged release candidate. Migrations run, and smoke checks pass: `/health/ready`, signup, login, a listing page, the sitemap, an OG image, and a test Stripe live charge that you then refund.
+- [ ] Production deploy from the tagged release candidate on the droplet (`scripts/backup/cron.sh`, then `docker compose up --build -d`). Migrations run at startup, and smoke checks pass: `/health/ready`, signup, login, a listing page, the sitemap, an OG image, and a test Stripe live charge that you then refund.
 - [ ] Turn off `waitlist_mode`, or invite the waitlist in batches.
 - [ ] Submit the sitemap to Google Search Console and Bing. Check `robots.txt` on the production host.
 - [ ] Watch Sentry, the loop metrics, outbox depth, rate-limit 429s and the CSP reports for the first 72 hours.
@@ -214,6 +216,7 @@ Closed or mostly closed:
 
 | ID | Was | Now |
 |----|-----|-----|
+| O-1, O-5, O-6, O-7 (2026-12-07) | Cloudflare Worker + Container, managed Postgres with PITR, R2 | **One DigitalOcean droplet** for launch: compose stack behind Caddy, Postgres in a container, uploads in Spaces, nightly `scripts/backup/cron.sh` to a backup bucket (`docs/DEPLOYMENT.md`). The prod overlay now binds web and Postgres to loopback and passes `VITE_PLAUSIBLE_DOMAIN` to the web build. The Cloudflare guide is parked in `DEPLOYMENT-cloudflare.md`. The Privacy and Cookie drafts still name Cloudflare as host (L-6, L-7). |
 | L-3 (part) | All template blanks needed counsel | Party blanks are filled by the parties (migration 072); custom NDA PDFs are checked for blanks; there is an admin reissue endpoint. Counsel blanks remain (above). |
 | F-11 | Identity threshold not editable | Admin → Settings edits it. A database-backed test of the `IDENTITY_REQUIRED` gate is still worth adding. |
 | F-12 | Traffic verification hidden | Plausible connector built (migration 073). GA not built (F-31). |

@@ -26,17 +26,16 @@ short (under 32 characters), a placeholder or equal to another key stops startup
    scrubbing on. Choose the data region (US or EU), sign Sentry's DPA, and set
    retention.
 3. Set the DSNs:
-   * Compose: `SENTRY_DSN` and `VITE_SENTRY_DSN` in the root `.env`, then rebuild
-     both images.
-   * Cloudflare: `SENTRY_DSN` as a variable or secret on the Worker (staging
-     already sets `SENTRY_ENVIRONMENT=staging`). `VITE_SENTRY_DSN` is read by
-     `scripts/deploy.sh`; for GitHub deploys set it as an environment variable.
+   * Droplet (compose, `docs/DEPLOYMENT.md`): `SENTRY_DSN` and `VITE_SENTRY_DSN`
+     in `/srv/productexit/.env`, then `docker compose up --build -d` (the SPA
+     reads its DSN at build time).
+   * Cloudflare (parked): see `DEPLOYMENT-cloudflare.md`.
 4. Add Sentry alert rules for new issues, and check an event arrives from each.
 
 The CSP allows `*.ingest.sentry.io`, `*.ingest.us.sentry.io` and
 `*.ingest.de.sentry.io`. A self-hosted or relayed Sentry needs its host added to
-`connect-src` in both `clients/web/security-headers.conf` and
-`deploy/cloudflare/src/headers.ts`.
+`connect-src` in `clients/web/security-headers.conf` (and
+`deploy/cloudflare/src/headers.ts`, which the drift tests keep in step).
 
 **Reported:** panics in request handlers and background work, unexpected 500s,
 errors in background loops and fire-and-forget emails; in the browser, unhandled
@@ -54,8 +53,8 @@ addresses and long quoted text (`server/internal/errtrack`,
 person's name inside an error message could get through, so never put user input
 into error messages.
 
-Not covered: the Cloudflare Worker itself and the container entrypoint (use
-Cloudflare's logs), and startup failures that stop the process (they are in the
+Not covered: Caddy, nginx and the droplet itself (use their logs and
+DigitalOcean's monitoring), and startup failures that stop the process (they are in the
 logs, and the uptime check catches them). Source maps aren't built or uploaded,
 so browser stack traces are minified.
 
@@ -95,7 +94,7 @@ Every instance starts every loop, but only one runs each (`internal/leader`: a
 session advisory lock per loop on a dedicated connection, re-checked before every
 iteration and retried every 10 s). Followers skip the iteration and record no
 run, so the loop alerts aggregate by `(job, loop)` across instances; on one
-instance (the Cloudflare container) it leads everything. A dropped connection
+instance (the droplet) it leads everything. A dropped connection
 releases the locks, and another instance takes over within about 10 s and runs
 at its next tick.
 
@@ -104,11 +103,15 @@ and requests; the outbox gauges are the same on every instance.
 
 ### How a scraper reaches it
 
-* **Compose:** nginx does not proxy `/metrics` (on `:3000` that path is just the
-  SPA). Run Prometheus on the compose network and scrape `server:8080/metrics`.
-  Don't publish the API's port to do it. In development use
+* **Droplet (compose):** nginx does not proxy `/metrics` (on `:3000` that path is
+  just the SPA). Run Prometheus and Alertmanager as containers on the droplet,
+  attached to the compose network (`productexit_default`), and scrape
+  `server:8080/metrics`. Don't publish the API's port to do it, and don't
+  expose Prometheus publicly (bind its UI to `127.0.0.1` and use an SSH tunnel).
+  A hosted Prometheus can't reach the API this way; run an agent on the droplet
+  that scrapes locally and remote-writes instead. In development use
   `localhost:8080/metrics`.
-* **Cloudflare:** there is one container and no private network to it, so the
+* **Cloudflare (parked):** there is one container and no private network to it, so the
   Worker exposes `https://<host>/_edge/metrics`, which forwards to the
   container's `/metrics` with `Cache-Control: no-store`. It is reachable from the
   internet and protected only by the token (plus Cloudflare Access, if you add a
@@ -178,12 +181,21 @@ more regions, every minute, alerting after two or three failures:
 | TLS certificate | More than 14 days left |
 
 Match the body as well as the status. If the API is down, `/` still answers 200
-with the plain app shell, which has no `og:title`. nginx and the Worker both
-route `/health/ready` to the API (the Worker also keeps `/_edge/ready`). `GET`
+with the plain app shell, which has no `og:title`. nginx routes `/health/ready`
+to the API. `GET`
 and `HEAD` are both accepted by the API. A Prometheus-only setup can use the
 blackbox exporter, but run it somewhere else.
 
+## Host (droplet)
+
+Turn on DigitalOcean's monitoring agent (a checkbox at creation) and add alert
+policies for CPU above 80% for 10 minutes, memory above 85%, and **disk above
+80%**: Postgres, images and logs share the one disk. Alert when no backup dump
+has appeared in 26 hours (`runbooks/backup-restore.md`).
+
 ## Logs
 
-API logs are JSON on stdout. This work adds no log shipping or retention: choose
-that with the host (Cloudflare keeps seven days).
+API logs are JSON on stdout, kept by Docker's `json-file` rotation (set in
+`/etc/docker/daemon.json`, `docs/DEPLOYMENT.md`; about 250 MB per container).
+Read them with `docker compose logs`. For longer retention or search, ship them
+to a log service; keep the Escrow.com webhook path out of any access log.

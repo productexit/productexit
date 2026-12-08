@@ -1,7 +1,7 @@
 name: Deploy to Cloudflare
 
 # Manual only. Each environment is a GitHub environment holding its own
-# secrets; add required reviewers to "production". See docs/DEPLOYMENT.md.
+# secrets; add required reviewers to "production". See docs/DEPLOYMENT-cloudflare.md.
 on:
   workflow_dispatch:
     inputs:

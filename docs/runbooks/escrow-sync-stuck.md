@@ -69,8 +69,8 @@ to re-read Escrow.com. Never edit `deals` or `escrow_transactions` by hand.
    syncer does nothing, silently.
 6. If the webhook is being refused (4xx), compare the URL token registered with
    Escrow.com to `ESCROW_WEBHOOK_TOKEN` (and `ESCROW_WEBHOOK_TOKEN_PREVIOUS`, if a
-   rotation is in progress). Workers' invocation logs must stay off,
-   since they would record the token. The syncer catches up within 5 minutes
+   rotation is in progress). Keep any access log off that path (nginx skips
+   it; Caddy's access log stays off), since it would record the token. The syncer catches up within 5 minutes
    regardless.
 7. Wait up to two sync ticks (about 10 minutes) after fixing credentials or
    connectivity. No manual replay is needed.

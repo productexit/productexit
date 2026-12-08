@@ -294,7 +294,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 # Web (nginx): :3000, behind your TLS terminator. The API and Postgres publish no ports.
 ```
 
-The hosted deployment (staging and production) runs on Cloudflare and is described in [DEPLOYMENT.md](DEPLOYMENT.md).
+The hosted deployment (staging and production) runs on one DigitalOcean droplet each, with Docker Compose behind Caddy, and is described in [DEPLOYMENT.md](DEPLOYMENT.md). The earlier Cloudflare plan is parked in [DEPLOYMENT-cloudflare.md](DEPLOYMENT-cloudflare.md).
 
 ---
 

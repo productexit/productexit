@@ -1,385 +1,345 @@
-# Deploying to Cloudflare
+# Deploying to a DigitalOcean droplet
 
-Everything is in `deploy/cloudflare/` (Worker and `wrangler.jsonc`),
-`server/Dockerfile.cloudflare` and `server/cloudflare/entrypoint.sh`.
-Nothing here has been deployed to a real Cloudflare account yet; see
+Launch runs on **one DigitalOcean droplet** with Docker Compose: the same images
+as `docker-compose.yml` + `docker-compose.prod.yml`, Caddy on the host for TLS,
+Postgres in a container on the droplet, and uploads in a DigitalOcean Spaces
+bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
+The older Cloudflare plan is parked in
+[`DEPLOYMENT-cloudflare.md`](DEPLOYMENT-cloudflare.md).
+
+Nothing here has been run on a real droplet yet; see
 [What is not verified](#what-is-not-verified).
 
 ## Design
 
 ```
-visitor ──TLS──> Worker ──> static assets (the built SPA)
-                   │
-                   └──> Durable Object "api" ──> one container: Go API
-                                                  │                    │
-                             Postgres (managed, TLS)          one R2 bucket (S3 API)
-                                                     images, data room, exports
+visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SPA, security headers)
+                                                    │
+                                                    └──> server:8080 Go API ──> postgres (container, volume pgdata)
+                                                                  │
+                                                                  └──> Spaces bucket (S3 API): images, OG cache,
+                                                                       data room, exports
 ```
 
 | Concern | Choice | Why |
 |---|---|---|
-| Compute | One Cloudflare Container behind one Durable Object, `durable_object` scheduling policy | Runs the existing Go binary. The older `default` policy is deprecated by Cloudflare. The new one is in **public beta**. |
-| Always on | A cron trigger every minute starts and health-checks it; a six-hour inactivity timeout | About twenty background loops (auctions, email outbox, escrow sync) must run without visitors. |
-| SPA and routing | The Worker plus Workers static assets, in place of nginx | `src/routes.ts` mirrors `clients/web/nginx.conf`, and tests fail if they drift. Cloudflare compresses at the edge. |
-| Images, data room and exports | One private R2 bucket through the app's S3 driver | Container disks are wiped on every restart. Keys are `avatars/`, `logos/`, `product-images/`, `og/`, `exports/` and `<product>/<file>`. No mount, so the bucket does not force a single instance. |
-| Database | A managed Postgres outside Cloudflare, connected directly | D1 is SQLite. Hyperdrive is a Worker binding with transaction pooling: a container can't use it, and it doesn't support the session advisory lock migrations take. |
-| Migrations | `server/cmd/migrate`, run by the deploy script before the new code | A failed migration stops the deploy while the old version keeps serving. The container runs with `RUN_MIGRATIONS=false`. |
-| Secrets | Worker secrets, passed to the container when it starts | Never in the repository. |
+| Compute | One droplet, Ubuntu 24.04 LTS, at least **4 GB RAM / 2 vCPU** (Basic, about USD 24/month). Staging: a separate 2 GB droplet with swap. | Images are built on the droplet (Go and Vite builds need the memory). All background loops run in the one API process. |
+| TLS | Caddy on the host, automatic Let's Encrypt | One small config file, renews itself. |
+| Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
+| Uploads | One private Spaces bucket through the app's S3 driver (`STORAGE_DRIVER=s3`) | Files survive losing the droplet, and a second droplet can share them later. The API serves every file; the bucket is never public. |
+| Migrations | At API startup (`RUN_MIGRATIONS=true`, the compose default) | One instance, so nothing races. A failed migration keeps the API down: take a dump before every deploy. |
+| Secrets | `/srv/productexit/.env`, mode 600, plus Admin → Integrations (encrypted in the database) | Never in the repository. |
 
-Cloudflare Tunnel in front of a separate host was the fallback. It wasn't needed:
-the app runs unchanged in a container locally, apart from the client-address
-setting below. Revisit it if the beta limits or the points under
-[Known limits](#known-limits) are not acceptable.
-
-### How a request is handled
-
-* `/api/*`, `/public-api/*`, `/robots.txt`, `/sitemap.xml`, `/sitemaps/*` and
-  `/r/{code}` go to the API. Bodies are limited to 52 MiB on `/api/` and 1 MiB elsewhere.
-* `/`, `/listings/…`, `/u/…`, `/c/…`, `/legal/…`, `/sold` and `/guides` go to the
-  API's SEO renderer, falling back to the plain `index.html` on a 5xx, an
-  unreachable API or after 10 seconds.
-* The renderer fetches `index.html` from `http://<your host>/index.html`. The
-  Worker intercepts that inside Cloudflare and answers from its own assets.
-* Everything else is a static file or the SPA. Security headers come from the
-  Worker (`src/headers.ts`, checked against `security-headers.conf`).
-* `/_edge/ready` and `/health/ready` report whether the API can reach its database.
-* `/_edge/metrics` forwards to the API's `/metrics`, which needs `METRICS_TOKEN`
-  (`MONITORING.md`).
-
-### One instance, and what that means
-
-The Worker starts one container: one Durable Object owns the name, and every
-request goes there. Object storage does not require that. Images, the data
-room and exports share one bucket through the S3 API, so another API process
-can use the same objects. This deployment still runs a single container.
-
-* A deploy that changes the server image or any setting replaces the container:
-  `SIGTERM`, drain, start. Expect **some seconds of 502/503 on the API**
-  (public pages fall back to the plain shell).
-* A deploy that leaves the image digest unchanged (a web-only deploy from a
-  machine with a warm Docker cache) doesn't restart it; a fresh CI runner
-  rebuilds the image, so expect a restart there. Without one, the API keeps the
-  old `index.html` for up to a minute, and public pages loaded in that minute can
-  point at build files that are gone.
-* Cloudflare restarts hosts now and then and promises no minimum run time. The
-  next request or the next cron tick (within a minute) starts a new container.
-  The background loops are idempotent and resume.
-* No high availability and no horizontal scaling. Raise `INSTANCE_TYPE` to scale up.
-
-### Uploads and durability
-
-The container sets `STORAGE_DRIVER=s3`. Avatars, logos, gallery images, Open
-Graph cards, data-room files and account exports are objects in `S3_BUCKET`.
-The container disk holds none of them, and nothing is mounted.
-
-A value saved in **Admin → Integrations → file storage** overrides those
-settings for every one of those objects. Leave the fields empty unless you
-mean to point the deployment at a different bucket. Switching drivers or
-buckets does not copy objects. To move them yourself:
-
-* New local files are `AVATAR_DIR/avatars/`, `logos/`, `product-images/` and
-  `og/`, plus the sibling `dataroom/` directory (its relative paths are already
-  the object keys, including `exports/`).
-* Files from before prefixes sit directly in `AVATAR_DIR`: `<user id>.<ext>`
-  goes under `avatars/`, `logo-<product id>.<ext>` under `logos/`, and
-  `img-<image id>.<ext>` under `product-images/`.
-* Open Graph cards are rebuilt on demand. Old `og/<id>-<hash>.png` files can
-  be left behind.
+The prod overlay publishes the web container on **127.0.0.1:3000** and Postgres
+on **127.0.0.1:5432** only (for the backup script). Docker's published ports
+bypass `ufw`, so use a DigitalOcean **Cloud Firewall**, which sits outside the
+droplet.
 
 ### Client addresses (rate limits)
 
-The API container's peer address isn't documented, so `TRUSTED_PROXIES` can't be
-set to a range. Instead the Worker drops whatever the visitor sent, copies
-Cloudflare's `CF-Connecting-IP` into `X-Proxy-Client-Ip`, and the Durable Object
-adds `X-Proxy-Secret`, a random value it generates and stores itself. The API
-believes the address only with that secret (`PROXY_SHARED_SECRET`); otherwise
-every request counts against one address, which is strict but not spoofable.
-There is no secret for you to create, and `TRUSTED_PROXIES` stays unset.
+Caddy replaces any `X-Forwarded-For` a client sends with the real address (it
+trusts no upstream proxies by default). nginx in the web container appends
+Caddy's address, which is the Docker bridge gateway, and the API reads the
+header from the right, skipping trusted proxies. So `TRUSTED_PROXIES` must cover
+the Docker networks: `172.16.0.0/12` (Docker's default pool; DigitalOcean's VPC
+uses `10.x`). Check it in staging (O-3, [below](#verifying-client-ips)).
 
-Keep Cloudflare's **Remove visitor IP headers** transform off.
+**Do not put Cloudflare's proxy (orange cloud) in front.** Caddy would then see
+Cloudflare's addresses as the clients. If the domain's DNS is on Cloudflare,
+keep the records "DNS only". Turnstile still works: it is a separate Cloudflare
+service.
 
 ## First-time setup
 
-Do all of this for **staging first**, then again for production. The two share
-nothing: Worker, container, buckets, database, keys, secrets and hostname.
+### 1. Droplet and network
 
-### 1. Accounts and tools
+1. Create the droplet (Ubuntu 24.04, region near your users and partners), with
+   an SSH key, monitoring on, and **Backups on** (daily if you can afford it).
+   Droplet backups are crash-consistent disk images: a convenience, not the
+   database backup.
+2. Assign a **Reserved IP** so the address survives rebuilding the droplet.
+3. Cloud Firewall: inbound TCP 22 (from your own addresses if you can), 80 and
+   443; everything else closed. Outbound open.
+4. DNS: `A` (and `AAAA` if you enable IPv6) for `<domain>` and `www.<domain>` to
+   the reserved IP.
+5. On the droplet: a non-root sudo user, SSH password login off, unattended
+   security upgrades on (`sudo dpkg-reconfigure unattended-upgrades`), and 2 GB
+   of swap on the staging droplet.
 
-* A Cloudflare account on the **Workers Paid** plan (Containers require it), with
-  your domain as an active zone. R2 enabled.
-* Locally: Docker (running), Go (version in `server/go.mod`), Node 22.12 or later,
-  `shellcheck` for `make cf-check`.
-* `cd deploy/cloudflare && npm ci && npx wrangler login`
-
-### 2. Zone settings (dashboard)
-
-* SSL/TLS: minimum version TLS 1.2; **Always Use HTTPS** on.
-* Turn **off** features that rewrite pages or inject scripts, which break the CSP:
-  Rocket Loader, Email Address Obfuscation, automatic Web Analytics.
-* Do not challenge machines: Bot Fight Mode, "Under Attack" mode and managed
-  challenges block webhooks and the partner API. If you use WAF rules, skip
-  `/api/v1/webhooks/*`, `/public-api/*` and `/api/v1/email/unsubscribe`.
-* Keep Logpush and any log export away from request paths, or redact
-  `/api/v1/webhooks/escrowcom/<token>`.
-
-### 3. R2
+### 2. Software
 
 ```bash
-cd deploy/cloudflare
-for env in staging production; do
-  npx wrangler r2 bucket create productexit-$env-dataroom
-done
+# Docker Engine and the compose plugin (2.24.4 or later: the overlay uses !override)
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+
+# Caddy (https://caddyserver.com/docs/install#debian-ubuntu-raspbian), then:
+sudo apt install -y postgresql-client-16 awscli git
 ```
 
-Keep each bucket private (no public access, no custom domain). Pass `--location`
-to put it near the database. In the dashboard create an **R2 API token** with
-*Object Read & Write*, limited to that bucket, per environment (two in all).
-Note the access key ID and secret. Images, the data room and exports share it.
+Rotate container logs, or they fill the disk. `/etc/docker/daemon.json`:
 
-### 4. Database
+```json
+{ "log-driver": "json-file", "log-opts": { "max-size": "50m", "max-file": "5" } }
+```
 
-Create one Postgres 16 or later per environment (separate instances, or at least
-separate databases and roles). Requirements:
+then `sudo systemctl restart docker`.
 
-* A **direct or session-mode** connection. Not a transaction pooler: for example
-  PlanetScale Postgres port 5432 (not 6432), or Neon's host without `-pooler`.
-  Migrations and the background-loop leader locks (`internal/leader`, on one
-  dedicated connection) are session advisory locks.
-* TLS. Use `sslmode=verify-full&sslrootcert=system`. For a provider with its own
-  CA, keep `sslmode=verify-full`, leave out `sslrootcert`, and set the PEM as the
-  `DATABASE_CA_PEM` secret (and `PGSSLROOTCERT=<file>` for the migrate step).
-* The `pgcrypto` and `citext` extensions allowed.
-* **Point-in-time recovery on** (O-5), and no scale-to-zero in production: the
-  background loops query all the time.
-* Reachable from the public internet. Containers have no fixed outbound address,
-  so IP allowlists don't work.
-* A region close to `DO_LOCATION_HINT`. Each request makes several queries.
+### 3. Spaces
 
-PlanetScale can be created and billed from the Cloudflare dashboard; any provider
-that meets the list works.
+Create two Spaces buckets in a region near the droplet:
 
-The API's URL should set the pool size, for example
-`postgres://app:…@host:5432/productexit?sslmode=verify-full&sslrootcert=system&pool_max_conns=20`.
-Don't use the password `productexit`; startup refuses it.
+* `<name>-uploads`: private. A Spaces access key **limited to this bucket**
+  (read/write) for the API.
+* `<name>-backups`: private, ideally in a **different region**, with its own key
+  that the API never sees. Add a lifecycle rule to expire old dumps (see
+  [Backups](#backups)).
 
-### 5. Configure `wrangler.jsonc`
+No CORS rules are needed: browsers never talk to the bucket.
 
-For each environment replace `staging.example.com` / `www.example.com` (in both
-`routes` and `PUBLIC_WEB_ORIGIN`) and `<ACCOUNT_ID>`, and set `DO_LOCATION_HINT`
-(`wnam`, `enam`, `weur`, `eeur`, `apac`, …). The hint is honoured when the object
-is first created. `custom_domain: true` creates the DNS record and certificate;
-the hostname must not already have a record. Redirect the apex to `www` with a
-Redirect Rule.
+### 4. Code and `.env`
 
 ```bash
-node scripts/check-config.mjs staging
+sudo mkdir -p /srv/productexit && sudo chown $USER /srv/productexit
+git clone <repo> /srv/productexit && cd /srv/productexit
+git checkout <release tag>
+touch .env && chmod 600 .env
 ```
 
-### 6. Secrets
-
-Write a file **outside the repository**, one per environment, dotenv format:
+`.env` (beside `docker-compose.yml`). `COMPOSE_FILE` makes plain
+`docker compose` use the prod overlay, so every command below is short:
 
 ```bash
-DATABASE_URL='postgres://…'
-JWT_SECRET='…'                      # openssl rand -base64 48
-SETTINGS_ENCRYPTION_KEY='…'         # openssl rand -base64 48 (a different value)
-S3_ACCESS_KEY_ID='…'                # the R2 token for images, the data room and exports
-S3_SECRET_ACCESS_KEY='…'
-SMTP_HOST='…'
-SMTP_PORT='587'
-SMTP_USERNAME='…'
-SMTP_PASSWORD='…'
-EMAIL_FROM='Product Exit <no-reply@your-domain>'
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+
+# Core (startup refuses weak or shipped values in production)
+POSTGRES_PASSWORD=          # openssl rand -hex 32  (applied only when pgdata is first created)
+JWT_SECRET=                 # openssl rand -base64 48
+SETTINGS_ENCRYPTION_KEY=    # openssl rand -base64 48, different from JWT_SECRET
+PUBLIC_WEB_ORIGIN=https://<domain>
+TRUSTED_PROXIES=172.16.0.0/12
+
+# Uploads
+STORAGE_DRIVER=s3
+S3_ENDPOINT=https://<region>.digitaloceanspaces.com
+S3_REGION=us-east-1         # Spaces accepts this for request signing
+S3_BUCKET=<name>-uploads
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+
+# Email: needed before the first admin signs up
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=2587              # see the note below
+SMTP_USERNAME=resend
+SMTP_PASSWORD=
+EMAIL_FROM=Product Exit <hello@<domain>>
+BOOTSTRAP_ADMIN_EMAIL=      # set after you have signed up and confirmed (step 6)
+
+# Bot checks: production answers 503 on signup and login without them
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# Monitoring (docs/MONITORING.md)
+SENTRY_DSN=
+SENTRY_ENVIRONMENT=production
+METRICS_TOKEN=              # openssl rand -base64 48
+
+# Built into the SPA: rebuild the web image after changing these
+VITE_SENTRY_DSN=
+VITE_SENTRY_ENVIRONMENT=production
+VITE_PLAUSIBLE_DOMAIN=<domain>
 ```
 
-The first five are required; a deploy fails without them. Single-quote values
-(`$` is otherwise expanded). Store the two keys in a password manager: losing
-`SETTINGS_ENCRYPTION_KEY` loses saved credentials, connector keys and two-factor
-secrets. Any name in `src/env.ts` can be added; integration credentials may
-instead be entered in Admin → Integrations.
+`DATABASE_URL` is left unset: the overlay builds it from `POSTGRES_PASSWORD`
+and points it at the `postgres` container. Never set `SEED_DEMO_DATA` or
+`SKIP_EMAIL_VERIFICATION`. Stripe, Escrow.com, Checkr, GitHub and the other
+partner credentials are best entered in Admin → Integrations after the first
+admin exists (a stored value wins over the environment).
 
-Staging uses **sandbox or test** credentials only. `wrangler.jsonc` points its
-Escrow.com base at the sandbox. Use an SMTP sandbox so it can't email real people.
+**SMTP ports.** DigitalOcean blocks outbound SMTP on ports 25, 465 and 587 for
+many accounts. Resend also listens on **2587** (STARTTLS), which the mailer
+handles. Don't use 2465: the mailer uses implicit TLS only on port 465. If
+DigitalOcean has unblocked SMTP for your account, 587 works too.
 
-### 7. First deploy
+### 5. Caddy
+
+`/etc/caddy/Caddyfile`:
+
+```
+<domain> {
+	reverse_proxy 127.0.0.1:3000
+}
+
+www.<domain> {
+	redir https://<domain>{uri} permanent
+}
+```
+
+`sudo systemctl reload caddy`. Leave Caddy's access log off (the default): the
+Escrow.com webhook URL carries its token in the path, and nginx already skips
+logging that location. nginx sends HSTS and the other security headers.
+
+### 6. First start and first admin
 
 ```bash
-export MIGRATE_DATABASE_URL='postgres://…?sslmode=verify-full&sslrootcert=system'
-SECRETS_FILE=/path/to/staging.secrets deploy/cloudflare/scripts/deploy.sh staging
+cd /srv/productexit
+docker compose up --build -d
+docker compose logs -f server     # migrations, then "listening"
+curl -fsS https://<domain>/health/ready
 ```
 
-Then delete the secrets file. The first deploy can take several minutes while the
-image is provisioned, so the smoke test may need re-running:
-`deploy/cloudflare/scripts/smoke.sh staging`.
+A configuration problem stops the API and lists every issue in the log.
 
-Production also needs `CONFIRM_PRODUCTION=yes` and, for analytics,
-`VITE_PLAUSIBLE_DOMAIN`.
+1. Sign up on the site with your own address and click the confirmation link.
+2. Put that address in `BOOTSTRAP_ADMIN_EMAIL` in `.env`, then
+   `docker compose up -d server` (the account is promoted at startup).
+3. Sign in and turn on two-factor (admin routes require it).
+4. Admin → Integrations: enter the partner credentials (launch checklist §5).
 
-### 8. First admin
+### 7. Partner callbacks
 
-1. With SMTP configured, sign up on the site with your own address and click the
-   confirmation link.
-2. `npx wrangler secret put BOOTSTRAP_ADMIN_EMAIL --env <environment>`. Changing a
-   secret restarts the container, and the account is promoted at startup.
-3. Sign in, turn on two-factor (admin routes require it).
-
-To restart the container at any other time, put a new value in the
-`RESTART_TOKEN` secret.
-
-### 9. Partner callbacks
-
-| Service | URL on `https://<host>` |
+| Service | URL on `https://<domain>` |
 |---|---|
 | Stripe webhook | `/api/v1/webhooks/stripe` |
 | Stripe Connect webhook / redirect | `/api/v1/webhooks/stripe/connect` / `/api/v1/oauth/stripe/callback` |
 | Escrow.com webhook | `/api/v1/webhooks/escrowcom/<ESCROW_WEBHOOK_TOKEN>` (`ESCROW_WEBHOOK_TOKEN_PREVIOUS` is also accepted while rotating; see `docs/runbooks/webhook-secret-rotation.md`) |
 | Checkr webhook | `/api/v1/webhooks/checkr` |
+| Resend webhook | `/api/v1/webhooks/resend` |
 | GitHub App callback / webhook | `/github/callback` / `/api/v1/webhooks/github` |
 
-Event lists are in the launch configuration checklist in `launch.md`.
-
-### 10. Deploying from GitHub (optional)
-
-`.github/workflows/deploy-cloudflare.yml` runs only when started by hand. Create
-GitHub environments `staging` and `production` (add required reviewers to
-production), each with secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
-and `MIGRATE_DATABASE_URL`, and the variable `VITE_PLAUSIBLE_DOMAIN`. The token
-needs to edit Workers scripts, routes, containers and R2 on this account and
-zone; start from the "Edit Cloudflare Workers" template and add what the first
-run reports as missing. Application secrets stay in Cloudflare, not GitHub.
-
-### Keeping staging private (optional)
-
-Staging answers with `X-Robots-Tag: noindex`. To require sign-in, put Cloudflare
-Access on its hostname, with bypass policies for the webhook and callback paths
-above, and set `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` (a service
-token) for the smoke test.
+Event lists are in the launch configuration checklist in `launch.md`. The
+droplet's reserved IP is a fixed outbound address if a partner asks for an
+allowlist.
 
 ## Everyday deploys
 
+Deploy the same tag to staging first.
+
 ```bash
-MIGRATE_DATABASE_URL=… make deploy-staging
-MIGRATE_DATABASE_URL=… CONFIRM_PRODUCTION=yes make deploy-production
+cd /srv/productexit
+git fetch --tags && git checkout <tag>
+sudo scripts/backup/cron.sh          # dump (and upload) before migrating
+docker compose up --build -d
+docker compose ps && curl -fsS https://<domain>/health/ready
 ```
 
-The script checks the config, tests the Worker, builds the SPA, dry-runs the
-build, migrates, deploys and smoke-tests. Never run two deploys of one
-environment at once. Deploy the same commit to staging first.
+`up --build` builds both images first and then replaces the containers, so the
+outage is the restart (seconds), plus migration time. Background loops pick up
+where they stopped: every loop is safe to re-run.
 
-**Migrations must work with the previous release**, which keeps running until the
-new container is up, and which you may roll back to. Add first, remove in a later
-release.
-
-Plain `npx wrangler deploy` skips the migration and the checks. Always pass
-`--env`: without it you would create a stray `productexit-local` Worker.
+**Migrations must work with the previous release**, so you can roll back. Add
+first, remove in a later release. Never run two deploys at once.
 
 ## Rollback
 
-1. Most reliable: check out the last good commit and run the deploy script again.
-   The migrate step ignores applied migrations it doesn't know about.
-2. Faster: `npx wrangler deployments list --env production`, then
-   `npx wrangler rollback <version-id> --env production`. This restores the
-   Worker, its static files, its image reference and its settings; the Durable
-   Object then replaces the container. It fails if that image was deleted
-   (`wrangler containers images delete`) or across a Durable Object class change.
-   **Rehearse it in staging**: rollback with this beta policy is untested.
-3. The database is **never** rolled back by either. For bad data, restore with
-   point-in-time recovery into a new database, then
-   `npx wrangler secret put DATABASE_URL --env production`. Files in R2 are not
-   rewound with it.
+1. `git checkout <previous tag> && docker compose up --build -d`. Applied
+   migrations stay; the migrator ignores ones it doesn't know about.
+2. Bad data: stop the API (`docker compose stop server`), restore the pre-deploy
+   dump into a **new** database (see the backup runbook), point the API at it,
+   start it. Files in Spaces are not rewound with it.
+
+## Backups
+
+The full procedure and the restore drill are in
+[`runbooks/backup-restore.md`](runbooks/backup-restore.md). In short, a root
+cron job on the droplet:
+
+```bash
+# /etc/cron.d/productexit-backup: daily at 03:15 UTC
+15 3 * * * root /srv/productexit/scripts/backup/cron.sh >> /var/log/pe-backup.log 2>&1
+```
+
+`scripts/backup/cron.sh` loads `.env`, runs `backup.sh` against the database on
+`127.0.0.1:5432`, uploads the dump, mirrors the uploads bucket, and keeps 3 days
+of dumps locally. Add the backup bucket's settings to `.env`:
+
+```bash
+BACKUP_DEST=s3://<name>-backups/prod
+BACKUP_S3_ENDPOINT=https://<backup region>.digitaloceanspaces.com
+BACKUP_AWS_ACCESS_KEY_ID=
+BACKUP_AWS_SECRET_ACCESS_KEY=
+AWS_DEFAULT_REGION=us-east-1
+```
+
+Recovery point: up to 24 hours with a daily dump (plus the pre-deploy dumps).
+Run it more often (every 6 hours) once there are funded deals, or move to
+managed Postgres for point-in-time recovery.
 
 ## Operating it
 
-* Health: monitor `https://<host>/health/ready` and `/`. Error tracking, metrics
-  and alerts are described in `MONITORING.md`.
-* Logs: the dashboard (Workers → the Worker → Observability, and Containers).
-  API logs are JSON. Retention is seven days and logs are billed. Worker
-  invocation logs are **off** because they record URLs, including the Escrow.com
-  token; don't turn them on, and don't use `wrangler tail` on a shared screen.
-* Instances: `npx wrangler containers list`, then `containers instances <id>`.
-* Secrets: `npx wrangler secret put NAME --env …` takes effect at once and
-  restarts the API. Rotating `JWT_SECRET` breaks unsubscribe and share links;
-  changing `SETTINGS_ENCRYPTION_KEY` orphans saved credentials.
-* Cost, roughly: an always-on `standard-1` container is billed for 4 GiB of
-  memory and 8 GB of disk all month (about USD 25 to 30 per environment at the
-  published rates, plus active CPU), on top of the plan, the database, R2 and
-  logs. `basic` is cheaper; try it in staging and watch memory (password hashing
-  and PDF watermarking).
+* Health: `docker compose ps`, `https://<domain>/health/ready`. Error tracking,
+  metrics and alerts: `MONITORING.md`.
+* Logs: `docker compose logs --since 1h server` (JSON). Kept by the rotation in
+  `daemon.json` (about 250 MB per container). Ship them elsewhere if you need
+  longer retention.
+* Restart the API: `docker compose restart server`. Changing `.env` needs
+  `docker compose up -d` (and `--build` for a `VITE_*` value).
+* Secrets: rotating `JWT_SECRET` breaks unsubscribe and share links and signs
+  everyone out; changing `SETTINGS_ENCRYPTION_KEY` orphans saved integration
+  credentials, connector keys and TOTP secrets.
+* Disk: Postgres, images and logs share the droplet's disk. Alert at 80%
+  (DigitalOcean monitoring alert policy).
+* OS updates: unattended security upgrades; reboot in a quiet hour when
+  `/var/run/reboot-required` exists. Containers come back (`restart:
+  unless-stopped`).
+* Cost, roughly: droplet USD 24, its backups USD 5 to 7, Spaces USD 5 per bucket
+  allowance, per month.
 
-## Running it locally
+## Verifying client IPs
 
-```bash
-cd deploy/cloudflare
-npm ci
-cp .dev.vars.example .dev.vars     # point it at a throwaway Postgres and S3 service
-(cd ../../clients/web && npm run build)
-(cd ../../server && DATABASE_URL=… go run ./cmd/migrate)
-npx wrangler dev --test-scheduled
-curl 'http://localhost:8787/__scheduled?cron=*+*+*+*+*'   # start the container
-./scripts/smoke.sh http://localhost:8787                  # HSTS and friends included
-```
+Per-IP rate limits, login lockout and signup audit rows depend on the API seeing
+the real client address. In staging:
 
-The API container reaches Postgres and the S3 endpoint over the Docker network,
-so `.dev.vars` must not use `127.0.0.1` for either. Local `wrangler dev` prints
-request URLs.
-
-## Verifying client IPs in staging
-
-Per-IP rate limits, login lockout and signup audit rows all depend on the API
-seeing the real client address. This has not been run against a real proxy yet.
-To check it:
-
-1. Confirm staging has `PROXY_SHARED_SECRET` set (Worker and API container) or
-   `TRUSTED_PROXIES` set to the proxy addresses, and `APP_ENV=production`.
-2. From a machine whose public address you know, send a signup (or a failed
-   login) through the staging domain with a forged header, for example:
-   `curl -i -X POST https://<staging>/api/v1/auth/login -H 'Content-Type: application/json' -H 'X-Forwarded-For: 6.6.6.6' -H 'X-Proxy-Client-Ip: 6.6.6.6' -d '{"email":"nobody@example.invalid","password":"x"}'`
-3. Read the newest `audit_log` row (`login_failed`) or, for a signup,
-   `legal_acceptances.ip`. The recorded address must be your real one, not
-   `6.6.6.6` and not a proxy or container address.
-4. Repeat step 2 more than the `login_ip` limit; the response should become
-   `429 RATE_LIMITED` for your address only, and a second machine must not be
-   limited.
-5. If the row shows a proxy address, `TRUSTED_PROXIES` or the shared secret is
-   wrong; if it shows `6.6.6.6`, stop and treat it as a bug.
+1. From a machine whose public address you know, send a failed login with a
+   forged header:
+   `curl -i -X POST https://<staging>/api/v1/auth/login -H 'Content-Type: application/json' -H 'X-Forwarded-For: 6.6.6.6' -d '{"email":"nobody@example.invalid","password":"x"}'`
+2. Read the newest `audit_log` row (`login_failed`), or `legal_acceptances.ip`
+   after a test signup
+   (`docker compose exec postgres psql -U productexit -c '…'`). It must be your
+   real address, not `6.6.6.6` and not a `172.x` address.
+3. Repeat past the `login_ip` limit: you get `429 RATE_LIMITED`, and a second
+   machine is not limited.
+4. A `172.x` address means `TRUSTED_PROXIES` doesn't cover the Docker network
+   (`docker network inspect productexit_default`); `6.6.6.6` is a bug: stop.
 
 ## Known limits
 
-* The `durable_object` container policy is a public beta.
-* One container, brief API downtime on server deploys, no failover. The bucket
-  itself can be shared by more than one API process.
-* The container and its Durable Object may run away from each other and from the
-  database; `DO_LOCATION_HINT` is a hint, and there is no region pin (only a
-  jurisdiction on the Durable Object).
-* No fixed outbound IP, in case a partner wants an allowlist (ask Escrow.com).
-* All requests pass through one Durable Object, which has a throughput ceiling.
-  Fine at launch volume.
+* One droplet: no failover, and a few seconds of downtime per deploy. A droplet
+  or region outage takes the site down until it is restored from backups.
+* Postgres has no point-in-time recovery or replica; the recovery point is the
+  last dump.
+* Images are built on the production droplet, which uses its CPU during a
+  deploy. Building in CI and pulling from a registry is the next step.
 
 ## What is not verified
 
-Checked locally: unit tests, `wrangler deploy --dry-run`, and `wrangler dev` with
-the real container, a TLS Postgres and a local S3 emulator. Not checked, because
-it needs a Cloudflare account. Confirm each in staging:
+Confirm each in staging, then production:
 
-* [ ] The first deploy, custom domain, certificate and cron trigger.
-* [ ] R2: upload, replace and delete an avatar, a logo and a gallery image;
-      load a social preview image; restart the container and load them all again.
+* [ ] First start: certificate issued, `www` redirect, HSTS and the other
+      headers present (`curl -sI https://<domain>`).
+* [ ] Port 3000, 5432 and 8080 are not reachable from outside (`nc -vz <ip> 3000`
+      from another machine).
+* [ ] Spaces: upload, replace and delete an avatar, a logo and a gallery image;
+      load a social preview image; restart the API and load them again.
 * [ ] Data-room upload and download, and an account export.
-* [ ] SMTP leaves the container on port 587 or 465 (send a password reset).
-* [ ] The database is reachable with `verify-full`.
-* [ ] Rate limits see real addresses: `legal_acceptances.ip` for a test signup is
-      yours, including when the request carries a forged `X-Forwarded-For`.
-* [ ] A deploy and a changed secret each replace the running container.
-* [ ] The container stays up overnight with no visitors, and returns after
-      `wrangler containers` shows it stopped.
-* [ ] The Escrow.com token appears in no Cloudflare log or analytics view.
+* [ ] Email leaves the droplet (send a password reset) on the port you chose.
+* [ ] Client IPs ([above](#verifying-client-ips)).
+* [ ] A reboot brings everything back without help.
+* [ ] The Escrow.com token appears in no log (`docker compose logs web | grep escrowcom`).
 * [ ] `npm run test:e2e` (CSP) with `E2E_BASE_URL` set to staging.
-* [ ] Rollback.
+* [ ] A backup, a restore drill and a rollback.
 
-## Still to do before launch
+## Growing past one droplet
 
-Backups and a restore drill (O-5). R2 has **no object versioning**: copy the
-bucket on a schedule to a second bucket or provider, and restore it together
-with the database. Creating the Sentry projects, Prometheus, alert routes and
-uptime checks in `MONITORING.md` (O-6). Production partner accounts
-(O-8). Counsel and the rest of `launch.md`.
+In roughly this order, as load or risk grows:
+
+1. **Managed Postgres** (DigitalOcean Managed Databases): point-in-time
+   recovery and standby nodes. Use its direct port, not the PgBouncer pool
+   (loop leadership needs session locks), with `sslmode=verify-full`, and set
+   `DATABASE_URL` in `.env`.
+2. **Build images in CI**, push to a registry, pull on the droplet.
+3. **A second API droplet behind a DigitalOcean Load Balancer.** Uploads are
+   already in Spaces and loops already elect one leader per loop, so this needs
+   no code change: add the load balancer's address range to `TRUSTED_PROXIES`
+   and enable its PROXY protocol or `X-Forwarded-For` handling.
+4. Or revisit the Cloudflare plan (`DEPLOYMENT-cloudflare.md`).

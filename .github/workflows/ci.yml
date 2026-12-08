@@ -113,7 +113,7 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml down -v
 
-  # The Cloudflare deployment (docs/DEPLOYMENT.md): Worker types and tests
+  # The Cloudflare deployment (docs/DEPLOYMENT-cloudflare.md): Worker types and tests
   # (including drift from nginx.conf), the container image, and the config.
   # Nothing here talks to a Cloudflare account.
   cloudflare:

@@ -1,4 +1,4 @@
-// Product Exit on Cloudflare. Read docs/DEPLOYMENT.md before changing this.
+// Product Exit on Cloudflare. Read docs/DEPLOYMENT-cloudflare.md before changing this.
 //
 // The top level is for `wrangler dev` only. Deploy with --env staging or
 // --env production (scripts/deploy.sh), and give the two nothing in common:

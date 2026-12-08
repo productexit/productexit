@@ -11,9 +11,10 @@ services:
     image: ${IMAGE_REPO:-ghcr.io/productexit}/productexit-server:${IMAGE_TAG:?set IMAGE_TAG}
     pull_policy: missing
     environment:
-      # A soft heap limit, so the Go GC works harder before the small
-      # droplet starts swapping. Not a cap: the process can exceed it.
-      GOMEMLIMIT: ${GOMEMLIMIT:-350MiB}
+      # A soft heap limit, so the Go GC works harder before the droplet
+      # starts swapping. Not a cap: the process can exceed it. Sized for the
+      # 2 GB droplet; set GOMEMLIMIT=350MiB in .env on a 1 GB one.
+      GOMEMLIMIT: ${GOMEMLIMIT:-700MiB}
 
   web:
     build: !reset null

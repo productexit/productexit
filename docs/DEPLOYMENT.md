@@ -160,7 +160,7 @@ SMTP_HOST=smtp.resend.com
 SMTP_PORT=2587              # see the note below
 SMTP_USERNAME=resend
 SMTP_PASSWORD=
-EMAIL_FROM=Product Exit <hello@<domain>>
+EMAIL_FROM="Product Exit <hello@<domain>>"   # quoted: scripts/backup/cron.sh loads .env with bash
 BOOTSTRAP_ADMIN_EMAIL=      # set after you have signed up and confirmed (step 6)
 
 # Bot checks: production answers 503 on signup and login without them
@@ -379,8 +379,9 @@ managed Postgres for point-in-time recovery.
 * Memory: `free -m` and `docker stats --no-stream`. Swap in steady use, or the
   memory alert firing, means it's time to resize to 2 GB (power off, Resize →
   CPU and RAM only, so you can size back down, power on). `GOMEMLIMIT` (default
-  `350MiB` in `docker-compose.droplet.yml`) makes the API's garbage collector
-  work harder before the host swaps.
+  `700MiB` in `docker-compose.droplet.yml`, sized for the 2 GB droplet) makes
+  the API's garbage collector work harder before the host swaps. On a 1 GB
+  droplet set `GOMEMLIMIT=350MiB` in `.env`.
 * Secrets: rotating `JWT_SECRET` breaks unsubscribe and share links and signs
   everyone out; changing `SETTINGS_ENCRYPTION_KEY` orphans saved integration
   credentials, connector keys and TOTP secrets.

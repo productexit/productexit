@@ -510,10 +510,10 @@ function ProductDetail({ id }: { id: string }) {
         <ListingContentPanel product={p} />
       </div>
       <div className="space-y-6">
+        <BoostCard product={p} />
         <RevenueHandoverCard product={p} />
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
-        <BoostCard product={p} />
         <PriceCard
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
           product={p}

@@ -1,18 +1,21 @@
+import { Link } from 'react-router'
 import { FormError } from '../../components/form'
 import { longDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
+import { useAuth } from '../auth/auth-context'
 import { useCheckout } from '../billing/api'
 import type { StudioProduct } from '../studio/schemas'
 import { usePromotion } from './api'
 
 /** For a published listing: what is featuring it now, and placements to buy. */
 export function BoostCard({ product }: { product: StudioProduct }) {
+  const auth = useAuth()
   const promotion = usePromotion(product.id)
   const checkout = useCheckout()
   const data = promotion.data
   if (product.listing?.status !== 'published' || !data) return null
   const { boosts, featuredFrom, featuredUntil, homepageUntil } = data
-  if (boosts.length === 0 && !featuredUntil && !homepageUntil) return null
+  const isAdmin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
 
   return (
     <section aria-labelledby="boost-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
@@ -26,6 +29,17 @@ export function BoostCard({ product }: { product: StudioProduct }) {
         </p>
       )}
       {homepageUntil && <p className="mt-2 text-[15px] text-slate-700">Your plan's homepage placement runs until {longDate(homepageUntil)}.</p>}
+      {boosts.length === 0 && (
+        <p className="mt-3 text-[15px] text-slate-700">
+          Featured placements aren't on sale at the moment.
+          {isAdmin && (
+            <>
+              {' '}A featured catalog entry needs a duration and a Stripe price:{' '}
+              <Link to="/admin/billing/catalog" className="font-semibold text-brand-700 underline">set one up in the billing catalog</Link>.
+            </>
+          )}
+        </p>
+      )}
       {boosts.length > 0 && (
         <div className="mt-4 flex flex-col gap-2">
           {boosts.map((b) => (
@@ -34,7 +48,7 @@ export function BoostCard({ product }: { product: StudioProduct }) {
               type="button"
               disabled={checkout.isPending || checkout.isSuccess}
               onClick={() => checkout.mutate({ productKey: b.productKey, productId: product.id, returnPath: `/studio/listings/${product.id}` })}
-              className="flex justify-between gap-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:border-slate-400 disabled:opacity-60"
+              className="flex justify-between gap-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
             >
               <span>{featuredUntil ? `Add ${b.days} days` : `Feature for ${b.days} days`}</span>
               <span className="font-mono">{formatMoney(b.amountCents, b.currency.toUpperCase(), 'en-US', { trimZeroFraction: true })}</span>

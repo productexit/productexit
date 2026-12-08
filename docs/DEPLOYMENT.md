@@ -1,9 +1,10 @@
 # Deploying to a DigitalOcean droplet
 
-Launch runs on **one DigitalOcean droplet** with Docker Compose: the same images
-as `docker-compose.yml` + `docker-compose.prod.yml`, Caddy on the host for TLS,
-Postgres in a container on the droplet, and uploads in a DigitalOcean Spaces
-bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
+Launch runs on **one small DigitalOcean droplet** (1 GB RAM, 1 vCPU, about
+USD 6/month) with Docker Compose: images built by GitHub Actions
+(`.github/workflows/images.yml`) and pulled from GitHub's container registry,
+Caddy on the host for TLS, Postgres in a container on the droplet, and uploads
+in a DigitalOcean Spaces bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
 The older Cloudflare plan is parked in
 [`DEPLOYMENT-cloudflare.md`](DEPLOYMENT-cloudflare.md).
 
@@ -23,7 +24,8 @@ visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SP
 
 | Concern | Choice | Why |
 |---|---|---|
-| Compute | One droplet, Ubuntu 24.04 LTS, at least **4 GB RAM / 2 vCPU** (Basic, about USD 24/month). Staging: a separate 2 GB droplet with swap. | Images are built on the droplet (Go and Vite builds need the memory). All background loops run in the one API process. |
+| Compute | One droplet, Ubuntu 24.04 LTS, **Basic 1 GB / 1 vCPU / 25 GB** (about USD 6/month), with 2 GB of swap. Staging: a second one of the same size, created for testing and destroyed after (billed by the hour). | Running needs roughly 450–550 MB at rest (OS and Docker ~200, Postgres ~100–150, API ~60–100, nginx and Caddy ~40); a login adds ~64 MB while the password is hashed, and PDF stamping more. Swap absorbs the spikes. All background loops run in the one API process. Resize to 2 GB (USD 12) from the control panel if the memory alert fires: a reboot, no rebuild. |
+| Images | Built in GitHub Actions, pushed to `ghcr.io`, pulled by the droplet (`docker-compose.droplet.yml`) | Installing npm packages and the Vite and Go builds need well over 1 GB. The web image has each environment's `VITE_*` values built in, so images are tagged `<environment>-<sha7>`. |
 | TLS | Caddy on the host, automatic Let's Encrypt | One small config file, renews itself. |
 | Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
 | Uploads | One private Spaces bucket through the app's S3 driver (`STORAGE_DRIVER=s3`) | Files survive losing the droplet, and a second droplet can share them later. The API serves every file; the bucket is never public. |
@@ -63,8 +65,15 @@ service.
 4. DNS: `A` (and `AAAA` if you enable IPv6) for `<domain>` and `www.<domain>` to
    the reserved IP.
 5. On the droplet: a non-root sudo user, SSH password login off, unattended
-   security upgrades on (`sudo dpkg-reconfigure unattended-upgrades`), and 2 GB
-   of swap on the staging droplet.
+   security upgrades on (`sudo dpkg-reconfigure unattended-upgrades`).
+6. **2 GB of swap** (required on 1 GB):
+
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+   sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swap.conf && sudo sysctl --system
+   ```
 
 ### 2. Software
 
@@ -73,8 +82,10 @@ service.
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
 
-# Caddy (https://caddyserver.com/docs/install#debian-ubuntu-raspbian), then:
-sudo apt install -y postgresql-client-16 awscli git
+# Caddy (https://caddyserver.com/docs/install#debian-ubuntu-raspbian), then
+# the backup tools (Ubuntu 24.04 has no awscli package; use the snap):
+sudo apt install -y postgresql-client-16 git
+sudo snap install aws-cli --classic
 ```
 
 Rotate container logs, or they fill the disk. `/etc/docker/daemon.json`:
@@ -97,20 +108,39 @@ Create two Spaces buckets in a region near the droplet:
 
 No CORS rules are needed: browsers never talk to the bucket.
 
-### 4. Code and `.env`
+### 4. Registry, code and `.env`
+
+The repository and its images are private, so the droplet needs two read-only
+credentials:
+
+* **Code:** a read-only **deploy key** (Repository → Settings → Deploy keys) for
+  the droplet's SSH key. The droplet needs the repo only for the compose files
+  and `scripts/`; it never builds.
+* **Images:** a classic personal access token with only `read:packages` (GHCR
+  doesn't take fine-grained tokens for `docker login`). Better from a bot
+  account that can only read the packages.
 
 ```bash
 sudo mkdir -p /srv/productexit && sudo chown $USER /srv/productexit
-git clone <repo> /srv/productexit && cd /srv/productexit
-git checkout <release tag>
+git clone git@github.com:productexit/productexit.git /srv/productexit && cd /srv/productexit
+echo '<token>' | docker login ghcr.io -u <github user> --password-stdin
+sudo cp ~/.docker/config.json /root/.docker/config.json 2>/dev/null || true   # only if you run compose as root
 touch .env && chmod 600 .env
 ```
 
+In GitHub, create the environments `staging` and `production` (required
+reviewers on production) with the variables `VITE_SENTRY_DSN` and
+`VITE_PLAUSIBLE_DOMAIN`. Then run **Actions → Build images** for the
+environment; its summary gives the `IMAGE_TAG` and the commit to check out.
+
 `.env` (beside `docker-compose.yml`). `COMPOSE_FILE` makes plain
-`docker compose` use the prod overlay, so every command below is short:
+`docker compose` use the prod and droplet overlays, so every command below is
+short:
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
+IMAGE_TAG=                  # <environment>-<sha7>, from the Build images summary
+SENTRY_RELEASE=             # <sha7>
 
 # Core (startup refuses weak or shipped values in production)
 POSTGRES_PASSWORD=          # openssl rand -hex 32  (applied only when pgdata is first created)
@@ -144,11 +174,11 @@ SENTRY_DSN=
 SENTRY_ENVIRONMENT=production
 METRICS_TOKEN=              # openssl rand -base64 48
 
-# Built into the SPA: rebuild the web image after changing these
-VITE_SENTRY_DSN=
-VITE_SENTRY_ENVIRONMENT=production
-VITE_PLAUSIBLE_DOMAIN=<domain>
 ```
+
+The SPA's `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` are not in `.env`: they
+are GitHub environment variables, built into the web image. Change them there
+and run Build images again.
 
 `DATABASE_URL` is left unset: the overlay builds it from `POSTGRES_PASSWORD`
 and points it at the `postgres` container. Never set `SEED_DEMO_DATA` or
@@ -183,7 +213,7 @@ logging that location. nginx sends HSTS and the other security headers.
 
 ```bash
 cd /srv/productexit
-docker compose up --build -d
+docker compose pull && docker compose up -d
 docker compose logs -f server     # migrations, then "listening"
 curl -fsS https://<domain>/health/ready
 ```
@@ -213,17 +243,23 @@ allowlist.
 
 ## Everyday deploys
 
-Deploy the same tag to staging first.
+Deploy the same commit to staging first.
 
-```bash
-cd /srv/productexit
-git fetch --tags && git checkout <tag>
-sudo scripts/backup/cron.sh          # dump (and upload) before migrating
-docker compose up --build -d
-docker compose ps && curl -fsS https://<domain>/health/ready
-```
+1. GitHub → Actions → **Build images** → run it on `main` (or a tag) for the
+   environment. Its summary shows the image tag and the commit.
+2. On the droplet:
 
-`up --build` builds both images first and then replaces the containers, so the
+   ```bash
+   cd /srv/productexit
+   git fetch && git checkout <commit>      # compose files and scripts match the images
+   # set IMAGE_TAG=<environment>-<sha7> and SENTRY_RELEASE=<sha7> in .env
+   sudo scripts/backup/cron.sh             # dump (and upload) before migrating
+   docker compose pull && docker compose up -d
+   docker compose ps && curl -fsS https://<domain>/health/ready
+   docker image prune -f                   # the disk is small; keeps the running images
+   ```
+
+`pull` fetches the new images while the old containers keep serving, so the
 outage is the restart (seconds), plus migration time. Background loops pick up
 where they stopped: every loop is safe to re-run.
 
@@ -232,8 +268,10 @@ first, remove in a later release. Never run two deploys at once.
 
 ## Rollback
 
-1. `git checkout <previous tag> && docker compose up --build -d`. Applied
-   migrations stay; the migrator ignores ones it doesn't know about.
+1. Put the previous `IMAGE_TAG` back in `.env`, `git checkout` its commit, then
+   `docker compose pull && docker compose up -d`. Tags stay in the registry, so
+   any earlier build can be redeployed. Applied migrations stay; the migrator
+   ignores ones it doesn't know about.
 2. Bad data: stop the API (`docker compose stop server`), restore the pre-deploy
    dump into a **new** database (see the backup runbook), point the API at it,
    start it. Files in Spaces are not rewound with it.
@@ -273,7 +311,13 @@ managed Postgres for point-in-time recovery.
   `daemon.json` (about 250 MB per container). Ship them elsewhere if you need
   longer retention.
 * Restart the API: `docker compose restart server`. Changing `.env` needs
-  `docker compose up -d` (and `--build` for a `VITE_*` value).
+  `docker compose up -d`. A `VITE_*` value lives in the GitHub environment:
+  change it there and build new images.
+* Memory: `free -m` and `docker stats --no-stream`. Swap in steady use, or the
+  memory alert firing, means it's time to resize to 2 GB (power off, Resize →
+  CPU and RAM only, so you can size back down, power on). `GOMEMLIMIT` (default
+  `350MiB` in `docker-compose.droplet.yml`) makes the API's garbage collector
+  work harder before the host swaps.
 * Secrets: rotating `JWT_SECRET` breaks unsubscribe and share links and signs
   everyone out; changing `SETTINGS_ENCRYPTION_KEY` orphans saved integration
   credentials, connector keys and TOTP secrets.
@@ -282,8 +326,10 @@ managed Postgres for point-in-time recovery.
 * OS updates: unattended security upgrades; reboot in a quiet hour when
   `/var/run/reboot-required` exists. Containers come back (`restart:
   unless-stopped`).
-* Cost, roughly: droplet USD 24, its backups USD 5 to 7, Spaces USD 5 per bucket
-  allowance, per month.
+* Cost, roughly, per month: droplet USD 6, its weekly backups about USD 1.20,
+  Spaces USD 5 (one subscription covers both buckets, 250 GB). About **USD 12**
+  in total. GHCR storage for private images comes out of the GitHub plan's
+  packages allowance; prune old tags now and then.
 
 ## Verifying client IPs
 
@@ -308,8 +354,10 @@ the real client address. In staging:
   or region outage takes the site down until it is restored from backups.
 * Postgres has no point-in-time recovery or replica; the recovery point is the
   last dump.
-* Images are built on the production droplet, which uses its CPU during a
-  deploy. Building in CI and pulling from a registry is the next step.
+* 1 GB of memory leaves little headroom: a burst of logins, PDF stamping or a
+  large export can push the host into swap and slow every request. There is no
+  room for Prometheus on the droplet (`MONITORING.md`).
+* Deploys are by hand: run the workflow, then pull on the droplet.
 
 ## What is not verified
 
@@ -325,6 +373,10 @@ Confirm each in staging, then production:
 * [ ] Email leaves the droplet (send a password reset) on the port you chose.
 * [ ] Client IPs ([above](#verifying-client-ips)).
 * [ ] A reboot brings everything back without help.
+* [ ] Memory after a day of normal use, and during the load test (T-4): `free -m`
+      shows swap barely used at rest.
+* [ ] `docker compose pull` works with the read-only token, and a deploy and a
+      rollback by `IMAGE_TAG` each work.
 * [ ] The Escrow.com token appears in no log (`docker compose logs web | grep escrowcom`).
 * [ ] `npm run test:e2e` (CSP) with `E2E_BASE_URL` set to staging.
 * [ ] A backup, a restore drill and a rollback.
@@ -333,11 +385,12 @@ Confirm each in staging, then production:
 
 In roughly this order, as load or risk grows:
 
-1. **Managed Postgres** (DigitalOcean Managed Databases): point-in-time
+1. **A larger droplet** (2 GB, then 4 GB): resize in place, then add Prometheus
+   and Alertmanager on it (`MONITORING.md`).
+2. **Managed Postgres** (DigitalOcean Managed Databases): point-in-time
    recovery and standby nodes. Use its direct port, not the PgBouncer pool
    (loop leadership needs session locks), with `sslmode=verify-full`, and set
    `DATABASE_URL` in `.env`.
-2. **Build images in CI**, push to a registry, pull on the droplet.
 3. **A second API droplet behind a DigitalOcean Load Balancer.** Uploads are
    already in Spaces and loops already elect one leader per loop, so this needs
    no code change: add the load balancer's address range to `TRUSTED_PROXIES`

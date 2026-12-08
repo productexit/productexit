@@ -1,0 +1,21 @@
+# Droplet overlay (docs/DEPLOYMENT.md): run the images built by
+# .github/workflows/images.yml instead of building on the host, which a 1 GB
+# droplet can't do. Use after the prod overlay:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
+# Required in .env (besides what docker-compose.prod.yml requires):
+#   IMAGE_TAG     <environment>-<sha7>, from the workflow's summary
+# Optional: IMAGE_REPO (default ghcr.io/productexit), GOMEMLIMIT.
+services:
+  server:
+    build: !reset null
+    image: ${IMAGE_REPO:-ghcr.io/productexit}/productexit-server:${IMAGE_TAG:?set IMAGE_TAG}
+    pull_policy: missing
+    environment:
+      # A soft heap limit, so the Go GC works harder before the small
+      # droplet starts swapping. Not a cap: the process can exceed it.
+      GOMEMLIMIT: ${GOMEMLIMIT:-350MiB}
+
+  web:
+    build: !reset null
+    image: ${IMAGE_REPO:-ghcr.io/productexit}/productexit-web:${IMAGE_TAG:?set IMAGE_TAG}
+    pull_policy: missing

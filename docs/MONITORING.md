@@ -26,9 +26,11 @@ short (under 32 characters), a placeholder or equal to another key stops startup
    scrubbing on. Choose the data region (US or EU), sign Sentry's DPA, and set
    retention.
 3. Set the DSNs:
-   * Droplet (compose, `docs/DEPLOYMENT.md`): `SENTRY_DSN` and `VITE_SENTRY_DSN`
-     in `/srv/productexit/.env`, then `docker compose up --build -d` (the SPA
-     reads its DSN at build time).
+   * Droplet (`docs/DEPLOYMENT.md`): `SENTRY_DSN` in `/srv/productexit/.env`,
+     then `docker compose up -d`. `VITE_SENTRY_DSN` is a variable on the GitHub
+     environment, built into the web image by `.github/workflows/images.yml`
+     (which also sets the SPA's Sentry environment and release); build and
+     deploy new images after changing it.
    * Cloudflare (parked): see `DEPLOYMENT-cloudflare.md`.
 4. Add Sentry alert rules for new issues, and check an event arrives from each.
 
@@ -103,8 +105,14 @@ and requests; the outbox gauges are the same on every instance.
 
 ### How a scraper reaches it
 
-* **Droplet (compose):** nginx does not proxy `/metrics` (on `:3000` that path is
-  just the SPA). Run Prometheus and Alertmanager as containers on the droplet,
+* **Droplet (compose):** on the 1 GB launch droplet there is **no room for
+  Prometheus** (it and Alertmanager need 200–300 MB). Until you resize, rely on
+  Sentry (loop errors and panics are reported there), the outside uptime
+  checks and DigitalOcean's host alerts. What that misses is a loop that hangs
+  without erroring (`BackgroundLoopStalled`), a loop with no leader, and outbox
+  backlog alerts: check Admin → Emails for failed rows weekly until then. Once
+  the droplet has 2 GB or more: nginx does not proxy `/metrics` (on `:3000` that
+  path is just the SPA). Run Prometheus and Alertmanager as containers on the droplet,
   attached to the compose network (`productexit_default`), and scrape
   `server:8080/metrics`. Don't publish the API's port to do it, and don't
   expose Prometheus publicly (bind its UI to `127.0.0.1` and use an SSH tunnel).

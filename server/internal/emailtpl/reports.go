@@ -10,7 +10,8 @@ func init() {
 		Variables: []Variable{
 			{"Name", "The seller's display name", "Alex Rivera"},
 			{"Listing", "The listing's name", "Acme Analytics"},
-			{"Views", "Views in the last 7 days", "128"},
+			{"Views", "Views in the last 7 days, AI agents included", "128"},
+			{"AgentViews", "Of those, views by AI agents (ChatGPT, Claude, Perplexity...) fetching for someone", "12"},
 			{"Visitors", "Unique visitors in the last 7 days (counted per day)", "97"},
 			{"Watchers", "People watching the listing now", "9"},
 			{"NewWatchers", "Watchers added in the last 7 days", "3"},
@@ -24,7 +25,7 @@ func init() {
 
 Here's how {{.Listing}} did in the last 7 days:
 
-Views: {{.Views}} ({{.Visitors}} unique visitors)
+Views: {{.Views}} ({{.Visitors}} unique visitors, {{.AgentViews}} by AI agents)
 Watchers: {{.Watchers}} ({{.NewWatchers}} new)
 New inquiries: {{.Inquiries}}
 New offers and bids: {{.Offers}}

@@ -44,6 +44,9 @@ type ViewContext struct {
 	Ref string
 	// Src is a campaign tag in the link, e.g. "email" or "alert" from an email.
 	Src string
+	// Agent marks a request that is an AI agent whatever its user agent says,
+	// e.g. a call to the public API with a key.
+	Agent bool
 }
 
 // AnalyticsService records listing views and reports them to sellers.
@@ -72,6 +75,27 @@ var botUA = []string{
 	"bot", "crawl", "spider", "slurp", "headless", "lighthouse", "pagespeed", "facebookexternalhit",
 	"whatsapp", "telegram", "preview", "curl/", "wget/", "python-requests", "go-http-client", "httpclient",
 	"okhttp", "node-fetch", "axios/", "postmanruntime", "monitor", "uptime", "scrapy", "feedfetcher",
+}
+
+// aiAgentUA matches AI assistants that fetch a page for a person or to answer
+// a search: these count as listing views. Training crawlers (GPTBot, ClaudeBot,
+// CCBot, Bytespider, meta-externalagent, ...) are not here and are ignored like
+// any other bot.
+var aiAgentUA = []string{
+	"chatgpt-user", "oai-searchbot", "claude-user", "claude-searchbot", "perplexity-user", "perplexitybot",
+	"mistralai-user", "duckassistbot", "meta-externalfetcher", "youbot",
+}
+
+// IsAIAgent reports whether a user agent is an AI assistant fetching for a
+// person or a search answer.
+func IsAIAgent(userAgent string) bool {
+	ua := strings.ToLower(userAgent)
+	for _, s := range aiAgentUA {
+		if strings.Contains(ua, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsBot reports whether a user agent looks automated. A missing one counts.
@@ -147,15 +171,21 @@ func (s *AnalyticsService) visitorHash(day time.Time, ip, userAgent string) []by
 	return h.Sum(nil)
 }
 
-// RecordView counts one visit to a listing. It ignores bots, the seller and
-// staff, and listings that aren't live. Call it after the response is sent.
+// RecordView counts one visit to a listing. AI agents (IsAIAgent, or
+// v.Agent) count with the ai_agent source; other bots, the seller and staff,
+// and listings that aren't live are ignored. Call it after the response is sent.
 func (s *AnalyticsService) RecordView(ctx context.Context, listingID uuid.UUID, viewer *uuid.UUID, v ViewContext) error {
-	if IsBot(v.UserAgent) {
+	var source string
+	switch {
+	case v.Agent || IsAIAgent(v.UserAgent):
+		source = models.ViewSourceAIAgent
+	case IsBot(v.UserAgent):
 		return nil
+	default:
+		source = ClassifySource(v.Src, v.Ref, s.ownHost)
 	}
 	day := utcDay(time.Now())
-	return repos.RecordListingView(ctx, s.pool, listingID, viewer, day, s.visitorHash(day, v.IP, v.UserAgent),
-		ClassifySource(v.Src, v.Ref, s.ownHost))
+	return repos.RecordListingView(ctx, s.pool, listingID, viewer, day, s.visitorHash(day, v.IP, v.UserAgent), source)
 }
 
 // ---- the dashboard ----
@@ -200,13 +230,14 @@ func (s *AnalyticsService) Analytics(ctx context.Context, ownerID, productID uui
 	for _, d := range series {
 		byDay[d.Day.Format("2006-01-02")] = d
 	}
-	var views, visitors int
+	var views, agentViews, visitors int
 	for i := 0; i < days; i++ {
 		key := since.AddDate(0, 0, i).Format("2006-01-02")
 		d := byDay[key]
 		views += d.Views
+		agentViews += d.AgentViews
 		visitors += d.UniqueVisitors
-		out.Series = append(out.Series, models.AnalyticsDay{Day: key, Views: d.Views, UniqueVisitors: d.UniqueVisitors})
+		out.Series = append(out.Series, models.AnalyticsDay{Day: key, Views: d.Views, AgentViews: d.AgentViews, UniqueVisitors: d.UniqueVisitors})
 	}
 
 	sources, err := repos.ListingViewSources(ctx, s.pool, listingID, since)
@@ -226,7 +257,7 @@ func (s *AnalyticsService) Analytics(ctx context.Context, ownerID, productID uui
 		return out, err
 	}
 	out.Funnel = models.AnalyticsFunnel{
-		Views: views, UniqueVisitors: visitors, Watchers: c.Watchers, WatchersNew: c.WatchersNew,
+		Views: views, AgentViews: agentViews, UniqueVisitors: visitors, Watchers: c.Watchers, WatchersNew: c.WatchersNew,
 		NDARequests: c.NDARequests, NDAApproved: c.NDAApproved, NDADeclined: c.NDADeclined,
 		Conversations: c.Conversations, DataRoomVisitors: c.DataRoomVisitors,
 		Offers: c.Offers, Bids: c.Bids, Buyers: c.Buyers, Currency: currency,
@@ -251,7 +282,7 @@ func (s *AnalyticsService) Analytics(ctx context.Context, ownerID, productID uui
 		return out, err
 	}
 	if status == "published" || status == "under_offer" {
-		out.Benchmark, err = s.benchmark(ctx, listingID, facts, publishedAt, days, since, views, visitors)
+		out.Benchmark, err = s.benchmark(ctx, listingID, facts, publishedAt, days, since, views-agentViews, visitors)
 		if err != nil {
 			return out, err
 		}
@@ -318,7 +349,8 @@ func daysLive(publishedAt *time.Time, days int, now time.Time) float64 {
 }
 
 // benchmark compares the listing with the median of the other live listings
-// in its category and price band, or returns nil with fewer than ten.
+// in its category and price band, or returns nil with fewer than ten. Views
+// are people only on both sides.
 func (s *AnalyticsService) benchmark(ctx context.Context, listingID uuid.UUID, f repos.TipFacts, publishedAt *time.Time, days int, since time.Time, views, visitors int) (*models.AnalyticsBenchmark, error) {
 	low, high, label := PriceBand(f.AskingPriceCents)
 	peers, err := repos.ComparableListings(ctx, s.pool, listingID, f.Category, low, high, since)
@@ -495,9 +527,10 @@ func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.R
 	if err != nil {
 		return err
 	}
-	var views, visitors int
+	var views, agentViews, visitors int
 	for _, d := range series {
 		views += d.Views
+		agentViews += d.AgentViews
 		visitors += d.UniqueVisitors
 	}
 	c, err := repos.ListingFunnelCounts(ctx, tx, l.ListingID, l.ProductID, since)
@@ -523,7 +556,7 @@ func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.R
 		title: l.Name + ": weekly report",
 		body:  fmt.Sprintf("%d views, %d new watchers, %d inquiries, %d offers and bids.", views, c.WatchersNew, c.Conversations, c.Offers+c.Bids),
 		data: map[string]string{
-			"Listing": l.Name, "Views": n(views), "Visitors": n(visitors), "Watchers": n(c.Watchers),
+			"Listing": l.Name, "Views": n(views), "AgentViews": n(agentViews), "Visitors": n(visitors), "Watchers": n(c.Watchers),
 			"NewWatchers": n(c.WatchersNew), "Inquiries": n(c.Conversations), "Offers": n(c.Offers + c.Bids), "Tip": tip,
 		},
 	})

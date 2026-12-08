@@ -10,7 +10,7 @@ const fraction = z.number().nullable()
 export const analyticsRangeSchema = z.union([z.literal(7), z.literal(30), z.literal(90)])
 export type AnalyticsRange = z.infer<typeof analyticsRangeSchema>
 
-export const viewSourceSchema = z.enum(['search', 'direct', 'social', 'email_alert', 'internal', 'other'])
+export const viewSourceSchema = z.enum(['search', 'direct', 'social', 'email_alert', 'internal', 'other', 'ai_agent'])
 export type ViewSource = z.infer<typeof viewSourceSchema>
 export const funnelStepKeySchema = z.enum(['visitors', 'watchers', 'nda', 'data_room', 'conversations', 'buyers'])
 export const tipKeySchema = z.enum(['slow_replies', 'no_verified_revenue', 'price_above_valuation', 'few_photos', 'no_video'])
@@ -19,10 +19,11 @@ export const listingAnalyticsSchema = z.object({
   listingId: z.uuid().nullable(),
   listingStatus: listingStatusSchema.nullable(),
   range: analyticsRangeSchema,
-  series: z.array(z.object({ day: z.string(), views: count, uniqueVisitors: count })),
+  series: z.array(z.object({ day: z.string(), views: count, agentViews: count, uniqueVisitors: count })),
   sources: z.array(z.object({ source: viewSourceSchema, views: count, share: z.number() })),
   funnel: z.object({
     views: count,
+    agentViews: count,
     uniqueVisitors: count,
     watchers: count,
     watchersNew: count,

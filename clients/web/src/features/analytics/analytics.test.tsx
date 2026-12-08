@@ -14,13 +14,14 @@ const analytics = (overrides: Record<string, unknown> = {}) => ({
   listingId: '20000000-0000-4000-8000-000000000002',
   listingStatus: 'published',
   range: 30,
-  series: Array.from({ length: 7 }, (_, i) => ({ day: day(i), views: i * 3, uniqueVisitors: i * 2 })),
+  series: Array.from({ length: 7 }, (_, i) => ({ day: day(i), views: i * 3, agentViews: i, uniqueVisitors: i * 2 })),
   sources: [
-    { source: 'search', views: 40, share: 0.8 },
-    { source: 'email_alert', views: 10, share: 0.2 },
+    { source: 'search', views: 30, share: 0.6 },
+    { source: 'ai_agent', views: 12, share: 0.24 },
+    { source: 'email_alert', views: 8, share: 0.16 },
   ],
   funnel: {
-    views: 50, uniqueVisitors: 38, watchers: 9, watchersNew: 3, ndaRequests: 4, ndaApproved: 3, ndaDeclined: 1,
+    views: 50, agentViews: 12, uniqueVisitors: 38, watchers: 9, watchersNew: 3, ndaRequests: 4, ndaApproved: 3, ndaDeclined: 1,
     conversations: 2, dataRoomVisitors: 2, offers: 1, bids: 0, buyers: 1, currency: 'USD',
     highestOfferCents: 9_000_000, medianOfferCents: 9_000_000, highestBidCents: null,
   },
@@ -58,6 +59,8 @@ describe('analytics tab', () => {
     renderApp(`/studio/listings/${productId}?tab=analytics`)
     expect(await screen.findByText('Search engines')).toBeInTheDocument()
     expect(screen.getByText('Email alerts')).toBeInTheDocument()
+    expect(screen.getByText('AI agents', { selector: 'li span' })).toBeInTheDocument()
+    expect(screen.getByText('38 by people · 12 by AI agents')).toBeInTheDocument()
     expect(screen.getByText('Add a demo video')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Fix this' })).toHaveAttribute('href', `/studio/listings/${productId}`)
     expect(screen.getByText('Highest offer')).toBeInTheDocument()

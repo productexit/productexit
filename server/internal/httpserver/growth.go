@@ -243,6 +243,7 @@ func (h *handlers) publicAPIListing(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Link", "<"+listing.URL+`>; rel="canonical"`)
 	writeJSON(w, http.StatusOK, listing)
+	h.recordAgentView(r, listing.ID) // a partner's app or agent reading one listing
 }
 
 // ---- admin: API keys ------------------------------------------------------

@@ -31,7 +31,8 @@ func RollupListingViews(ctx context.Context, db DBTX, since time.Time) error {
 		INSERT INTO listing_view_daily (listing_id, day, views, unique_visitors, by_source)
 		SELECT t.listing_id, t.day, t.views, t.uniq, s.by_source
 		FROM (
-		    SELECT listing_id, day, sum(views)::int AS views, count(*)::int AS uniq
+		    SELECT listing_id, day, sum(views)::int AS views,
+		           count(*) FILTER (WHERE source <> 'ai_agent')::int AS uniq
 		    FROM listing_views GROUP BY listing_id, day
 		) t
 		JOIN (
@@ -56,13 +57,16 @@ func PruneListingViews(ctx context.Context, db DBTX, before time.Time) (int64, e
 }
 
 // Views of one listing (or every listing when listingID is nil) from $1 on:
-// raw rows when they exist for a day, else the rolled-up totals. $2 is the listing.
+// raw rows when they exist for a day, else the rolled-up totals. $2 is the
+// listing. views includes agent_views (AI agents); uniq is people only.
 const viewsPerDaySQL = `
-	SELECT listing_id, day, sum(views)::int AS views, count(*)::int AS uniq
+	SELECT listing_id, day, sum(views)::int AS views,
+	       COALESCE(sum(views) FILTER (WHERE source = 'ai_agent'), 0)::int AS agent_views,
+	       count(*) FILTER (WHERE source <> 'ai_agent')::int AS uniq
 	FROM listing_views WHERE day >= ($1::timestamptz AT TIME ZONE 'UTC')::date AND ($2::uuid IS NULL OR listing_id = $2)
 	GROUP BY listing_id, day
 	UNION ALL
-	SELECT d.listing_id, d.day, d.views, d.unique_visitors
+	SELECT d.listing_id, d.day, d.views, COALESCE((d.by_source->>'ai_agent')::int, 0), d.unique_visitors
 	FROM listing_view_daily d
 	WHERE d.day >= ($1::timestamptz AT TIME ZONE 'UTC')::date AND ($2::uuid IS NULL OR d.listing_id = $2)
 	  AND NOT EXISTS (SELECT 1 FROM listing_views v WHERE v.listing_id = d.listing_id AND v.day = d.day)`
@@ -70,14 +74,15 @@ const viewsPerDaySQL = `
 // DayViews is one day's totals.
 type DayViews struct {
 	Day            time.Time
-	Views          int
-	UniqueVisitors int
+	Views          int // including AgentViews
+	AgentViews     int
+	UniqueVisitors int // people only
 }
 
 // ListingViewSeries returns a listing's daily totals from since on, oldest first.
 // Days without views are absent.
 func ListingViewSeries(ctx context.Context, db DBTX, listingID uuid.UUID, since time.Time) ([]DayViews, error) {
-	rows, err := db.Query(ctx, `SELECT day, views, uniq FROM (`+viewsPerDaySQL+`) v ORDER BY day`, since, listingID)
+	rows, err := db.Query(ctx, `SELECT day, views, agent_views, uniq FROM (`+viewsPerDaySQL+`) v ORDER BY day`, since, listingID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +90,7 @@ func ListingViewSeries(ctx context.Context, db DBTX, listingID uuid.UUID, since 
 	var out []DayViews
 	for rows.Next() {
 		var d DayViews
-		if err := rows.Scan(&d.Day, &d.Views, &d.UniqueVisitors); err != nil {
+		if err := rows.Scan(&d.Day, &d.Views, &d.AgentViews, &d.UniqueVisitors); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -213,7 +218,8 @@ type ComparableListing struct {
 }
 
 // ComparableListings returns the other live listings in a category and price
-// band (low <= price < high) with their views and engaged buyers since a time.
+// band (low <= price < high) with their views by people (not AI agents) and
+// engaged buyers since a time.
 // Engaged buyers are distinct people who signed an NDA, wrote, offered or bid.
 func ComparableListings(ctx context.Context, db DBTX, listingID uuid.UUID, category string, low, high int64, since time.Time) ([]ComparableListing, error) {
 	rows, err := db.Query(ctx, `
@@ -226,7 +232,7 @@ func ComparableListings(ctx context.Context, db DBTX, listingID uuid.UUID, categ
 		            UNION ALL SELECT bidder_id FROM bids WHERE listing_id = l.id AND created_at >= $1) e)
 		FROM listings l JOIN products p ON p.id = l.product_id
 		LEFT JOIN (
-		    SELECT listing_id, sum(views)::int AS views, sum(uniq)::int AS uniq FROM (`+viewsPerDaySQL+`) x GROUP BY listing_id
+		    SELECT listing_id, sum(views - agent_views)::int AS views, sum(uniq)::int AS uniq FROM (`+viewsPerDaySQL+`) x GROUP BY listing_id
 		) v ON v.listing_id = l.id
 		WHERE l.status IN ('published', 'under_offer') AND p.category = $3
 		  AND l.asking_price_cents >= $4 AND l.asking_price_cents < $5 AND l.id <> $6`,

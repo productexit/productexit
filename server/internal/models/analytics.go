@@ -10,13 +10,18 @@ const (
 	ViewSourceEmailAlert = "email_alert"
 	ViewSourceInternal   = "internal"
 	ViewSourceOther      = "other"
+	// ViewSourceAIAgent is an AI assistant fetching the listing for a person or
+	// a search answer. It counts as a view but never as a unique visitor.
+	ViewSourceAIAgent = "ai_agent"
 )
 
-// AnalyticsDay is one day of the views chart. Unique visitors are counted per
-// day: the visitor hash rotates daily, so nobody is followed across days.
+// AnalyticsDay is one day of the views chart. Views include AgentViews (AI
+// agents); unique visitors are people only, counted per day: the visitor hash
+// rotates daily, so nobody is followed across days.
 type AnalyticsDay struct {
 	Day            string `json:"day"`
 	Views          int    `json:"views"`
+	AgentViews     int    `json:"agentViews"`
 	UniqueVisitors int    `json:"uniqueVisitors"`
 }
 
@@ -29,8 +34,10 @@ type AnalyticsSource struct {
 
 // AnalyticsFunnel counts what happened on a listing in the chosen range.
 // Watchers is the current total, WatchersNew the part added in the range.
+// Views include AgentViews; UniqueVisitors and the steps are people only.
 type AnalyticsFunnel struct {
 	Views            int `json:"views"`
+	AgentViews       int `json:"agentViews"`
 	UniqueVisitors   int `json:"uniqueVisitors"`
 	Watchers         int `json:"watchers"`
 	WatchersNew      int `json:"watchersNew"`

@@ -19,6 +19,8 @@ function sourceLabel(source: ViewSource): string {
       return 'Product Exit (browsing)'
     case 'other':
       return 'Other sites'
+    case 'ai_agent':
+      return 'AI agents'
     default: {
       const exhaustive: never = source
       return exhaustive
@@ -51,13 +53,20 @@ function Tile({ label, value, detail }: { label: string; value: string; detail?:
   )
 }
 
-/** Views per day as bars: one series, so no legend; the first and last day are labelled; a table is there for screen readers. */
+/** Views per day as stacked bars (people below, AI agents on top); the first and last day are labelled; a table is there for screen readers. */
 function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
   const [active, setActive] = useState<number | null>(null)
   const max = Math.max(1, ...series.map((d) => d.views))
   const last = series.length - 1
+  const anyAgents = series.some((d) => d.agentViews > 0)
   return (
     <figure className="mt-5">
+      {anyAgents && (
+        <div className="mb-3 flex gap-4 text-xs text-slate-600" aria-hidden="true">
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-chart-past" />People</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-chart-agent" />AI agents</span>
+        </div>
+      )}
       <div className="relative flex h-48 items-end gap-px border-b border-slate-200" aria-hidden="true">
         {series.map((d, i) => (
           // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
@@ -68,14 +77,17 @@ function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
             onMouseLeave={() => setActive(null)}
           >
             <div
-              className={`w-full rounded-t ${i === last ? 'bg-chart-current' : 'bg-chart-past'} ${active === i ? 'opacity-80' : ''}`}
+              className={`flex w-full flex-col overflow-hidden rounded-t ${i === last ? 'bg-chart-current' : 'bg-chart-past'} ${active === i ? 'opacity-80' : ''}`}
               style={{ height: `${Math.max(d.views > 0 ? 3 : 1, (d.views / max) * 100)}%` }}
-            />
+            >
+              {d.agentViews > 0 && <div className="w-full bg-chart-agent" style={{ height: `${(d.agentViews / d.views) * 100}%` }} />}
+            </div>
             {active === i && (
               <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-xs whitespace-nowrap text-white shadow-lg">
                 <p className="text-slate-300">{shortDay(d.day)}</p>
                 <p className="font-mono font-semibold">{formatCount(d.views)} views</p>
-                <p className="font-mono">{formatCount(d.uniqueVisitors)} unique</p>
+                {d.agentViews > 0 && <p className="font-mono">{formatCount(d.agentViews)} by AI agents</p>}
+                <p className="font-mono">{formatCount(d.uniqueVisitors)} unique people</p>
               </div>
             )}
           </div>
@@ -87,11 +99,12 @@ function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
         <span>{shortDay(series[last]?.day ?? '')}</span>
       </div>
       <table className="sr-only">
-        <caption>Views and unique visitors by day</caption>
+        <caption>Views, AI agent views and unique visitors by day</caption>
         <thead>
           <tr>
             <th scope="col">Day</th>
             <th scope="col">Views</th>
+            <th scope="col">By AI agents</th>
             <th scope="col">Unique visitors</th>
           </tr>
         </thead>
@@ -100,6 +113,7 @@ function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
             <tr key={d.day}>
               <td>{shortDay(d.day)}</td>
               <td>{d.views}</td>
+              <td>{d.agentViews}</td>
               <td>{d.uniqueVisitors}</td>
             </tr>
           ))}
@@ -139,8 +153,12 @@ function AnalyticsBody({ a }: { a: ListingAnalytics }) {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile label="Views" value={formatCount(f.views)} />
-        <Tile label="Unique visitors" value={formatCount(f.uniqueVisitors)} detail="Counted per day" />
+        <Tile
+          label="Views"
+          value={formatCount(f.views)}
+          detail={`${formatCount(f.views - f.agentViews)} by people · ${formatCount(f.agentViews)} by AI agents`}
+        />
+        <Tile label="Unique visitors" value={formatCount(f.uniqueVisitors)} detail="People, counted per day" />
         <Tile label="Watchers" value={formatCount(f.watchers)} detail={`${formatCount(f.watchersNew)} new in this period`} />
         <Tile label="Offers and bids" value={formatCount(f.offers + f.bids)} detail={`${formatCount(f.buyers)} buyer${f.buyers === 1 ? '' : 's'}`} />
       </div>
@@ -170,7 +188,12 @@ function AnalyticsBody({ a }: { a: ListingAnalytics }) {
               ))}
             </ul>
           )}
-          {totalViews > 0 && <p className="mt-4 text-sm text-slate-500">You and Product Exit staff are never counted.</p>}
+          {totalViews > 0 && (
+            <p className="mt-4 text-sm text-slate-500">
+              AI agents are assistants like ChatGPT, Claude and Perplexity reading the listing for someone. Search and training crawlers, you and
+              Product Exit staff are never counted.
+            </p>
+          )}
         </Card>
 
         <Card title="Funnel">

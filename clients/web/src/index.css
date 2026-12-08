@@ -14,6 +14,7 @@
   /* Chart marks: validated with the dataviz palette script (all checks pass on white). */
   --color-chart-past: #8f77f2;
   --color-chart-current: #5b2fe0;
+  --color-chart-agent: #0f9f8f;
 
   --color-ink: #16141f;
   --color-ink-soft: #2a2736;

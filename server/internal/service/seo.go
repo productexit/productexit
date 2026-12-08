@@ -76,6 +76,9 @@ type SEOPage struct {
 	Status   int
 	Location string // set with a 301
 	HTML     string
+	// ListingID is set when the page is a live listing, so an AI agent's
+	// fetch can be counted as a view.
+	ListingID *uuid.UUID
 }
 
 const shellTTL = time.Minute
@@ -135,6 +138,7 @@ type pageMeta struct {
 	NoIndex     bool
 	JSONLD      []any
 	Noscript    string // HTML summary for crawlers that don't run scripts
+	ListingID   *uuid.UUID
 }
 
 // defaultOGImagePath is the link-preview image for pages with no image of their
@@ -169,7 +173,7 @@ func (s *SEOService) Render(ctx context.Context, rawPath string) (SEOPage, error
 	if err != nil {
 		return SEOPage{}, err
 	}
-	return SEOPage{Status: m.Status, HTML: s.inject(shell, m)}, nil
+	return SEOPage{Status: m.Status, HTML: s.inject(shell, m), ListingID: m.ListingID}, nil
 }
 
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
@@ -223,7 +227,9 @@ func (s *SEOService) listingMeta(ctx context.Context, ref, path string) (pageMet
 	if path != d.Path {
 		return pageMeta{}, d.Path, nil
 	}
-	return listingPageMeta(d, s.opts.Origin), "", nil
+	m := listingPageMeta(d, s.opts.Origin)
+	m.ListingID = &d.ID
+	return m, "", nil
 }
 
 func moneyText(cents int64, currency string) string {

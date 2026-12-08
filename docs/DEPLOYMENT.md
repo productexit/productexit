@@ -132,36 +132,46 @@ In GitHub, create the environment `production` (no variables needed: launch
 runs without Sentry and Plausible). Then run **Actions → Build images** on
 `main`; its summary gives the `IMAGE_TAG` and the commit to check out.
 
-`.env` (beside `docker-compose.yml`). `COMPOSE_FILE` makes plain
+`.env` (beside `docker-compose.yml`). Keep comments on their own lines:
+Compose reads `KEY=   # comment` as the value `# comment`, so a blank key
+with a trailing comment is not blank. `COMPOSE_FILE` makes plain
 `docker compose` use the prod and droplet overlays, so every command below is
 short:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
-IMAGE_TAG=                  # production-<sha7>, from the Build images summary
+# production-<sha7>, from the Build images summary
+IMAGE_TAG=
 
 # Core (startup refuses weak or shipped values in production)
-POSTGRES_PASSWORD=          # openssl rand -hex 32  (applied only when pgdata is first created)
-JWT_SECRET=                 # openssl rand -base64 48
-SETTINGS_ENCRYPTION_KEY=    # openssl rand -base64 48, different from JWT_SECRET
+# openssl rand -hex 32  (applied only when pgdata is first created)
+POSTGRES_PASSWORD=
+# openssl rand -base64 48
+JWT_SECRET=
+# openssl rand -base64 48, different from JWT_SECRET
+SETTINGS_ENCRYPTION_KEY=
 PUBLIC_WEB_ORIGIN=https://<domain>
 TRUSTED_PROXIES=172.16.0.0/12
 
 # Uploads
 STORAGE_DRIVER=s3
 S3_ENDPOINT=https://<region>.digitaloceanspaces.com
-S3_REGION=us-east-1         # Spaces accepts this for request signing
+# Spaces accepts this for request signing
+S3_REGION=us-east-1
 S3_BUCKET=<name>-uploads
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
 
 # Email: needed before the first admin signs up
 SMTP_HOST=smtp.resend.com
-SMTP_PORT=2587              # see the note below
+# see the note below
+SMTP_PORT=2587
 SMTP_USERNAME=resend
 SMTP_PASSWORD=
-EMAIL_FROM="Product Exit <hello@<domain>>"   # quoted: scripts/backup/cron.sh loads .env with bash
-BOOTSTRAP_ADMIN_EMAIL=      # set after you have signed up and confirmed (step 6)
+# quoted: scripts/backup/cron.sh loads .env with bash
+EMAIL_FROM="Product Exit <hello@<domain>>"
+# set after you have signed up and confirmed (step 6)
+BOOTSTRAP_ADMIN_EMAIL=
 
 # Bot checks: production answers 503 on signup and login without them
 TURNSTILE_SITE_KEY=

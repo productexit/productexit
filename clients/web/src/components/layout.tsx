@@ -16,7 +16,7 @@ import { PendingWatchHost } from '../features/watch/watch-button'
 import { CookieNotice } from '../features/legal/cookie-notice'
 import { ReacceptanceHost } from '../features/legal/reacceptance'
 import { RateLimitToastHost } from '../features/platform/toast'
-import { FOOTER_TAGLINE } from '../lib/positioning'
+import { COMPANY_LEGAL_NAME, FOOTER_TAGLINE } from '../lib/positioning'
 
 /** Every legal document, linked from the footer of every page. */
 const legalLinks = [
@@ -173,7 +173,9 @@ export function Layout() {
 
       <footer className="border-t border-slate-200">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-sm text-slate-500 lg:px-10">
-          <p>© {new Date().getFullYear()} Product Exit · productexit.com · {FOOTER_TAGLINE}</p>
+          <p>
+            © {new Date().getFullYear()} {COMPANY_LEGAL_NAME} · Product Exit is a {COMPANY_LEGAL_NAME} service · {FOOTER_TAGLINE}
+          </p>
           <ul className="flex flex-wrap gap-5 text-slate-600">
             {legalLinks.map((l) => (
               <li key={l.to}>

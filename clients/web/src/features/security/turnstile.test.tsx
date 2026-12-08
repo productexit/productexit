@@ -58,6 +58,26 @@ describe('Turnstile', () => {
     expect(rendered).toEqual({ action: 'signup', sitekey: '0xpublic' })
   })
 
+  it('renders without calling turnstile.ready, which throws for async scripts', async () => {
+    let rendered = false
+    window.turnstile = {
+      ready() {
+        throw new Error('[Cloudflare Turnstile] Remove async/defer from the Turnstile api.js script tag before using turnstile.ready()..')
+      },
+      render(_el, options) {
+        rendered = true
+        options.callback('tok-login')
+        return 'widget'
+      },
+      remove() {},
+    }
+    server.use(http.get('*/api/v1/settings', () => HttpResponse.json(settings)))
+    renderApp('/login')
+    await screen.findByTestId('turnstile')
+    await waitFor(() => expect(rendered).toBe(true))
+    expect(screen.queryByText(/bot check could not load/)).not.toBeInTheDocument()
+  })
+
   it('stays off when the site key is empty', async () => {
     renderApp('/login')
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()

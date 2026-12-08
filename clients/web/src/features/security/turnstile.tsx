@@ -49,12 +49,6 @@ function ensureTurnstile(): Promise<TurnstileAPI> {
   return loading
 }
 
-function whenReady(api: TurnstileAPI): Promise<TurnstileAPI> {
-  const ready = api.ready
-  if (!ready) return Promise.resolve(api)
-  return new Promise((resolve) => ready(() => resolve(api)))
-}
-
 /**
  * Cloudflare Turnstile widget. Renders nothing when the site key is empty, so
  * development without keys keeps the forms unchanged. Pass a new `key` after a
@@ -77,8 +71,10 @@ export function Turnstile({ action, onToken }: { action: string; onToken: (token
     let cancelled = false
     let widgetId = ''
     onToken('')
+    // The script's load event means the API is usable. Never call
+    // turnstile.ready(): Cloudflare throws from it when api.js is loaded
+    // async, which is how ensureTurnstile loads it.
     ensureTurnstile()
-      .then(whenReady)
       .then((api) => {
         if (cancelled) return
         widgetId = api.render(el, {

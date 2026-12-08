@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { productId, readiness, studioProduct } from '../../test/mocks/fixtures'
+import { listedProduct, productId, readiness, studioProduct } from '../../test/mocks/fixtures'
 import { signedIn, testListings, testSession, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -92,5 +92,41 @@ describe('promotions', () => {
       ]),
     )
     expect(published).toBe(false)
+  })
+  const noPromotion = { plan: 'basic', plans: [], featuredFrom: null, featuredUntil: null, homepageUntil: null }
+
+  it('lets the seller of a live listing pay to feature it', async () => {
+    const checkouts: unknown[] = []
+    const listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () =>
+        HttpResponse.json({ ...noPromotion, boosts: [{ productKey: 'featured_7d', name: 'Featured for 7 days', days: 7, amountCents: 3900, currency: 'usd' }] }),
+      ),
+      http.post('*/api/v1/billing/checkout', async ({ request }) => {
+        checkouts.push(await request.json())
+        return HttpResponse.json({ url: 'about:blank#checkout', sessionId: 'cs_1' })
+      }),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Feature for 7 days/ }))
+    await waitFor(() =>
+      expect(checkouts).toEqual([{ productKey: 'featured_7d', context: { productId: listed.id, returnPath: `/studio/listings/${listed.id}` } }]),
+    )
+  })
+
+  it('says featuring is not on sale instead of hiding the card', async () => {
+    const listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [] })),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Feature this listing' })
+    expect(within(card).getByText(/aren't on sale at the moment/)).toBeInTheDocument()
+    expect(within(card).queryByRole('link', { name: /billing catalog/ })).not.toBeInTheDocument()
   })
 })

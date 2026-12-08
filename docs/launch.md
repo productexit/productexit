@@ -44,7 +44,7 @@ This replaces `docs/launch-readiness.md` (2026-11-30). Item IDs are kept from th
   - [ ] LOI text (`service/loi_text.go`): counsel review.
   - [ ] E-signature consent (`ESignConsentText`, `service/signing.go`): it is one sentence. Add the ESIGN disclosures (paper copy, how to withdraw, hardware and software requirements), then bump `ESignConsentVersion`.
 - [ ] **L-6 · Finish the sub-processor list, DPA and retention schedule** in the Privacy draft. It names Stripe, Escrow.com, Checkr, GitHub, Paddle, Lemon Squeezy, Plausible and Cloudflare. It doesn't mention:
-  - [ ] Sentry (error tracking, API and SPA), if it is turned on
+  - [ ] Sentry: **not used at launch** (O-6), so leave it out. Plausible is not used for the site's own analytics either: name it only as the provider sellers connect for traffic verification.
   - [ ] the database host and the email provider by name (Resend is referenced only as "email provider")
   - [ ] the Have I Been Pwned range lookup (`service/password_breach.go`): only a 5-character SHA-1 prefix is sent, but disclose it
   - [ ] signature audit records (IP, browser) and executed PDFs kept after account deletion (migrations 057 and 059)
@@ -61,7 +61,7 @@ This replaces `docs/launch-readiness.md` (2026-11-30). Item IDs are kept from th
 - [ ] **O-1 · Provision and deploy production on DigitalOcean** (`docs/DEPLOYMENT.md`). **Production only, no staging:** one **1 GB / 1 vCPU** droplet (about USD 6/month, 2 GB swap). Until launch it is the test environment (test partner keys, Escrow.com sandbox set explicitly, waitlist on, `noindex`); every check below marked "before launch" runs there, then the **go-live reset** (`DEPLOYMENT.md`, "Before launch: test, then reset") wipes the database and uploads bucket before real users arrive. Images are built by `.github/workflows/images.yml` and pulled from GHCR (`docker-compose.droplet.yml`): the droplet is too small to build. Each droplet has a reserved IP, a Cloud Firewall (22, 80, 443 only), Caddy for TLS, Postgres in the compose stack, its own Spaces uploads bucket, its own `.env` and hostname. Work through every box under "What is not verified" in `DEPLOYMENT.md`, including a rollback and a reboot. The Cloudflare plan (`DEPLOYMENT-cloudflare.md`, `deploy/cloudflare/`) is parked; `deploy-cloudflare.yml` is not used.
 - [ ] **O-3 · Check that per-IP limits see real client addresses** on the droplet before launch. `legal_acceptances.ip` for a test signup should be your address, including when you send a forged `X-Forwarded-For` (`TRUSTED_PROXIES=172.16.0.0/12` behind Caddy; steps in `DEPLOYMENT.md`, "Verifying client IPs"). Keep Cloudflare's proxy off the domain, or the API sees Cloudflare's addresses. Decide whether to raise `signup_ip` for offices and carrier-grade NAT.
 - [ ] **O-5 · Backups and a restore drill.** `scripts/backup/backup.sh`, `restore-drill.sh` and `docs/runbooks/backup-restore.md` exist; they haven't been run against staging. On the droplet, Postgres runs in a container with no point-in-time recovery, so the backups are the recovery plan: install `scripts/backup/cron.sh` as a daily cron job (dump uploaded to a Spaces backup bucket in another region with its own key, uploads bucket mirrored), run it before every deploy, turn on DigitalOcean droplet backups as an extra, and alert when no dump appears in 26 hours. Recovery point is up to 24 hours; move to every 6 hours or managed Postgres once deals are funded. Run the drill on your laptop (there is no staging), never the production database, and record the recovery time and recovery point in the [launch log](#launch-log).
-- [ ] **O-6 · Wire up monitoring** (`docs/MONITORING.md`). Create the Sentry projects and set `SENTRY_DSN`, then `VITE_SENTRY_DSN` (it is read at build time, so rebuild). Set `METRICS_TOKEN`. Prometheus and Alertmanager don't fit on the 1 GB droplet: at launch rely on Sentry, uptime checks and DigitalOcean alerts, and add Prometheus with `deploy/monitoring/alerts.yml` (and fire a test alert) when you resize to 2 GB. Until then nothing alerts on a hung loop or an outbox backlog (`MONITORING.md`). Add outside uptime checks on `/health/ready`, `/` and one listing page. Turn on DigitalOcean monitoring with CPU, memory and **disk** alerts. Docker log rotation is set in `daemon.json`; choose whether to ship logs anywhere for longer retention. Check that `productexit_loop_leader` shows exactly one leader per loop.
+- [ ] **O-6 · Wire up monitoring** (`docs/MONITORING.md`). **Launch runs without Sentry, Prometheus or Plausible** (decided 2026-12-07: `SENTRY_DSN`, `METRICS_TOKEN`, `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` stay unset). Instead: outside uptime checks on `/health/ready`, `/` and one listing page; DigitalOcean CPU, memory and **disk** alerts; a dead-man's-switch on the backup cron; a daily `ERROR` log check and a weekly look at Admin → Emails (`MONITORING.md`, "At launch"). Nothing alerts on errors or a hung background loop until server-side Sentry (free tier; recommended once real money moves) or Prometheus (after a resize to 2 GB) is added.
 - [x] **O-7 · Use a direct or session-mode database connection.** Loop leadership (`internal/leader`) holds session advisory locks on one dedicated connection, so a transaction-mode pooler breaks it. On the droplet the API connects straight to the Postgres container over the compose network (no TLS needed, nothing leaves the host). If you later move to DigitalOcean Managed Postgres, use its direct port, not the PgBouncer pool, with `sslmode=verify-full`.
 - [ ] **O-8 · Partner accounts in production.** Work through the [configuration checklist](#5-launch-configuration-checklist) below.
 
@@ -132,7 +132,7 @@ Check each item on the droplet before launch. Items stored in the database (Admi
 
 **DigitalOcean** (steps in `docs/DEPLOYMENT.md`)
 - [ ] Droplet per environment (Ubuntu 24.04, Basic 1 GB / 1 vCPU / 25 GB, 2 GB swap), reserved IP, droplet backups on, monitoring agent on with a memory alert (resize to 2 GB when it fires).
-- [ ] GitHub environment `production` with `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN`; **Build images** run; the droplet has a read-only deploy key and a `read:packages` token for `ghcr.io`; `IMAGE_TAG` set in `.env`.
+- [ ] GitHub environment `production` (no variables needed); **Build images** run; the droplet has a read-only deploy key and a `read:packages` token for `ghcr.io`; `IMAGE_TAG` set in `.env`.
 - [ ] Cloud Firewall: inbound 22, 80, 443 only. Ports 3000, 5432 and 8080 unreachable from outside (the overlay binds 3000 and 5432 to loopback; Docker bypasses `ufw`).
 - [ ] DNS `A` records to the reserved IP, **not** proxied through Cloudflare. Caddy issues the certificate; `www` redirects.
 - [ ] Spaces: a private uploads bucket with a bucket-scoped key for the API, and a backup bucket in another region with its own key.
@@ -149,7 +149,7 @@ Check each item on the droplet before launch. Items stored in the database (Admi
 - [ ] `SMTP_*` and `EMAIL_FROM` set **before** the first admin signs up (promotion needs a confirmed address). DigitalOcean often blocks outbound 25/465/587: use Resend's port **2587** (STARTTLS), not 2465.
 - [ ] `SEED_DEMO_DATA` and `SKIP_EMAIL_VERIFICATION` unset. `BOOTSTRAP_ADMIN_EMAIL` is the real owner, who signs up, confirms, and then restarts the API.
 - [ ] `WEB_SHELL_URL` reachable from the API (SEO renderer; the compose default `http://web:3000/index.html` is right).
-- [ ] `SENTRY_DSN`, `METRICS_TOKEN`. At web build time (GitHub environment variables, built in by the Build images workflow): `VITE_SENTRY_DSN`, `VITE_PLAUSIBLE_DOMAIN`.
+- [ ] `SENTRY_DSN`, `METRICS_TOKEN`, `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` left **unset** (no Sentry, metrics or site analytics at launch, O-6).
 
 **Integrations (Admin → Integrations)**
 - [ ] Email: provider credentials. `EMAIL_FROM` on a domain with SPF, DKIM and DMARC (`p=quarantine` or stricter). `RESEND_WEBHOOK_SECRET`, with Resend posting to `/api/v1/webhooks/resend`.
@@ -160,7 +160,7 @@ Check each item on the droplet before launch. Items stored in the database (Admi
 - [ ] Billing catalog synced to live Stripe (a price id on every row): `listing_plan_plus`, `listing_plan_premium`, `featured_7d`, `featured_30d`, `buyer_pro_monthly`, `buyer_pro_annual`, `valuation_report`, `dd_review`, plus `buyer_pro_seat` if selling seats (F-29). Prices match the fees page.
 - [ ] Checkr: production key, package and webhook secret. Otherwise make sure background checks are hidden (starting one returns 503).
 - [ ] GitHub App (production): callback `<site>/github/callback`, "request user authorization during installation" on, webhook `/api/v1/webhooks/github` with a secret.
-- [ ] Plausible: the site added for `VITE_PLAUSIBLE_DOMAIN`. `PLAUSIBLE_API_BASE` only if self-hosted.
+- [ ] Plausible: not used for the site's own analytics at launch. The sellers' traffic connector (F-12) still calls Plausible's Stats API with each seller's own key; leave `PLAUSIBLE_API_BASE` unset (plausible.io).
 - [ ] Cloudflare Turnstile: `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Production returns 503 on signup and login without them.
 
 **Platform settings to decide** (current dev values in brackets)
@@ -207,7 +207,7 @@ A manual pass on the production droplet before the go-live reset, with sandbox p
 - [ ] Production deploy from the tagged release candidate on the droplet (Build images for production, then `scripts/backup/cron.sh`, `docker compose pull`, `docker compose up -d`). Migrations run at startup, and smoke checks pass: `/health/ready`, signup, login, a listing page, the sitemap, an OG image, and a test Stripe live charge that you then refund.
 - [ ] Turn off `waitlist_mode`, or invite the waitlist in batches.
 - [ ] Submit the sitemap to Google Search Console and Bing. Check `robots.txt` on the production host.
-- [ ] Watch Sentry, the loop metrics, outbox depth, rate-limit 429s and the CSP reports for the first 72 hours.
+- [ ] Watch the API logs (`docker compose logs -f server`, errors and 429s), Admin → Emails (outbox), droplet memory and the CSP reports for the first 72 hours.
 - [ ] Start the 14-day CSP clock (F-14). Book the follow-ups: CSP enforcement, the first backup restore after launch, and secret rotation.
 
 ---

@@ -128,10 +128,9 @@ sudo cp ~/.docker/config.json /root/.docker/config.json 2>/dev/null || true   # 
 touch .env && chmod 600 .env
 ```
 
-In GitHub, create the environment `production` with the variables
-`VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` (empty is fine until Sentry and
-Plausible exist). Then run **Actions → Build images** on `main`; its summary
-gives the `IMAGE_TAG` and the commit to check out.
+In GitHub, create the environment `production` (no variables needed: launch
+runs without Sentry and Plausible). Then run **Actions → Build images** on
+`main`; its summary gives the `IMAGE_TAG` and the commit to check out.
 
 `.env` (beside `docker-compose.yml`). `COMPOSE_FILE` makes plain
 `docker compose` use the prod and droplet overlays, so every command below is
@@ -140,7 +139,6 @@ short:
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml
 IMAGE_TAG=                  # production-<sha7>, from the Build images summary
-SENTRY_RELEASE=             # <sha7>
 
 # Core (startup refuses weak or shipped values in production)
 POSTGRES_PASSWORD=          # openssl rand -hex 32  (applied only when pgdata is first created)
@@ -168,17 +166,14 @@ BOOTSTRAP_ADMIN_EMAIL=      # set after you have signed up and confirmed (step 6
 # Bot checks: production answers 503 on signup and login without them
 TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
-
-# Monitoring (docs/MONITORING.md)
-SENTRY_DSN=
-SENTRY_ENVIRONMENT=production
-METRICS_TOKEN=              # openssl rand -base64 48
-
 ```
 
-The SPA's `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` are not in `.env`: they
-are GitHub environment variables, built into the web image. Change them there
-and run Build images again.
+**No Sentry, Plausible or metrics at launch.** `SENTRY_DSN`, `METRICS_TOKEN`
+and the web image's `VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` are left
+unset, which turns each off. `MONITORING.md` ("At launch") lists what watches
+the site instead. To turn one on later: `SENTRY_DSN` and `METRICS_TOKEN` go in
+`.env`; the two `VITE_*` values are variables on the GitHub environment, built
+into the web image, so set them there and run Build images again.
 
 `DATABASE_URL` is left unset: the overlay builds it from `POSTGRES_PASSWORD`
 and points it at the `postgres` container. Never set `SEED_DEMO_DATA` or
@@ -319,7 +314,7 @@ Then:
    ```bash
    cd /srv/productexit
    git fetch && git checkout <commit>      # compose files and scripts match the images
-   # set IMAGE_TAG=production-<sha7> and SENTRY_RELEASE=<sha7> in .env
+   # set IMAGE_TAG=production-<sha7> in .env
    sudo scripts/backup/cron.sh             # dump (and upload) before migrating
    docker compose pull && docker compose up -d
    docker compose ps && curl -fsS https://<domain>/health/ready
@@ -372,8 +367,9 @@ managed Postgres for point-in-time recovery.
 
 ## Operating it
 
-* Health: `docker compose ps`, `https://<domain>/health/ready`. Error tracking,
-  metrics and alerts: `MONITORING.md`.
+* Health: `docker compose ps`, `https://<domain>/health/ready`. What to check,
+  and how often, while there is no Sentry or Prometheus: `MONITORING.md`, "At
+  launch".
 * Logs: `docker compose logs --since 1h server` (JSON). Kept by the rotation in
   `daemon.json` (about 250 MB per container). Ship them elsewhere if you need
   longer retention.

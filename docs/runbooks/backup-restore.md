@@ -25,7 +25,7 @@ Without `BACKUP_DEST` it only writes the local dump. The mirror uses `aws s3 syn
 ## Schedule to set
 - Database dump: daily, plus before every migration deploy. Keep 14 daily and 8 weekly (lifecycle rule on the backup bucket).
 - Bucket mirror: daily.
-- Alert if no new dump appears in 26 hours (for example a dead-man's-switch check pinged at the end of `cron.sh`).
+- Alert if no new dump appears in 26 hours: create a heartbeat check (any dead-man's-switch monitor, daily, 2 h grace) and put its URL in `BACKUP_PING_URL` in `.env`; `cron.sh` fetches it only after a successful backup.
 - Recovery point with a daily dump is up to 24 hours; move to every 6 hours once deals are funded, or to managed Postgres with point-in-time recovery.
 - Take the backup from a role with read-only access to the database.
 

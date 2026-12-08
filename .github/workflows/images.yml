@@ -9,8 +9,9 @@ name: Build images
 # Put production-<sha7> in IMAGE_TAG in the droplet's .env. The environment
 # prefix stays so a staging build can be added later without retagging.
 #
-# The GitHub environment "production" holds these variables (not secrets: they
+# Optional variables on the GitHub environment "production" (not secrets: they
 # end up in the browser bundle anyway): VITE_SENTRY_DSN, VITE_PLAUSIBLE_DOMAIN.
+# Launch runs without them (unset turns browser Sentry and Plausible off).
 on:
   workflow_dispatch:
 
@@ -86,7 +87,7 @@ jobs:
           {
             echo "### Images for ${{ env.ENVIRONMENT }}"
             echo ""
-            echo "On the droplet, set \`IMAGE_TAG=${{ steps.names.outputs.tag }}\` in \`.env\` (and \`SENTRY_RELEASE=${{ steps.names.outputs.release }}\`), then:"
+            echo "On the droplet, set \`IMAGE_TAG=${{ steps.names.outputs.tag }}\` in \`.env\`, then:"
             echo ""
             echo '```'
             echo 'git checkout ${{ github.sha }}'

@@ -7,6 +7,29 @@ below are for whoever operates the deployment.
 
 Everything is off until configured.
 
+## At launch
+
+Launch runs **without Sentry, Prometheus or Plausible** (2026-12-07: cost and
+simplicity on the 1 GB droplet). `SENTRY_DSN`, `METRICS_TOKEN`,
+`VITE_SENTRY_DSN` and `VITE_PLAUSIBLE_DOMAIN` stay unset. What watches the site
+instead:
+
+| What | How | Catches |
+|---|---|---|
+| Outside uptime checks | A free uptime service, every minute, on the three checks under [Uptime checks](#uptime-checks) | The site or API down, the database unreachable, the certificate expiring |
+| DigitalOcean alerts | Monitoring agent on; CPU, memory and disk alert policies ([Host](#host-droplet)) | Memory pressure (time to resize), a filling disk |
+| Backup alert | A heartbeat check whose URL is `BACKUP_PING_URL`, pinged by `scripts/backup/cron.sh` after each successful backup (`runbooks/backup-restore.md`) | Backups that stopped |
+| Daily log check | `docker compose logs --since 24h server \| grep '"level":"ERROR"'` on the droplet | Unexpected 500s, failing background loops (auctions, emails, Escrow.com sync), webhook failures |
+| Weekly admin check | Admin → Emails (failed rows), the moderation queues, and any deal in `awaiting_funding` or later whose Escrow.com state looks stale | A stuck email outbox, a stalled escrow sync |
+
+What nothing alerts on until Sentry or Prometheus is added: errors (they are
+only in the logs, so the daily check matters), a background loop that hangs
+without erroring, and browser-side errors (users report them). Add server-side
+Sentry first (free tier) once there is real money moving, then Prometheus after
+a resize to 2 GB. The sections below describe how, and stay valid.
+
+Without Plausible there are no visitor statistics for the site.
+
 | Setting | Where | Effect when empty |
 |---|---|---|
 | `SENTRY_DSN` | API | Errors are only logged |

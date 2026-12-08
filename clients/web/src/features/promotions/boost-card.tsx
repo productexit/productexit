@@ -48,7 +48,7 @@ export function BoostCard({ product }: { product: StudioProduct }) {
               type="button"
               disabled={checkout.isPending || checkout.isSuccess}
               onClick={() => checkout.mutate({ productKey: b.productKey, productId: product.id, returnPath: `/studio/listings/${product.id}` })}
-              className="flex justify-between gap-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+              className="flex cursor-pointer justify-between gap-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span>{featuredUntil ? `Add ${b.days} days` : `Feature for ${b.days} days`}</span>
               <span className="font-mono">{formatMoney(b.amountCents, b.currency.toUpperCase(), 'en-US', { trimZeroFraction: true })}</span>

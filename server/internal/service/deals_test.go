@@ -222,7 +222,8 @@ func TestStudioToDealFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Status != models.DealAwaitingSignatures || d.ViewerRole != "buyer" || d.FeeCents != 225_000 || d.EscrowHeldCents != 0 {
+	if d.Status != models.DealAwaitingSignatures || d.ViewerRole != "buyer" || d.FeeBps != baseFeeBps ||
+		d.FeeCents != d.AmountCents*int64(baseFeeBps)/10_000 || d.EscrowHeldCents != 0 {
 		t.Fatalf("deal = %+v", d)
 	}
 	if len(d.Items) < 5 || d.Items[0].Title != "GitHub repository" {

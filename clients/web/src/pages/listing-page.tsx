@@ -162,21 +162,26 @@ function MetricsGrid({ listing }: { listing: ListingDetail }) {
     <div>
       {verifiedBadge}
       <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 sm:grid-cols-4" style={{ gap: 1 }}>
-        {metrics.map((metric) => (
-          <div key={metric.label} className="bg-white px-6 py-5">
-            <dt className="text-sm text-slate-500">{metric.label}</dt>
-            <dd className="mt-1.5 font-mono text-[28px] leading-tight font-medium">{metric.value}</dd>
-            {metric.selfReported && <p className="mt-1 text-xs font-medium text-amber-700">Self-reported</p>}
-          </div>
-        ))}
-        {/* Fill the last row so the grid reads as one block. */}
-        {Array.from({ length: (4 - (metrics.length % 4)) % 4 }, (_, i) => (
-          <div key={i} className="hidden bg-slate-100 sm:block" />
-        ))}
+        {metrics.map((metric, i) => {
+          // The last cell spans the rest of its row so the grid reads as one
+          // block (filler cells inside a <dl> would break its dt/dd groups).
+          const rest = i === metrics.length - 1 ? (4 - (metrics.length % 4)) % 4 : 0
+          return (
+            <div key={metric.label} className={`bg-white px-6 py-5 ${spanClass[rest]}`}>
+              <dt className="text-sm text-slate-500">{metric.label}</dt>
+              <dd className="mt-1.5">
+                <span className="block font-mono text-[28px] leading-tight font-medium">{metric.value}</span>
+                {metric.selfReported && <span className="mt-1 block text-xs font-medium text-amber-700">Self-reported</span>}
+              </dd>
+            </div>
+          )
+        })}
       </dl>
     </div>
   )
 }
+
+const spanClass = ['', 'sm:col-span-2', 'sm:col-span-3', 'sm:col-span-4'] as const
 
 function LanguageBar({ languages }: { languages: ListingDetail['tech']['languages'] }) {
   const top = languages.slice(0, 3)

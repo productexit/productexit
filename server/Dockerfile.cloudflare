@@ -16,7 +16,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
-FROM alpine:3.24
+FROM alpine:3.25
 # tzdata: emails are scheduled in the recipient's time zone.
 RUN apk add --no-cache ca-certificates su-exec tzdata
 COPY --from=build /out/server /server

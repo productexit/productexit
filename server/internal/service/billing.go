@@ -281,6 +281,11 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 			return CheckoutResult{}, apierr.Conflict("Assisted due diligence can be bought while you are in due diligence on a deal.")
 		}
 	}
+	if product.Key == backgroundKey {
+		if err := s.checkBackgroundCheckPurchase(ctx, userID); err != nil {
+			return CheckoutResult{}, err
+		}
+	}
 	subject := Subject{Type: models.SubjectUser, ID: userID}
 	if product.Subject() == models.SubjectListing {
 		if in.ProductID == nil {

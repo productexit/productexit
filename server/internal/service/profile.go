@@ -261,6 +261,12 @@ func (s *ProfileService) StartBackgroundCheck(ctx context.Context, userID uuid.U
 			invitationURL = u.CheckrInvitationURL
 			return nil
 		}
+		if u.BackgroundCheckStatus == models.BackgroundPending && u.CheckrReportID != "" {
+			return apierr.Conflict("Checkr is running your background check.")
+		}
+		if err := payForBackgroundCheck(ctx, tx, u); err != nil {
+			return err
+		}
 
 		candidateID := u.CheckrCandidateID
 		if candidateID == "" {

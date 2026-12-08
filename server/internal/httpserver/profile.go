@@ -101,6 +101,19 @@ func (h *handlers) startBackgroundCheck(w http.ResponseWriter, r *http.Request, 
 	return nil
 }
 
+func (h *handlers) backgroundCheckOffer(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+	profiles, err := h.profileService()
+	if err != nil {
+		return err
+	}
+	offer, err := profiles.BackgroundCheckOffer(r.Context(), userID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, offer)
+	return nil
+}
+
 func (h *handlers) publicProfile(w http.ResponseWriter, r *http.Request) {
 	profiles, err := h.profileService()
 	if err != nil {

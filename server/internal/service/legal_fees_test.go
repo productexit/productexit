@@ -20,8 +20,8 @@ import (
 
 const (
 	legalMigration = "056_legal_drafts_and_fees.sql"
-	// feesMigration holds the newest fees text, loaded as a draft (L-8).
-	feesMigration = "079_fees_team_seats.sql"
+	// feesMigration holds the newest fees text, loaded as a draft (paid background checks).
+	feesMigration = "081_paid_background_checks.sql"
 )
 
 var (
@@ -558,7 +558,7 @@ func TestFeesPageTeamSeats(t *testing.T) {
 	}
 }
 
-// 079 loads the fees draft beside whatever is published, replaces a draft an
+// The newest fees migration loads the draft beside whatever is published, replaces a draft an
 // earlier migration loaded, and leaves an admin's own draft alone.
 func TestFeesTeamSeatsMigration(t *testing.T) {
 	pool := newTestPool(t)

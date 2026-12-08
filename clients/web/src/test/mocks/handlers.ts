@@ -103,7 +103,19 @@ export const legalDocuments = [
 
 export const testConsent = { version: 'test-consent-1', text: 'I agree to sign electronically.' }
 
+/** The next background check is already paid for, so the start form shows. */
+export const paidBackgroundCheck = {
+  available: true,
+  paymentRequired: true,
+  paid: true,
+  forSale: true,
+  productKey: 'background_check',
+  amountCents: 4900,
+  currency: 'usd',
+}
+
 export const handlers = [
+  http.get('*/api/v1/me/background-check', () => HttpResponse.json(paidBackgroundCheck)),
   http.get('*/api/v1/esign-consent', () => HttpResponse.json(testConsent)),
   http.get('*/api/v1/legal', () => HttpResponse.json({ documents: legalDocuments })),
   http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),

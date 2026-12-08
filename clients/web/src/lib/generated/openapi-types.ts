@@ -3734,11 +3734,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Price and payment state of the caller's next background check
+         * @description Checkr bills Product Exit per report, so unless the platform pays (paymentRequired false) a check needs a background_check purchase through POST /billing/checkout first. paid is true when the next check is already covered: an unused purchase, or an unfinished invitation that can be reopened. forSale is false until the catalog entry is active and synced to Stripe.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The offer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BackgroundCheckOffer"];
+                    };
+                };
+            };
+        };
         put?: never;
         /**
          * Start a Checkr background check
-         * @description Opens Checkr's hosted invitation. Checkr collects consent and identity details. A later webhook with a clear report result adds the green check.
+         * @description Opens Checkr's hosted invitation. Checkr collects consent and identity details. A later webhook with a clear report result adds the green check. Creating a new invitation uses up one background_check purchase (402 PURCHASE_REQUIRED without one) unless the platform pays.
          */
         post: {
             parameters: {
@@ -3763,6 +3786,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                402: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 503: components["responses"]["Error"];
             };
@@ -14390,6 +14414,16 @@ export interface components {
             currentPassword?: string;
             about: string;
             expertise: string[];
+        };
+        BackgroundCheckOffer: {
+            available: boolean;
+            paymentRequired: boolean;
+            paid: boolean;
+            forSale: boolean;
+            productKey: string;
+            /** Format: int64 */
+            amountCents: number;
+            currency: string;
         };
         BackgroundCheckRequest: {
             workState: string;

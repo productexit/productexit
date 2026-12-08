@@ -1565,11 +1565,29 @@ paths:
               schema: { $ref: "#/components/schemas/UserResponse" }
         "400": { $ref: "#/components/responses/Error" }
   /api/v1/me/background-check:
+    get:
+      summary: Price and payment state of the caller's next background check
+      description: >
+        Checkr bills Product Exit per report, so unless the platform pays
+        (paymentRequired false) a check needs a background_check purchase
+        through POST /billing/checkout first. paid is true when the next check
+        is already covered: an unused purchase, or an unfinished invitation
+        that can be reopened. forSale is false until the catalog entry is
+        active and synced to Stripe.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The offer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackgroundCheckOffer" }
     post:
       summary: Start a Checkr background check
       description: >
         Opens Checkr's hosted invitation. Checkr collects consent and identity
         details. A later webhook with a clear report result adds the green check.
+        Creating a new invitation uses up one background_check purchase
+        (402 PURCHASE_REQUIRED without one) unless the platform pays.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1583,6 +1601,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/BackgroundCheckResponse" }
         "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/me/identity-verification:
@@ -6285,6 +6304,17 @@ components:
         currentPassword: { type: string, description: Required when email changes. }
         about: { type: string, maxLength: 2000 }
         expertise: { type: array, maxItems: 12, items: { type: string, maxLength: 80 } }
+    BackgroundCheckOffer:
+      type: object
+      required: [available, paymentRequired, paid, forSale, productKey, amountCents, currency]
+      properties:
+        available: { type: boolean }
+        paymentRequired: { type: boolean }
+        paid: { type: boolean }
+        forSale: { type: boolean }
+        productKey: { type: string }
+        amountCents: { type: integer, format: int64 }
+        currency: { type: string }
     BackgroundCheckRequest:
       type: object
       required: [workState]

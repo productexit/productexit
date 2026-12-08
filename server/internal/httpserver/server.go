@@ -233,6 +233,7 @@ func NewHandler(d Deps) http.Handler {
 			r.Post("/me/password", withUser(h.changePassword))
 			r.Post("/me/verify-email/resend", withUser(h.resendVerification))
 			r.With(h.limitUser("upload_user")).Post("/me/avatar", withUser(h.uploadAvatar))
+			r.Get("/me/background-check", withUser(h.backgroundCheckOffer))
 			r.Post("/me/background-check", withUser(h.startBackgroundCheck))
 			r.Post("/me/identity-verification", withUser(h.startIdentityVerification))
 			r.Post("/me/identity-verification/refresh", withUser(h.refreshIdentityVerification))

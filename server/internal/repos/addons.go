@@ -99,17 +99,46 @@ func scanServiceRequest(row interface{ Scan(...any) error }) (ServiceRequestRow,
 // ConsumeDDReviewEntitlement uses one unused assisted-review purchase. It
 // returns the entitlement id, or false when the user has none left.
 func ConsumeDDReviewEntitlement(ctx context.Context, db DBTX, userID uuid.UUID) (uuid.UUID, bool, error) {
+	return ConsumeUnusedEntitlement(ctx, db, userID, "dd_review")
+}
+
+// ConsumeUnusedEntitlement uses the oldest unused one-time purchase of key. It
+// returns the entitlement id, or false when the user has none left.
+func ConsumeUnusedEntitlement(ctx context.Context, db DBTX, userID uuid.UUID, key string) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `
 		UPDATE entitlements SET consumed_at = now()
 		 WHERE id = (SELECT id FROM entitlements
-		              WHERE user_id = $1 AND product_key = 'dd_review' AND revoked_at IS NULL AND consumed_at IS NULL
+		              WHERE user_id = $1 AND product_key = $2 AND revoked_at IS NULL AND consumed_at IS NULL
 		              ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id`, userID).Scan(&id)
+		RETURNING id`, userID, key).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false, nil
 	}
 	return id, err == nil, err
+}
+
+// HasUnusedEntitlement reports whether the user holds an unused, unrevoked one-time purchase of key.
+func HasUnusedEntitlement(ctx context.Context, db DBTX, userID uuid.UUID, key string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM entitlements
+		WHERE user_id = $1 AND product_key = $2 AND revoked_at IS NULL AND consumed_at IS NULL)`, userID, key).Scan(&ok)
+	return ok, err
+}
+
+// BackgroundCheckPurchaseStands reports whether the purchase that paid for the
+// user's current Checkr invitation is still in force (not refunded).
+func BackgroundCheckPurchaseStands(ctx context.Context, db DBTX, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u JOIN entitlements e ON e.id = u.background_check_entitlement_id
+		WHERE u.id = $1 AND e.revoked_at IS NULL)`, userID).Scan(&ok)
+	return ok, err
+}
+
+// SetBackgroundCheckPurchase records the purchase that paid for the user's new Checkr invitation.
+func SetBackgroundCheckPurchase(ctx context.Context, db DBTX, userID, entitlementID uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE users SET background_check_entitlement_id = $2 WHERE id = $1`, userID, entitlementID)
+	return err
 }
 
 // InsertServiceRequest opens a review for a deal.

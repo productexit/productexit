@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { listingDetail, listingId, noTrack } from '../test/mocks/fixtures'
-import { signedIn, testSession, testUser } from '../test/mocks/handlers'
+import { paidBackgroundCheck, signedIn, testSession, testUser } from '../test/mocks/handlers'
 import { server } from '../test/mocks/server'
 import { renderApp } from '../test/render'
 
@@ -34,7 +34,7 @@ describe('profile', () => {
     expect(screen.getByLabelText('Email')).toHaveValue('seller@example.com')
     expect(screen.getByLabelText('About me')).toBeInTheDocument()
     expect(screen.getByText(/People trust a real photo of you/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start Background Check' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start Background Check' })).toBeInTheDocument()
   })
 
   it('saves name, bio, and qualifications', async () => {
@@ -140,6 +140,36 @@ describe('profile', () => {
     expect(open).toHaveBeenCalled()
     expect(popup.location.href).toBe('https://apply.checkr.com/invite/abc')
     open.mockRestore()
+  })
+
+  it('asks for payment before a background check and opens checkout', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      signedIn,
+      http.get('*/api/v1/me/background-check', () => HttpResponse.json({ ...paidBackgroundCheck, paid: false })),
+      http.post('*/api/v1/billing/checkout', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ error: { code: 'UNAVAILABLE', message: 'Billing is not set up.' } }, { status: 503 })
+      }),
+    )
+    renderApp('/profile')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Pay $49 for a background check' }))
+    await waitFor(() =>
+      expect(bodies[0]).toEqual({ productKey: 'background_check', context: { returnPath: '/profile' } }),
+    )
+    expect(screen.queryByLabelText('Work state')).toBeNull()
+  })
+
+  it('says when background checks are not on sale', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/me/background-check', () =>
+        HttpResponse.json({ ...paidBackgroundCheck, paid: false, forSale: false }),
+      ),
+    )
+    renderApp('/profile')
+    expect(await screen.findByText('Background checks are not on sale at the moment.')).toBeInTheDocument()
   })
 
   it('shows the identity badge next to the name once Stripe verifies the ID', async () => {

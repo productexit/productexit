@@ -27,6 +27,8 @@ const (
 	noTeamSeatsText   = "Team seats are not offered at the moment, because Pro is not on sale."
 	valuationKey      = "valuation_report"
 	ddReviewKey       = "dd_review"
+	backgroundKey     = "background_check"
+	freeCheckText     = "Free: Product Exit pays for the check."
 	defaultGraceDays  = 7
 	defaultHoldDays   = 14
 	defaultRewardBps  = 2000
@@ -60,6 +62,7 @@ var legalPlaceholders = map[string]func(*legalValues) (string, error){
 	"billing_grace":           (*legalValues).billingGrace,
 	"valuation_report_price":  (*legalValues).valuationReportPrice,
 	"dd_review_price":         (*legalValues).ddReviewPrice,
+	"background_check_price":  (*legalValues).backgroundCheckPrice,
 	"other_products":          (*legalValues).otherProducts,
 	"managed_sale_min":        (*legalValues).managedSaleMin,
 	"referral_program":        (*legalValues).referralProgram,
@@ -433,6 +436,17 @@ func (v *legalValues) valuationReportPrice() (string, error) {
 
 func (v *legalValues) ddReviewPrice() (string, error) { return v.offerOrNone(isDDReviewOffer) }
 
+func isBackgroundCheckOffer(p models.BillingProduct) bool { return p.Key == backgroundKey }
+
+// backgroundCheckPrice says the check is free when the platform pays for it.
+func (v *legalValues) backgroundCheckPrice() (string, error) {
+	required, err := backgroundCheckRequiresPayment(v.ctx, v.db)
+	if err != nil || !required {
+		return freeCheckText, err
+	}
+	return v.offerOrNone(isBackgroundCheckOffer)
+}
+
 // otherProducts is a whole section for anything else on sale, or nothing.
 func (v *legalValues) otherProducts() (string, error) {
 	plans, err := loadPlans(v.ctx, v.db)
@@ -440,7 +454,7 @@ func (v *legalValues) otherProducts() (string, error) {
 		return "", err
 	}
 	offers, err := v.sellable(func(p models.BillingProduct) bool {
-		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isSeatOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p)
+		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isSeatOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p) && !isBackgroundCheckOffer(p)
 	})
 	if err != nil || len(offers) == 0 {
 		return "", err

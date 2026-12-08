@@ -31,6 +31,19 @@ const backgroundCheckResponseSchema = z.object({
   invitationUrl: z.string(),
 })
 
+export const backgroundCheckOfferSchema = z.object({
+  available: z.boolean(),
+  paymentRequired: z.boolean(),
+  paid: z.boolean(),
+  forSale: z.boolean(),
+  productKey: z.string(),
+  amountCents: z.number().int(),
+  currency: z.string(),
+})
+export type BackgroundCheckOffer = z.infer<typeof backgroundCheckOfferSchema>
+
+export const backgroundCheckOfferKey = ['me', 'background-check'] as const
+
 const identityVerificationResponseSchema = z.object({
   user: userSchema,
   verificationUrl: z.string(),
@@ -111,12 +124,22 @@ export function useUploadAvatar() {
   })
 }
 
+/** Whether the next background check must be paid for first, and its price. */
+export function useBackgroundCheckOffer() {
+  return useQuery({
+    queryKey: backgroundCheckOfferKey,
+    queryFn: ({ signal }) => apiFetch('/api/v1/me/background-check', backgroundCheckOfferSchema, { signal }),
+  })
+}
+
 export function useStartBackgroundCheck() {
   const store = useStoreUser()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: { workState: string; workCity: string }) =>
       apiFetch('/api/v1/me/background-check', backgroundCheckResponseSchema, { method: 'POST', body: input }),
     onSuccess: (res) => store(res.user),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: backgroundCheckOfferKey }),
   })
 }
 

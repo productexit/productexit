@@ -4,23 +4,27 @@ import { Field, FormError, SubmitButton } from '../components/form'
 import { CheckIcon } from '../components/icons'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { useChangePassword } from '../features/account/api'
+import { useCheckout } from '../features/billing/api'
 import { useMe } from '../features/auth/api'
 import { minAboutLength, profileChecklist } from '../features/profile/checklist'
 import {
   isCheckrURL,
   isStripeVerifyURL,
   profileName,
+  useBackgroundCheckOffer,
   useRefreshIdentityVerification,
   useStartBackgroundCheck,
   useStartIdentityVerification,
   useUpdateProfile,
   useUploadAvatar,
+  type BackgroundCheckOffer,
   type ProfileInput,
 } from '../features/profile/api'
 import { loadStoredPhoto, saveStoredPhoto, defaultSettings, type PhotoSettings } from '../features/profile/photo-edit'
 import { PhotoEditor } from '../features/profile/photo-editor'
 import { usStates } from '../features/profile/states'
 import { initials } from '../lib/format'
+import { formatMoney } from '../lib/money'
 import type { BackgroundCheckStatus, KYCStatus, User } from '../lib/schemas'
 
 const fieldClass =
@@ -693,6 +697,7 @@ function IdentityStatusCopy({ status, error }: { status: KYCStatus; error: strin
 
 function CheckrPanel({ user }: { user: User }) {
   const start = useStartBackgroundCheck()
+  const offer = useBackgroundCheckOffer()
   const [workState, setWorkState] = useState('')
   const [workCity, setWorkCity] = useState('')
   const status = user.backgroundCheckStatus
@@ -746,7 +751,8 @@ function CheckrPanel({ user }: { user: User }) {
         personal details on their site. We never see your Social Security number.
       </p>
       <StatusCopy status={status} continueURL={continueURL} onOpen={openInvitation} />
-      {canStart(status) && (
+      {canStart(status) && offer.data && mustPay(offer.data) && <PayForCheck offer={offer.data} />}
+      {canStart(status) && offer.data && !mustPay(offer.data) && (
         <form onSubmit={onStart} className="mt-4 space-y-3">
           <label className="block text-sm font-medium text-slate-700">
             Work state
@@ -781,6 +787,40 @@ function CheckrPanel({ user }: { user: User }) {
         </form>
       )}
     </section>
+  )
+}
+
+/** True when the next check has to be bought before it can start. */
+function mustPay(offer: BackgroundCheckOffer): boolean {
+  return offer.available && offer.paymentRequired && !offer.paid
+}
+
+/** The person pays for their own check: Checkr bills Product Exit for each report. */
+function PayForCheck({ offer }: { offer: BackgroundCheckOffer }) {
+  const checkout = useCheckout()
+  if (!offer.forSale) {
+    return <p className="mt-4 text-sm text-slate-700">Background checks are not on sale at the moment.</p>
+  }
+  const price = formatMoney(offer.amountCents, offer.currency.toUpperCase(), 'en-US', { trimZeroFraction: true })
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="text-sm text-slate-600">
+        A background check costs {price}, paid once. If the Checkr invitation expires before you finish it, you can start
+        again without paying again.
+      </p>
+      <FormError error={checkout.error} />
+      <button
+        type="button"
+        aria-disabled={checkout.isPending || checkout.isSuccess}
+        onClick={() => {
+          if (checkout.isPending || checkout.isSuccess) return
+          checkout.mutate({ productKey: offer.productKey, returnPath: '/profile' })
+        }}
+        className="rounded-md bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 aria-disabled:opacity-60"
+      >
+        {checkout.isPending || checkout.isSuccess ? 'Opening checkout…' : `Pay ${price} for a background check`}
+      </button>
+    </div>
   )
 }
 

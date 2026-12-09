@@ -58,6 +58,7 @@ var Defaults = map[string]Rule{
 	"invite_user":          {10, time.Hour},
 	"team_invite_user":     {20, 24 * time.Hour},
 	"team_accept_user":     {20, time.Hour},
+	"boost_survey_ip":      {30, time.Hour},
 }
 
 type override struct {

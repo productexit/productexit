@@ -196,8 +196,8 @@ func NewHandler(d Deps) http.Handler {
 		r.Get("/email/unsubscribe", h.unsubscribe)
 		r.Post("/email/unsubscribe", h.unsubscribe)
 		// The "would you boost again" links: GET confirms, POST records.
-		r.Get("/boosts/survey", h.boostSurvey)
-		r.Post("/boosts/survey", h.boostSurvey)
+		r.With(h.limitIP("boost_survey_ip")).Get("/boosts/survey", h.boostSurvey)
+		r.With(h.limitIP("boost_survey_ip")).Post("/boosts/survey", h.boostSurvey)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
 		r.Post("/webhooks/stripe", h.stripeWebhook)
 		r.Post("/webhooks/stripe/connect", h.stripeConnectWebhook)

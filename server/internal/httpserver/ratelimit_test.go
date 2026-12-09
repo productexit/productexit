@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/ratelimit"
 )
 
@@ -60,5 +63,33 @@ func TestNilPolicyAllows(t *testing.T) {
 	h := &handlers{}
 	if err := h.checkLimit(httptest.NewRequest(http.MethodGet, "/", nil), "login_ip", "x"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type denyLimiter struct{}
+
+func (denyLimiter) Allow(context.Context, string, int, time.Duration) (bool, time.Duration) {
+	return false, time.Minute
+}
+
+// The boost survey links are public and unauthenticated, so both methods are
+// limited per address.
+func TestBoostSurveyIsRateLimited(t *testing.T) {
+	if _, ok := ratelimit.Defaults["boost_survey_ip"]; !ok {
+		t.Fatal("boost_survey_ip needs a default rule")
+	}
+	h := NewHandler(Deps{
+		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DB:              fakeDB{},
+		Signer:          auth.NewSigner("0123456789abcdef0123456789abcdef", time.Minute),
+		PublicWebOrigin: "http://localhost:5173",
+		OpenAPISpec:     []byte("openapi: 3.1.0"),
+		RateLimits:      ratelimit.NewPolicy(denyLimiter{}, nil),
+	})
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec := do(h, method, "/api/v1/boosts/survey?token=x", nil)
+		if rec.Code != http.StatusTooManyRequests || errorCode(t, rec) != "RATE_LIMITED" {
+			t.Fatalf("%s over the limit = %d %s", method, rec.Code, rec.Body.String())
+		}
 	}
 }

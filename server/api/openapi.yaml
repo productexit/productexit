@@ -6656,13 +6656,14 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
       properties:
         publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
         listingReviewMode: { type: string, enum: ["off", first_listing, all], description: "Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing" }
         escrowFeePayer: { type: string, enum: [buyer, seller, split], description: Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer) }
         waitlistMode: { type: boolean, description: When true the home page and marketplace show a join-the-waitlist panel instead of listings }
         turnstileSiteKey: { type: string, description: Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. }
+        backgroundChecks: { type: boolean, description: "Background checks can be started: Checkr is configured and the check is on sale (or free). False hides them in the SPA." }
         supportedCurrencies: { type: array, items: { type: string }, description: Currencies a listing can be priced in (what Escrow.com settles) }
         fxRatesAsOf: { type: string, description: "Date (YYYY-MM-DD) of the reference rates behind converted prices; empty until the first refresh" }
         earlyAccessHours: { type: integer, description: How long new listings are shown to Pro buyers only }

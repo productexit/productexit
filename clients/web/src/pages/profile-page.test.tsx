@@ -73,8 +73,22 @@ describe('profile', () => {
     renderApp('/profile')
     expect(await screen.findByRole('heading', { name: 'Get ready to sell' })).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Profile completeness' })).toHaveAttribute('aria-valuenow', '0')
-    expect(screen.getByText('0 / 6 done')).toBeInTheDocument()
+    expect(await screen.findByText('0 / 6 done')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Go to step: Add a photo of your face' })).toHaveAttribute('href', '#profile-photo')
+  })
+
+  it('hides background checks until Checkr is set up', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/settings', () =>
+        HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [7], loiThresholdCents: 5_000_000, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD'], fxRatesAsOf: '', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: false }),
+      ),
+    )
+    renderApp('/profile')
+    expect(await screen.findByRole('heading', { name: 'Identity verification' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('0 / 5 done')).toBeInTheDocument())
+    expect(screen.queryByRole('heading', { name: /Background check/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Go to step: Pass a background check' })).not.toBeInTheDocument()
   })
 
   it('checks off steps from the saved profile', async () => {

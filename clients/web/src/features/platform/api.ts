@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import type { components } from '../../lib/generated/openapi-types'
 import { apiFetch } from '../../lib/api'
+import type { BackgroundCheckStatus } from '../../lib/schemas'
 
 export const publicSettingsSchema = z.object({
   successFeeBps: z.number().int().nonnegative(),
@@ -17,6 +18,7 @@ export const publicSettingsSchema = z.object({
   escrowFeePayer: z.enum(['buyer', 'seller', 'split']),
   publishRequiresKyc: z.boolean().default(false),
   listingReviewMode: z.enum(['off', 'first_listing', 'all']).default('off'),
+  backgroundChecks: z.boolean().default(false),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
 
@@ -38,6 +40,15 @@ export function usePublicSettings() {
 /** Public Cloudflare Turnstile site key. Empty when the widget is off. */
 export function useTurnstileSiteKey(): string {
   return usePublicSettings().data?.turnstileSiteKey ?? ''
+}
+
+/**
+ * Whether to show background checks to this person: once Checkr is set up and
+ * the check is on sale, or when they already have one under way or on file.
+ */
+export function useShowBackgroundChecks(status: BackgroundCheckStatus | undefined): boolean {
+  const offered = usePublicSettings().data?.backgroundChecks ?? false
+  return offered || (status !== undefined && status !== 'none')
 }
 
 /** Format basis points as a percentage: 500 → "5%", 250 → "2.5%". */

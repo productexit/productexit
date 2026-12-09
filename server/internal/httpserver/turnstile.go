@@ -29,4 +29,7 @@ func (h *handlers) turnstileSiteKey() string {
 type publicSettingsBody struct {
 	service.PublicSettings
 	TurnstileSiteKey string `json:"turnstileSiteKey"`
+	// BackgroundChecks is true once Checkr is configured and a check can be
+	// bought (or checks are free). Until then the SPA hides background checks.
+	BackgroundChecks bool `json:"backgroundChecks"`
 }

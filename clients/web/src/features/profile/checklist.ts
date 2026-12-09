@@ -18,10 +18,10 @@ export type ProfileStep = {
  * The steps that make a seller look trustworthy to buyers. Each one is derived
  * from the saved profile, so it checks itself off once the change is saved.
  */
-export function profileChecklist(user: User): ProfileStep[] {
+export function profileChecklist(user: User, { backgroundChecks = true }: { backgroundChecks?: boolean } = {}): ProfileStep[] {
   const aboutLength = user.about.trim().length
   const expertise = user.expertise.length
-  return [
+  const steps: ProfileStep[] = [
     {
       key: 'name',
       title: 'Use your real name',
@@ -71,4 +71,5 @@ export function profileChecklist(user: User): ProfileStep[] {
       target: 'profile-background',
     },
   ]
+  return backgroundChecks ? steps : steps.filter((s) => s.key !== 'background')
 }

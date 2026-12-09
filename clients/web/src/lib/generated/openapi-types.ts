@@ -14877,6 +14877,8 @@ export interface components {
             waitlistMode: boolean;
             /** @description Public Cloudflare Turnstile site key. Empty when the bot-check widget is off. */
             turnstileSiteKey: string;
+            /** @description Background checks can be started: Checkr is configured and the check is on sale (or free). False hides them in the SPA. */
+            backgroundChecks: boolean;
             /** @description Currencies a listing can be priced in (what Escrow.com settles) */
             supportedCurrencies: string[];
             /** @description Date (YYYY-MM-DD) of the reference rates behind converted prices; empty until the first refresh */

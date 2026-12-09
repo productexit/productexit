@@ -50,6 +50,27 @@ type BackgroundCheckOffer struct {
 	Currency    string `json:"currency"`
 }
 
+// BackgroundChecksOffered reports whether anyone can get a background check
+// now: Checkr is configured and, when checks are paid, the catalog item is on
+// sale (active and synced to Stripe). The SPA hides background checks until it is.
+func (s *ProfileService) BackgroundChecksOffered(ctx context.Context) (bool, error) {
+	if client, _, _, _ := s.checkrConfig(); client == nil {
+		return false, nil
+	}
+	required, err := backgroundCheckRequiresPayment(ctx, s.pool)
+	if err != nil || !required {
+		return err == nil, err
+	}
+	product, err := repos.GetBillingProduct(ctx, s.pool, backgroundKey)
+	if errors.Is(err, repos.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return product.Active && product.StripePriceID != "", nil
+}
+
 // BackgroundCheckOffer reports whether the caller has to pay for their next check, and how much.
 func (s *ProfileService) BackgroundCheckOffer(ctx context.Context, userID uuid.UUID) (BackgroundCheckOffer, error) {
 	client, _, _, _ := s.checkrConfig()

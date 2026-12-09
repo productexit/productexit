@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { IdentityBadge, VerifiedBadge } from '../../components/verified-badge'
 import { initials, money, percentFromBps } from '../../lib/format'
+import { usePublicSettings } from '../platform/api'
 import { RatingSummary } from '../reviews/rating'
 import { buyerTypeLabel, tierLabel } from './labels'
 import type { BuyerSummary } from './schemas'
@@ -15,6 +16,7 @@ function budget(buyer: BuyerSummary): string {
 
 /** What a seller sees before replying, approving an NDA, or accepting an offer. */
 export function BuyerCard({ buyer }: { buyer: BuyerSummary }) {
+  const backgroundChecks = usePublicSettings().data?.backgroundChecks ?? false
   const type = buyerTypeLabel(buyer.buyerType)
   const range = budget(buyer)
   const year = new Date(buyer.memberSince).getUTCFullYear()
@@ -47,9 +49,11 @@ export function BuyerCard({ buyer }: { buyer: BuyerSummary }) {
             <span className={buyer.identityVerified ? 'text-emerald-700' : 'text-slate-500'}>
               {buyer.identityVerified ? '✓ Identity verified' : 'Identity not verified'}
             </span>
-            <span className={buyer.backgroundClear ? 'text-emerald-700' : 'text-slate-500'}>
-              {buyer.backgroundClear ? '✓ Background check clear' : 'No background check'}
-            </span>
+            {(buyer.backgroundClear || backgroundChecks) && (
+              <span className={buyer.backgroundClear ? 'text-emerald-700' : 'text-slate-500'}>
+                {buyer.backgroundClear ? '✓ Background check clear' : 'No background check'}
+              </span>
+            )}
             <span className={buyer.proofOfFunds ? 'text-emerald-700' : 'text-slate-500'}>
               {buyer.proofOfFunds ? `✓ Proof of funds ${tierLabel(buyer.proofTier)}` : 'No proof of funds'}
             </span>

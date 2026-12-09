@@ -6,6 +6,7 @@ import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { useChangePassword } from '../features/account/api'
 import { useCheckout } from '../features/billing/api'
 import { useMe } from '../features/auth/api'
+import { useShowBackgroundChecks } from '../features/platform/api'
 import { minAboutLength, profileChecklist } from '../features/profile/checklist'
 import {
   isCheckrURL,
@@ -93,6 +94,7 @@ function ProfileForm({ user }: { user: User }) {
   const emailChanged = draft.email.trim().toLowerCase() !== user.email.toLowerCase()
   const clear = user.backgroundCheckStatus === 'clear'
   const identityVerified = user.kycStatus === 'verified'
+  const showBackgroundChecks = useShowBackgroundChecks(user.backgroundCheckStatus)
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -373,7 +375,7 @@ function ProfileForm({ user }: { user: User }) {
 
           <IdentityPanel user={user} />
 
-          <CheckrPanel user={user} />
+          {showBackgroundChecks && <CheckrPanel user={user} />}
         </div>
       </div>
       ) : (
@@ -509,7 +511,8 @@ function PasswordForm() {
 }
 
 function ProfileChecklist({ user }: { user: User }) {
-  const steps = profileChecklist(user)
+  const backgroundChecks = useShowBackgroundChecks(user.backgroundCheckStatus)
+  const steps = profileChecklist(user, { backgroundChecks })
   const done = steps.filter((s) => s.done).length
   const left = steps.length - done
   return (

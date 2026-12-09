@@ -100,9 +100,10 @@ From the admin page (*To launch* tab):
    boost `running` and emails the seller; a later date makes it `scheduled`,
    and the scheduler starts it on the day.
 
-If the listing is renamed while a boost runs, its canonical address changes;
-the server's redirect drops the query string, so update the website URL in
-Ads Manager from the admin page.
+If the listing is renamed while a boost runs, its canonical address changes.
+The server's 301 from the old address keeps the query string (re-encoded, up
+to 1 KB), so the visits still count as paid; updating the website URL in Ads
+Manager from the admin page saves the extra redirect.
 
 ## 3. Enter stats every day
 

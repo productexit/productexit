@@ -128,13 +128,23 @@ async function metrics(request: Request, url: URL, api: Fetcher): Promise<Respon
   return out
 }
 
+/** The page's own query string, sent to the SEO renderer (as nginx does). */
+const ORIGINAL_QUERY_HEADER = 'X-Original-Query'
+
 async function seo(request: Request, url: URL, path: string, options: SiteOptions): Promise<Response> {
-  // Like nginx, the page's own query string is not passed to the renderer.
+  // Like nginx, the page's own query string is not part of the renderer's
+  // path: it goes in X-Original-Query, which the API reads only to carry it
+  // onto a 301 (a renamed listing keeps ?src= and utm_* tags). A copy the
+  // client sent is dropped first.
   const render = new URL(`${url.origin}/api/v1/seo/render?path=${path}`)
+  const forward = new Request(render.href, request)
+  forward.headers.delete(ORIGINAL_QUERY_HEADER)
+  const query = url.search.slice(1)
+  if (query) forward.headers.set(ORIGINAL_QUERY_HEADER, query)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const response = await Promise.race([
-      proxy(new Request(render.href, request), render, options.api, DEFAULT_BODY_LIMIT),
+      proxy(forward, render, options.api, DEFAULT_BODY_LIMIT),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), options.seoTimeoutMs ?? SEO_TIMEOUT_MS)
       }),

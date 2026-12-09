@@ -79,6 +79,28 @@ func TestSEOListingMeta(t *testing.T) {
 		}
 	}
 
+	// A stale slug keeps the page's query (boost and social tags), re-encoded;
+	// a query that is too long or unparsable is dropped, and a page that
+	// doesn't redirect ignores it.
+	stale := "/listings/old-name-" + models.ListingShortID(id)
+	for query, want := range map[string]string{
+		"src=boost&utm_source=meta&utm_campaign=b%201": "?src=boost&utm_campaign=b+1&utm_source=meta",
+		"src=social_post":                "?src=social_post",
+		"a=%0d%0aSet-Cookie:x":           "?a=%0D%0ASet-Cookie%3Ax",
+		"bad=%zz":                        "",
+		"a=1;b=2":                        "",
+		"x=" + strings.Repeat("y", 1100): "",
+		"":                               "",
+	} {
+		page, err := seo.RenderWithQuery(ctx, stale, query)
+		if err != nil || page.Status != 301 || page.Location != "https://productexit.test"+canonical+want {
+			t.Errorf("query %.40q: %v location=%q", query, err, page.Location)
+		}
+	}
+	if page, err := seo.RenderWithQuery(ctx, canonical, "src=boost"); err != nil || page.Status != 200 || page.Location != "" {
+		t.Errorf("canonical page with a query: %v %d %q", err, page.Status, page.Location)
+	}
+
 	// A draft, or an unknown id, is a noindex 404 shell.
 	draftID, _ := seoListing(t, pool, "Hidden Draft", "draft")
 	for _, p := range []string{"/listings/x-" + models.ListingShortID(draftID), "/listings/nothing-00000000", "/listings/garbage"} {

@@ -12,9 +12,10 @@ import (
 )
 
 // seoRender serves GET /api/v1/seo/render?path=: the SPA shell with the page's
-// own title, description and Open Graph tags. nginx sends public routes here.
+// own title, description and Open Graph tags. nginx sends public routes here,
+// with the page's own query in X-Original-Query (carried onto a 301 only).
 func (h *handlers) seoRender(w http.ResponseWriter, r *http.Request) {
-	page, err := h.deps.SEO.Render(r.Context(), r.URL.Query().Get("path"))
+	page, err := h.deps.SEO.RenderWithQuery(r.Context(), r.URL.Query().Get("path"), r.Header.Get("X-Original-Query"))
 	if err != nil {
 		apierr.Write(w, r, err)
 		return

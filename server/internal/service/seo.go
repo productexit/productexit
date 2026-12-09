@@ -9,6 +9,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -150,6 +151,39 @@ const defaultDescription = "Buy and sell software businesses on Product Exit: ve
 // Render builds the page for a public path. A path with the wrong slug, or
 // the old /listings/<uuid> form, answers a 301 to the canonical address.
 func (s *SEOService) Render(ctx context.Context, rawPath string) (SEOPage, error) {
+	return s.RenderWithQuery(ctx, rawPath, "")
+}
+
+// maxCarriedQuery bounds the page query a redirect carries.
+const maxCarriedQuery = 1024
+
+// RenderWithQuery is Render for a page requested with a query string
+// (nginx's X-Original-Query). The query is used only on a 301, so a renamed
+// listing keeps its ?src= and utm_* tags: it is parsed and re-encoded (no raw
+// bytes, no CR or LF), and dropped when longer than 1 KB or unparsable.
+func (s *SEOService) RenderWithQuery(ctx context.Context, rawPath, originalQuery string) (SEOPage, error) {
+	page, err := s.render(ctx, rawPath)
+	if err == nil && page.Location != "" {
+		if q := carriedQuery(originalQuery); q != "" {
+			page.Location += "?" + q
+		}
+	}
+	return page, err
+}
+
+// carriedQuery re-encodes a page query for a redirect, or returns "".
+func carriedQuery(raw string) string {
+	if raw == "" || len(raw) > maxCarriedQuery {
+		return ""
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return ""
+	}
+	return values.Encode()
+}
+
+func (s *SEOService) render(ctx context.Context, rawPath string) (SEOPage, error) {
 	path := rawPath
 	if i := strings.IndexAny(path, "?#"); i >= 0 {
 		path = path[:i]

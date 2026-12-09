@@ -188,6 +188,17 @@ describe('public pages', () => {
     expectSecure(response)
   })
 
+  it('sends the page query in X-Original-Query, never a client copy', async () => {
+    const { send, calls } = site()
+    await send('/listings/old-1a2b3c4d?src=boost&utm_source=meta', {
+      headers: { 'X-Original-Query': 'evil=1' },
+    })
+    expect(calls[0]!.url).toBe('https://www.example.com/api/v1/seo/render?path=/listings/old-1a2b3c4d')
+    expect(calls[0]!.headers.get('X-Original-Query')).toBe('src=boost&utm_source=meta')
+    await send('/c/saas', { headers: { 'X-Original-Query': 'evil=1' } })
+    expect(calls[1]!.headers.has('X-Original-Query')).toBe(false)
+  })
+
   it('renders the home page', async () => {
     const { send, calls } = site()
     await send('/')

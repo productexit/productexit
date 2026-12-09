@@ -80,7 +80,9 @@ type NewEmail struct {
 	Data        map[string]string
 	DedupeKey   string
 	Status      string // OutboxPending or OutboxSkipped
-	SendAfter   time.Time
+	// SendAfter delays the email; zero means now on the database's clock,
+	// which is the clock ClaimDueEmail compares with.
+	SendAfter time.Time
 }
 
 // EnqueueEmail adds an email to the outbox. It reports false when the dedupe
@@ -93,11 +95,15 @@ func EnqueueEmail(ctx context.Context, db DBTX, e NewEmail) (bool, error) {
 	if e.Status == "" {
 		e.Status = OutboxPending
 	}
+	var sendAfter *time.Time
+	if !e.SendAfter.IsZero() {
+		sendAfter = &e.SendAfter
+	}
 	tag, err := db.Exec(ctx, `
 		INSERT INTO email_outbox (user_id, template_key, data, dedupe_key, status, send_after)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()))
 		ON CONFLICT (dedupe_key) DO NOTHING`,
-		e.UserID, e.TemplateKey, data, e.DedupeKey, e.Status, e.SendAfter)
+		e.UserID, e.TemplateKey, data, e.DedupeKey, e.Status, sendAfter)
 	if err != nil {
 		return false, err
 	}

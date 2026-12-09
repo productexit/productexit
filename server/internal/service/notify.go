@@ -55,9 +55,6 @@ func enqueue(ctx context.Context, tx repos.DBTX, n notice) error {
 		data = map[string]string{}
 	}
 	data["Path"] = n.path
-	if n.sendAfter.IsZero() {
-		n.sendAfter = time.Now()
-	}
 	queued, err := repos.EnqueueEmail(ctx, tx, repos.NewEmail{
 		UserID: n.userID, TemplateKey: n.key, Data: data, DedupeKey: n.key + ":" + n.dedupe,
 		Status: status, SendAfter: n.sendAfter,
@@ -187,7 +184,7 @@ func enqueueEmailOnly(ctx context.Context, tx repos.DBTX, e emailOnly) error {
 	}
 	data["Path"] = e.path
 	_, err := repos.EnqueueEmail(ctx, tx, repos.NewEmail{
-		UserID: e.userID, TemplateKey: e.key, Data: data, DedupeKey: e.key + ":" + e.dedupe, Status: status, SendAfter: time.Now(),
+		UserID: e.userID, TemplateKey: e.key, Data: data, DedupeKey: e.key + ":" + e.dedupe, Status: status,
 	})
 	return err
 }

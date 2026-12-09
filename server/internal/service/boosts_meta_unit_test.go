@@ -89,7 +89,8 @@ func TestMetaRetryableOnce(t *testing.T) {
 		"retried": {Status: models.BoostRejected, Fulfilment: models.BoostMetaAPI, EndReason: boostCauseRejected,
 			External: map[string]any{extFeedback: "x", extRetries: float64(1)}},
 		"refunded": {Status: models.BoostRejected, Fulfilment: models.BoostMetaAPI, EndReason: boostCauseRejected,
-			External: ok.External, RefundIssuedAt: &now},
+			External: ok.External, RefundIssuedAt: &now, RefundIssuedCents: 100},
+		"ran first":    {Status: models.BoostRejected, Fulfilment: models.BoostMetaAPI, EndReason: boostCausePlatformRejected, External: ok.External},
 		"not rejected": {Status: models.BoostCancelled, Fulfilment: models.BoostMetaAPI, EndReason: boostCauseRejected, External: ok.External},
 	} {
 		if metaRetryable(b) {

@@ -34,9 +34,11 @@ export const boostEndReasonSchema = z.enum([
   'refunded',
   'removed',
   'suspended',
+  'revoked',
   'sold',
   'listing_ended',
   'staff_ended',
+  'platform_rejected',
   'completed',
 ])
 export type BoostEndReason = z.infer<typeof boostEndReasonSchema>
@@ -71,6 +73,7 @@ export const boostCreativeSchema = z.object({
     priceText: z.string(),
     verifiedRevenue: z.boolean(),
     mrrText: z.string(),
+    revenueSource: z.string(),
     showLogo: z.boolean(),
     path: z.string(),
   }),
@@ -78,6 +81,7 @@ export const boostCreativeSchema = z.object({
   generated: boostCopySchema,
   editedBy: z.enum(['', 'seller', 'staff']),
   images: z.record(z.string(), z.string()),
+  logoKey: z.string(),
 })
 export type BoostCreative = z.infer<typeof boostCreativeSchema>
 
@@ -211,6 +215,7 @@ export const staffTaskKindSchema = z.enum([
   'boost_refund',
   'boost_launch_failed',
   'boost_meta_rejected',
+  'boost_review',
 ])
 export type StaffTaskKind = z.infer<typeof staffTaskKindSchema>
 
@@ -219,7 +224,8 @@ export const staffTaskSchema = z.object({
   kind: staffTaskKindSchema,
   boostId: z.uuid().nullable(),
   detail: z.string(),
-  listingId: z.uuid(),
+  /** Null only for a boost paid for a product deleted before the payment arrived. */
+  listingId: z.uuid().nullable(),
   listingName: z.string(),
   sellerId: z.uuid(),
   sellerName: z.string(),
@@ -286,6 +292,7 @@ export const adminBoostDetailSchema = z.object({
   tasks: z.array(staffTaskSchema),
   canAct: z.boolean(),
   meta: boostMetaViewSchema.nullable(),
+  copyWarnings: z.array(z.string()),
 })
 export type AdminBoostDetail = z.infer<typeof adminBoostDetailSchema>
 

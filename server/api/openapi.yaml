@@ -1091,24 +1091,33 @@ paths:
     post:
       summary: Approve the ad (owner only)
       description: >
-        Records the seller's approval. Staff approve too, in either order; whichever is second moves the boost to
-        approved (or, paused for a new creative after the NDA mask changed, resumes it). 409 when there is nothing to
-        approve or the seller already approved. Needs a verified email.
+        Records the seller's approval of the creative version they reviewed. Staff approve too, in either order;
+        whichever is second moves the boost to approved (or, paused for a new creative after the NDA mask changed,
+        resumes it). 409 when there is nothing to approve, the seller already approved, or creativeVersion is no
+        longer the current one (the ad was edited or remade since). Needs a verified email.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BoostApproveRequest" }
       responses:
         "200":
           description: The Boost card after approving
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StudioBoost" }
+        "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/boost/cancel:
     post:
       summary: Cancel the boost before it starts running (owner only)
-      description: Flags a full refund, which staff issue in Stripe. 409 once the ad has started.
+      description: >
+        Flags a full refund, which staff issue in Stripe (unspent media first when Meta was already running the
+        campaign, and the rest once its final figures show nothing was spent). 409 once the ad has started.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
       responses:
@@ -3795,8 +3804,14 @@ paths:
     post:
       summary: Approve the ad for Product Exit (admin only)
       description: >
-        Staff approval; with the sellers it moves the boost to approved (either order). Audited boost.staff_approved or boost.approved.
+        Staff approval of the creative version reviewed; with the seller's it moves the boost to approved (either
+        order). 409 when creativeVersion is no longer the current one. Audited boost.staff_approved or boost.approved.
       security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BoostApproveRequest" }
       responses:
         "200":
           description: The boost's admin page after the action
@@ -3869,7 +3884,10 @@ paths:
     post:
       summary: Reject the boost (admin only)
       description: >
-        Any state before it runs. Flags a full refund and emails boost_not_started. Audited boost.rejected.
+        Only before it runs (pending approval, changes requested, approved, or scheduled or paused before its
+        start); 409 once it has started, when End early is the way to stop it. Flags a full refund and emails
+        boost_not_started; if Meta was already running the campaign, unspent media first and the rest once the final
+        figures show nothing was spent. Audited boost.rejected.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -7294,7 +7312,12 @@ components:
         homepageUntil: { type: [string, "null"], format: date-time }
     StaffTaskKind:
       type: string
-      enum: [review_call, boost_pause, boost_resume, boost_stop, boost_refund, boost_launch_failed, boost_meta_rejected]
+      enum: [review_call, boost_pause, boost_resume, boost_stop, boost_refund, boost_launch_failed, boost_meta_rejected, boost_review]
+    BoostApproveRequest:
+      type: object
+      required: [creativeVersion]
+      properties:
+        creativeVersion: { type: integer, minimum: 1, description: The creative.version that was reviewed }
     BoostStatus:
       type: string
       enum: [pending_approval, changes_requested, approved, scheduled, running, paused, completed, cancelled, rejected, needs_refund]
@@ -7311,15 +7334,15 @@ components:
         description: { type: string, maxLength: 30, description: '"Verified revenue" only for connector-verified revenue the NDA does not hide' }
     BoostCreative:
       type: object
-      required: [version, templateVersion, contentHash, shown, inputs, copy, generated, editedBy, images]
+      required: [version, templateVersion, contentHash, shown, inputs, copy, generated, editedBy, images, logoKey]
       properties:
-        version: { type: integer }
+        version: { type: integer, description: Changes with every new creative or copy edit; approvals name it }
         templateVersion: { type: string }
         contentHash: { type: string, description: Empty when the boost was never eligible (needs_refund) }
         shown: { type: array, items: { type: string, enum: [identity, financials] }, description: NDA sections whose content the creative shows }
         inputs:
           type: object
-          required: [name, tagline, categoryLabel, stageLabel, priceLabel, priceText, verifiedRevenue, mrrText, showLogo, path]
+          required: [name, tagline, categoryLabel, stageLabel, priceLabel, priceText, verifiedRevenue, mrrText, revenueSource, showLogo, path]
           properties:
             name: { type: string, description: 'The name, or "A SaaS business in {category}" while the NDA hides the identity' }
             tagline: { type: string }
@@ -7328,13 +7351,15 @@ components:
             priceLabel: { type: string }
             priceText: { type: string }
             verifiedRevenue: { type: boolean }
-            mrrText: { type: string }
+            mrrText: { type: string, description: Set only when the newest month came from a revenue connector }
+            revenueSource: { type: string, description: 'Where the newest month came from: stripe, paddle, lemon_squeezy, self_reported or ""' }
             showLogo: { type: boolean }
             path: { type: string }
         copy: { $ref: "#/components/schemas/BoostCopy" }
         generated: { $ref: "#/components/schemas/BoostCopy" }
         editedBy: { type: string, enum: ["", seller, staff] }
         images: { type: object, additionalProperties: { type: string }, description: Storage keys by format, once drawn }
+        logoKey: { type: string, description: The logo copied when the snapshot was taken (the ad never draws a later one); empty for none }
     BoostPackage:
       type: object
       required: [productKey, name, description, amountCents, currency, days, mediaBudgetCents, minReach]
@@ -7411,7 +7436,7 @@ components:
         endedAt: { $ref: "#/components/schemas/NullableTime" }
         endReason:
           type: string
-          enum: ["", seller_cancelled, rejected, not_started, listing_unavailable, staff_cancelled, refunded, removed, suspended, sold, listing_ended, staff_ended, completed]
+          enum: ["", seller_cancelled, rejected, not_started, listing_unavailable, staff_cancelled, refunded, removed, suspended, revoked, sold, listing_ended, staff_ended, platform_rejected, completed]
         spendCents: { type: integer, format: int64 }
         impressions: { type: integer, format: int64 }
         reach: { type: integer, format: int64 }
@@ -7419,7 +7444,7 @@ components:
         lastSyncedAt: { $ref: "#/components/schemas/NullableTime" }
         daily: { type: array, items: { $ref: "#/components/schemas/BoostDay" } }
         during: { oneOf: [{ $ref: "#/components/schemas/BoostWindowCounts" }, { type: "null" }] }
-        refundCents: { type: integer, format: int64 }
+        refundCents: { type: integer, format: int64, description: The total refund due (never more than the price paid); outstanding while above refundIssuedCents }
         refundReason: { type: string }
         refundFlaggedAt: { $ref: "#/components/schemas/NullableTime" }
         refundIssuedAt: { $ref: "#/components/schemas/NullableTime" }
@@ -7453,8 +7478,12 @@ components:
       allOf:
         - { $ref: "#/components/schemas/AdminBoost" }
         - type: object
-          required: [targeting, history, tasks, canAct, meta]
+          required: [targeting, history, tasks, canAct, meta, copyWarnings]
           properties:
+            copyWarnings:
+              type: array
+              items: { type: string }
+              description: Ad text to look at again (a revenue claim the listing can't make, or the real name while the NDA hides it). Seller edits with these are refused; staff edits are flagged here.
             meta:
               description: The Marketing API state (phase C); null for a boost staff run by hand
               oneOf:
@@ -7492,7 +7521,7 @@ components:
                   kind: { $ref: "#/components/schemas/StaffTaskKind" }
                   boostId: { type: [string, "null"], format: uuid }
                   detail: { type: string }
-                  listingId: { type: string, format: uuid }
+                  listingId: { type: [string, "null"], format: uuid, description: Null only for a boost paid for a product deleted before the payment arrived }
                   listingName: { type: string }
                   sellerId: { type: string, format: uuid }
                   sellerName: { type: string }
@@ -7618,7 +7647,7 @@ components:
               kind: { $ref: "#/components/schemas/StaffTaskKind" }
               boostId: { type: [string, "null"], format: uuid, description: Set for boost follow-ups }
               detail: { type: string, description: What to do, for boost follow-ups }
-              listingId: { type: string, format: uuid }
+              listingId: { type: [string, "null"], format: uuid, description: Null only for a boost paid for a product deleted before the payment arrived }
               listingName: { type: string }
               sellerId: { type: string, format: uuid }
               sellerName: { type: string }

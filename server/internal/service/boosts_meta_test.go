@@ -44,10 +44,10 @@ func (h *metaHarness) approvedBoost(name string) (productID, listingID, boostID 
 	productID, listingID = h.publicListing(name)
 	h.pay(productID)
 	b := h.current(productID)
-	if _, err := h.boosts.Approve(h.ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(h.ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		h.t.Fatal(err)
 	}
-	if err := h.boosts.StaffApprove(h.ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(h.ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		h.t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.Status != models.BoostApproved {

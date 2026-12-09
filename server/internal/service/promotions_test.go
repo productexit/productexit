@@ -159,7 +159,7 @@ func TestListingPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(report.Tasks, func(x models.StaffTask) bool { return x.ListingID == listingID })
+	i := slices.IndexFunc(report.Tasks, func(x models.StaffTask) bool { return x.ListingID != nil && *x.ListingID == listingID })
 	if i < 0 || report.Tasks[i].Status != "open" {
 		t.Fatalf("no review call task: %+v", report.Tasks)
 	}

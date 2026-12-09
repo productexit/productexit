@@ -226,6 +226,22 @@ func InsertStaffTask(ctx context.Context, db DBTX, kind string, listingID uuid.U
 	return err
 }
 
+// UpsertBoostTask opens a boost follow-up, or rewrites the open one of the
+// same kind (a refund whose amount changed).
+func UpsertBoostTask(ctx context.Context, db DBTX, kind string, boostID, listingID uuid.UUID, detail string) error {
+	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, listing_id, boost_id, detail) VALUES ($1, $2, $3, left($4, 500))
+		ON CONFLICT (kind, boost_id) WHERE boost_id IS NOT NULL AND status = 'open'
+		DO UPDATE SET detail = EXCLUDED.detail`, kind, listingID, boostID, detail)
+	return err
+}
+
+// InsertUserTask opens a task about a person with no listing: a boost paid
+// for a product deleted before the payment arrived.
+func InsertUserTask(ctx context.Context, db DBTX, kind string, userID uuid.UUID, detail string) error {
+	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, user_id, detail) VALUES ($1, $2, left($3, 500))`, kind, userID, detail)
+	return err
+}
+
 // InsertBoostTask opens a boost follow-up, unless one of the same kind is
 // still open for that boost.
 func InsertBoostTask(ctx context.Context, db DBTX, kind string, boostID, listingID uuid.UUID, detail string) error {
@@ -254,9 +270,10 @@ func BoostStaffTasks(ctx context.Context, db DBTX, boostID uuid.UUID) ([]models.
 
 func staffTasks(ctx context.Context, db DBTX, boostID *uuid.UUID) ([]models.StaffTask, error) {
 	rows, err := db.Query(ctx, `
-		SELECT t.id, t.kind, t.boost_id, t.detail, t.listing_id, p.name, u.id, u.display_name, u.email, t.status, t.note, t.created_at, t.completed_at
-		FROM staff_tasks t JOIN listings l ON l.id = t.listing_id JOIN products p ON p.id = l.product_id
-		JOIN users u ON u.id = p.owner_id
+		SELECT t.id, t.kind, t.boost_id, t.detail, t.listing_id, COALESCE(p.name, ''), u.id, u.display_name, u.email,
+		       t.status, t.note, t.created_at, t.completed_at
+		FROM staff_tasks t LEFT JOIN listings l ON l.id = t.listing_id LEFT JOIN products p ON p.id = l.product_id
+		JOIN users u ON u.id = COALESCE(p.owner_id, t.user_id)
 		WHERE ($1::uuid IS NULL OR t.boost_id = $1)
 		ORDER BY (t.status = 'open') DESC, t.completed_at DESC NULLS FIRST, t.created_at LIMIT 200`, boostID)
 	if err != nil {

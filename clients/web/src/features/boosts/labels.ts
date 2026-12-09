@@ -70,12 +70,16 @@ export function endReasonText(r: BoostEndReason): string {
       return 'The listing was removed.'
     case 'suspended':
       return 'The account was suspended.'
+    case 'revoked':
+      return 'Product Exit withdrew the boost.'
     case 'sold':
       return 'The listing sold.'
     case 'listing_ended':
       return 'The listing ended.'
     case 'staff_ended':
       return 'Product Exit ended it early.'
+    case 'platform_rejected':
+      return 'The ad platform stopped the ad after it had run, so it ended early.'
     case 'completed':
       return 'It ran for its full length.'
     default: {
@@ -169,6 +173,8 @@ export function taskKindLabel(k: StaffTaskKind): string {
       return 'Fix the Meta launch'
     case 'boost_meta_rejected':
       return 'Meta rejected the ad'
+    case 'boost_review':
+      return 'Review the new ad'
     default: {
       const exhaustive: never = k
       return exhaustive

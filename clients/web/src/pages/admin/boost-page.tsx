@@ -67,6 +67,11 @@ export function AdminBoostPage() {
           Built only from what a visitor without an NDA sees. {b.creative.editedBy === 'seller' && 'The seller edited the text.'}
           {b.creative.editedBy === 'staff' && 'Staff edited the text.'}
         </p>
+        {b.copyWarnings.length > 0 && (
+          <ul className="mt-2 list-disc rounded-lg bg-amber-50 py-2 pr-3 pl-7 text-sm text-amber-900">
+            {b.copyWarnings.map((w) => <li key={w}>{w}</li>)}
+          </ul>
+        )}
         <CopyTable b={b} />
         <AdPreviews previewUrls={b.previewUrls} copy={b.creative.copy} />
       </Section>
@@ -389,7 +394,10 @@ type Panel = '' | 'changes' | 'copy' | 'reject' | 'launch' | 'stats' | 'pause' |
 
 function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pending: boolean; error: Error | null }) {
   const [panel, setPanel] = useState<Panel>('')
-  const maskPause = b.status === 'paused' && b.pauseReason === 'mask_changed'
+  // Paused for a new ad (the NDA mask changed): it waits for both approvals.
+  const maskPause = b.status === 'paused' && (b.staffApprovedAt === null || b.sellerApprovedAt === null)
+  const [openedAt] = useState(() => Date.now())
+  const started = b.startsAt !== null && new Date(b.startsAt).getTime() <= openedAt
   const reviewing = b.status === 'pending_approval' || b.status === 'changes_requested'
   // Phase C: the Marketing API launches and syncs; staff build by hand only when it gave up.
   const metaRetry = b.status === 'rejected' && (b.meta?.canRetry ?? false)
@@ -397,7 +405,8 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
     approve: (b.status === 'pending_approval' || maskPause) && !b.staffApprovedAt && b.creative.contentHash !== '',
     changes: b.status === 'pending_approval',
     copy: reviewing || maskPause || metaRetry,
-    reject: reviewing || b.status === 'approved' || b.status === 'scheduled',
+    // Only before it runs; a started boost is ended with End early.
+    reject: reviewing || b.status === 'approved' || ((b.status === 'scheduled' || b.status === 'paused') && !started),
     launch: b.status === 'approved' && (b.meta === null || b.meta.gaveUpAt !== null),
     stats: b.startsAt !== null && b.fulfilment === 'manual',
     sync: b.meta?.canForceSync ?? false,
@@ -416,7 +425,7 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
       {!any && <p className="mt-2 text-slate-600">Nothing to do on a finished boost.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {can.approve && (
-          <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'approve' })} className={button}>
+          <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'approve', creativeVersion: b.creative.version })} className={button}>
             Approve the ad
           </button>
         )}

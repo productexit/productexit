@@ -102,12 +102,32 @@ func (h *handlers) studioBoostCopy(w http.ResponseWriter, r *http.Request, userI
 	return nil
 }
 
+// boostApproveRequest names the creative version the approver saw: a 409
+// answers one that changed since (an edit, or a new ad after a mask change).
+type boostApproveRequest struct {
+	CreativeVersion int `json:"creativeVersion"`
+}
+
+func (req boostApproveRequest) check() error {
+	if req.CreativeVersion < 1 {
+		return apierr.Validation("creativeVersion is required: the version of the ad you reviewed.")
+	}
+	return nil
+}
+
 func (h *handlers) studioBoostApprove(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	productID, err := uuidParam(r, "productId")
 	if err != nil {
 		return err
 	}
-	view, err := h.deps.Boosts.Approve(r.Context(), userID, productID)
+	var req boostApproveRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	if err := req.check(); err != nil {
+		return err
+	}
+	view, err := h.deps.Boosts.Approve(r.Context(), userID, productID, req.CreativeVersion)
 	if err != nil {
 		return err
 	}
@@ -189,8 +209,12 @@ func (h *handlers) adminBoostAction(w http.ResponseWriter, r *http.Request, acto
 }
 
 func (h *handlers) adminApproveBoost(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
-	return h.adminBoostAction(w, r, actorID, nil, func(id uuid.UUID) error {
-		return h.deps.Boosts.StaffApprove(r.Context(), actorID, id)
+	var req boostApproveRequest
+	return h.adminBoostAction(w, r, actorID, &req, func(id uuid.UUID) error {
+		if err := req.check(); err != nil {
+			return err
+		}
+		return h.deps.Boosts.StaffApprove(r.Context(), actorID, id, req.CreativeVersion)
 	})
 }
 

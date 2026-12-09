@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -47,13 +48,12 @@ func sellerBoostID(ctx context.Context, db repos.DBTX, ownerID, productID uuid.U
 // sellerCanEdit is when the seller may change the copy: before approval, or
 // while paused for a new creative after the NDA mask changed.
 func sellerCanEdit(b repos.BoostRow) bool {
-	return b.Status == models.BoostPendingApproval || b.Status == models.BoostChangesRequested ||
-		(b.Status == models.BoostPaused && b.PauseReason == models.BoostPauseMaskChanged)
+	return b.Status == models.BoostPendingApproval || b.Status == models.BoostChangesRequested || awaitingNewCreative(b)
 }
 
 func sellerCanApprove(b repos.BoostRow) bool {
 	return b.SellerApprovedAt == nil && b.Creative.ContentHash != "" &&
-		(b.Status == models.BoostPendingApproval || (b.Status == models.BoostPaused && b.PauseReason == models.BoostPauseMaskChanged))
+		(b.Status == models.BoostPendingApproval || awaitingNewCreative(b))
 }
 
 func sellerCanCancel(b repos.BoostRow, now time.Time) bool {
@@ -181,6 +181,10 @@ func (s *BoostService) EditCopy(ctx context.Context, ownerID, productID uuid.UUI
 		if err != nil {
 			return err
 		}
+		hiddenName, err := boostHiddenName(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		_, err = transitionBoost(ctx, tx, id, boostChange{actor: &ownerID, action: "copy_edited",
 			decide: func(b repos.BoostRow) string {
 				if b.Status == models.BoostChangesRequested {
@@ -192,7 +196,7 @@ func (s *BoostService) EditCopy(ctx context.Context, ownerID, productID uuid.UUI
 				if !sellerCanEdit(*b) {
 					return apierr.Conflict("The ad text can't be changed once the ad is approved.")
 				}
-				return editBoostCopy(b, headline, primaryText, "seller")
+				return editBoostCopy(b, headline, primaryText, "seller", hiddenName)
 			}})
 		return err
 	})
@@ -202,14 +206,38 @@ func (s *BoostService) EditCopy(ctx context.Context, ownerID, productID uuid.UUI
 	return s.Studio(ctx, ownerID, productID)
 }
 
+// boostHiddenName is the product's real name while the boost's creative
+// hides it (the NDA hides the identity), else "".
+func boostHiddenName(ctx context.Context, db repos.DBTX, id uuid.UUID) (string, error) {
+	b, err := repos.GetBoost(ctx, db, id)
+	if err != nil {
+		return "", err
+	}
+	if slices.Contains(b.Creative.Shown, models.NDASectionIdentity) {
+		return "", nil
+	}
+	l, err := repos.ListingBoostState(ctx, db, b.ListingID)
+	return l.Name, err
+}
+
 // editBoostCopy validates and stores new copy. A seller's edit resets the
-// staff approval; a staff edit resets the seller's.
-func editBoostCopy(b *repos.BoostRow, headline, primaryText, by string) error {
-	h, err := checkAdText("The headline", headline, b.Creative.Generated.Headline, models.BoostHeadlineMax)
+// staff approval; a staff edit resets the seller's. A seller's edit may not
+// claim revenue the listing can't (rule 3) or name a product the NDA hides
+// (rule 1); staff's may, and the admin page flags it (adCopyWarnings). Any
+// change makes a new creative version, so an approval names what it approves.
+func editBoostCopy(b *repos.BoostRow, headline, primaryText, by, hiddenName string) error {
+	rules := func(generated string) adTextRules {
+		if by != "seller" {
+			return adTextRules{generated: generated, revenueAllowed: true}
+		}
+		return adTextRules{generated: generated, priceText: b.Creative.Inputs.PriceText,
+			revenueAllowed: b.Creative.Inputs.VerifiedRevenue, hiddenName: hiddenName}
+	}
+	h, err := checkAdTextWith("The headline", headline, models.BoostHeadlineMax, rules(b.Creative.Generated.Headline))
 	if err != nil {
 		return err
 	}
-	p, err := checkAdText("The primary text", primaryText, b.Creative.Generated.PrimaryText, models.BoostPrimaryTextMax)
+	p, err := checkAdTextWith("The primary text", primaryText, models.BoostPrimaryTextMax, rules(b.Creative.Generated.PrimaryText))
 	if err != nil {
 		return err
 	}
@@ -217,6 +245,7 @@ func editBoostCopy(b *repos.BoostRow, headline, primaryText, by string) error {
 		return nil
 	}
 	b.Creative.Copy.Headline, b.Creative.Copy.PrimaryText, b.Creative.EditedBy = h, p, by
+	b.Creative.Version++
 	if by == "seller" {
 		b.StaffApprovedAt, b.StaffApprovedBy = nil, nil
 	} else {
@@ -225,9 +254,10 @@ func editBoostCopy(b *repos.BoostRow, headline, primaryText, by string) error {
 	return nil
 }
 
-// Approve records the seller's approval. With staff's too, the boost is
-// approved (or, paused for a new creative, resumes when the listing is public).
-func (s *BoostService) Approve(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioBoost, error) {
+// Approve records the seller's approval of the creative version they saw.
+// With staff's too, the boost is approved (or, paused for a new creative,
+// resumes when the listing is public).
+func (s *BoostService) Approve(ctx context.Context, ownerID, productID uuid.UUID, creativeVersion int) (models.StudioBoost, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, ownerID); err != nil {
 		return models.StudioBoost{}, err
 	}
@@ -236,7 +266,7 @@ func (s *BoostService) Approve(ctx context.Context, ownerID, productID uuid.UUID
 		if err != nil {
 			return err
 		}
-		return s.approve(ctx, tx, id, &ownerID, "seller")
+		return s.approve(ctx, tx, id, &ownerID, "seller", creativeVersion)
 	})
 	if err != nil {
 		return models.StudioBoost{}, err
@@ -244,32 +274,51 @@ func (s *BoostService) Approve(ctx context.Context, ownerID, productID uuid.UUID
 	return s.Studio(ctx, ownerID, productID)
 }
 
-// approve sets one side's approval; whichever side is second moves the boost on.
-func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, actor *uuid.UUID, side string) error {
+// errBoostCreativeChanged is the answer to an approval of a version that is
+// no longer the current one.
+var errBoostCreativeChanged = apierr.Conflict("The ad changed since you opened it. Review the current version and approve it again.")
+
+// approve sets one side's approval of creative version; whichever side is
+// second moves the boost on. The listing is locked FOR SHARE first (then the
+// boost, the hooks' order), so a boost never resumes while the listing goes
+// under offer.
+func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, actor *uuid.UUID, side string, version int) error {
 	now := s.now()
-	cur, err := repos.LockBoost(ctx, tx, id)
+	listingID, err := repos.BoostListingID(ctx, tx, id)
 	if errors.Is(err, repos.ErrNotFound) {
 		return errBoostNotFound
 	}
 	if err != nil {
 		return err
 	}
-	maskPause := cur.Status == models.BoostPaused && cur.PauseReason == models.BoostPauseMaskChanged
-	if cur.Status != models.BoostPendingApproval && !maskPause {
+	listing, err := repos.LockListingForBoost(ctx, tx, listingID)
+	if err != nil {
+		return err
+	}
+	cur, err := repos.LockBoost(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	newCreative := awaitingNewCreative(cur)
+	if cur.Status != models.BoostPendingApproval && !newCreative {
 		return apierr.Conflict("There is nothing to approve on this boost right now.")
 	}
 	if cur.Creative.ContentHash == "" {
 		return apierr.Conflict("This boost has no ad to approve.")
 	}
+	if version != cur.Creative.Version {
+		return errBoostCreativeChanged
+	}
 	if side == "seller" && cur.SellerApprovedAt != nil || side == "staff" && cur.StaffApprovedAt != nil {
 		return apierr.Conflict("You have already approved this ad.")
 	}
-	listing, err := repos.ListingBoostState(ctx, tx, cur.ListingID)
-	if err != nil {
-		return err
-	}
+	boostable := listingBoostable(listing).Eligible
+	// A boost paused for the new ad resumes on approval; one a staff pause
+	// (or the ad platform) holds waits for staff's Resume.
+	maskPause := newCreative && cur.PauseReason == models.BoostPauseMaskChanged
 	bothApproved := false
 	b, err := transitionBoost(ctx, tx, id, boostChange{actor: actor, action: side + "_approved",
+		data: map[string]any{"creativeVersion": version},
 		decide: func(b repos.BoostRow) string {
 			other := b.StaffApprovedAt
 			if side == "staff" {
@@ -279,10 +328,10 @@ func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 				return ""
 			}
 			bothApproved = true
-			if !maskPause {
+			if !newCreative {
 				return models.BoostApproved
 			}
-			if listing.Status == models.ListingPublished && listing.Public {
+			if maskPause && boostable {
 				return resumeBoost(&b, now)
 			}
 			return ""
@@ -294,7 +343,7 @@ func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 				b.StaffApprovedAt, b.StaffApprovedBy = &now, actor
 			}
 			if bothApproved && maskPause {
-				if listing.Status == models.ListingPublished && listing.Public {
+				if boostable {
 					resumeBoost(b, now)
 				} else if listing.Status == models.ListingUnderOffer {
 					b.PauseReason = models.BoostPauseUnderOffer // resumes when the listing is back
@@ -305,7 +354,12 @@ func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 	if err != nil {
 		return err
 	}
-	if bothApproved && maskPause && (b.Status == models.BoostRunning || b.Status == models.BoostScheduled) {
+	if side == "staff" {
+		if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostReview}, "new ad approved by staff"); err != nil {
+			return err
+		}
+	}
+	if bothApproved && newCreative && (b.Status == models.BoostRunning || b.Status == models.BoostScheduled) {
 		if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause}, "superseded: new ad approved"); err != nil {
 			return err
 		}
@@ -345,9 +399,9 @@ func (s *BoostService) Cancel(ctx context.Context, ownerID, productID uuid.UUID)
 					return apierr.Conflict("A boost can only be cancelled before it starts running.")
 				}
 				hadCampaign = b.Status == models.BoostScheduled || b.Status == models.BoostPaused
-				b.EndedAt, b.EndReason = &now, boostCauseSellerCancelled
-				setDesired(b, boostDesiredStopped)
-				flagRefund(b, boostCauseSellerCancelled, now)
+				// Full refund, or unspent media until Meta's final figures
+				// show the ad spent nothing (sendResults recomputes it).
+				endBoost(b, boostCauseSellerCancelled, now)
 				return nil
 			}})
 		if err != nil {
@@ -422,9 +476,15 @@ func (s *BoostService) creativeImage(ctx context.Context, b repos.BoostRow, form
 // drawCreative renders every format of a boost's creative, stores them
 // content-addressed under ads/<boost id>/ and records the keys.
 func (s *BoostService) drawCreative(ctx context.Context, b repos.BoostRow) (map[string][]byte, error) {
+	// The logo is the copy taken with the snapshot, never the live one: a
+	// logo changed after approval must not reach the approved ad.
 	var logo image.Image
-	if b.Creative.Inputs.ShowLogo {
-		logo = loadLogoImage(ctx, s.images, b.ProductID)
+	if b.Creative.Inputs.ShowLogo && b.Creative.LogoKey != "" && s.images != nil {
+		if raw, err := s.images.GetAd(ctx, b.Creative.LogoKey); err == nil {
+			if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
+				logo = img
+			}
+		}
 	}
 	out := map[string][]byte{}
 	keys := map[string]string{}
@@ -453,4 +513,31 @@ func (s *BoostService) drawCreative(ctx context.Context, b repos.BoostRow) (map[
 		}
 	}
 	return out, nil
+}
+
+// snapshotLogo copies the product's logo as it is now under the boost's
+// ads/<boost id>/ folder and returns its key: "" when the creative shows no
+// logo or there is none to copy (the ad then draws a monogram).
+func (s *BoostService) snapshotLogo(ctx context.Context, boostID, productID uuid.UUID, show bool) string {
+	if !show || s.images == nil {
+		return ""
+	}
+	img := loadLogoImage(ctx, s.images, productID)
+	if img == nil {
+		return ""
+	}
+	png, err := encodePNG(img)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(png)
+	key, err := storage.AdKey(boostID.String(), "logo-"+hex.EncodeToString(sum[:])[:16]+".png")
+	if err != nil {
+		return ""
+	}
+	if err := s.images.PutAd(ctx, key, png); err != nil {
+		s.logger.WarnContext(ctx, "could not copy a boost's logo", "boost", boostID, "err", err)
+		return ""
+	}
+	return key
 }

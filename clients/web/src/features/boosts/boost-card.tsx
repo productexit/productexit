@@ -141,7 +141,7 @@ function CurrentBoost({ productId, boost, onMoved }: { productId: string; boost:
 
   const approve = () => {
     if (action.isPending) return
-    action.mutate({ kind: 'approve' }, { onSuccess: () => onMoved('You approved the ad.') })
+    action.mutate({ kind: 'approve', creativeVersion: boost.creative.version }, { onSuccess: () => onMoved('You approved the ad.') })
   }
 
   const review = (
@@ -319,13 +319,16 @@ function ReviewNote({ note }: { note: string }) {
   )
 }
 
-/** The refund on a boost, if any: issued, or flagged and on its way. */
+/** The refund on a boost, if any: issued, flagged and on its way, or both (part issued). */
 export function RefundLine({ boost }: { boost: Boost }) {
   const currency = boost.currency.toUpperCase()
+  // refundCents is the total due; what Stripe hasn't refunded yet is still on its way.
+  const owed = boost.refundFlaggedAt ? Math.max(boost.refundCents - boost.refundIssuedCents, 0) : 0
   if (boost.refundIssuedAt) {
     return (
       <p className="mt-1 text-sm text-slate-700">
         Refunded {money(boost.refundIssuedCents, currency)} on {longDate(boost.refundIssuedAt)}.
+        {owed > 0 && ` A further ${money(owed, currency)} is being issued to the card you paid with.`}
       </p>
     )
   }

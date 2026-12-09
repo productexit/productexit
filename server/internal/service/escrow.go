@@ -607,6 +607,11 @@ func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.VoidRewardsForDeal(ctx, tx, d.ID, "deal refunded"); err != nil {
 		return err
 	}
+	// The listing stays under offer for the seller to relist: a boost paused
+	// for the deal would otherwise wait forever.
+	if err := boostsDealEnded(ctx, tx, d.ListingID); err != nil {
+		return err
+	}
 	if err := repos.AddDealEvent(ctx, tx, d.ID, nil, models.EventEscrowRefunded,
 		map[string]any{"amountCents": e.AmountCents}); err != nil {
 		return err

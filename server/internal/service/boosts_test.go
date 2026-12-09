@@ -137,6 +137,14 @@ func (h *boostHarness) row(id uuid.UUID) repos.BoostRow {
 	return b
 }
 
+// cv is a boost's current creative version, which an approval names.
+func (h *boostHarness) cv(id uuid.UUID) int { return h.row(id).Creative.Version }
+
+// cvProduct is the creative version of the seller's current boost on a product.
+func (h *boostHarness) cvProduct(productID uuid.UUID) int {
+	return h.current(productID).Creative.Version
+}
+
 func (h *boostHarness) outbox(template string, boostID uuid.UUID) int {
 	h.t.Helper()
 	var n int
@@ -172,10 +180,10 @@ func (h *boostHarness) launched(productID uuid.UUID) models.Boost {
 	h.t.Helper()
 	h.pay(productID)
 	b := h.current(productID)
-	if _, err := h.boosts.Approve(h.ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(h.ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		h.t.Fatal(err)
 	}
-	if err := h.boosts.StaffApprove(h.ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(h.ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		h.t.Fatal(err)
 	}
 	if err := h.boosts.MarkLaunched(h.ctx, h.admin, b.ID, nil, "120210000000001"); err != nil {
@@ -297,10 +305,10 @@ func TestBoostFulfilmentAndApproval(t *testing.T) {
 	wantCode(t, errOf(h.boosts.EditCopy(ctx, h.buyer, productID, "x", "y")), "NOT_FOUND")
 
 	// Staff first, then the seller: approved.
-	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, h.boosts.StaffApprove(ctx, h.admin, b.ID), "CONFLICT")
+	wantCode(t, h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)), "CONFLICT")
 	// A seller's edit sends it back to staff review.
 	if _, err := h.boosts.EditCopy(ctx, h.seller, productID, "A tidy billing tool", "Bills customers for you. Finance · Asking $50,000"); err != nil {
 		t.Fatal(err)
@@ -308,11 +316,11 @@ func TestBoostFulfilmentAndApproval(t *testing.T) {
 	if r := h.row(b.ID); r.StaffApprovedAt != nil || r.Creative.Copy.Headline != "A tidy billing tool" || r.Creative.EditedBy != "seller" {
 		t.Fatalf("after the seller's edit: %+v", r)
 	}
-	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		t.Fatal(err)
 	}
 	// A staff edit needs the seller again.
-	if _, err := h.boosts.Approve(ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.Status != models.BoostApproved || r.SellerApprovedAt == nil || r.StaffApprovedAt == nil || r.StaffApprovedBy == nil {
@@ -323,9 +331,12 @@ func TestBoostFulfilmentAndApproval(t *testing.T) {
 		t.Fatal("approvals not audited")
 	}
 
-	// Launch: running, emails boost_live, dates set.
+	// Launch: running, emails boost_live, dates set. (A start a minute ago:
+	// the counts below compare it with rows the database stamps, and the two
+	// clocks needn't agree to the millisecond.)
 	wantCode(t, h.boosts.MarkLaunched(ctx, h.admin, b.ID, nil, "not a campaign id!"), "VALIDATION_FAILED")
-	if err := h.boosts.MarkLaunched(ctx, h.admin, b.ID, nil, "120210000000001"); err != nil {
+	startedAt := time.Now().Add(-time.Minute)
+	if err := h.boosts.MarkLaunched(ctx, h.admin, b.ID, &startedAt, "120210000000001"); err != nil {
 		t.Fatal(err)
 	}
 	r := h.row(b.ID)
@@ -395,7 +406,7 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 	b := h.current(productID)
 
 	// Staff ask for a change: both approvals reset, the seller is emailed.
-	if _, err := h.boosts.Approve(ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.boosts.RequestChanges(ctx, h.admin, b.ID, "Describe the product, not the income."); err != nil {
@@ -405,7 +416,7 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 		h.outbox("boost_changes_requested", b.ID) != 1 {
 		t.Fatalf("changes requested = %+v", r)
 	}
-	wantCode(t, errOf(h.boosts.Approve(ctx, h.seller, productID)), "CONFLICT") // edit first
+	wantCode(t, errOf(h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID))), "CONFLICT") // edit first
 	if _, err := h.boosts.EditCopy(ctx, h.seller, productID, "Billing for small teams", "Sends invoices on time. Finance · Asking $50,000"); err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +424,7 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 		t.Fatalf("after editing: %s", r.Status)
 	}
 	// Staff edit: the seller must approve again.
-	if _, err := h.boosts.Approve(ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.boosts.StaffEditCopy(ctx, h.admin, b.ID, "Billing for small teams", "Sends invoices on time."); err != nil {
@@ -423,13 +434,13 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 		t.Fatalf("after the staff edit: %+v", r)
 	}
 	// Seller first, then staff: approved.
-	if _, err := h.boosts.Approve(ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.Status != models.BoostPendingApproval {
 		t.Fatal("one approval is not enough")
 	}
-	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.Status != models.BoostApproved {
@@ -464,8 +475,19 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 	if err := h.pool.QueryRow(ctx, `SELECT revoked_at FROM entitlements WHERE id = $1`, r.EntitlementID).Scan(&revoked); err != nil {
 		t.Fatal(err)
 	}
-	if r.RefundIssuedAt == nil || r.RefundIssuedCents != 10_000 || revoked != nil || h.openTasks(b.ID, models.TaskBoostRefund) != 0 {
-		t.Fatalf("partial refund: %+v revoked=%v", r, revoked)
+	// The rest is still owed: the task stays open with the new amount, and
+	// the boost stays in the refund queue.
+	var detail string
+	if err := h.pool.QueryRow(ctx, `SELECT detail FROM staff_tasks WHERE boost_id = $1 AND kind = 'boost_refund' AND status = 'open'`,
+		b.ID).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if r.RefundIssuedAt == nil || r.RefundIssuedCents != 10_000 || revoked != nil || h.openTasks(b.ID, models.TaskBoostRefund) != 1 ||
+		!strings.Contains(detail, "USD 199 more") || boostTab(r) != models.BoostTabNeedsRefund {
+		t.Fatalf("partial refund: %+v revoked=%v task=%q", r, revoked, detail)
+	}
+	if list, _ := h.boosts.AdminList(ctx, models.BoostTabNeedsRefund); !containsBoost(list, b.ID) {
+		t.Fatal("a partial refund hid the rest from the needs refund tab")
 	}
 	// The full refund revokes the right through the existing handling.
 	billingWebhook(t, h.billing, "charge.refunded", map[string]any{"id": "ch_" + uuid.NewString(), "payment_intent": pi,
@@ -473,8 +495,8 @@ func TestBoostApprovalSellerFirstAndChanges(t *testing.T) {
 	if err := h.pool.QueryRow(ctx, `SELECT revoked_at FROM entitlements WHERE id = $1`, r.EntitlementID).Scan(&revoked); err != nil || revoked == nil {
 		t.Fatalf("full refund didn't revoke: %v", err)
 	}
-	if r := h.row(b.ID); r.RefundIssuedCents != 29_900 {
-		t.Fatalf("issued = %d", r.RefundIssuedCents)
+	if r := h.row(b.ID); r.RefundIssuedCents != 29_900 || h.openTasks(b.ID, models.TaskBoostRefund) != 0 || boostTab(r) == models.BoostTabNeedsRefund {
+		t.Fatalf("issued = %d, tasks = %d", r.RefundIssuedCents, h.openTasks(b.ID, models.TaskBoostRefund))
 	}
 }
 
@@ -656,7 +678,7 @@ func TestBoostAdminActions(t *testing.T) {
 		h.outbox("boost_not_started", b.ID) != 1 {
 		t.Fatalf("rejected = %+v", r)
 	}
-	wantCode(t, h.boosts.StaffApprove(ctx, h.admin, b.ID), "CONFLICT")
+	wantCode(t, h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)), "CONFLICT")
 
 	// Pause, resume (end moved out), end early (unspent media refunded).
 	productID, _ = h.publicListing("Pauseboost")
@@ -685,7 +707,8 @@ func TestBoostAdminActions(t *testing.T) {
 		t.Fatalf("ended early = %+v", r)
 	}
 
-	// Running to the end short of reach: the scheduler completes it and flags the shortfall.
+	// Running to the end short of reach: the scheduler completes it, and the
+	// shortfall waits for the final figures (the results email).
 	productID, _ = h.publicListing("Reachboost")
 	b = h.launched(productID)
 	exec(t, h.pool, `UPDATE boost_campaigns SET starts_at = now() - interval '8 days', ends_at = now() - interval '1 minute',
@@ -693,18 +716,53 @@ func TestBoostAdminActions(t *testing.T) {
 	if err := h.boosts.endDue(ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r := h.row(b.ID); r.Status != models.BoostCompleted || r.EndReason != boostCauseCompleted || r.RefundCents != 15_000 ||
-		h.openTasks(b.ID, models.TaskBoostRefund) != 1 {
+	if r := h.row(b.ID); r.Status != models.BoostCompleted || r.EndReason != boostCauseCompleted || r.RefundCents != 0 ||
+		r.RefundFlaggedAt != nil || r.ResultsDueAt == nil || h.openTasks(b.ID, models.TaskBoostRefund) != 0 {
 		t.Fatalf("completed short = %+v", r)
 	}
-	// Late stats that meet the promise clear the refund before it is issued.
-	reach := int64(9_000)
-	if err := h.boosts.EnterStats(ctx, h.admin, b.ID, []BoostDayInput{{Day: time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02"),
-		Impressions: 20_000, Reach: 9_000, Clicks: 200, SpendCents: 19_900}}, &reach); err != nil {
+	// Late stats still short of the promise: nothing flagged before the results.
+	day := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02")
+	reach := int64(3_000)
+	if err := h.boosts.EnterStats(ctx, h.admin, b.ID, []BoostDayInput{{Day: day, Impressions: 9_000, Reach: 3_000, Clicks: 90, SpendCents: 19_900}}, &reach); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.row(b.ID); r.RefundCents != 0 || h.openTasks(b.ID, models.TaskBoostRefund) != 0 {
+		t.Fatalf("flagged before the results = %+v", r)
+	}
+	// The results flag the shortfall from the final figures: 20,000 x 5,000 / 8,000.
+	exec(t, h.pool, `UPDATE boost_campaigns SET results_due_at = now() - interval '1 minute' WHERE id = $1`, b.ID)
+	if err := h.boosts.sendResults(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.row(b.ID); r.RefundCents != 12_500 || r.RefundFlaggedAt == nil || h.openTasks(b.ID, models.TaskBoostRefund) != 1 {
+		t.Fatalf("after the results = %+v", r)
+	}
+	// Figures that arrive after the email never lower what the seller was told.
+	reach = 9_000
+	if err := h.boosts.EnterStats(ctx, h.admin, b.ID, []BoostDayInput{{Day: day, Impressions: 20_000, Reach: 9_000, Clicks: 200, SpendCents: 19_900}}, &reach); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.row(b.ID); r.RefundCents != 12_500 || h.openTasks(b.ID, models.TaskBoostRefund) != 1 {
+		t.Fatalf("after late stats = %+v", r)
+	}
+
+	// Late stats that meet the promise before the results: no refund at all.
+	productID, _ = h.publicListing("Reachmet")
+	b = h.launched(productID)
+	exec(t, h.pool, `UPDATE boost_campaigns SET starts_at = now() - interval '8 days', ends_at = now() - interval '1 minute',
+		reach = 2_000 WHERE id = $1`, b.ID)
+	if err := h.boosts.endDue(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.boosts.EnterStats(ctx, h.admin, b.ID, []BoostDayInput{{Day: day, Impressions: 20_000, Reach: 9_000, Clicks: 200, SpendCents: 19_900}}, &reach); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, h.pool, `UPDATE boost_campaigns SET results_due_at = now() - interval '1 minute' WHERE id = $1`, b.ID)
+	if err := h.boosts.sendResults(ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.RefundCents != 0 || r.RefundFlaggedAt != nil || h.openTasks(b.ID, models.TaskBoostRefund) != 0 {
-		t.Fatalf("after final stats = %+v", r)
+		t.Fatalf("met the promise = %+v", r)
 	}
 
 	// The admin billing report counts them.
@@ -803,10 +861,10 @@ func TestBoostCreativeRespectsNDAMask(t *testing.T) {
 		t.Fatal("the seller approves the new creative")
 	}
 	// Both approve the new ad: it resumes, and staff are asked to swap it.
-	if _, err := h.boosts.Approve(ctx, h.seller, productID); err != nil {
+	if _, err := h.boosts.Approve(ctx, h.seller, productID, h.cvProduct(productID)); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID); err != nil {
+	if err := h.boosts.StaffApprove(ctx, h.admin, b.ID, h.cv(b.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.row(b.ID); r.Status != models.BoostRunning || h.openTasks(b.ID, models.TaskBoostResume) != 1 {

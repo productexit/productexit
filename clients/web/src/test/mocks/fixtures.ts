@@ -359,9 +359,9 @@ export function boost(overrides: Record<string, unknown> = {}) {
       version: 1, templateVersion: 'v1', contentHash: 'abc123', shown: ['identity', 'financials'],
       inputs: {
         name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', categoryLabel: 'Developer tools', stageLabel: 'Post-revenue',
-        priceLabel: 'Asking price', priceText: '$9,000', verifiedRevenue: true, mrrText: '$310', showLogo: false, path: '/listings/snapcron-20000000',
+        priceLabel: 'Asking price', priceText: '$9,000', verifiedRevenue: true, mrrText: '$310', revenueSource: 'stripe', showLogo: false, path: '/listings/snapcron-20000000',
       },
-      copy, generated: copy, editedBy: '', images: {},
+      copy, generated: copy, editedBy: '', images: {}, logoKey: '',
     },
     previewUrls: {
       square: `/api/v1/studio/products/${productId}/boost/creatives/square.png?v=1`,
@@ -434,6 +434,7 @@ export function adminBoostDetail(overrides: Record<string, unknown> = {}) {
     tasks: [],
     canAct: true,
     meta: null,
+    copyWarnings: [],
     ...overrides,
   }
 }

@@ -59,12 +59,19 @@ const (
 // scheduled can pause (a campaign set up in Ads Manager that must not start),
 // and a resume before the start date returns to scheduled. Phase C adds Meta
 // disapproving an ad that already ran (running/paused -> rejected) and staff's
-// one retry after that (rejected -> approved).
+// one retry after that (rejected -> approved), and a launch that finds the
+// listing under offer (approved -> paused).
+//
+// The ends must always be possible: every active status can be cancelled, and
+// every status that may have run (scheduled past its start before the
+// scheduler flipped it, running, paused) can be completed. A sale, an auction
+// close or a removal ends the boost inside its own transaction, so a missing
+// move here would block them (TestBoostEndsAreAlwaysAllowed).
 var boostMoves = map[string][]string{
 	models.BoostPendingApproval:  {models.BoostChangesRequested, models.BoostApproved, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 	models.BoostChangesRequested: {models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-	models.BoostApproved:         {models.BoostScheduled, models.BoostRunning, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-	models.BoostScheduled:        {models.BoostRunning, models.BoostPaused, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
+	models.BoostApproved:         {models.BoostScheduled, models.BoostRunning, models.BoostPaused, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
+	models.BoostScheduled:        {models.BoostRunning, models.BoostPaused, models.BoostCompleted, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 	models.BoostRunning:          {models.BoostPaused, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
 	models.BoostPaused:           {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
 	models.BoostRejected:         {models.BoostApproved},
@@ -324,19 +331,70 @@ func setDesired(b *repos.BoostRow, state string) {
 	b.External["desired_status"] = state
 }
 
-// flagRefund computes the refund for a cause and flags it for staff.
+// metaWanted is the campaign status Meta should have for a boost's status:
+// active only while scheduled or running; paused while it waits (paused, or
+// back in review); stopped once it ended. An approved boost belongs to the
+// launcher, which records what it wants.
+func metaWanted(b repos.BoostRow) string {
+	switch b.Status {
+	case models.BoostScheduled, models.BoostRunning:
+		return boostDesiredActive
+	case models.BoostApproved:
+		return extString(b, extDesired)
+	case models.BoostPendingApproval, models.BoostChangesRequested, models.BoostPaused:
+		return boostDesiredPaused
+	}
+	return boostDesiredStopped
+}
+
+// boostSpendUnknown reports whether the ad may have spent without our
+// knowing yet: the campaign was switched on in Meta and the final figures
+// (stats_frozen_at) aren't in.
+func boostSpendUnknown(b repos.BoostRow) bool {
+	return b.Fulfilment == models.BoostMetaAPI && extString(b, extLaunched) != "" && b.StatsFrozenAt == nil
+}
+
+func boostMoneyOf(b repos.BoostRow, spendUnknown bool) boostMoney {
+	return boostMoney{PriceCents: b.PriceCents, MediaBudgetCents: b.MediaBudgetCents, SpendCents: b.SpendCents,
+		Impressions: b.Impressions, Reach: b.Reach, MinReach: b.MinReach, SpendUnknown: spendUnknown}
+}
+
+// flagRefund computes the total refund due for a cause and flags it for staff.
 func flagRefund(b *repos.BoostRow, cause string, now time.Time) {
-	cents := boostRefundCents(cause, boostMoney{
-		PriceCents: b.PriceCents, MediaBudgetCents: b.MediaBudgetCents, SpendCents: b.SpendCents,
-		Reach: b.Reach, MinReach: b.MinReach,
-	})
+	flagRefundWith(b, cause, now, boostSpendUnknown(*b))
+}
+
+// flagRefundWith is flagRefund with the spend known (false) or not. Once the
+// results email told the seller a refund, later figures can raise it but
+// never lower it: the change goes to staff (the refund task), not back to the
+// seller.
+func flagRefundWith(b *repos.BoostRow, cause string, now time.Time, spendUnknown bool) {
+	cents := boostRefundCents(cause, boostMoneyOf(*b, spendUnknown))
+	if b.ResultsSentAt != nil && b.RefundReason == cause {
+		cents = max(cents, b.RefundCents)
+	}
 	b.RefundReason, b.RefundCents = cause, cents
-	if cents > 0 && b.RefundFlaggedAt == nil {
+	switch {
+	case cents == 0:
+		b.RefundFlaggedAt = nil
+	case b.RefundFlaggedAt == nil:
 		b.RefundFlaggedAt = &now
 	}
-	if cents == 0 {
-		b.RefundFlaggedAt = nil
+}
+
+// boostRefundOutstanding is what staff still have to refund: the total due
+// less what Stripe reports refunded (a partial refund leaves the rest).
+func boostRefundOutstanding(b repos.BoostRow) int64 {
+	if b.RefundFlaggedAt == nil {
+		return 0
 	}
+	return max(b.RefundCents-b.RefundIssuedCents, 0)
+}
+
+// awaitingNewCreative reports whether a paused boost waits for both sides to
+// approve a new creative (the NDA mask changed while it was live).
+func awaitingNewCreative(b repos.BoostRow) bool {
+	return b.Status == models.BoostPaused && (b.SellerApprovedAt == nil || b.StaffApprovedAt == nil)
 }
 
 // pauseBoost moves a running or scheduled boost to paused.
@@ -371,8 +429,9 @@ func resumeBoost(b *repos.BoostRow, now time.Time) string {
 }
 
 // endBoost finishes a boost for a cause: completed when it ran and the cause
-// is a normal end, cancelled otherwise; flags the refund and schedules the
-// results email for boosts that ran.
+// is a normal end, cancelled otherwise. It flags the refund (a reach
+// shortfall waits for the final figures, in sendResults) and schedules the
+// results email for boosts that ran, or that Meta may have spent on.
 func endBoost(b *repos.BoostRow, cause string, now time.Time) string {
 	ran := boostStarted(*b, now)
 	to := models.BoostCancelled
@@ -386,9 +445,10 @@ func endBoost(b *repos.BoostRow, cause string, now time.Time) string {
 	}
 	b.EndedAt, b.EndReason = &now, cause
 	setDesired(b, boostDesiredStopped)
-	if ran {
-		// The results email waits for late figures: 48 hours of staff entering
-		// stats, or the syncer's three days of pulls (it freezes the totals then).
+	if ran || boostSpendUnknown(*b) {
+		// The results (and the final refund) wait for late figures: 48 hours of
+		// staff entering stats, or the syncer's three days of pulls (it freezes
+		// the totals then).
 		delay := boostResultsDelay
 		if b.Fulfilment == models.BoostMetaAPI {
 			delay = boostMetaFinalSync
@@ -396,17 +456,35 @@ func endBoost(b *repos.BoostRow, cause string, now time.Time) string {
 		due := now.Add(delay)
 		b.ResultsDueAt = &due
 	}
-	flagRefund(b, cause, now)
+	if cause == boostCauseCompleted {
+		// The reach promise is measured on the final figures: flagged then.
+		b.RefundReason, b.RefundCents, b.RefundFlaggedAt = cause, 0, nil
+	} else {
+		flagRefund(b, cause, now)
+	}
 	return to
 }
 
-// boostRefundTask asks staff to issue a flagged refund in Stripe.
+// boostRefundTask keeps the boost's refund task in step with what is still
+// owed: it opens it, rewrites its amount, or closes it when nothing is.
 func boostRefundTask(ctx context.Context, tx pgx.Tx, b repos.BoostRow) error {
-	if b.RefundCents <= 0 || b.RefundFlaggedAt == nil || b.RefundIssuedAt != nil {
-		return nil
+	return boostRefundTaskWith(ctx, tx, b, "")
+}
+
+// boostRefundTaskWith is boostRefundTask with the task's text (detail "" for the usual one).
+func boostRefundTaskWith(ctx context.Context, tx pgx.Tx, b repos.BoostRow, detail string) error {
+	owed := boostRefundOutstanding(b)
+	if owed <= 0 {
+		return repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostRefund}, "no refund outstanding")
 	}
-	return repos.InsertBoostTask(ctx, tx, models.TaskBoostRefund, b.ID, b.ListingID,
-		fmt.Sprintf("Refund %s in Stripe (%s).", formatPrice(b.RefundCents, b.Currency), b.RefundReason))
+	if detail == "" {
+		detail = fmt.Sprintf("Refund %s in Stripe (%s).", formatPrice(owed, b.Currency), b.RefundReason)
+		if b.RefundIssuedCents > 0 {
+			detail = fmt.Sprintf("Refund %s more in Stripe (%s; %s of %s already refunded).", formatPrice(owed, b.Currency),
+				b.RefundReason, formatPrice(b.RefundIssuedCents, b.Currency), formatPrice(b.RefundCents, b.Currency))
+		}
+	}
+	return repos.UpsertBoostTask(ctx, tx, models.TaskBoostRefund, b.ID, b.ListingID, detail)
 }
 
 // --- Lifecycle hooks, called inside the transaction that changes the listing ---
@@ -457,7 +535,7 @@ func boostsBackOnSale(ctx context.Context, tx pgx.Tx, listingID uuid.UUID) error
 		if err != nil {
 			return err
 		}
-		if cur.PauseReason != models.BoostPauseUnderOffer {
+		if cur.PauseReason != models.BoostPauseUnderOffer || awaitingNewCreative(cur) {
 			continue // a staff or mask pause waits for its own fix
 		}
 		b, err := transitionBoost(ctx, tx, id, boostChange{reason: "listing back on sale",
@@ -483,21 +561,54 @@ func boostsListingGone(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, caus
 	}
 	now := time.Now()
 	for _, id := range ids {
-		hadCampaign := false
-		b, err := transitionBoost(ctx, tx, id, boostChange{reason: cause,
-			decide: func(b repos.BoostRow) string {
-				hadCampaign = b.Status == models.BoostScheduled || b.Status == models.BoostRunning || b.Status == models.BoostPaused
-				return endBoost(&b, cause, now)
-			},
-			apply: func(b *repos.BoostRow) error { endBoost(b, cause, now); return nil }})
-		if err != nil {
-			return err
-		}
-		if err := boostEndedFollowUp(ctx, tx, b, hadCampaign); err != nil {
+		if err := endBoostTx(ctx, tx, id, cause, nil, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// endBoostTx ends one boost for a cause, under its row lock, with the
+// follow-ups (stop task, refund task, the seller's email).
+func endBoostTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, cause string, actor *uuid.UUID, now time.Time) error {
+	hadCampaign := false
+	b, err := transitionBoost(ctx, tx, id, boostChange{reason: cause, actor: actor,
+		decide: func(b repos.BoostRow) string {
+			hadCampaign = b.Status == models.BoostScheduled || b.Status == models.BoostRunning || b.Status == models.BoostPaused
+			return endBoost(&b, cause, now)
+		},
+		apply: func(b *repos.BoostRow) error { endBoost(b, cause, now); return nil }})
+	if err != nil {
+		return err
+	}
+	return boostEndedFollowUp(ctx, tx, b, hadCampaign)
+}
+
+// boostsDealEnded ends a listing's boosts when a deal ended without putting
+// the listing back on sale (Escrow.com refunded the buyer and the listing
+// stays under offer for the seller to relist): they'd wait paused forever.
+func boostsDealEnded(ctx context.Context, tx pgx.Tx, listingID uuid.UUID) error {
+	l, err := repos.ListingBoostState(ctx, tx, listingID)
+	if err != nil {
+		return err
+	}
+	if l.Status == models.ListingPublished {
+		return nil
+	}
+	return boostsListingGone(ctx, tx, listingID, boostCauseListingEnded)
+}
+
+// boostEntitlementRevoked cancels the active boost an entitlement paid for,
+// when staff revoke it (no refund is flagged: staff decide that in Stripe).
+func boostEntitlementRevoked(ctx context.Context, tx pgx.Tx, entitlementID uuid.UUID, actor uuid.UUID) error {
+	id, err := repos.ActiveBoostForEntitlement(ctx, tx, entitlementID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return endBoostTx(ctx, tx, id, boostCauseRevoked, &actor, time.Now())
 }
 
 // boostEndedFollowUp asks staff to stop a campaign that exists in Ads Manager
@@ -510,12 +621,15 @@ func boostEndedFollowUp(ctx context.Context, tx pgx.Tx, b repos.BoostRow, hadCam
 			return err
 		}
 	}
-	if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause, models.TaskBoostResume}, "superseded: the boost ended"); err != nil {
+	if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause, models.TaskBoostResume, models.TaskBoostReview},
+		"superseded: the boost ended"); err != nil {
 		return err
 	}
 	if err := boostRefundTask(ctx, tx, b); err != nil {
 		return err
 	}
+	// "Didn't start, full refund" only when that is final; a boost Meta may
+	// have spent on hears from sendResults once the figures are in.
 	if b.Status == models.BoostCancelled && b.ResultsDueAt == nil && b.RefundCents > 0 && b.RefundCents == b.PriceCents &&
 		b.EndReason != boostCauseSellerCancelled {
 		return notifyBoostNotStarted(ctx, tx, b, boostCauseText(b.EndReason))
@@ -602,11 +716,28 @@ func (s *BoostService) granted(ctx context.Context, tx pgx.Tx, ent models.Entitl
 		return nil
 	}
 	now := s.now()
+	// The product was deleted (or never listed) between checkout and payment:
+	// no boost row can hang off it, so the refund goes to staff as a task
+	// about the seller. A payment is never dropped silently.
+	orphan := func(why string) error {
+		s.logger.ErrorContext(ctx, "boost paid for a product that can't take it", "entitlement", entID, "why", why)
+		if err := repos.AddSystemAudit(ctx, tx, "boost.payment_without_listing", "entitlement", entID,
+			map[string]any{"productId": ent.SubjectID, "paidCents": paidCents, "why": why}); err != nil {
+			return err
+		}
+		if paidCents <= 0 {
+			return nil
+		}
+		pi, err := repos.BoostPaymentIntent(ctx, tx, entID)
+		if err != nil {
+			return err
+		}
+		return repos.InsertUserTask(ctx, tx, models.TaskBoostRefund, ent.UserID, fmt.Sprintf(
+			"Boost %s paid, but %s. Refund %s in Stripe (payment %s, entitlement %s).",
+			product.Name, why, formatPrice(paidCents, product.Currency), pi, entID))
+	}
 	if _, _, err := repos.LockProductOwner(ctx, tx, ent.SubjectID); errors.Is(err, repos.ErrNotFound) {
-		// The product was deleted between checkout and payment. Keep a record for staff.
-		s.logger.ErrorContext(ctx, "boost paid for a deleted product", "entitlement", entID)
-		return repos.AddSystemAudit(ctx, tx, "boost.payment_without_listing", "entitlement", entID,
-			map[string]any{"productId": ent.SubjectID, "paidCents": paidCents})
+		return orphan("the product was deleted before the payment arrived")
 	} else if err != nil {
 		return err
 	}
@@ -615,9 +746,7 @@ func (s *BoostService) granted(ctx context.Context, tx pgx.Tx, ent models.Entitl
 		return err
 	}
 	if listing.ListingID == uuid.Nil {
-		s.logger.ErrorContext(ctx, "boost paid for a product without a listing", "entitlement", entID)
-		return repos.AddSystemAudit(ctx, tx, "boost.payment_without_listing", "entitlement", entID,
-			map[string]any{"productId": ent.SubjectID, "paidCents": paidCents})
+		return orphan("the product has no listing")
 	}
 	if strict && !el.Eligible {
 		return boostUnavailable(el.Reason, el.Message)
@@ -649,6 +778,7 @@ func (s *BoostService) granted(ctx context.Context, tx pgx.Tx, ent models.Entitl
 			return err
 		default:
 			row.Creative = newBoostCreative(d, 1)
+			row.Creative.LogoKey = s.snapshotLogo(ctx, row.ID, ent.SubjectID, row.Creative.Inputs.ShowLogo)
 		}
 	}
 	if problem != "" {
@@ -666,9 +796,11 @@ func (s *BoostService) granted(ctx context.Context, tx pgx.Tx, ent models.Entitl
 		return err
 	}
 	if problem != "" {
-		if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostRefund, id, listing.ListingID,
-			fmt.Sprintf("Boost paid but can't run (%s). Refund %s in Stripe.", problem, formatPrice(row.RefundCents, row.Currency))); err != nil {
-			return err
+		if row.RefundCents > 0 {
+			if err := boostRefundTaskWith(ctx, tx, row, fmt.Sprintf("Boost paid but can't run (%s). Refund %s in Stripe.",
+				problem, formatPrice(row.RefundCents, row.Currency))); err != nil {
+				return err
+			}
 		}
 		return notifyBoostNotStarted(ctx, tx, row, problem)
 	}
@@ -676,20 +808,13 @@ func (s *BoostService) granted(ctx context.Context, tx pgx.Tx, ent models.Entitl
 		"Approve it in Studio so it can run.", nil)
 }
 
-// boostCharged notes a Stripe refund on a boost's payment. A full refund ends
-// a boost that is still active.
+// boostCharged notes a Stripe refund on a boost's payment: the refund task
+// shows what is still owed (closed once nothing is). A full refund ends a
+// boost that is still active.
 func boostCharged(ctx context.Context, tx pgx.Tx, paymentIntent string, refundedCents int64, full bool) error {
 	ids, err := repos.RecordBoostRefund(ctx, tx, paymentIntent, refundedCents)
 	if err != nil {
 		return err
-	}
-	for _, id := range ids {
-		if err := repos.CloseBoostTasks(ctx, tx, id, []string{models.TaskBoostRefund}, "refund issued in Stripe"); err != nil {
-			return err
-		}
-	}
-	if !full {
-		return nil
 	}
 	now := time.Now()
 	for _, id := range ids {
@@ -697,7 +822,10 @@ func boostCharged(ctx context.Context, tx pgx.Tx, paymentIntent string, refunded
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(models.BoostActiveStatuses, b.Status) {
+		if !full || !slices.Contains(models.BoostActiveStatuses, b.Status) {
+			if err := boostRefundTaskWith(ctx, tx, b, ""); err != nil {
+				return err
+			}
 			continue
 		}
 		hadCampaign := b.Status == models.BoostScheduled || b.Status == models.BoostRunning || b.Status == models.BoostPaused
@@ -709,6 +837,10 @@ func boostCharged(ctx context.Context, tx pgx.Tx, paymentIntent string, refunded
 				return nil
 			}})
 		if err != nil {
+			return err
+		}
+		if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostRefund, models.TaskBoostPause,
+			models.TaskBoostResume, models.TaskBoostReview}, "the payment was refunded in full"); err != nil {
 			return err
 		}
 		if hadCampaign && b.Fulfilment != models.BoostMetaAPI {

@@ -252,6 +252,33 @@ func ListingBoostState(ctx context.Context, db DBTX, listingID uuid.UUID) (Boost
 	return s, translate(err)
 }
 
+// LockListingForBoost reads a listing's state and holds it FOR SHARE until
+// the transaction ends, so its status can't change while a boost is moved to
+// running or scheduled. Take it before the boost row (the lifecycle hooks
+// change the listing, then lock its boosts).
+func LockListingForBoost(ctx context.Context, tx DBTX, listingID uuid.UUID) (BoostListingState, error) {
+	var s BoostListingState
+	err := tx.QueryRow(ctx, `SELECT l.id, l.status, COALESCE(`+listingPublicSQL+`, false), p.name
+		FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1 FOR SHARE OF l`, listingID).
+		Scan(&s.ListingID, &s.Status, &s.Public, &s.Name)
+	return s, translate(err)
+}
+
+// BoostListingID is the listing a boost belongs to (it never changes).
+func BoostListingID(ctx context.Context, db DBTX, id uuid.UUID) (uuid.UUID, error) {
+	var l uuid.UUID
+	err := db.QueryRow(ctx, `SELECT listing_id FROM boost_campaigns WHERE id = $1`, id).Scan(&l)
+	return l, translate(err)
+}
+
+// ActiveBoostForEntitlement returns the active boost an entitlement made, locked.
+func ActiveBoostForEntitlement(ctx context.Context, tx DBTX, entitlementID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM boost_campaigns WHERE entitlement_id = $1 AND status = ANY($2) FOR UPDATE`,
+		entitlementID, models.BoostActiveStatuses).Scan(&id)
+	return id, translate(err)
+}
+
 // UpsertBoostDay stores one day's delivery and recomputes the boost's totals.
 // Impressions, clicks and spend add up across days; reach doesn't (one person
 // can be reached on several days), so the total reach is lifetimeReach when
@@ -300,40 +327,45 @@ func BoostDays(ctx context.Context, db DBTX, boostID uuid.UUID) ([]models.BoostD
 // new watches and buyer-started negotiations.
 func BoostWindowCounts(ctx context.Context, db DBTX, listingID uuid.UUID, from time.Time, to *time.Time) (models.BoostWindowCounts, error) {
 	var c models.BoostWindowCounts
-	end := time.Now()
-	if to != nil && to.Before(end) {
-		end = *to
-	}
+	// Both bounds are taken on the database's clock, the one created_at uses:
+	// an open window ends at now(), never at the API host's time.
 	err := db.QueryRow(ctx, `
+		WITH w AS (SELECT $2::timestamptz AS f, LEAST(COALESCE($3::timestamptz, now()), now()) AS t)
 		SELECT
 		  (SELECT COALESCE(sum(v), 0)::int FROM (
 		      SELECT sum(views) AS v FROM listing_views
 		      WHERE listing_id = $1 AND source = 'paid'
-		        AND day BETWEEN ($2::timestamptz AT TIME ZONE 'UTC')::date AND ($3::timestamptz AT TIME ZONE 'UTC')::date
+		        AND day BETWEEN ((SELECT f FROM w) AT TIME ZONE 'UTC')::date AND ((SELECT t FROM w) AT TIME ZONE 'UTC')::date
 		      UNION ALL
 		      SELECT sum((d.by_source->>'paid')::int) FROM listing_view_daily d
 		      WHERE d.listing_id = $1
-		        AND d.day BETWEEN ($2::timestamptz AT TIME ZONE 'UTC')::date AND ($3::timestamptz AT TIME ZONE 'UTC')::date
+		        AND d.day BETWEEN ((SELECT f FROM w) AT TIME ZONE 'UTC')::date AND ((SELECT t FROM w) AT TIME ZONE 'UTC')::date
 		        AND NOT EXISTS (SELECT 1 FROM listing_views v WHERE v.listing_id = d.listing_id AND v.day = d.day)) x),
-		  (SELECT count(*)::int FROM nda_signatures WHERE listing_id = $1 AND signed_at BETWEEN $2 AND $3),
-		  (SELECT count(*)::int FROM conversations WHERE listing_id = $1 AND created_at BETWEEN $2 AND $3),
-		  (SELECT count(*)::int FROM watchlist WHERE listing_id = $1 AND created_at BETWEEN $2 AND $3),
-		  (SELECT count(DISTINCT thread_id)::int FROM offers WHERE listing_id = $1 AND proposed_by = 'buyer' AND created_at BETWEEN $2 AND $3)`,
-		listingID, from, end).Scan(&c.PaidViews, &c.NDARequests, &c.Messages, &c.Watches, &c.Offers)
+		  (SELECT count(*)::int FROM nda_signatures, w WHERE listing_id = $1 AND signed_at BETWEEN w.f AND w.t),
+		  (SELECT count(*)::int FROM conversations, w WHERE listing_id = $1 AND created_at BETWEEN w.f AND w.t),
+		  (SELECT count(*)::int FROM watchlist, w WHERE listing_id = $1 AND created_at BETWEEN w.f AND w.t),
+		  (SELECT count(DISTINCT thread_id)::int FROM offers, w WHERE listing_id = $1 AND proposed_by = 'buyer' AND created_at BETWEEN w.f AND w.t)`,
+		listingID, from, to).Scan(&c.PaidViews, &c.NDARequests, &c.Messages, &c.Watches, &c.Offers)
 	return c, err
 }
+
+// BoostRefundOutstandingSQL: a refund is flagged and more is due than Stripe
+// reports refunded (refund_cents is the total due; a partial refund leaves
+// the rest outstanding).
+const BoostRefundOutstandingSQL = `(b.refund_flagged_at IS NOT NULL AND b.refund_cents > b.refund_issued_cents)`
 
 // BoostTabSQL is the condition for each admin tab.
 func boostTabSQL(tab string) (string, error) {
 	switch tab {
 	case models.BoostTabToReview:
-		return `b.status IN ('pending_approval', 'changes_requested')`, nil
+		// A paused boost without staff's approval waits for a new ad (the NDA mask changed).
+		return `(b.status IN ('pending_approval', 'changes_requested') OR (b.status = 'paused' AND b.staff_approved_at IS NULL))`, nil
 	case models.BoostTabToLaunch:
 		return `b.status IN ('approved', 'scheduled')`, nil
 	case models.BoostTabRunning:
-		return `b.status IN ('running', 'paused')`, nil
+		return `(b.status = 'running' OR (b.status = 'paused' AND b.staff_approved_at IS NOT NULL))`, nil
 	case models.BoostTabNeedsRefund:
-		return `b.refund_flagged_at IS NOT NULL AND b.refund_cents > 0 AND b.refund_issued_at IS NULL`, nil
+		return BoostRefundOutstandingSQL, nil
 	case models.BoostTabDone:
 		return `b.status IN ('completed', 'cancelled', 'rejected', 'needs_refund')`, nil
 	}
@@ -424,7 +456,7 @@ func AdminBoost(ctx context.Context, db DBTX, id uuid.UUID) (AdminBoostRow, erro
 func BoostQueueCounts(ctx context.Context, db DBTX) (toReview, needsRefund int, err error) {
 	refund, _ := boostTabSQL(models.BoostTabNeedsRefund)
 	err = db.QueryRow(ctx, `SELECT
-		count(*) FILTER (WHERE b.status = 'pending_approval' AND b.staff_approved_at IS NULL)::int,
+		count(*) FILTER (WHERE b.status IN ('pending_approval', 'paused') AND b.staff_approved_at IS NULL)::int,
 		count(*) FILTER (WHERE `+refund+`)::int
 		FROM boost_campaigns b`).Scan(&toReview, &needsRefund)
 	return toReview, needsRefund, err
@@ -481,22 +513,49 @@ func DueBoostIDs(ctx context.Context, db DBTX, limit int) (start, end, results [
 	}
 	// A meta_api boost's results wait for the syncer's final pull
 	// (stats_frozen_at), or four more days if it never comes (credentials
-	// removed), so the email is never stuck.
+	// removed), so the email is never stuck. One never sent to Meta has none.
 	results, err = collect(`SELECT id FROM boost_campaigns WHERE results_due_at <= now() AND results_sent_at IS NULL
-		AND (fulfilment = 'manual' OR stats_frozen_at IS NOT NULL OR starts_at IS NULL
+		AND (fulfilment = 'manual' OR stats_frozen_at IS NOT NULL OR COALESCE(external->>'meta_campaign_id', '') = ''
 		     OR results_due_at <= now() - interval '4 days')
 		ORDER BY results_due_at LIMIT $1`)
 	return
 }
 
 // BoostMaskCandidates returns active boosts whose listing or product changed
-// since the creative was made or last compared.
+// since the creative was made or last compared, and every active boost whose
+// creative claims revenue: a verification withdrawn (a disconnected source)
+// or a newer seller-typed month doesn't touch the product's updated_at.
 func BoostMaskCandidates(ctx context.Context, db DBTX, only []uuid.UUID, limit int) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT b.id FROM boost_campaigns b
 		JOIN listings l ON l.id = b.listing_id JOIN products p ON p.id = l.product_id
-		WHERE b.status = ANY($1) AND GREATEST(p.updated_at, l.updated_at) > COALESCE(b.mask_checked_at, b.created_at)
+		WHERE b.status = ANY($1)
+		  AND (GREATEST(p.updated_at, l.updated_at) > COALESCE(b.mask_checked_at, b.created_at)
+		       OR b.creative->'shown' ? 'financials' OR COALESCE(b.creative->'inputs'->>'mrrText', '') <> '')
 		  AND ($2::uuid[] IS NULL OR b.listing_id = ANY($2))
 		ORDER BY b.mask_checked_at NULLS FIRST LIMIT $3`, models.BoostActiveStatuses, only, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// StaleUnderOfferBoostIDs returns boosts paused under offer for longer than
+// maxPause whose listing is still not published (a deal that stalled, or
+// ended without putting the listing back).
+func StaleUnderOfferBoostIDs(ctx context.Context, db DBTX, maxPause time.Duration, limit int) ([]uuid.UUID, error) {
+	rows, err := db.Query(ctx, `SELECT b.id FROM boost_campaigns b JOIN listings l ON l.id = b.listing_id
+		WHERE b.status = 'paused' AND b.pause_reason = 'under_offer' AND l.status <> 'published'
+		  AND b.paused_at <= now() - make_interval(secs => $1)
+		ORDER BY b.paused_at LIMIT $2`, maxPause.Seconds(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -544,12 +603,13 @@ func SetBoostImages(ctx context.Context, db DBTX, id uuid.UUID, version int, ima
 }
 
 // RecordBoostRefund notes a refund Stripe reports on a boost's payment (full
-// or partial). It returns the boosts it touched.
+// or partial): refundedCents is the charge's total refunded so far, and
+// refund_issued_at the last time it changed. It returns the boosts it touched.
 func RecordBoostRefund(ctx context.Context, db DBTX, paymentIntent string, refundedCents int64) ([]uuid.UUID, error) {
 	if paymentIntent == "" {
 		return nil, nil
 	}
-	rows, err := db.Query(ctx, `UPDATE boost_campaigns b SET refund_issued_at = COALESCE(b.refund_issued_at, now()),
+	rows, err := db.Query(ctx, `UPDATE boost_campaigns b SET refund_issued_at = now(),
 		refund_issued_cents = $2, updated_at = now()
 		FROM billing_purchases bp
 		WHERE bp.entitlement_id = b.entitlement_id AND bp.stripe_payment_intent = $1

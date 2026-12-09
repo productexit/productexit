@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 )
@@ -45,12 +46,15 @@ func ClaimBoostForLaunch(ctx context.Context, db DBTX, only *uuid.UUID, lease ti
 const boostSyncDueSQL = `fulfilment = 'meta_api' AND status <> 'approved'
 	AND COALESCE(external->>'meta_campaign_id', '') <> ''
 	AND (status IN ('scheduled', 'running', 'paused')
-	     OR (starts_at IS NOT NULL AND ended_at IS NOT NULL AND stats_frozen_at IS NULL)
+	     OR ((starts_at IS NOT NULL OR external ? 'meta_launched_at') AND ended_at IS NOT NULL AND stats_frozen_at IS NULL)
 	     OR ` + boostStatusMismatchSQL + `)`
 
-// boostStatusMismatchSQL: the status the lifecycle wants isn't the one Meta has.
-const boostStatusMismatchSQL = `(COALESCE(external->>'desired_status', '') <> ''
-	AND COALESCE(external->>'desired_status', '') <> COALESCE(external->>'meta_applied_status', ''))`
+// boostStatusMismatchSQL: the status the lifecycle wants isn't the one Meta
+// has, or Meta has the campaign active while the boost is neither scheduled
+// nor running (a change that landed while a launch was in flight).
+const boostStatusMismatchSQL = `((COALESCE(external->>'desired_status', '') <> ''
+	  AND COALESCE(external->>'desired_status', '') <> COALESCE(external->>'meta_applied_status', ''))
+	 OR (COALESCE(external->>'meta_applied_status', '') = 'active' AND status NOT IN ('scheduled', 'running')))`
 
 // ClaimBoostsForSync leases up to limit boosts due a sync (mismatchOnly:
 // only those whose Meta status must change), or the one boost id. It returns
@@ -85,10 +89,34 @@ func ClaimBoostsForSync(ctx context.Context, db DBTX, id *uuid.UUID, mismatchOnl
 	return out, rows.Err()
 }
 
-// ReleaseBoostLease ends a worker's hold on a boost.
-func ReleaseBoostLease(ctx context.Context, db DBTX, id uuid.UUID) error {
-	_, err := db.Exec(ctx, `UPDATE boost_campaigns SET meta_lease_until = NULL WHERE id = $1`, id)
+// ReleaseBoostLease ends a worker's hold on a boost. With a token (the
+// lease's meta_lease_until as the worker last set it) it releases only that
+// lease, never one another worker took after it expired.
+func ReleaseBoostLease(ctx context.Context, db DBTX, id uuid.UUID, token *time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE boost_campaigns SET meta_lease_until = NULL
+		WHERE id = $1 AND ($2::timestamptz IS NULL OR meta_lease_until = $2)`, id, token)
 	return err
+}
+
+// ErrLeaseLost is returned when a worker's lease on a boost expired and
+// another worker may hold it now.
+var ErrLeaseLost = errors.New("repos: boost lease lost")
+
+// MergeBoostExternalLeased adds keys to external and renews the lease, only
+// while the worker still holds it (token). It returns the new token.
+func MergeBoostExternalLeased(ctx context.Context, db DBTX, id uuid.UUID, token time.Time, lease time.Duration, values map[string]any) (time.Time, error) {
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return token, err
+	}
+	var next time.Time
+	err = db.QueryRow(ctx, `UPDATE boost_campaigns SET external = external || $2::jsonb, updated_at = now(),
+		    meta_lease_until = now() + make_interval(secs => $4)
+		WHERE id = $1 AND meta_lease_until = $3 RETURNING meta_lease_until`, id, raw, token, lease.Seconds()).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return token, ErrLeaseLost
+	}
+	return next, err
 }
 
 // MergeBoostExternal adds keys to boost_campaigns.external (a JSON merge):
@@ -126,13 +154,23 @@ func ResetBoostLaunch(ctx context.Context, db DBTX, id uuid.UUID) error {
 	return err
 }
 
+// LockBoostSpendGuard serialises the spend guard across instances for the
+// rest of the transaction: the check and the reservation it makes are one step.
+func LockBoostSpendGuard(ctx context.Context, tx DBTX) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('productexit.boost_spend_guard', 0))`)
+	return err
+}
+
 // OpenBoostMediaCents sums the media budgets that can still spend: scheduled,
 // running and paused boosts (any fulfilment, since they share the ad
-// account), in one currency, leaving out one boost.
+// account), and approved ones a launcher reserved budget for and still
+// holds, in one currency, leaving out one boost.
 func OpenBoostMediaCents(ctx context.Context, db DBTX, currency string, except uuid.UUID) (int64, error) {
 	var sum int64
 	err := db.QueryRow(ctx, `SELECT COALESCE(sum(media_budget_cents), 0)::bigint FROM boost_campaigns
-		WHERE status IN ('scheduled', 'running', 'paused') AND currency = $1 AND id <> $2`, currency, except).Scan(&sum)
+		WHERE (status IN ('scheduled', 'running', 'paused')
+		       OR (status = 'approved' AND external ? 'meta_budget_reserved' AND meta_lease_until > now()))
+		  AND currency = $1 AND id <> $2`, currency, except).Scan(&sum)
 	return sum, err
 }
 

@@ -90,6 +90,9 @@ func (s *EntitlementService) Grant(ctx context.Context, actorID uuid.UUID, in Gr
 	} else if err != nil {
 		return models.Entitlement{}, err
 	}
+	if product.IsBoost() && in.SubjectType != models.SubjectListing {
+		return models.Entitlement{}, apierr.Validation("A boost is granted on a listing: choose the listing's product.")
+	}
 	switch in.SubjectType {
 	case models.SubjectUser:
 		in.SubjectID = in.UserID
@@ -164,6 +167,10 @@ func (s *EntitlementService) Revoke(ctx context.Context, actorID, entitlementID 
 			return apierr.Conflict("That entitlement is already revoked.")
 		}
 		if out, err = repos.GetEntitlement(ctx, tx, entitlementID); err != nil {
+			return err
+		}
+		// A boost it paid for stops too (Meta through its desired status).
+		if err := boostEntitlementRevoked(ctx, tx, entitlementID, actorID); err != nil {
 			return err
 		}
 		return repos.AddAudit(ctx, tx, actorID, "billing.entitlement_revoked", "entitlement", entitlementID, map[string]any{"userId": owner})

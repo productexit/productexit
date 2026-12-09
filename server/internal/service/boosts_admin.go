@@ -24,9 +24,10 @@ import (
 
 func boostTab(b repos.BoostRow) string {
 	switch {
-	case b.RefundFlaggedAt != nil && b.RefundCents > 0 && b.RefundIssuedAt == nil:
+	case boostRefundOutstanding(b) > 0:
 		return models.BoostTabNeedsRefund
-	case b.Status == models.BoostPendingApproval || b.Status == models.BoostChangesRequested:
+	case b.Status == models.BoostPendingApproval || b.Status == models.BoostChangesRequested,
+		b.Status == models.BoostPaused && b.StaffApprovedAt == nil:
 		return models.BoostTabToReview
 	case b.Status == models.BoostApproved || b.Status == models.BoostScheduled:
 		return models.BoostTabToLaunch
@@ -101,6 +102,11 @@ func (s *BoostService) AdminDetail(ctx context.Context, actorID, id uuid.UUID) (
 	}
 	out.CanAct = u.PlatformRole == models.RoleAdmin
 	out.Meta = s.metaView(r.BoostRow)
+	hiddenName, err := boostHiddenName(ctx, s.pool, id)
+	if err != nil {
+		return out, err
+	}
+	out.CopyWarnings = adCopyWarnings(r.Creative, hiddenName)
 	return out, nil
 }
 
@@ -160,9 +166,12 @@ func (s *BoostService) targetingFor(ctx context.Context, b repos.BoostRow) (mode
 	}, nil
 }
 
-// StaffApprove is staff's approval; the seller's is the other half.
-func (s *BoostService) StaffApprove(ctx context.Context, actorID, id uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.approve(ctx, tx, id, &actorID, "staff") })
+// StaffApprove is staff's approval of the creative version they reviewed;
+// the seller's is the other half.
+func (s *BoostService) StaffApprove(ctx context.Context, actorID, id uuid.UUID, creativeVersion int) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.approve(ctx, tx, id, &actorID, "staff", creativeVersion)
+	})
 }
 
 // RequestChanges sends the ad back to the seller with a note.
@@ -197,7 +206,7 @@ func (s *BoostService) StaffEditCopy(ctx context.Context, actorID, id uuid.UUID,
 				return ""
 			},
 			apply: func(b *repos.BoostRow) error {
-				if b.Status == models.BoostPaused && b.PauseReason != models.BoostPauseMaskChanged {
+				if b.Status == models.BoostPaused && !awaitingNewCreative(*b) {
 					return apierr.Conflict("The ad text can be changed before approval, or while the boost waits for a new ad.")
 				}
 				if b.Status == models.BoostRejected {
@@ -208,13 +217,13 @@ func (s *BoostService) StaffEditCopy(ctx context.Context, actorID, id uuid.UUID,
 						return apierr.Conflict("Only an ad Meta rejected can be edited after rejection, once, before the refund is issued.")
 					}
 					sellerApproved := b.SellerApprovedAt
-					if err := editBoostCopy(b, headline, primaryText, "staff"); err != nil {
+					if err := editBoostCopy(b, headline, primaryText, "staff", ""); err != nil {
 						return err
 					}
 					b.SellerApprovedAt = sellerApproved
 					return nil
 				}
-				return editBoostCopy(b, headline, primaryText, "staff")
+				return editBoostCopy(b, headline, primaryText, "staff", "")
 			}})
 		if err != nil {
 			return err
@@ -227,7 +236,9 @@ func (s *BoostService) StaffEditCopy(ctx context.Context, actorID, id uuid.UUID,
 	})
 }
 
-// Reject refuses a boost before it runs and flags a full refund.
+// Reject refuses a boost before it runs and flags a full refund (unspent
+// media until Meta's final figures show a launched ad spent nothing). A boost
+// that has started is ended with End early instead.
 func (s *BoostService) Reject(ctx context.Context, actorID, id uuid.UUID, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if err := checkLen("Reason", reason, 1, 2000); err != nil {
@@ -237,11 +248,15 @@ func (s *BoostService) Reject(ctx context.Context, actorID, id uuid.UUID, reason
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		hadCampaign := false
 		b, err := transitionBoost(ctx, tx, id, boostChange{actor: &actorID, to: models.BoostRejected, reason: reason,
+			from: []string{models.BoostPendingApproval, models.BoostChangesRequested, models.BoostApproved, models.BoostScheduled, models.BoostPaused},
 			apply: func(b *repos.BoostRow) error {
-				hadCampaign = b.Status == models.BoostScheduled
-				b.ReviewNote, b.EndedAt, b.EndReason = reason, &now, boostCauseRejected
-				setDesired(b, boostDesiredStopped)
-				flagRefund(b, boostCauseRejected, now)
+				if boostStarted(*b, now) {
+					return apierr.Conflict("This boost has started running. Use End early instead.")
+				}
+				// A campaign exists in Ads Manager once it was marked launched.
+				hadCampaign = b.Status == models.BoostScheduled || b.Status == models.BoostPaused
+				endBoost(b, boostCauseRejected, now)
+				b.ReviewNote = reason
 				return nil
 			}})
 		if err != nil {
@@ -249,6 +264,9 @@ func (s *BoostService) Reject(ctx context.Context, actorID, id uuid.UUID, reason
 		}
 		if err := boostEndedFollowUp(ctx, tx, b, hadCampaign); err != nil {
 			return err
+		}
+		if b.ResultsDueAt != nil {
+			return nil // Meta may have spent: sendResults tells the seller once the figures are in
 		}
 		return notifyBoostNotStarted(ctx, tx, b, "Our review couldn't approve the ad: "+reason)
 	})
@@ -275,10 +293,7 @@ func (s *BoostService) MarkLaunched(ctx context.Context, actorID, id uuid.UUID, 
 		return apierr.Validation("The start date can be at most 30 days ahead.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		cur, err := repos.LockBoost(ctx, tx, id)
-		if errors.Is(err, repos.ErrNotFound) {
-			return errBoostNotFound
-		}
+		listing, cur, err := lockListingThenBoost(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -288,10 +303,6 @@ func (s *BoostService) MarkLaunched(ctx context.Context, actorID, id uuid.UUID, 
 		case cur.Fulfilment == models.BoostMetaAPI && cur.MetaGaveUpAt == nil,
 			cur.Fulfilment == models.BoostManual && s.meta() != nil:
 			return apierr.Conflict("This boost is launched through the Meta Marketing API, not by hand.")
-		}
-		listing, err := repos.ListingBoostState(ctx, tx, cur.ListingID)
-		if err != nil {
-			return err
 		}
 		if el := listingBoostable(listing); !el.Eligible {
 			return boostUnavailable(el.Reason, el.Message)
@@ -303,6 +314,7 @@ func (s *BoostService) MarkLaunched(ctx context.Context, actorID, id uuid.UUID, 
 		b, err := transitionBoost(ctx, tx, id, boostChange{actor: &actorID, from: []string{models.BoostApproved}, to: to,
 			data: map[string]any{"metaCampaignId": campaignID, "startsAt": start},
 			apply: func(b *repos.BoostRow) error {
+				start := start.UTC() // days added in UTC: a DST change doesn't move the end by an hour
 				end := start.AddDate(0, 0, b.DurationDays)
 				b.StartsAt, b.EndsAt, b.Fulfilment = &start, &end, models.BoostManual
 				b.External["meta_campaign_id"] = campaignID
@@ -378,21 +390,23 @@ func (s *BoostService) EnterStats(ctx context.Context, actorID, id uuid.UUID, da
 				return err
 			}
 		}
+		recompute := false
 		b, err = transitionBoost(ctx, tx, id, boostChange{actor: &actorID, action: "stats_entered",
 			data: map[string]any{"days": len(days), "lifetimeReach": lifetimeReach},
 			apply: func(b *repos.BoostRow) error {
-				if b.RefundIssuedAt == nil && b.EndReason != "" && (b.Status == models.BoostCompleted || b.Status == models.BoostCancelled) {
+				// An ended boost's refund follows the figures; a reach shortfall
+				// only once the results went out (sendResults flags it first).
+				ended := b.EndReason != "" && (b.Status == models.BoostCompleted || b.Status == models.BoostCancelled || b.Status == models.BoostRejected)
+				if ended && (b.EndReason != boostCauseCompleted || b.ResultsSentAt != nil) {
+					recompute = true
 					flagRefund(b, b.EndReason, now)
 				}
 				return nil
 			}})
-		if err != nil {
+		if err != nil || !recompute {
 			return err
 		}
-		if b.RefundIssuedAt == nil && b.RefundCents > 0 {
-			return boostRefundTask(ctx, tx, b)
-		}
-		return repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostRefund}, "no refund due after the final stats")
+		return boostRefundTask(ctx, tx, b)
 	})
 }
 
@@ -529,19 +543,12 @@ func (s *BoostService) Pause(ctx context.Context, actorID, id uuid.UUID, reason,
 func (s *BoostService) Resume(ctx context.Context, actorID, id uuid.UUID) error {
 	now := s.now()
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		cur, err := repos.LockBoost(ctx, tx, id)
-		if errors.Is(err, repos.ErrNotFound) {
-			return errBoostNotFound
-		}
+		listing, cur, err := lockListingThenBoost(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if cur.Status == models.BoostPaused && (cur.SellerApprovedAt == nil || cur.StaffApprovedAt == nil) {
 			return apierr.Conflict("Both the seller and Product Exit must approve the current ad first.")
-		}
-		listing, err := repos.ListingBoostState(ctx, tx, cur.ListingID)
-		if err != nil {
-			return err
 		}
 		if el := listingBoostable(listing); !el.Eligible {
 			return boostUnavailable(el.Reason, el.Message)
@@ -597,4 +604,23 @@ func (s *BoostService) Report(ctx context.Context, days int) (models.BoostReport
 // QueueCounts are the boosts staff have waiting: to review and refunds to issue.
 func (s *BoostService) QueueCounts(ctx context.Context) (toReview, needsRefund int, err error) {
 	return repos.BoostQueueCounts(ctx, s.pool)
+}
+
+// lockListingThenBoost locks a boost's listing FOR SHARE and then the boost
+// (the lifecycle hooks' order), for a change that starts or resumes it: the
+// listing can't go under offer between the check and the change.
+func lockListingThenBoost(ctx context.Context, tx pgx.Tx, id uuid.UUID) (repos.BoostListingState, repos.BoostRow, error) {
+	listingID, err := repos.BoostListingID(ctx, tx, id)
+	if errors.Is(err, repos.ErrNotFound) {
+		return repos.BoostListingState{}, repos.BoostRow{}, errBoostNotFound
+	}
+	if err != nil {
+		return repos.BoostListingState{}, repos.BoostRow{}, err
+	}
+	listing, err := repos.LockListingForBoost(ctx, tx, listingID)
+	if err != nil {
+		return listing, repos.BoostRow{}, err
+	}
+	b, err := repos.LockBoost(ctx, tx, id)
+	return listing, b, err
 }

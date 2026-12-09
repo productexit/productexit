@@ -69,6 +69,11 @@ func (s *BoostService) tick(ctx context.Context, only []uuid.UUID) error {
 	each(start, "boost start", s.startDue)
 	each(end, "boost end", s.endDue)
 	each(results, "boost results", s.sendResults)
+	stale, err := repos.StaleUnderOfferBoostIDs(ctx, s.pool, boostUnderOfferMaxPause, boostBatch)
+	if err != nil {
+		return err
+	}
+	each(stale, "boost stale under offer", s.endStaleUnderOffer)
 	masks, err := repos.BoostMaskCandidates(ctx, s.pool, only, boostBatch)
 	if err != nil {
 		return err
@@ -125,8 +130,27 @@ func (s *BoostService) endDue(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// sendResults queues boost_ended with the figures as they stand, recomputing
-// the refund from the final stats (unless it was already issued).
+// endStaleUnderOffer ends a boost that has waited paused under offer for
+// boostUnderOfferMaxPause while its listing never came back on sale.
+func (s *BoostService) endStaleUnderOffer(ctx context.Context, id uuid.UUID) error {
+	now := s.now()
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		listing, cur, err := lockListingThenBoost(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if cur.Status != models.BoostPaused || cur.PauseReason != models.BoostPauseUnderOffer || cur.PausedAt == nil ||
+			now.Sub(*cur.PausedAt) < boostUnderOfferMaxPause || listing.Status == models.ListingPublished {
+			return nil // resumed, or another instance got here first
+		}
+		return endBoostTx(ctx, tx, id, boostCauseListingEnded, nil, now)
+	})
+}
+
+// sendResults queues boost_ended with the figures as they stand, computing
+// the refund from the final stats: a reach shortfall is flagged here, and an
+// unspent-media refund is recomputed. From now on the amount the seller was
+// told is a floor (flagRefundWith); later changes reach staff only.
 func (s *BoostService) sendResults(ctx context.Context, id uuid.UUID) error {
 	now := s.now()
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -134,7 +158,7 @@ func (s *BoostService) sendResults(ctx context.Context, id uuid.UUID) error {
 			if b.ResultsSentAt != nil {
 				return errBoostSkip
 			}
-			if b.RefundIssuedAt == nil && b.EndReason != "" {
+			if b.EndReason != "" {
 				flagRefund(b, b.EndReason, now)
 			}
 			b.ResultsSentAt = &now
@@ -149,6 +173,14 @@ func (s *BoostService) sendResults(ctx context.Context, id uuid.UUID) error {
 		if err := boostRefundTask(ctx, tx, b); err != nil {
 			return err
 		}
+		if b.StartsAt == nil && b.SpendCents == 0 && b.Impressions == 0 {
+			// It never delivered (a launched boost cancelled before Meta ran
+			// it): no results, but now the full refund is known.
+			if b.RefundCents > 0 && b.RefundCents == b.PriceCents && b.EndReason != boostCauseSellerCancelled {
+				return notifyBoostNotStarted(ctx, tx, b, boostCauseText(b.EndReason))
+			}
+			return nil
+		}
 		var during models.BoostWindowCounts
 		if b.StartsAt != nil {
 			if during, err = repos.BoostWindowCounts(ctx, tx, b.ListingID, *b.StartsAt, b.EndedAt); err != nil {
@@ -156,7 +188,7 @@ func (s *BoostService) sendResults(ctx context.Context, id uuid.UUID) error {
 			}
 		}
 		refund := ""
-		if b.RefundCents > 0 && b.RefundIssuedAt == nil {
+		if b.RefundCents > 0 {
 			refund = boostRefundLine(b)
 		}
 		count := func(n int64) string { return formatCount(n) }
@@ -179,7 +211,7 @@ func boostRefundLine(b repos.BoostRow) string {
 	switch b.RefundReason {
 	case boostCauseCompleted:
 		return "The ad reached fewer people than the " + formatCount(b.MinReach) + " promised, so we're refunding " + amount + " of the ad budget."
-	case boostCauseSold, boostCauseListingEnded, boostCauseStaffEnded:
+	case boostCauseSold, boostCauseListingEnded, boostCauseStaffEnded, boostCausePlatformRejected:
 		return "The boost ended early, so we're refunding the unspent ad budget: " + amount + "."
 	}
 	return "We're refunding " + amount + "."
@@ -201,14 +233,17 @@ func formatCount(n int64) string {
 // view now. If a section the creative showed is hidden now (or verified
 // revenue it claimed no longer is), a new creative replaces it, both
 // approvals reset, and a scheduled or running boost pauses (mask_changed)
-// until the seller and staff approve the new one. Plain edits keep the
-// approved snapshot.
+// until the seller and staff approve the new one; one already paused keeps
+// its pause (a staff pause still needs staff's Resume). Plain edits keep the
+// approved snapshot. The comparison is made outside the lock and applied
+// only if the creative is still the version it was made against.
 func (s *BoostService) checkMask(ctx context.Context, id uuid.UUID) error {
 	now := s.now()
 	b, err := repos.GetBoost(ctx, s.pool, id)
 	if err != nil {
 		return err
 	}
+	seen := b.Creative.Version
 	tightened := false
 	var fresh models.BoostCreative
 	d, err := s.listings.Detail(ctx, b.ListingID, nil)
@@ -220,22 +255,17 @@ func (s *BoostService) checkMask(ctx context.Context, id uuid.UUID) error {
 		return err
 	case b.Creative.ContentHash != "":
 		fresh = newBoostCreative(d, b.Creative.Version+1)
-		if fresh.ContentHash != b.Creative.ContentHash {
-			for _, section := range b.Creative.Shown {
-				if d.NDASettings.Hides(section) || (section == models.NDASectionFinancials && !fresh.Inputs.VerifiedRevenue) {
-					tightened = true
-				}
-			}
-		}
+		tightened = maskTightened(b.Creative, fresh, d)
 	}
 	if !tightened {
 		return repos.MarkBoostMaskChecked(ctx, s.pool, id, now)
 	}
+	fresh.LogoKey = s.snapshotLogo(ctx, id, b.ProductID, fresh.Inputs.ShowLogo)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		paused := false
+		paused, wasPaused := false, false
 		b, err := transitionBoost(ctx, tx, id, boostChange{action: "creative_replaced", reason: models.BoostPauseMaskChanged,
 			decide: func(b repos.BoostRow) string {
-				if !tightened || !isActiveBoost(b.Status) {
+				if !isActiveBoost(b.Status) || b.Creative.Version != seen {
 					return ""
 				}
 				switch b.Status {
@@ -248,23 +278,41 @@ func (s *BoostService) checkMask(ctx context.Context, id uuid.UUID) error {
 				return ""
 			},
 			apply: func(b *repos.BoostRow) error {
-				b.MaskCheckedAt = &now
-				if !tightened || !isActiveBoost(b.Status) {
-					return nil
+				if !isActiveBoost(b.Status) || b.Creative.Version != seen {
+					return errBoostSkip // changed since the comparison: the next tick compares again
 				}
+				b.MaskCheckedAt = &now
 				b.Creative = fresh
 				b.SellerApprovedAt, b.StaffApprovedAt, b.StaffApprovedBy = nil, nil, nil
-				if paused || b.Status == models.BoostPaused {
-					pauseAt := now
-					if b.Status == models.BoostPaused && b.PausedAt != nil {
-						pauseAt = *b.PausedAt
+				switch b.Status {
+				case models.BoostScheduled, models.BoostRunning:
+					pauseBoost(b, models.BoostPauseMaskChanged, now)
+				case models.BoostPaused:
+					wasPaused = true
+					// Under offer it now waits for the new ad too; a staff or
+					// platform pause keeps its reason and its Resume.
+					if b.PauseReason == models.BoostPauseUnderOffer {
+						b.PauseReason = models.BoostPauseMaskChanged
 					}
-					pauseBoost(b, models.BoostPauseMaskChanged, pauseAt)
+					setDesired(b, boostDesiredPaused)
+				case models.BoostApproved:
+					if extString(*b, extCampaign) != "" {
+						setDesired(b, boostDesiredPaused) // a launch was under way: keep it paused in Meta
+					}
 				}
 				return nil
 			}})
+		if errors.Is(err, errBoostSkip) {
+			return nil
+		}
 		if err != nil || !isActiveBoost(b.Status) {
 			return err
+		}
+		if paused || wasPaused {
+			if err := repos.UpsertBoostTask(ctx, tx, models.TaskBoostReview, b.ID, b.ListingID,
+				"Review the new ad for "+boostCampaignName(b.ID)+": the NDA now hides something the old one showed. The boost stays paused until it is approved."); err != nil {
+				return err
+			}
 		}
 		if paused {
 			return boostPausedFollowUp(ctx, tx, b,
@@ -273,6 +321,24 @@ func (s *BoostService) checkMask(ctx context.Context, id uuid.UUID) error {
 		return notifyBoost(ctx, tx, b, emailtpl.BoostReviewReady, "v"+strconv.Itoa(b.Creative.Version),
 			"Your ad was remade", "Your NDA now hides something the ad showed. Review the new ad in Studio.", nil)
 	})
+}
+
+// maskTightened reports whether the listing now hides something an approved
+// creative shows: a section the NDA hides now, verified revenue that no
+// longer is, or a "Verified MRR" figure the fresh view no longer supports.
+func maskTightened(old, fresh models.BoostCreative, d models.ListingDetail) bool {
+	if fresh.ContentHash == old.ContentHash {
+		return false
+	}
+	if old.Inputs.MRRText != "" && fresh.Inputs.MRRText == "" {
+		return true
+	}
+	for _, section := range old.Shown {
+		if d.NDASettings.Hides(section) || (section == models.NDASectionFinancials && !fresh.Inputs.VerifiedRevenue) {
+			return true
+		}
+	}
+	return false
 }
 
 func isActiveBoost(status string) bool {

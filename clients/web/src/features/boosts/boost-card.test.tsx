@@ -79,11 +79,11 @@ describe('Studio boost card', () => {
   })
 
   it('shows the three previews and moves focus to the status after Approve', async () => {
-    let approved = false
+    let approved: unknown = null
     const card = await setup(
       studioBoost({ current: boost() }),
-      http.post('*/api/v1/studio/products/:id/boost/approve', () => {
-        approved = true
+      http.post('*/api/v1/studio/products/:id/boost/approve', async ({ request }) => {
+        approved = await request.json()
         return HttpResponse.json(studioBoost({ current: boost({ sellerApprovedAt: '2026-12-02T00:00:00Z', canApprove: false }) }))
       }),
     )
@@ -94,7 +94,8 @@ describe('Studio boost card', () => {
     const user = userEvent.setup()
     await user.click(within(card).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
-    expect(approved).toBe(true)
+    // The approval names the creative version the seller saw.
+    expect(approved).toEqual({ creativeVersion: boost().creative.version })
     await waitFor(() => expect(within(card).getByRole('heading', { name: 'Boost: Waiting for approval' })).toHaveFocus())
     expect(within(card).getByRole('status')).toHaveTextContent('You approved the ad.')
     expect(within(card).getByText(/Product Exit is reviewing it/)).toBeInTheDocument()

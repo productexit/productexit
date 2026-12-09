@@ -2520,7 +2520,7 @@ export interface paths {
         put?: never;
         /**
          * Approve the ad (owner only)
-         * @description Records the seller's approval. Staff approve too, in either order; whichever is second moves the boost to approved (or, paused for a new creative after the NDA mask changed, resumes it). 409 when there is nothing to approve or the seller already approved. Needs a verified email.
+         * @description Records the seller's approval of the creative version they reviewed. Staff approve too, in either order; whichever is second moves the boost to approved (or, paused for a new creative after the NDA mask changed, resumes it). 409 when there is nothing to approve, the seller already approved, or creativeVersion is no longer the current one (the ad was edited or remade since). Needs a verified email.
          */
         post: {
             parameters: {
@@ -2531,7 +2531,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BoostApproveRequest"];
+                };
+            };
             responses: {
                 /** @description The Boost card after approving */
                 200: {
@@ -2542,6 +2546,7 @@ export interface paths {
                         "application/json": components["schemas"]["StudioBoost"];
                     };
                 };
+                400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
@@ -2564,7 +2569,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel the boost before it starts running (owner only)
-         * @description Flags a full refund, which staff issue in Stripe. 409 once the ad has started.
+         * @description Flags a full refund, which staff issue in Stripe (unspent media first when Meta was already running the campaign, and the rest once its final figures show nothing was spent). 409 once the ad has started.
          */
         post: {
             parameters: {
@@ -8959,7 +8964,7 @@ export interface paths {
         put?: never;
         /**
          * Approve the ad for Product Exit (admin only)
-         * @description Staff approval; with the sellers it moves the boost to approved (either order). Audited boost.staff_approved or boost.approved.
+         * @description Staff approval of the creative version reviewed; with the seller's it moves the boost to approved (either order). 409 when creativeVersion is no longer the current one. Audited boost.staff_approved or boost.approved.
          */
         post: {
             parameters: {
@@ -8970,7 +8975,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BoostApproveRequest"];
+                };
+            };
             responses: {
                 /** @description The boost's admin page after the action */
                 200: {
@@ -9116,7 +9125,7 @@ export interface paths {
         put?: never;
         /**
          * Reject the boost (admin only)
-         * @description Any state before it runs. Flags a full refund and emails boost_not_started. Audited boost.rejected.
+         * @description Only before it runs (pending approval, changes requested, approved, or scheduled or paused before its start); 409 once it has started, when End early is the way to stop it. Flags a full refund and emails boost_not_started; if Meta was already running the campaign, unspent media first and the rest once the final figures show nothing was spent. Audited boost.rejected.
          */
         post: {
             parameters: {
@@ -16139,7 +16148,11 @@ export interface components {
             homepageUntil: string | null;
         };
         /** @enum {string} */
-        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected";
+        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected" | "boost_review";
+        BoostApproveRequest: {
+            /** @description The creative.version that was reviewed */
+            creativeVersion: number;
+        };
         /** @enum {string} */
         BoostStatus: "pending_approval" | "changes_requested" | "approved" | "scheduled" | "running" | "paused" | "completed" | "cancelled" | "rejected" | "needs_refund";
         /**
@@ -16154,6 +16167,7 @@ export interface components {
             description: string;
         };
         BoostCreative: {
+            /** @description Changes with every new creative or copy edit; approvals name it */
             version: number;
             templateVersion: string;
             /** @description Empty when the boost was never eligible (needs_refund) */
@@ -16169,7 +16183,10 @@ export interface components {
                 priceLabel: string;
                 priceText: string;
                 verifiedRevenue: boolean;
+                /** @description Set only when the newest month came from a revenue connector */
                 mrrText: string;
+                /** @description Where the newest month came from: stripe, paddle, lemon_squeezy, self_reported or "" */
+                revenueSource: string;
                 showLogo: boolean;
                 path: string;
             };
@@ -16181,6 +16198,8 @@ export interface components {
             images: {
                 [key: string]: string;
             };
+            /** @description The logo copied when the snapshot was taken (the ad never draws a later one); empty for none */
+            logoKey: string;
         };
         BoostPackage: {
             /** @description Pass to POST /billing/checkout with the productId */
@@ -16271,7 +16290,7 @@ export interface components {
             pausedSeconds: number;
             endedAt: components["schemas"]["NullableTime"];
             /** @enum {string} */
-            endReason: "" | "seller_cancelled" | "rejected" | "not_started" | "listing_unavailable" | "staff_cancelled" | "refunded" | "removed" | "suspended" | "sold" | "listing_ended" | "staff_ended" | "completed";
+            endReason: "" | "seller_cancelled" | "rejected" | "not_started" | "listing_unavailable" | "staff_cancelled" | "refunded" | "removed" | "suspended" | "revoked" | "sold" | "listing_ended" | "staff_ended" | "platform_rejected" | "completed";
             /** Format: int64 */
             spendCents: number;
             /** Format: int64 */
@@ -16283,7 +16302,10 @@ export interface components {
             lastSyncedAt: components["schemas"]["NullableTime"];
             daily: components["schemas"]["BoostDay"][];
             during: components["schemas"]["BoostWindowCounts"] | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The total refund due (never more than the price paid); outstanding while above refundIssuedCents
+             */
             refundCents: number;
             refundReason: string;
             refundFlaggedAt: components["schemas"]["NullableTime"];
@@ -16320,6 +16342,8 @@ export interface components {
             tab: "to_review" | "to_launch" | "running" | "needs_refund" | "done";
         };
         AdminBoostDetail: components["schemas"]["AdminBoost"] & {
+            /** @description Ad text to look at again (a revenue claim the listing can't make, or the real name while the NDA hides it). Seller edits with these are refused; staff edits are flagged here. */
+            copyWarnings: string[];
             /** @description The Marketing API state (phase C); null for a boost staff run by hand */
             meta: components["schemas"]["BoostMetaView"] | null;
             targeting: {
@@ -16349,8 +16373,11 @@ export interface components {
                 /** Format: uuid */
                 boostId: string | null;
                 detail: string;
-                /** Format: uuid */
-                listingId: string;
+                /**
+                 * Format: uuid
+                 * @description Null only for a boost paid for a product deleted before the payment arrived
+                 */
+                listingId: string | null;
                 listingName: string;
                 /** Format: uuid */
                 sellerId: string;
@@ -16510,8 +16537,11 @@ export interface components {
                 boostId: string | null;
                 /** @description What to do */
                 detail: string;
-                /** Format: uuid */
-                listingId: string;
+                /**
+                 * Format: uuid
+                 * @description Null only for a boost paid for a product deleted before the payment arrived
+                 */
+                listingId: string | null;
                 listingName: string;
                 /** Format: uuid */
                 sellerId: string;

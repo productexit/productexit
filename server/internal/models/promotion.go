@@ -127,6 +127,8 @@ const (
 	// Phase C: a Marketing API launch that kept failing, and an ad Meta disapproved.
 	TaskBoostLaunchFailed = "boost_launch_failed"
 	TaskBoostMetaRejected = "boost_meta_rejected"
+	// A running boost paused for a new ad after the NDA mask changed: staff review it.
+	TaskBoostReview = "boost_review"
 )
 
 // StaffTask is a manual follow-up, such as a premium review call.
@@ -134,9 +136,11 @@ type StaffTask struct {
 	ID   uuid.UUID `json:"id"`
 	Kind string    `json:"kind"`
 	// BoostID is set for boost follow-ups; Detail says what to do.
-	BoostID     *uuid.UUID `json:"boostId"`
-	Detail      string     `json:"detail"`
-	ListingID   uuid.UUID  `json:"listingId"`
+	BoostID *uuid.UUID `json:"boostId"`
+	Detail  string     `json:"detail"`
+	// ListingID is nil only for a boost paid for a product deleted before the
+	// payment arrived (the detail names the payment to refund).
+	ListingID   *uuid.UUID `json:"listingId"`
 	ListingName string     `json:"listingName"`
 	SellerID    uuid.UUID  `json:"sellerId"`
 	SellerName  string     `json:"sellerName"`

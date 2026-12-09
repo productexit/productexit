@@ -102,8 +102,12 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 // never been listed. A product with a live or past listing stays.
 func DeleteDrafts(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
-		`DELETE FROM listings WHERE status = 'draft' AND product_id IN (SELECT id FROM products WHERE owner_id = $1)`,
-		`DELETE FROM products p WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id)`,
+		// A boost is a payment record: its listing and product stay (they
+		// may be drafts again after a removal was restored).
+		`DELETE FROM listings l WHERE l.status = 'draft' AND l.product_id IN (SELECT id FROM products WHERE owner_id = $1)
+		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)`,
+		`DELETE FROM products p WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id)
+		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {
@@ -375,7 +379,8 @@ func OwnedDataRoomFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]DataR
 func DraftImageFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]string, error) {
 	rows, err := db.Query(ctx, `
 		SELECT pi.file FROM product_images pi JOIN products p ON p.id = pi.product_id
-		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND l.status <> 'draft')`, userID)
+		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND l.status <> 'draft')
+		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`, userID)
 	if err != nil {
 		return nil, err
 	}

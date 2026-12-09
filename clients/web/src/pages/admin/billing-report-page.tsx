@@ -123,7 +123,11 @@ function TaskRow({ task }: { task: BillingReport['tasks'][number] }) {
     <li className="py-3">
       <p>
         <span className="font-semibold">{taskKindLabel(task.kind)}:</span>{' '}
-        <Link to={`/admin/listings/${task.listingId}`} className="font-semibold text-brand-700">{task.listingName}</Link>
+        {task.listingId ? (
+          <Link to={`/admin/listings/${task.listingId}`} className="font-semibold text-brand-700">{task.listingName}</Link>
+        ) : (
+          <span className="font-semibold">No listing</span>
+        )}
         {' '}· {task.sellerName} ({task.sellerEmail}) · opened {longDate(task.createdAt)}
         {task.boostId && (
           <>

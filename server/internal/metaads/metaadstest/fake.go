@@ -67,6 +67,10 @@ type Fake struct {
 	Interests map[string][]map[string]string
 	// AccountJSON is GET /act_<id>'s body.
 	AccountJSON map[string]any
+	// Before, when set, runs before each call is handled, with the op name
+	// (see Fail): a test changes the world mid-launch with it. It runs with
+	// the fake's lock held, so it must not call the fake.
+	Before func(op string)
 	// Usage, when set, is sent as x-business-use-case-usage.
 	Usage    string
 	Problems []string
@@ -205,6 +209,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	if handle == nil {
 		writeErr(w, 404, 803, "unknown path "+r.URL.Path)
 		return
+	}
+	if f.Before != nil {
+		f.Before(op)
 	}
 	if fl := f.failures[op]; fl != nil && fl.times > 0 {
 		fl.times--

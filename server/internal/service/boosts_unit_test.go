@@ -18,19 +18,34 @@ import (
 
 func TestBoostRefundTable(t *testing.T) {
 	base := boostMoney{PriceCents: 29_900, MediaBudgetCents: 20_000, SpendCents: 12_345, Reach: 5_000, MinReach: 8_000}
+	unspent := boostMoney{PriceCents: 29_900, MediaBudgetCents: 20_000}
+	unknown := boostMoney{PriceCents: 29_900, MediaBudgetCents: 20_000, SpendUnknown: true}
 	for _, c := range []struct {
 		name  string
 		cause string
 		m     boostMoney
 		want  int64
 	}{
-		// Full.
-		{"seller cancelled before running", boostCauseSellerCancelled, base, 29_900},
-		{"rejected by staff or Meta", boostCauseRejected, base, 29_900},
-		{"never started", boostCauseNotStarted, base, 29_900},
-		{"listing unavailable before start", boostCauseUnavailable, base, 29_900},
-		{"staff cancelled before start", boostCauseStaffCancelled, base, 29_900},
+		// Full, when nothing was spent.
+		{"seller cancelled before running", boostCauseSellerCancelled, unspent, 29_900},
+		{"rejected by staff or Meta", boostCauseRejected, unspent, 29_900},
+		{"never started", boostCauseNotStarted, unspent, 29_900},
+		{"listing unavailable before start", boostCauseUnavailable, unspent, 29_900},
+		{"staff cancelled before start", boostCauseStaffCancelled, unspent, 29_900},
 		{"comped boost refunds nothing", boostCauseRejected, boostMoney{MediaBudgetCents: 20_000}, 0},
+		// Unspent media when something was, or may have been, spent.
+		{"cancelled after Meta spent", boostCauseSellerCancelled, base, 7_655},
+		{"cancelled after impressions", boostCauseStaffCancelled, boostMoney{PriceCents: 29_900, MediaBudgetCents: 20_000, Impressions: 3}, 20_000},
+		{"cancelled before Meta's final figures", boostCauseSellerCancelled, unknown, 20_000},
+		{"rejected before Meta's final figures", boostCauseRejected, unknown, 20_000},
+		// Never more than was paid.
+		{"comped boost: no unspent media either", boostCauseSold, boostMoney{MediaBudgetCents: 20_000}, 0},
+		{"comped boost: no reach shortfall", boostCauseCompleted, boostMoney{MediaBudgetCents: 20_000, MinReach: 8_000}, 0},
+		{"discounted: full refund is what was paid", boostCauseSellerCancelled, boostMoney{PriceCents: 14_950, MediaBudgetCents: 20_000}, 14_950},
+		{"discounted: unspent media capped at the price", boostCauseSold, boostMoney{PriceCents: 14_950, MediaBudgetCents: 20_000, SpendCents: 1_000}, 14_950},
+		{"discounted: reach shortfall capped at the price", boostCauseCompleted, boostMoney{PriceCents: 5_000, MediaBudgetCents: 20_000, MinReach: 8_000}, 5_000},
+		{"revoked", boostCauseRevoked, base, 0},
+		{"Meta rejected it after it ran", boostCausePlatformRejected, base, 7_655},
 		// None.
 		{"removed by moderation", boostCauseRemoved, base, 0},
 		{"seller suspended", boostCauseSuspended, base, 0},
@@ -49,10 +64,10 @@ func TestBoostRefundTable(t *testing.T) {
 		{"beat reach", boostCauseCompleted, boostMoney{MediaBudgetCents: 20_000, Reach: 50_000, MinReach: 8_000}, 0},
 		{"no reach promise", boostCauseCompleted, boostMoney{MediaBudgetCents: 20_000, Reach: 0, MinReach: 0}, 0},
 		// 42,000 x (18,000 - 7,001) / 18,000 = 25,664.33... -> 25,664
-		{"rounds down to the cent", boostCauseCompleted, boostMoney{MediaBudgetCents: 42_000, Reach: 7_001, MinReach: 18_000}, 25_664},
+		{"rounds down to the cent", boostCauseCompleted, boostMoney{PriceCents: 59_900, MediaBudgetCents: 42_000, Reach: 7_001, MinReach: 18_000}, 25_664},
 		// 1 x (3 - 1) / 3 = 0.66 -> 0
-		{"rounds a fraction of a cent down", boostCauseCompleted, boostMoney{MediaBudgetCents: 1, Reach: 1, MinReach: 3}, 0},
-		{"one person short", boostCauseCompleted, boostMoney{MediaBudgetCents: 20_000, Reach: 7_999, MinReach: 8_000}, 2},
+		{"rounds a fraction of a cent down", boostCauseCompleted, boostMoney{PriceCents: 100, MediaBudgetCents: 1, Reach: 1, MinReach: 3}, 0},
+		{"one person short", boostCauseCompleted, boostMoney{PriceCents: 29_900, MediaBudgetCents: 20_000, Reach: 7_999, MinReach: 8_000}, 2},
 	} {
 		if got := boostRefundCents(c.cause, c.m); got != c.want {
 			t.Errorf("%s: refund = %d, want %d", c.name, got, c.want)
@@ -64,8 +79,10 @@ func TestBoostTransitions(t *testing.T) {
 	allowed := map[string][]string{
 		models.BoostPendingApproval:  {models.BoostChangesRequested, models.BoostApproved, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 		models.BoostChangesRequested: {models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-		models.BoostApproved:         {models.BoostScheduled, models.BoostRunning, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-		models.BoostScheduled:        {models.BoostRunning, models.BoostPaused, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
+		// A launch that finds the listing under offer pauses it.
+		models.BoostApproved: {models.BoostScheduled, models.BoostRunning, models.BoostPaused, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
+		// Past its start before the scheduler flipped it, a scheduled boost has run.
+		models.BoostScheduled: {models.BoostRunning, models.BoostPaused, models.BoostCompleted, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 		// Phase C: Meta can disapprove an ad that already ran, and staff retry once.
 		models.BoostRunning:  {models.BoostPaused, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
 		models.BoostPaused:   {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
@@ -97,6 +114,30 @@ func TestBoostTransitions(t *testing.T) {
 	}
 }
 
+// TestBoostEndsAreAlwaysAllowed: a sale, an auction close, a removal or a
+// dispute ends a listing's boost inside its own transaction, so ending must
+// never be refused, whatever state the boost is in.
+func TestBoostEndsAreAlwaysAllowed(t *testing.T) {
+	now := time.Now()
+	past := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
+	for _, status := range models.BoostActiveStatuses {
+		for _, start := range []*time.Time{nil, &past, &future} {
+			for _, cause := range []string{boostCauseSold, boostCauseListingEnded, boostCauseRemoved, boostCauseSuspended,
+				boostCauseStaffEnded, boostCauseRevoked, boostCauseCompleted} {
+				b := repos.BoostRow{Status: status, StartsAt: start, External: map[string]any{}}
+				if status == models.BoostPaused {
+					b.PausedAt = &past
+				}
+				to := endBoost(&b, cause, now)
+				if !boostMoveAllowed(status, to) {
+					t.Errorf("%s (start %v) ending for %s goes to %s: not allowed", status, start, cause, to)
+				}
+			}
+		}
+	}
+}
+
 func boostDetail() models.ListingDetail {
 	mrr := int64(214_000)
 	d := models.ListingDetail{
@@ -106,6 +147,7 @@ func boostDetail() models.ListingDetail {
 		Verifications: []models.Verification{{Kind: models.VerificationRevenue, Status: "passed"}},
 	}
 	d.Metrics.MRRCents = &mrr
+	d.Metrics.RevenueSource = "stripe"
 	return d
 }
 
@@ -125,6 +167,15 @@ func TestBoostCopyFromTheMaskedView(t *testing.T) {
 	c = newBoostCreative(d, 1)
 	if strings.Contains(c.Copy.PrimaryText, "MRR") || c.Copy.Description != boostFallbackDescription || c.Inputs.MRRText != "" {
 		t.Fatalf("unverified revenue in copy: %+v", c.Copy)
+	}
+
+	// Verified revenue, but the newest month is one the seller typed: no
+	// "Verified MRR" figure (the claim needs the connector's number).
+	d = boostDetail()
+	d.Metrics.RevenueSource = "self_reported"
+	c = newBoostCreative(d, 1)
+	if c.Inputs.MRRText != "" || strings.Contains(c.Copy.PrimaryText, "MRR") || c.Inputs.RevenueSource != "self_reported" {
+		t.Fatalf("seller-typed MRR labelled verified: %+v", c.Inputs)
 	}
 
 	// Identity hidden: the generic phrase, no logo; financials hidden: no figure.
@@ -176,6 +227,26 @@ func TestCheckAdText(t *testing.T) {
 		{"<b>bold</b>", "", false},
 		{"", "", false},
 		{strings.Repeat("x", 41), "", false},
+		// Obfuscated contact details are caught.
+		{"john at gmail dot com", "", false},
+		{"john @ gmail . com", "", false},
+		{"see example dot com", "", false},
+		{"see example(dot)com", "", false},
+		{"see example . com", "", false},
+		{"see example\u200b.com", "", false},
+		{"see ｅｘａｍｐｌｅ．ｃｏｍ", "", false},
+		{"see example。com", "", false},
+		{"call ５５５１２３４５６７", "", false},
+		{"call 5551234", "", false},
+		{"mail john＠example．com", "", false},
+		// Ordinary copy is not.
+		{"Built at scale", "Built at scale", true},
+		{"24/7 support", "24/7 support", true},
+		{"v2.0 shipped", "v2.0 shipped", true},
+		{"Asking $250,000", "Asking $250,000", true},
+		{"Polka dot design", "Polka dot design", true},
+		{"Fast. Net promoter 70", "Fast. Net promoter 70", true},
+		{"Zero\u200bwidth", "Zerowidth", true},
 	} {
 		got, err := checkAdText("Text", c.in, gen, models.BoostHeadlineMax)
 		if c.ok && (err != nil || got != c.want) {
@@ -187,6 +258,46 @@ func TestCheckAdText(t *testing.T) {
 				t.Errorf("%q: should be refused, got %q, %v", c.in, got, err)
 			}
 		}
+	}
+}
+
+func TestCheckAdTextClaims(t *testing.T) {
+	unverified := adTextRules{generated: "gen", priceText: "$64,000", revenueAllowed: false}
+	verified := adTextRules{generated: "gen", priceText: "$64,000", revenueAllowed: true}
+	hidden := adTextRules{generated: "gen", priceText: "$64,000", revenueAllowed: true, hiddenName: "Mysteryco"}
+	for _, c := range []struct {
+		in    string
+		rules adTextRules
+		ok    bool
+	}{
+		{"Asking $64,000", unverified, true},
+		{"Asking $ 64,000", unverified, true},
+		{"Makes $5k a month", unverified, false},
+		{"MRR growing fast", unverified, false},
+		{"Profitable since day one", unverified, false},
+		{"Revenue up 3x", unverified, false},
+		{"Earns 2,000 dollars", unverified, false},
+		{"Built at scale", unverified, true},
+		{"24/7 support", unverified, true},
+		{"Makes $5k a month", verified, true},
+		{"MRR growing fast", verified, true},
+		{"Mysteryco for sale", hidden, false},
+		{"MYSTERYCO for sale", hidden, false},
+		{"ＭＹＳＴＥＲＹＣＯ for sale", hidden, false},
+		{"Mysterycoin for sale", hidden, true}, // a longer word
+		{"A quiet billing tool", hidden, true},
+		{"gen", unverified, true}, // the generated text always passes
+	} {
+		_, err := checkAdTextWith("Text", c.in, models.BoostPrimaryTextMax, c.rules)
+		if c.ok != (err == nil) {
+			t.Errorf("%q (%+v): err = %v, want ok=%v", c.in, c.rules, err, c.ok)
+		}
+	}
+	// Staff edits aren't refused, but the admin page flags the same claims.
+	cr := models.BoostCreative{Inputs: models.BoostCreativeInputs{PriceText: "$64,000"},
+		Copy: models.BoostCopy{Headline: "Mysteryco", PrimaryText: "Makes $5k MRR"}, Generated: models.BoostCopy{Headline: "A SaaS business"}}
+	if w := adCopyWarnings(cr, "Mysteryco"); len(w) != 2 {
+		t.Fatalf("warnings = %v", w)
 	}
 }
 
@@ -298,5 +409,23 @@ func TestBoostResumeExtendsByPausedTime(t *testing.T) {
 	b3 := repos.BoostRow{Status: models.BoostPaused, StartsAt: &future, EndsAt: &end3, PausedAt: &paused3, External: map[string]any{}}
 	if to := resumeBoost(&b3, now); to != models.BoostScheduled || b3.PausedSeconds != 0 || !b3.EndsAt.Equal(end3) {
 		t.Fatalf("early resume: %s %+v", to, b3)
+	}
+}
+
+// A "Verified MRR" figure the fresh view no longer supports (a newer month
+// the seller typed) counts as the mask tightening, even with the revenue
+// verification still passed.
+func TestMaskTightenedWhenMRRClaimGoes(t *testing.T) {
+	d := boostDetail()
+	old := newBoostCreative(d, 1)
+	d.Metrics.RevenueSource = "self_reported"
+	fresh := newBoostCreative(d, 2)
+	if old.Inputs.MRRText == "" || fresh.Inputs.MRRText != "" || !maskTightened(old, fresh, d) {
+		t.Fatalf("old %q fresh %q", old.Inputs.MRRText, fresh.Inputs.MRRText)
+	}
+	d = boostDetail()
+	d.Tagline = "A new tagline"
+	if maskTightened(old, newBoostCreative(d, 2), d) {
+		t.Fatal("a plain edit tightened the mask")
 	}
 }

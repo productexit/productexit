@@ -270,7 +270,7 @@ func TestAdSetAndCreativeSpecs(t *testing.T) {
 	}
 	var feed struct {
 		Rules []struct {
-			Spec  map[string][]string `json:"customization_spec"`
+			Spec  map[string][]string   `json:"customization_spec"`
 			Label struct{ Name string } `json:"image_label"`
 		} `json:"asset_customization_rules"`
 	}

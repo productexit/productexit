@@ -20,11 +20,12 @@ export type BoostCopyInput = { headline: string; primaryText: string }
 export function useStudioBoostAction(productId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (action: { kind: 'approve' } | { kind: 'cancel' } | ({ kind: 'copy' } & BoostCopyInput)) => {
+    mutationFn: (action: { kind: 'approve'; creativeVersion: number } | { kind: 'cancel' } | ({ kind: 'copy' } & BoostCopyInput)) => {
       const base = `/api/v1/studio/products/${productId}/boost`
       switch (action.kind) {
         case 'approve':
-          return apiFetch(`${base}/approve`, studioBoostSchema, { method: 'POST' })
+          // The version reviewed: a 409 if the ad changed since.
+          return apiFetch(`${base}/approve`, studioBoostSchema, { method: 'POST', body: { creativeVersion: action.creativeVersion } })
         case 'cancel':
           return apiFetch(`${base}/cancel`, studioBoostSchema, { method: 'POST' })
         case 'copy':
@@ -97,7 +98,7 @@ export function useAdminBoost(id: string) {
 export type BoostStatsDay = { day: string; impressions: number; reach: number; clicks: number; spendCents: number }
 
 export type AdminBoostAction =
-  | { kind: 'approve' }
+  | { kind: 'approve'; creativeVersion: number }
   | { kind: 'request-changes'; note: string }
   | ({ kind: 'copy' } & BoostCopyInput)
   | { kind: 'reject'; reason: string }
@@ -113,7 +114,7 @@ export type AdminBoostAction =
 function actionRequest(a: AdminBoostAction): { path: string; method: 'POST' | 'PUT'; body?: unknown } {
   switch (a.kind) {
     case 'approve':
-      return { path: 'approve', method: 'POST' }
+      return { path: 'approve', method: 'POST', body: { creativeVersion: a.creativeVersion } }
     case 'request-changes':
       return { path: 'request-changes', method: 'POST', body: { note: a.note } }
     case 'copy':

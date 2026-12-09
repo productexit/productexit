@@ -99,7 +99,10 @@ type BoostCreativeInputs struct {
 	// NDA doesn't hide financials (rule 3); MRRText is set only then.
 	VerifiedRevenue bool   `json:"verifiedRevenue"`
 	MRRText         string `json:"mrrText"`
-	ShowLogo        bool   `json:"showLogo"`
+	// RevenueSource is where the newest month's figures came from (stripe,
+	// paddle, lemon_squeezy, self_reported or ""). MRRText needs a connector.
+	RevenueSource string `json:"revenueSource"`
+	ShowLogo      bool   `json:"showLogo"`
 	// Path is the listing's canonical path (the generic slug while identity is hidden).
 	Path string `json:"path"`
 }
@@ -119,6 +122,10 @@ type BoostCreative struct {
 	EditedBy string `json:"editedBy"`
 	// Images maps a format to its storage key under ads/; empty until drawn.
 	Images map[string]string `json:"images"`
+	// LogoKey is the logo as it was when the snapshot was taken, copied under
+	// ads/<boost id>/ ("" when the snapshot shows no logo, or none was set),
+	// so a later logo change never reaches an approved ad.
+	LogoKey string `json:"logoKey"`
 }
 
 // BoostPackage is a boost on sale.
@@ -273,6 +280,10 @@ type AdminBoostDetail struct {
 	History   []BoostEvent       `json:"history"`
 	Tasks     []StaffTask        `json:"tasks"`
 	CanAct    bool               `json:"canAct"`
+	// CopyWarnings flag ad text staff should look at again: a revenue claim
+	// the listing can't make, or the real name while the NDA hides it. Seller
+	// edits with these are refused; staff edits are allowed and flagged.
+	CopyWarnings []string `json:"copyWarnings"`
 	// Meta is the Marketing API state (phase C); nil for a boost staff run by hand.
 	Meta *BoostMetaView `json:"meta"`
 }

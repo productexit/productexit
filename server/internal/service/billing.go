@@ -707,11 +707,9 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 	if err := listingPlanGranted(ctx, tx, ent, entID, product); err != nil {
 		return err
 	}
-	paid := sess.AmountTotal
-	if paid == 0 {
-		paid = purchase.AmountCents
-	}
-	return s.boostService().granted(ctx, tx, ent, entID, product, paid, false)
+	// What was actually paid, after any discount: 0 for a 100% coupon, so a
+	// refund is never more than the seller paid.
+	return s.boostService().granted(ctx, tx, ent, entID, product, max(sess.AmountTotal, 0), false)
 }
 
 // invoicePaid extends a subscription's entitlement to the end of the period the invoice paid for.

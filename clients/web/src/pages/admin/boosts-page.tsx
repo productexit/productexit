@@ -43,7 +43,9 @@ function Row({ b }: { b: AdminBoost }) {
       </td>
       <td className="px-4 py-3 font-mono text-sm">
         {money(b.priceCents, currency)}
-        {b.refundCents > 0 && !b.refundIssuedAt && <span className="block text-red-700">Refund {money(b.refundCents, currency)}</span>}
+        {b.refundFlaggedAt && b.refundCents > b.refundIssuedCents && (
+          <span className="block text-red-700">Refund {money(b.refundCents - b.refundIssuedCents, currency)}</span>
+        )}
       </td>
       <td className="px-4 py-3 text-sm">
         {b.startsAt ? `${longDate(b.startsAt)}${b.endsAt ? ` to ${longDate(b.endsAt)}` : ''}` : `Bought ${longDate(b.createdAt)}`}

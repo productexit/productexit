@@ -84,6 +84,9 @@ const (
 	extReplaced  = "meta_replaced_ad_ids"
 	extLaunched  = "meta_launched_at"
 	extDesired   = "desired_status"
+	// extReserved marks an approved boost whose launcher reserved its budget
+	// under the spend guard (counted while the lease is held).
+	extReserved = "meta_budget_reserved"
 )
 
 // metaAdsKeys are the integration settings phase C needs (META_PAGE_ID and
@@ -206,15 +209,29 @@ func (s *BoostService) metaAdKey(b repos.BoostRow) string {
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
-// saveExternal stores values on the row at once and on b.
+// saveExternal stores values on the row at once and on b. A worker holding
+// the boost's lease (b.MetaLeaseUntil, its token) saves only while it still
+// holds it, and renews it: a worker whose lease expired mid-launch stops
+// (repos.ErrLeaseLost) instead of writing over the one that took it over.
 func (s *BoostService) saveExternal(ctx context.Context, b *repos.BoostRow, values map[string]any) error {
-	if err := repos.MergeBoostExternal(ctx, s.pool, b.ID, values); err != nil {
+	if b.MetaLeaseUntil != nil {
+		next, err := repos.MergeBoostExternalLeased(ctx, s.pool, b.ID, *b.MetaLeaseUntil, boostMetaLease, values)
+		if err != nil {
+			return err
+		}
+		b.MetaLeaseUntil = &next
+	} else if err := repos.MergeBoostExternal(ctx, s.pool, b.ID, values); err != nil {
 		return err
 	}
 	for k, v := range values {
 		b.External[k] = v
 	}
 	return nil
+}
+
+// renewLease checks the worker still holds b's lease and extends it.
+func (s *BoostService) renewLease(ctx context.Context, b *repos.BoostRow) error {
+	return s.saveExternal(ctx, b, map[string]any{})
 }
 
 // --- Launcher (32.C2) ---
@@ -260,6 +277,10 @@ func (s *BoostService) launchTick(ctx context.Context, only *uuid.UUID) error {
 		}
 		// One bad row is recorded and skipped; the rows behind it still run.
 		if err := safego.Call(ctx, "boost launch "+b.ID.String(), func() error { return s.launchOne(ctx, m, b) }); err != nil {
+			if errors.Is(err, repos.ErrLeaseLost) {
+				s.logger.WarnContext(ctx, "boost launch lost its lease; another worker carries on", "boost", b.ID)
+				continue
+			}
 			metrics.Fail(ctx, err)
 			s.logger.ErrorContext(ctx, "boost launch", "boost", b.ID, "err", err)
 			errs = append(errs, err)
@@ -273,7 +294,7 @@ func (s *BoostService) launchTick(ctx context.Context, only *uuid.UUID) error {
 	}
 	for _, id := range ids {
 		if err := safego.Call(ctx, "boost reconcile "+id.String(), func() error { return s.syncOne(ctx, m, id, false) }); err != nil {
-			if _, throttled := metaads.IsThrottle(err); throttled {
+			if _, throttled := metaads.IsThrottle(err); throttled || errors.Is(err, repos.ErrLeaseLost) {
 				continue // left for the next tick
 			}
 			metrics.Fail(ctx, err)
@@ -304,7 +325,7 @@ func launchBackoff(attempts int) time.Duration {
 // object made by an attempt whose response was lost is found by name.
 func (s *BoostService) launchOne(ctx context.Context, m *boostMeta, b repos.BoostRow) (err error) {
 	defer func() {
-		if r := repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, b.ID); r != nil && err == nil {
+		if r := repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, b.ID, b.MetaLeaseUntil); r != nil && err == nil {
 			err = r
 		}
 	}()
@@ -333,7 +354,7 @@ func (s *BoostService) launchOne(ctx context.Context, m *boostMeta, b repos.Boos
 		// number in the wrong one.
 		return s.launchFailed(ctx, b, fmt.Errorf("the Meta ad account is in %s but the boost's budget is in %s", acct.Currency, b.Currency))
 	}
-	if ok, note, err := s.spendGuard(ctx, b); err != nil {
+	if ok, note, err := s.spendGuard(ctx, &b); err != nil {
 		return err
 	} else if !ok {
 		metrics.BoostSpendGuardHeld()
@@ -341,24 +362,58 @@ func (s *BoostService) launchOne(ctx context.Context, m *boostMeta, b repos.Boos
 		return hold(boostMetaHold, note)
 	}
 	if err := s.ensureMetaObjects(ctx, m, &b); err != nil {
+		if errors.Is(err, repos.ErrLeaseLost) {
+			return err
+		}
 		return s.launchFailed(ctx, b, err)
+	}
+	// From here Meta may spend: a cancel now refunds unspent media until the
+	// final figures show none was (boostSpendUnknown).
+	if err := s.saveExternal(ctx, &b, map[string]any{extLaunched: now.UTC().Format(time.RFC3339)}); err != nil {
+		return err
 	}
 	for _, id := range []string{extString(b, extAd), extString(b, extAdSet), extString(b, extCampaign)} {
 		if err := m.client.SetStatus(ctx, id, metaads.StatusActive); err != nil {
 			return s.launchFailed(ctx, b, err)
 		}
+		if err := s.renewLease(ctx, &b); err != nil {
+			return err
+		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The listing first, FOR SHARE (the hooks' order): it can't go under
+		// offer between this check and the boost being scheduled.
+		listing, err := repos.LockListingForBoost(ctx, tx, b.ListingID)
+		if err != nil {
+			return err
+		}
 		cur, err := repos.LockBoost(ctx, tx, b.ID)
 		if err != nil {
 			return err
 		}
-		if cur.Status != models.BoostApproved {
-			// Cancelled or ended while we launched: record that Meta has it
-			// running, so the reconcile stops it within a minute.
-			return repos.MergeBoostExternal(ctx, tx, b.ID, map[string]any{extApplied: boostDesiredActive})
+		if cur.MetaLeaseUntil == nil || b.MetaLeaseUntil == nil || !cur.MetaLeaseUntil.Equal(*b.MetaLeaseUntil) {
+			return repos.ErrLeaseLost
 		}
-		if _, err := transitionBoost(ctx, tx, b.ID, boostChange{to: models.BoostScheduled, reason: "launched through the Meta Marketing API",
+		if cur.Status != models.BoostApproved {
+			// Changed while we launched (cancelled, ended, or back in review
+			// after a mask change): Meta has it running, so record that and
+			// what it should be, and the reconcile pauses or stops it.
+			return repos.MergeBoostExternal(ctx, tx, b.ID, map[string]any{extApplied: boostDesiredActive, extDesired: metaWanted(cur)})
+		}
+		pause := ""
+		if el := listingBoostable(listing); !el.Eligible {
+			// Under offer since the launch began: it waits, paused, like any
+			// boost under offer (a staff pause for anything stranger).
+			pause = models.BoostPauseStaff
+			if listing.Status == models.ListingUnderOffer {
+				pause = models.BoostPauseUnderOffer
+			}
+		}
+		to := models.BoostScheduled
+		if pause != "" {
+			to = models.BoostPaused
+		}
+		b2, err := transitionBoost(ctx, tx, b.ID, boostChange{to: to, reason: "launched through the Meta Marketing API",
 			data: map[string]any{"metaCampaignId": extString(b, extCampaign), "metaAdSetId": extString(b, extAdSet), "metaAdId": extString(b, extAd)},
 			apply: func(r *repos.BoostRow) error {
 				// Starts and ends are set at the first delivery (see the file comment).
@@ -366,14 +421,25 @@ func (s *BoostService) launchOne(ctx context.Context, m *boostMeta, b repos.Boos
 				setDesired(r, boostDesiredActive)
 				r.External[extApplied] = boostDesiredActive
 				r.External[extLaunched] = now.UTC().Format(time.RFC3339)
+				delete(r.External, extReserved)
+				if pause != "" {
+					pauseBoost(r, pause, now) // the reconcile pauses the campaign
+				}
 				return nil
-			}}); err != nil {
+			}})
+		if err != nil {
 			return err
 		}
 		if err := repos.ResetBoostLaunch(ctx, tx, b.ID); err != nil {
 			return err
 		}
-		return repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostLaunchFailed}, "launched")
+		if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostLaunchFailed}, "launched"); err != nil {
+			return err
+		}
+		if pause != "" {
+			return boostPausedFollowUp(ctx, tx, b2, "Paused while the listing is under offer.")
+		}
+		return nil
 	})
 }
 
@@ -407,24 +473,44 @@ func (s *BoostService) launchFailed(ctx context.Context, b repos.BoostRow, cause
 }
 
 // spendGuard checks that the media budgets that can still spend, plus this
-// boost's, stay within platform_settings.boost_max_open_budget_cents.
-func (s *BoostService) spendGuard(ctx context.Context, b repos.BoostRow) (bool, string, error) {
-	var limit int64
-	if err := repos.GetSetting(ctx, s.pool, "boost_max_open_budget_cents", &limit); err != nil {
-		if errors.Is(err, repos.ErrNotFound) {
-			return false, "boost_max_open_budget_cents is not set, so no boost is launched.", nil
+// boost's, stay within platform_settings.boost_max_open_budget_cents, and
+// reserves this boost's budget. The check and the reservation run under one
+// advisory lock, so two instances launching at once can't both pass on the
+// same headroom; the reservation lasts while the launcher holds the lease.
+func (s *BoostService) spendGuard(ctx context.Context, b *repos.BoostRow) (bool, string, error) {
+	ok, note := false, ""
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := repos.LockBoostSpendGuard(ctx, tx); err != nil {
+			return err
 		}
-		return false, "", fmt.Errorf("boost_max_open_budget_cents: %w", err)
-	}
-	open, err := repos.OpenBoostMediaCents(ctx, s.pool, b.Currency, b.ID)
-	if err != nil {
-		return false, "", err
-	}
-	if open+b.MediaBudgetCents > limit {
-		return false, fmt.Sprintf("Held by the spend guard: open media budgets %s plus this boost's %s would pass the limit of %s.",
-			formatPrice(open, b.Currency), formatPrice(b.MediaBudgetCents, b.Currency), formatPrice(limit, b.Currency)), nil
-	}
-	return true, "", nil
+		var limit int64
+		if err := repos.GetSetting(ctx, tx, "boost_max_open_budget_cents", &limit); err != nil {
+			if errors.Is(err, repos.ErrNotFound) {
+				note = "boost_max_open_budget_cents is not set, so no boost is launched."
+				return nil
+			}
+			return fmt.Errorf("boost_max_open_budget_cents: %w", err)
+		}
+		open, err := repos.OpenBoostMediaCents(ctx, tx, b.Currency, b.ID)
+		if err != nil {
+			return err
+		}
+		if open+b.MediaBudgetCents > limit {
+			note = fmt.Sprintf("Held by the spend guard: open media budgets %s plus this boost's %s would pass the limit of %s.",
+				formatPrice(open, b.Currency), formatPrice(b.MediaBudgetCents, b.Currency), formatPrice(limit, b.Currency))
+			return nil
+		}
+		if b.MetaLeaseUntil == nil {
+			return repos.ErrLeaseLost
+		}
+		next, err := repos.MergeBoostExternalLeased(ctx, tx, b.ID, *b.MetaLeaseUntil, boostMetaLease, map[string]any{extReserved: true})
+		if err != nil {
+			return err
+		}
+		b.MetaLeaseUntil, b.External[extReserved], ok = &next, true, true
+		return nil
+	})
+	return ok, note, err
 }
 
 // ensureMetaObjects makes sure the boost's images, campaign, ad set, creative
@@ -479,7 +565,7 @@ func (s *BoostService) ensureMetaObjects(ctx context.Context, m *boostMeta, b *r
 	if extString(*b, extAdSet) == "" {
 		adSetName := name + " ad set"
 		id, err := find(metaads.AdSets, adSetName)
-		start := s.now()
+		start := s.now().UTC()
 		end := start.AddDate(0, 0, b.DurationDays)
 		if err == nil && id == "" {
 			id, err = m.client.CreateAdSet(ctx, metaads.AdSetSpec{Name: adSetName, CampaignID: extString(*b, extCampaign),
@@ -701,12 +787,14 @@ type metaSnapshot struct {
 // syncOne syncs one leased boost. full pulls insights and review status;
 // otherwise only the wanted status is applied.
 func (s *BoostService) syncOne(ctx context.Context, m *boostMeta, id uuid.UUID, full bool) (err error) {
+	var b repos.BoostRow
 	defer func() {
-		if r := repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, id); r != nil && err == nil {
+		// b.MetaLeaseUntil is the lease's token, renewed by saveExternal.
+		if r := repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, id, b.MetaLeaseUntil); r != nil && err == nil {
 			err = r
 		}
 	}()
-	b, err := repos.GetBoost(ctx, s.pool, id)
+	b, err = repos.GetBoost(ctx, s.pool, id)
 	if err != nil {
 		return err
 	}
@@ -819,12 +907,15 @@ func (s *BoostService) applySync(ctx context.Context, id uuid.UUID, snap metaSna
 		live := cur.Status == models.BoostScheduled || cur.Status == models.BoostRunning || cur.Status == models.BoostPaused
 		switch {
 		case snap.ad.EffectiveStatus == "DISAPPROVED" && live:
-			return s.metaRejected(ctx, tx, cur, snap.ad.Feedback, now)
+			// Delivered in this pull, or before it: the ad ran.
+			delivered := impressions > 0 || spend > 0 || cur.Impressions > 0 || cur.SpendCents > 0
+			return s.metaRejected(ctx, tx, cur, snap.ad.Feedback, delivered, now)
 		case cur.Status == models.BoostScheduled && (snap.ad.EffectiveStatus == "ACTIVE" || impressions > 0):
 			b, err := transitionBoost(ctx, tx, id, boostChange{to: models.BoostRunning, reason: "first delivery in Meta",
 				apply: func(b *repos.BoostRow) error {
-					// The full duration counts from the first delivery.
-					start := now
+					// The full duration counts from the first delivery
+					// (days added in UTC, so a DST change doesn't move the end).
+					start := now.UTC()
 					end := start.AddDate(0, 0, b.DurationDays)
 					b.StartsAt, b.EndsAt = &start, &end
 					return nil
@@ -840,7 +931,8 @@ func (s *BoostService) applySync(ctx context.Context, id uuid.UUID, snap metaSna
 				return err
 			}
 			return boostRefundTask(ctx, tx, b)
-		case !live && cur.EndedAt != nil && cur.StartsAt != nil && cur.StatsFrozenAt == nil && !now.Before(cur.EndedAt.Add(boostMetaFinalSync)):
+		case !live && cur.EndedAt != nil && (cur.StartsAt != nil || extString(cur, extLaunched) != "") && cur.StatsFrozenAt == nil &&
+			!now.Before(cur.EndedAt.Add(boostMetaFinalSync)):
 			// This sync's figures are the last: the results email and the final
 			// reach refund (sendResults) go out from them.
 			return repos.FreezeBoostStats(ctx, tx, id, now)
@@ -849,34 +941,50 @@ func (s *BoostService) applySync(ctx context.Context, id uuid.UUID, snap metaSna
 	})
 }
 
-// metaRejected handles Meta disapproving the ad: the boost is rejected with
-// Meta's feedback, a full refund is flagged, staff get a task and the seller
-// an email. Staff may edit the copy and Retry once.
-func (s *BoostService) metaRejected(ctx context.Context, tx pgx.Tx, cur repos.BoostRow, feedback string, now time.Time) error {
+// metaRejected handles Meta disapproving the ad. Before it delivered, the
+// boost is rejected with Meta's feedback, a full refund is flagged (nothing
+// was spent), staff get a task and the seller an email; staff may edit the
+// copy and Retry once. After it delivered, the ad ran: the boost ends with
+// its unspent media refunded (platform_rejected) and the results email once
+// the final figures are in, like any boost that ended early.
+func (s *BoostService) metaRejected(ctx context.Context, tx pgx.Tx, cur repos.BoostRow, feedback string, delivered bool, now time.Time) error {
 	if feedback == "" {
 		feedback = "Meta gave no reason."
 	}
+	ran := delivered || boostStarted(cur, now)
 	b, err := transitionBoost(ctx, tx, cur.ID, boostChange{to: models.BoostRejected, reason: "meta_disapproved",
-		data: map[string]any{"feedback": feedback},
+		data: map[string]any{"feedback": feedback, "afterDelivery": ran},
 		apply: func(b *repos.BoostRow) error {
 			b.ReviewNote = truncateRunes("Meta did not approve the ad: "+feedback, 2000)
-			b.EndedAt, b.EndReason = &now, boostCauseRejected
 			b.External[extFeedback] = feedback
+			if ran {
+				b.EndedAt, b.EndReason = &now, boostCausePlatformRejected
+				setDesired(b, boostDesiredStopped)
+				due := now.Add(boostMetaFinalSync)
+				b.ResultsDueAt = &due
+				flagRefund(b, boostCausePlatformRejected, now)
+				return nil
+			}
+			b.EndedAt, b.EndReason = &now, boostCauseRejected
 			setDesired(b, boostDesiredStopped)
-			flagRefund(b, boostCauseRejected, now)
+			flagRefundWith(b, boostCauseRejected, now, false) // never delivered: nothing spent
 			return nil
 		}})
 	if err != nil {
 		return err
 	}
-	if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause, models.TaskBoostResume}, "superseded: Meta rejected the ad"); err != nil {
-		return err
-	}
-	if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostMetaRejected, b.ID, b.ListingID,
-		"Meta disapproved the ad: "+truncateRunes(feedback, 300)+" Edit the copy and Retry once, or refund it."); err != nil {
+	if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause, models.TaskBoostResume, models.TaskBoostReview},
+		"superseded: Meta rejected the ad"); err != nil {
 		return err
 	}
 	if err := boostRefundTask(ctx, tx, b); err != nil {
+		return err
+	}
+	if ran {
+		return nil // the results email (sendResults) tells the seller, with the refund
+	}
+	if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostMetaRejected, b.ID, b.ListingID,
+		"Meta disapproved the ad: "+truncateRunes(feedback, 300)+" Edit the copy and Retry once, or refund it."); err != nil {
 		return err
 	}
 	reason := "Meta's ad review didn't approve the ad."
@@ -892,7 +1000,10 @@ func (s *BoostService) reconcile(ctx context.Context, m *boostMeta, b *repos.Boo
 	if campaign == "" || b.Fulfilment != models.BoostMetaAPI {
 		return nil
 	}
-	desired := extString(*b, extDesired)
+	// What Meta should have follows the boost's status, whatever was last
+	// recorded: a change that landed while a launch was in flight left the
+	// campaign active with no wish recorded.
+	desired := metaWanted(*b)
 	live := b.Status == models.BoostScheduled || b.Status == models.BoostRunning
 	if desired == boostDesiredActive && live && extString(*b, extAdKey) != s.metaAdKey(*b) {
 		if err := s.ensureMetaObjects(ctx, m, b); err != nil {
@@ -910,7 +1021,7 @@ func (s *BoostService) reconcile(ctx context.Context, m *boostMeta, b *repos.Boo
 		if err := m.client.SetStatus(ctx, campaign, status); err != nil {
 			return err
 		}
-		if err := s.saveExternal(ctx, b, map[string]any{extApplied: desired}); err != nil {
+		if err := s.saveExternal(ctx, b, map[string]any{extApplied: desired, extDesired: desired}); err != nil {
 			return err
 		}
 	}
@@ -928,11 +1039,11 @@ func (s *BoostService) reconcile(ctx context.Context, m *boostMeta, b *repos.Boo
 
 // --- Admin (32.C4) ---
 
-// metaRetryable reports whether staff may Retry a boost Meta rejected: once,
-// before the refund is issued.
+// metaRetryable reports whether staff may Retry a boost Meta rejected before
+// it ran: once, before any of the refund is issued.
 func metaRetryable(b repos.BoostRow) bool {
 	return b.Status == models.BoostRejected && b.Fulfilment == models.BoostMetaAPI && b.EndReason == boostCauseRejected &&
-		extString(b, extFeedback) != "" && extInt(b, extRetries) == 0 && b.RefundIssuedAt == nil
+		extString(b, extFeedback) != "" && extInt(b, extRetries) == 0 && b.RefundIssuedCents == 0
 }
 
 // metaView is the admin page's Meta section, or nil for a hand-run boost.
@@ -986,7 +1097,7 @@ func (s *BoostService) ForceSync(ctx context.Context, actorID, id uuid.UUID) err
 		return apierr.Conflict("This boost is being synced right now. Try again in a minute.")
 	}
 	if err := repos.AddAudit(ctx, s.pool, actorID, "boost.force_sync", "boost", id, map[string]any{}); err != nil {
-		_ = repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, id)
+		_ = repos.ReleaseBoostLease(context.WithoutCancel(ctx), s.pool, id, nil)
 		return err
 	}
 	err = s.syncOne(ctx, m, id, true)
@@ -1002,10 +1113,7 @@ func (s *BoostService) ForceSync(ctx context.Context, actorID, id uuid.UUID) err
 // flag cleared, and the launcher makes a new creative and ad.
 func (s *BoostService) RetryMeta(ctx context.Context, actorID, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		cur, err := repos.LockBoost(ctx, tx, id)
-		if errors.Is(err, repos.ErrNotFound) {
-			return errBoostNotFound
-		}
+		listing, cur, err := lockListingThenBoost(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -1021,10 +1129,6 @@ func (s *BoostService) RetryMeta(ctx context.Context, actorID, id uuid.UUID) err
 		case metaRetryable(cur):
 		default:
 			return apierr.Conflict("This boost can't be retried: only a launch that failed, or an ad Meta rejected (once, before the refund is issued).")
-		}
-		listing, err := repos.ListingBoostState(ctx, tx, cur.ListingID)
-		if err != nil {
-			return err
 		}
 		if el := listingBoostable(listing); !el.Eligible {
 			return boostUnavailable(el.Reason, el.Message)

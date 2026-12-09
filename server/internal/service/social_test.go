@@ -928,3 +928,79 @@ func TestSocialCardOmitsSelfReportedMRR(t *testing.T) {
 		t.Fatal("cached public card")
 	}
 }
+
+// TestSocialPostingForStudio checks when the Studio offers the opt-out: only
+// for networks that are switched on, configured and allowed for the plan, plus
+// any network the listing still has a live post on.
+func TestSocialPostingForStudio(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	token := "zz" + strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
+	insertListings(t, pool, token, []testListing{
+		{name: "Live", category: "finance", billing: "subscription", stage: "post_revenue", status: "published", stack: []string{"Go"}, priceCents: 100_000, daysAgo: 1},
+	})
+	var id uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id WHERE p.name LIKE '%' || $1`, token).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	cleanupSocial(t, pool, id)
+	live := models.StudioListing{ID: id, Status: models.ListingPublished, Plan: models.PlanBasic}
+	draft := models.StudioListing{ID: id, Status: models.ListingDraft, Plan: models.PlanBasic}
+
+	h := newSocialHarness(t, pool, []string{models.PlanPlus, models.PlanPremium})
+	posting := func(l models.StudioListing) *models.SocialPosting {
+		t.Helper()
+		p, err := h.svc.Posting(ctx, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	networks := func(p *models.SocialPosting) string {
+		if p == nil {
+			return "nil"
+		}
+		return strings.Join(p.Networks, ",")
+	}
+
+	// Paid plans only: a live basic listing won't be posted, so no opt-out.
+	if got := networks(posting(live)); got != "nil" {
+		t.Fatalf("basic listing under a paid-plans setting: got %s, want nil", got)
+	}
+	// A draft hasn't chosen its plan yet: it sees the networks and which plans qualify.
+	if p := posting(draft); networks(p) != "facebook_page,x" || strings.Join(p.Plans, ",") != "plus,premium" {
+		t.Fatalf("draft: got %+v", p)
+	}
+	// Every plan.
+	h.svc.config.Plans = []string{}
+	if got := networks(posting(live)); got != "facebook_page,x" {
+		t.Fatalf("every plan: got %s", got)
+	}
+	// Only the configured network is named.
+	h.svc.override = map[string]socialNetwork{models.SocialFacebookPage: h.fb}
+	if got := networks(posting(live)); got != "facebook_page" {
+		t.Fatalf("only Facebook configured: got %s", got)
+	}
+	// Enabled but switched to a network that isn't configured.
+	h.svc.config.Networks = []string{models.SocialX}
+	if got := networks(posting(live)); got != "nil" {
+		t.Fatalf("enabled network not configured: got %s", got)
+	}
+	// No keys at all.
+	h.svc.config.Networks = models.SocialNetworks
+	h.svc.override = map[string]socialNetwork{}
+	if got := networks(posting(live)); got != "nil" {
+		t.Fatalf("no network configured: got %s", got)
+	}
+	// Posting off, but a post is still up on X: the opt-out stays so it can come down.
+	h.svc.config.Enabled = false
+	exec(t, pool, `INSERT INTO social_posts (listing_id, network, status, external_id, posted_at) VALUES ($1, 'x', 'posted', '123', now())`, id)
+	if got := networks(posting(live)); got != "x" {
+		t.Fatalf("live post with posting off: got %s", got)
+	}
+	// Once its take-down is requested, nothing is left to opt out of.
+	exec(t, pool, `UPDATE social_posts SET delete_requested_at = now() WHERE listing_id = $1`, id)
+	if got := networks(posting(live)); got != "nil" {
+		t.Fatalf("post being taken down: got %s", got)
+	}
+}

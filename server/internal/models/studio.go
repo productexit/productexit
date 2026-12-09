@@ -172,6 +172,10 @@ type StudioListing struct {
 	// SocialAutopostOptOut keeps the listing off Product Exit's Facebook Page
 	// and X account (epic 32). Editable on a draft and while live.
 	SocialAutopostOptOut bool `json:"socialAutopostOptOut"`
+	// SocialPosting is nil when Product Exit won't post this listing anywhere
+	// (posting off, no network configured, or a plan that doesn't qualify), so
+	// the opt-out isn't offered for something that can't happen.
+	SocialPosting *SocialPosting `json:"socialPosting"`
 	// UnderLOI is true while exclusivity on the listing's deal is still running.
 	UnderLOI bool `json:"underLoi"`
 }

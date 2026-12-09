@@ -8,6 +8,7 @@ import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
 import { saleTypeSchema } from '../deals/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
+import { socialNetworkSchema } from '../social/api'
 
 const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
@@ -128,6 +129,8 @@ export const studioListingSchema = z.object({
   publicAt: z.iso.datetime({ offset: true }).nullable(),
   earlyAccessOptOut: z.boolean(),
   socialAutopostOptOut: z.boolean(),
+  /** Null when Product Exit won't post the listing anywhere, so there's no opt-out to offer. */
+  socialPosting: z.object({ networks: z.array(socialNetworkSchema), plans: z.array(listingPlanSchema) }).nullable(),
   plan: listingPlanSchema,
   planFeeBps: z.number().int().nullable(),
   feeBps: z.number().int(),

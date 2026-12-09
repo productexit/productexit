@@ -15282,6 +15282,12 @@ export interface components {
             networks: components["schemas"]["SocialNetwork"][];
             plans: components["schemas"]["ListingPlan"][];
         };
+        SocialPosting: {
+            /** @description Networks switched on, configured and allowed for the listing's plan, plus any with a live post */
+            networks: components["schemas"]["SocialNetwork"][];
+            /** @description Plans that are posted (empty means every plan); a draft uses it to say which qualify */
+            plans: ("basic" | "plus" | "premium")[];
+        };
         SocialNetworkState: {
             network: components["schemas"]["SocialNetwork"];
             /** @description On in the setting */
@@ -17365,6 +17371,8 @@ export interface components {
             earlyAccessOptOut: boolean;
             /** @description The seller keeps the listing off Product Exit's Facebook Page and X account */
             socialAutopostOptOut: boolean;
+            /** @description Where Product Exit will post (or has posted) this listing. Null when nothing will be posted, so the opt-out isn't offered */
+            socialPosting: components["schemas"]["SocialPosting"] | null;
             plan: components["schemas"]["ListingPlan"];
             /** @description The plan's success fee; null means the platform's */
             planFeeBps: number | null;

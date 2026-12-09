@@ -160,7 +160,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     suggestedPriceCents: 950_000,
     offers: [],
@@ -179,7 +179,7 @@ export function listedProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     offers: [{
       id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
@@ -259,7 +259,7 @@ export function endedAuctionProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
   })
 }

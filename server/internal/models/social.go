@@ -31,6 +31,15 @@ type SocialAutopost struct {
 	Plans    []string `json:"plans"`
 }
 
+// SocialPosting tells the seller where their listing is or will be posted:
+// the networks that are switched on, configured and allowed for the listing's
+// plan, plus any network it still has a live post on. Plans is the setting's
+// plan list (empty means every plan) so a draft can say which plans qualify.
+type SocialPosting struct {
+	Networks []string `json:"networks"`
+	Plans    []string `json:"plans"`
+}
+
 // SocialNetworkState says whether a network can post: enabled in the setting
 // and its credentials set.
 type SocialNetworkState struct {

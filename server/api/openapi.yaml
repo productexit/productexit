@@ -6417,6 +6417,18 @@ components:
         enabled: { type: boolean }
         networks: { type: array, items: { $ref: "#/components/schemas/SocialNetwork" } }
         plans: { type: array, items: { $ref: "#/components/schemas/ListingPlan" } }
+    SocialPosting:
+      type: object
+      required: [networks, plans]
+      properties:
+        networks:
+          type: array
+          description: Networks switched on, configured and allowed for the listing's plan, plus any with a live post
+          items: { $ref: "#/components/schemas/SocialNetwork" }
+        plans:
+          type: array
+          description: Plans that are posted (empty means every plan); a draft uses it to say which qualify
+          items: { type: string, enum: [basic, plus, premium] }
     SocialNetworkState:
       type: object
       required: [network, enabled, configured]
@@ -8326,7 +8338,7 @@ components:
       type: object
       required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
-                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, plan, planFeeBps, feeBps]
+                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, socialPosting, plan, planFeeBps, feeBps]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
@@ -8339,6 +8351,7 @@ components:
         publicAt: { $ref: "#/components/schemas/NullableTime" }
         earlyAccessOptOut: { type: boolean, description: The seller chose to show the listing to everyone at once }
         socialAutopostOptOut: { type: boolean, description: "The seller keeps the listing off Product Exit's Facebook Page and X account" }
+        socialPosting: { oneOf: [{ $ref: "#/components/schemas/SocialPosting" }, { type: "null" }], description: "Where Product Exit will post (or has posted) this listing. Null when nothing will be posted, so the opt-out isn't offered" }
         plan: { $ref: "#/components/schemas/ListingPlan" }
         planFeeBps: { type: [integer, "null"], description: "The plan's success fee; null means the platform's" }
         feeBps: { type: integer, description: "Success fee in basis points a deal on this listing will record (managed rate, else plan, else platform)" }

@@ -133,7 +133,8 @@ describe('promotions', () => {
 
   it('lets the seller of a live listing keep it off our social pages', async () => {
     const patches: unknown[] = []
-    let listed = listedProduct()
+    const base = listedProduct()
+    let listed = { ...base, listing: { ...base.listing, socialPosting: { networks: ['facebook_page' as const, 'x' as const], plans: [] } } }
     server.use(
       signedIn,
       http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
@@ -149,8 +150,37 @@ describe('promotions', () => {
     const box = within(card).getByRole('checkbox', { name: /Don't post this listing/ })
     expect(box).not.toBeChecked()
     expect(within(card).getByText(/takes down posts already made/)).toBeInTheDocument()
+    expect(within(card).getByText(/on our Facebook Page and X account/)).toBeInTheDocument()
     await userEvent.setup().click(box)
     await waitFor(() => expect(patches).toEqual([{ socialAutopostOptOut: true }]))
     await waitFor(() => expect(within(card).getByRole('checkbox', { name: /Don't post this listing/ })).toBeChecked())
+  })
+
+  it('offers no social opt-out while nothing will be posted', async () => {
+    const listed = listedProduct()
+    expect(listed.listing.socialPosting).toBeNull()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [] })),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    await screen.findByRole('region', { name: 'Feature this listing' })
+    expect(screen.queryByRole('region', { name: 'Social posts' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Don't post this listing/ })).not.toBeInTheDocument()
+  })
+
+  it('names only the networks Product Exit posts to', async () => {
+    const base = listedProduct()
+    const listed = { ...base, listing: { ...base.listing, socialPosting: { networks: ['facebook_page' as const], plans: [] } } }
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [] })),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Social posts' })
+    expect(within(card).getByText(/listings on our Facebook Page, using only/)).toBeInTheDocument()
+    expect(within(card).queryByText(/X account/)).not.toBeInTheDocument()
   })
 })

@@ -246,6 +246,54 @@ func loadSocialConfig(ctx context.Context, db repos.DBTX) (models.SocialAutopost
 	return cfg, nil
 }
 
+// Posting says where a seller's listing is or would be posted, for the Studio
+// opt-out: the networks switched on in the setting whose credentials are all
+// set, kept only when the listing's plan qualifies (a draft hasn't chosen one
+// yet, so it keeps them and the plans list says which qualify), plus networks
+// the listing already has a live post on, since opting out takes those down.
+// Nil means nothing will be posted, so there is nothing to opt out of.
+func (s *SocialService) Posting(ctx context.Context, l models.StudioListing) (*models.SocialPosting, error) {
+	cfg, err := loadSocialConfig(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	if s.config != nil {
+		cfg = *s.config
+	}
+	networks := []string{}
+	planOK := l.Status == models.ListingDraft || len(cfg.Plans) == 0 || slices.Contains(cfg.Plans, l.Plan)
+	if cfg.Enabled && planOK {
+		for _, n := range models.SocialNetworks {
+			if slices.Contains(cfg.Networks, n) && s.network(n) != nil {
+				networks = append(networks, n)
+			}
+		}
+	}
+	live, err := repos.LiveSocialNetworks(ctx, s.pool, l.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range models.SocialNetworks {
+		if slices.Contains(live, n) && !slices.Contains(networks, n) {
+			networks = append(networks, n)
+		}
+	}
+	if len(networks) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(networks, func(a, b string) int {
+		return slices.Index(models.SocialNetworks, a) - slices.Index(models.SocialNetworks, b)
+	})
+	return &models.SocialPosting{Networks: networks, Plans: nonNilStrings(cfg.Plans)}, nil
+}
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
 // RunPoster posts and deletes until ctx is cancelled. Every instance runs it;
 // rows are claimed with SKIP LOCKED and enqueued with ON CONFLICT DO NOTHING.
 func (s *SocialService) RunPoster(ctx context.Context, interval time.Duration) {

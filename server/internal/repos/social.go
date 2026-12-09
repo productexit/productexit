@@ -41,6 +41,18 @@ func EnqueueSocialPosts(ctx context.Context, db DBTX, networks, plans []string, 
 	return tag.RowsAffected(), nil
 }
 
+// LiveSocialNetworks lists the networks listing has a post on that is pending
+// or still up (not being taken down).
+func LiveSocialNetworks(ctx context.Context, db DBTX, listingID uuid.UUID) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT DISTINCT network FROM social_posts
+		WHERE listing_id = $1 AND status IN ('pending', 'posted') AND delete_requested_at IS NULL`, listingID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}

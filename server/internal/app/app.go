@@ -350,7 +350,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Notifications:     notifications,
 			Executed:          executed,
 			NDAs:              service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin).WithPlaceholderBlock(blockPlaceholders),
-			Studio:            service.NewStudioService(pool).WithImages(images).WithBlobs(blobs).WithValuation(valuationSvc).WithPlaceholderBlock(blockPlaceholders),
+			Studio:            service.NewStudioService(pool).WithImages(images).WithBlobs(blobs).WithValuation(valuationSvc).WithPlaceholderBlock(blockPlaceholders).WithSocial(socialSvc),
 			Revenue:           revenueSvc,
 			Traffic:           trafficSvc,
 			Valuation:         valuationSvc,

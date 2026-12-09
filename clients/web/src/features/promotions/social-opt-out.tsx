@@ -1,6 +1,29 @@
 import { useId } from 'react'
+import { networkLabel, type SocialNetwork } from '../social/api'
 import { useUpdateListing } from '../studio/api'
 import type { StudioProduct } from '../studio/schemas'
+import type { ListingPlan } from './schemas'
+
+function planName(plan: ListingPlan): string {
+  switch (plan) {
+    case 'basic':
+      return 'Basic'
+    case 'plus':
+      return 'Plus'
+    case 'premium':
+      return 'Premium'
+    default: {
+      const exhaustive: never = plan
+      return exhaustive
+    }
+  }
+}
+
+/** "our Facebook Page and X account", naming only the networks in use. */
+function wherePosted(networks: readonly SocialNetwork[]): string {
+  const names = networks.map((n) => (n === 'x' ? 'X account' : networkLabel(n)))
+  return 'our ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0])
+}
 
 /**
  * The seller's choice to keep a listing off Product Exit's Facebook Page and X
@@ -12,8 +35,12 @@ export function SocialOptOut({ product }: { product: StudioProduct }) {
   const id = useId()
   const hintId = useId()
   const listing = product.listing
-  if (!listing || !product.contentEditable) return null
+  // Nothing is offered while Product Exit won't post the listing anywhere:
+  // posting off, no network configured, or a plan that isn't posted.
+  const posting = listing?.socialPosting
+  if (!listing || !posting || posting.networks.length === 0 || !product.contentEditable) return null
   const live = listing.status === 'published'
+  const plans = listing.status === 'draft' && posting.plans.length > 0 ? posting.plans.map(planName) : []
   return (
     <div className="mt-5">
       <div className="flex items-start gap-3 text-[15px] leading-relaxed">
@@ -33,7 +60,8 @@ export function SocialOptOut({ product }: { product: StudioProduct }) {
         <label htmlFor={id}>
           <span className="font-medium">Don't post this listing on Product Exit's social pages</span>
           <span id={hintId} className="mt-1 block text-slate-600">
-            We share new listings on our Facebook Page and X account, using only what visitors without an NDA can see.
+            We share new{plans.length > 0 && ` ${plans.join(' and ')}`} listings on {wherePosted(posting.networks)}, using only
+            what visitors without an NDA can see.
             {live && ' Ticking this takes down posts already made.'}
           </span>
         </label>
@@ -45,7 +73,7 @@ export function SocialOptOut({ product }: { product: StudioProduct }) {
 
 /** The opt-out on a live listing's page. */
 export function SocialPostsCard({ product }: { product: StudioProduct }) {
-  if (product.listing?.status !== 'published' || !product.contentEditable) return null
+  if (product.listing?.status !== 'published' || !product.listing.socialPosting?.networks.length || !product.contentEditable) return null
   return (
     <section aria-labelledby="social-posts-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
       <h2 id="social-posts-heading" className="text-xl font-bold tracking-tight">Social posts</h2>

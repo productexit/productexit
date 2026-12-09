@@ -37,6 +37,15 @@ type StudioService struct {
 	valuation *ValuationService // suggested price ranges; nil builds one per call
 	// blockPlaceholders refuses signatures on documents with template blanks.
 	blockPlaceholders bool
+	// social says where a listing would be auto-posted; nil offers no opt-out.
+	social *SocialService
+}
+
+// WithSocial lets the Studio say whether Product Exit will post a listing on
+// its social pages, so the opt-out shows only when posting can happen.
+func (s *StudioService) WithSocial(social *SocialService) *StudioService {
+	s.social = social
+	return s
 }
 
 // NewStudioService creates a StudioService.
@@ -216,6 +225,11 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 	switch {
 	case err == nil:
 		p.Listing = &listing
+		if s.social != nil && !archive {
+			if listing.SocialPosting, err = s.social.Posting(ctx, listing); err != nil {
+				return p, err
+			}
+		}
 		if p.Offers, err = repos.PendingOffersForListing(ctx, s.pool, listing.ID); err != nil {
 			return p, err
 		}

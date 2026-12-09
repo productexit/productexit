@@ -85,5 +85,14 @@ deploy-staging: ## Deploy staging to Cloudflare (needs MIGRATE_DATABASE_URL; doc
 deploy-production: ## Deploy production (also needs CONFIRM_PRODUCTION=yes)
 	deploy/cloudflare/scripts/deploy.sh production
 
-clean:
-	rm -rf server/bin server/tmp clients/web/dist
+# Everything a fresh clone wouldn't have: the Docker stack with its volumes
+# (database, Go module cache) and the images it built, plus every git-ignored
+# file (node_modules, builds, uploads, test output). Kept: env/secret files and
+# local agent settings, which a clone can't recreate, and untracked files that
+# aren't ignored (uncommitted work).
+CLEAN_KEEP = -e '!.env' -e '!.env.*' -e '!.dev.vars' -e '!.dev.vars.*' -e '!.secrets*' \
+	-e '!.claude/' -e '!.claude/**' -e '!.superpowers/' -e '!.superpowers/**'
+
+clean: ## Reset to a fresh clone: Docker containers, volumes (DB) and images, and all git-ignored files except secrets
+	$(COMPOSE_DEV) down --volumes --remove-orphans --rmi local
+	git clean -fdX $(CLEAN_KEEP)

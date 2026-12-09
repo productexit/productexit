@@ -41,6 +41,10 @@ func (h *handlers) boostAdminRoutes(r chi.Router) {
 	r.Post("/boosts/{boostId}/pause", withUser(h.adminPauseBoost))
 	r.Post("/boosts/{boostId}/resume", withUser(h.adminResumeBoost))
 	r.Post("/boosts/{boostId}/end", withUser(h.adminEndBoost))
+	// Phase C: the Marketing API.
+	r.Post("/boosts/{boostId}/sync", withUser(h.adminSyncBoost))
+	r.Post("/boosts/{boostId}/retry", withUser(h.adminRetryBoost))
+	r.Get("/integrations/meta-ads", withUser(h.adminMetaAdsConnection))
 }
 
 func (h *handlers) studioBoost(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
@@ -275,6 +279,23 @@ func (h *handlers) adminEndBoost(w http.ResponseWriter, r *http.Request, actorID
 	return h.adminBoostAction(w, r, actorID, &req, func(id uuid.UUID) error {
 		return h.deps.Boosts.EndEarly(r.Context(), actorID, id, req.Note)
 	})
+}
+
+func (h *handlers) adminSyncBoost(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	return h.adminBoostAction(w, r, actorID, nil, func(id uuid.UUID) error {
+		return h.deps.Boosts.ForceSync(r.Context(), actorID, id)
+	})
+}
+
+func (h *handlers) adminRetryBoost(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	return h.adminBoostAction(w, r, actorID, nil, func(id uuid.UUID) error {
+		return h.deps.Boosts.RetryMeta(r.Context(), actorID, id)
+	})
+}
+
+func (h *handlers) adminMetaAdsConnection(w http.ResponseWriter, r *http.Request, _ uuid.UUID) error {
+	writeJSON(w, http.StatusOK, h.deps.Boosts.MetaConnection(r.Context()))
+	return nil
 }
 
 // --- "Would you boost again?" links: GET confirms, POST records. ---

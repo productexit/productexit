@@ -105,9 +105,12 @@ configured, 404.
 | `productexit_email_outbox_up` | | 0 when the outbox query fails |
 | `productexit_email_delivery_failures_total` | `outcome` | `retry` or `gave_up` |
 | `productexit_escrow_sync_failures_total` | | Failed syncs, webhooks and refreshes, and mismatches |
+| `productexit_boost_overspend_total` | | Boosts whose Meta spend passed their media budget by more than 2% (once per boost) |
+| `productexit_boost_spend_guard_holds_total` | | Boost launches held by `boost_max_open_budget_cents` |
+| `productexit_boost_launch_gave_up_total` | | Boosts the Marketing API launcher stopped retrying (a staff task is open) |
 
 Plus the standard `go_*` and `process_*` metrics. The loops are
-`account_deleter`, `analytics_scheduler`, `auction_closer`, `boost_scheduler`, `data_exporter`,
+`account_deleter`, `analytics_scheduler`, `auction_closer`, `boost_launcher`, `boost_scheduler`, `boost_syncer`, `data_exporter`,
 `deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
 `executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
 `promotion_scheduler`, `proof_of_funds_maintainer`, `rate_limit_janitor`,
@@ -194,6 +197,9 @@ Check rule changes with
 | `AuctionCloserErrors` | `close auction` log lines; auctions past `ends_at` |
 | `EscrowSyncErrors` | Escrow.com status and credentials; `escrow` log lines; mismatched transactions need a person |
 | `EmailOutboxFailedRows` | Admin, Emails: the stored error |
+| `BoostOverspend` | Pause the campaign in Ads Manager, check its ad set's lifetime budget; `boost spend is over its media budget` log line names the boost (`docs/runbooks/boosts.md`) |
+| `BoostSpendGuardHolding` | `platform_settings.boost_max_open_budget_cents` against the open boosts; the held boost's last error on `/admin/boosts` |
+| `BoostLaunchGaveUp` | The boost's `boost_launch_failed` staff task and last error; the Meta connection on Admin, Integrations; then Retry |
 | `EmailOutboxStuck`, `EmailDeliveryRetries` | SMTP settings and the provider |
 | `EmailOutboxUnreadable` | Database |
 

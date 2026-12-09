@@ -309,9 +309,12 @@ func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 		if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostPause}, "superseded: new ad approved"); err != nil {
 			return err
 		}
-		if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostResume, b.ID, b.ListingID,
-			"Replace the ad in "+boostCampaignName(b.ID)+" with the newly approved creative, then resume it."); err != nil {
-			return err
+		// A Marketing API boost gets the new creative from the syncer.
+		if b.Fulfilment != models.BoostMetaAPI {
+			if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostResume, b.ID, b.ListingID,
+				"Replace the ad in "+boostCampaignName(b.ID)+" with the newly approved creative, then resume it."); err != nil {
+				return err
+			}
 		}
 		return boostResumedFollowUpEmail(ctx, tx, b)
 	}

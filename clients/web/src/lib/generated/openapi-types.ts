@@ -7115,6 +7115,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/boosts/{boostId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync a Marketing API boost now (admin only)
+         * @description Pulls delivery and review status from Meta and makes Meta match the wanted status, as the 30-minute syncer does. Audited boost.force_sync. 409 for a boost that isn't run through the API or is being synced; 429 while Meta rate limits; 503 without credentials.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boost's admin page after the sync */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a Marketing API boost (admin only)
+         * @description A launch the launcher gave up on is tried again (audited boost.launch_retried). An ad Meta rejected goes back to approved, once, before its refund is issued, with the refund flag cleared; edit the copy first (audited boost.approved).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/meta-ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Meta Marketing API connection (admin only)
+         * @description Whether the boost credentials are set, the token works, the ad account's status and the spending limit left. Cached five minutes.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The connection state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MetaAdsConnection"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/integrations": {
         parameters: {
             query?: never;
@@ -8923,7 +9060,7 @@ export interface paths {
         get?: never;
         /**
          * Edit the ad text (admin only)
-         * @description Same limits and rules as the sellers edit. Resets the sellers approval and emails boost_review_ready. Audited boost.copy_edited.
+         * @description Same limits and rules as the sellers edit. Resets the sellers approval and emails boost_review_ready. Audited boost.copy_edited. Also allowed on a boost Meta rejected, before its one retry; that edit keeps the sellers approval and sends no email.
          */
         put: {
             parameters: {
@@ -9033,7 +9170,7 @@ export interface paths {
         put?: never;
         /**
          * Mark launched in Ads Manager (admin only)
-         * @description From approved, while the listing is public. startsAt (default now, at most 7 days ago, at most 30 days ahead) and the Meta campaign id; a start now or earlier runs it (emails boost_live), a later one schedules it. ends_at is the start plus the packages days. Audited.
+         * @description From approved, while the listing is public. startsAt (default now, at most 7 days ago, at most 30 days ahead) and the Meta campaign id; a start now or earlier runs it (emails boost_live), a later one schedules it. ends_at is the start plus the packages days. Audited. 409 when the Marketing API runs the boost (credentials set), unless its launcher gave up on it.
          */
         post: {
             parameters: {
@@ -9089,7 +9226,7 @@ export interface paths {
         put?: never;
         /**
          * Enter daily delivery stats (admin only)
-         * @description Upserts each day (manual source) and recomputes the totals; impressions, clicks and spend add up, reach is lifetimeReach when given (Ads Managers lifetime figure) else the larger of the stored total and the best day. Days must fall within the boost. A finished boosts refund is recomputed until issued. Audited boost.stats_entered.
+         * @description Upserts each day (manual source) and recomputes the totals; impressions, clicks and spend add up, reach is lifetimeReach when given (Ads Managers lifetime figure) else the larger of the stored total and the best day. Days must fall within the boost. A finished boosts refund is recomputed until issued. Audited boost.stats_entered. 409 for a boost run through the Marketing API (its stats come from the syncer).
          */
         post: {
             parameters: {
@@ -16002,7 +16139,7 @@ export interface components {
             homepageUntil: string | null;
         };
         /** @enum {string} */
-        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund";
+        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected";
         /** @enum {string} */
         BoostStatus: "pending_approval" | "changes_requested" | "approved" | "scheduled" | "running" | "paused" | "completed" | "cancelled" | "rejected" | "needs_refund";
         /**
@@ -16183,6 +16320,8 @@ export interface components {
             tab: "to_review" | "to_launch" | "running" | "needs_refund" | "done";
         };
         AdminBoostDetail: components["schemas"]["AdminBoost"] & {
+            /** @description The Marketing API state (phase C); null for a boost staff run by hand */
+            meta: components["schemas"]["BoostMetaView"] | null;
             targeting: {
                 countries: string[];
                 ageMin: number;
@@ -16226,6 +16365,71 @@ export interface components {
                 completedAt: string | null;
             }[];
             canAct: boolean;
+        };
+        /** @description A boost's objects and state in Meta, for the admin page */
+        BoostMetaView: {
+            /** @description Whether the Marketing API credentials are set now */
+            configured: boolean;
+            accountId: string;
+            campaignId: string;
+            adSetId: string;
+            creativeId: string;
+            adId: string;
+            /** @description Ads Manager link */
+            campaignUrl: string;
+            adSetUrl: string;
+            adUrl: string;
+            /**
+             * @description What the boost's lifecycle wants
+             * @enum {string}
+             */
+            desiredStatus: "" | "active" | "paused" | "stopped";
+            /**
+             * @description What was last set in Meta
+             * @enum {string}
+             */
+            appliedStatus: "" | "active" | "paused" | "stopped";
+            /** @description Meta's effective_status of the ad (ACTIVE, PENDING_REVIEW, DISAPPROVED…) */
+            effectiveStatus: string;
+            reviewFeedback: string;
+            lastError: string;
+            /** @description Failed launch attempts in a row */
+            attempts: number;
+            /** Format: date-time */
+            nextAttemptAt: string | null;
+            /** Format: date-time */
+            gaveUpAt: string | null;
+            /** Format: date-time */
+            statsFrozenAt: string | null;
+            retries: number;
+            canRetry: boolean;
+            canForceSync: boolean;
+        };
+        /** @description The Marketing API connection, from an ad account read cached for five minutes */
+        MetaAdsConnection: {
+            configured: boolean;
+            /** @description Required settings that aren't set */
+            missing: string[];
+            /** @description The account could be read with the token */
+            ok: boolean;
+            error: string;
+            accountId: string;
+            accountStatus: string;
+            active: boolean;
+            currency: string;
+            /** Format: int64 */
+            amountSpentCents: number;
+            /**
+             * Format: int64
+             * @description The account spending limit; null when none is set
+             */
+            spendCapCents: number | null;
+            /** Format: int64 */
+            remainingCents: number | null;
+            /** Format: date-time */
+            checkedAt: string | null;
+            /** Format: date-time */
+            throttledUntil: string | null;
         };
         /** @description The boost go/no-go numbers for boosts created in the period */
         BoostReport: {

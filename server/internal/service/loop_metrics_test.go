@@ -78,6 +78,12 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"boost_scheduler": func(ctx context.Context) {
 			NewBoostService(pool, logger, NewListingService(pool), nil, "", nil).RunScheduler(ctx, every)
 		},
+		"boost_launcher": func(ctx context.Context) {
+			NewBoostService(pool, logger, NewListingService(pool), nil, "", nil).WithMeta(metaTestSettings).RunLauncher(ctx, every)
+		},
+		"boost_syncer": func(ctx context.Context) {
+			NewBoostService(pool, logger, NewListingService(pool), nil, "", nil).WithMeta(metaTestSettings).RunSyncer(ctx, every)
+		},
 		"proof_of_funds_maintainer": func(ctx context.Context) { NewBuyerService(pool, logger).RunMaintainer(ctx, every) },
 		"analytics_scheduler": func(ctx context.Context) {
 			NewAnalyticsService(pool, logger, "secret", "http://localhost").RunScheduler(ctx, every)

@@ -291,6 +291,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		[]byte(purposekey.Derive(cfg.JWTSecret, purposekey.BoostSurvey)))
 	billing.WithBoosts(boosts)
 	go boosts.RunScheduler(closerCtx, time.Minute)
+	// Phase C: with the Marketing API credentials set (META_AD_ACCOUNT_ID,
+	// META_SYSTEM_USER_TOKEN, META_PAGE_ID, META_APP_SECRET), approved boosts
+	// are launched through it and synced every 30 minutes; without them both
+	// loops do nothing and staff run boosts by hand.
+	boosts.WithMeta(integrationStore)
+	go boosts.RunLauncher(closerCtx, time.Minute)
+	go boosts.RunSyncer(closerCtx, 30*time.Minute)
 
 	buyers := service.NewBuyerService(pool, logger)
 	go buyers.RunMaintainer(closerCtx, time.Minute)

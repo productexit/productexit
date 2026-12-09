@@ -100,6 +100,7 @@ func (s *BoostService) AdminDetail(ctx context.Context, actorID, id uuid.UUID) (
 		return out, err
 	}
 	out.CanAct = u.PlatformRole == models.RoleAdmin
+	out.Meta = s.metaView(r.BoostRow)
 	return out, nil
 }
 
@@ -188,7 +189,7 @@ func (s *BoostService) RequestChanges(ctx context.Context, actorID, id uuid.UUID
 func (s *BoostService) StaffEditCopy(ctx context.Context, actorID, id uuid.UUID, headline, primaryText string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		b, err := transitionBoost(ctx, tx, id, boostChange{actor: &actorID, action: "copy_edited",
-			from: []string{models.BoostPendingApproval, models.BoostChangesRequested, models.BoostPaused},
+			from: []string{models.BoostPendingApproval, models.BoostChangesRequested, models.BoostPaused, models.BoostRejected},
 			decide: func(b repos.BoostRow) string {
 				if b.Status == models.BoostChangesRequested {
 					return models.BoostPendingApproval
@@ -199,13 +200,27 @@ func (s *BoostService) StaffEditCopy(ctx context.Context, actorID, id uuid.UUID,
 				if b.Status == models.BoostPaused && b.PauseReason != models.BoostPauseMaskChanged {
 					return apierr.Conflict("The ad text can be changed before approval, or while the boost waits for a new ad.")
 				}
+				if b.Status == models.BoostRejected {
+					// Fixing the text Meta refused, before the one Retry: the
+					// boost goes straight back to approved (32.C2), so the
+					// seller's approval stands; the edit shows in Studio.
+					if !metaRetryable(*b) {
+						return apierr.Conflict("Only an ad Meta rejected can be edited after rejection, once, before the refund is issued.")
+					}
+					sellerApproved := b.SellerApprovedAt
+					if err := editBoostCopy(b, headline, primaryText, "staff"); err != nil {
+						return err
+					}
+					b.SellerApprovedAt = sellerApproved
+					return nil
+				}
 				return editBoostCopy(b, headline, primaryText, "staff")
 			}})
 		if err != nil {
 			return err
 		}
-		if b.SellerApprovedAt != nil {
-			return nil // nothing changed
+		if b.SellerApprovedAt != nil || b.Status == models.BoostRejected {
+			return nil // nothing changed, or a fix before a Meta retry
 		}
 		return notifyBoost(ctx, tx, b, emailtpl.BoostReviewReady, fmt.Sprintf("staff-edit%s", eventSuffix()),
 			"Your ad text was edited", "Product Exit edited the ad text. Review and approve it in Studio.", nil)
@@ -266,6 +281,13 @@ func (s *BoostService) MarkLaunched(ctx context.Context, actorID, id uuid.UUID, 
 		}
 		if err != nil {
 			return err
+		}
+		// With the Marketing API configured the launcher runs approved boosts;
+		// staff build one by hand only when it gave up on it.
+		switch {
+		case cur.Fulfilment == models.BoostMetaAPI && cur.MetaGaveUpAt == nil,
+			cur.Fulfilment == models.BoostManual && s.meta() != nil:
+			return apierr.Conflict("This boost is launched through the Meta Marketing API, not by hand.")
 		}
 		listing, err := repos.ListingBoostState(ctx, tx, cur.ListingID)
 		if err != nil {
@@ -330,6 +352,9 @@ func (s *BoostService) EnterStats(ctx context.Context, actorID, id uuid.UUID, da
 		}
 		if err != nil {
 			return err
+		}
+		if b.Fulfilment == models.BoostMetaAPI {
+			return apierr.Conflict("This boost's stats come from the Meta Marketing API. Use Force sync instead.")
 		}
 		if b.StartsAt == nil {
 			return apierr.Conflict("Mark the boost launched before entering its stats.")

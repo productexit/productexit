@@ -124,6 +124,9 @@ const (
 	TaskBoostResume = "boost_resume"
 	TaskBoostStop   = "boost_stop"
 	TaskBoostRefund = "boost_refund"
+	// Phase C: a Marketing API launch that kept failing, and an ad Meta disapproved.
+	TaskBoostLaunchFailed = "boost_launch_failed"
+	TaskBoostMetaRejected = "boost_meta_rejected"
 )
 
 // StaffTask is a manual follow-up, such as a premium review call.

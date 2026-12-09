@@ -66,8 +66,10 @@ func TestBoostTransitions(t *testing.T) {
 		models.BoostChangesRequested: {models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 		models.BoostApproved:         {models.BoostScheduled, models.BoostRunning, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 		models.BoostScheduled:        {models.BoostRunning, models.BoostPaused, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-		models.BoostRunning:          {models.BoostPaused, models.BoostCompleted, models.BoostCancelled},
-		models.BoostPaused:           {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled},
+		// Phase C: Meta can disapprove an ad that already ran, and staff retry once.
+		models.BoostRunning:  {models.BoostPaused, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
+		models.BoostPaused:   {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
+		models.BoostRejected: {models.BoostApproved},
 	}
 	all := []string{models.BoostPendingApproval, models.BoostChangesRequested, models.BoostApproved, models.BoostScheduled,
 		models.BoostRunning, models.BoostPaused, models.BoostCompleted, models.BoostCancelled, models.BoostRejected, models.BoostNeedsRefund}
@@ -84,10 +86,10 @@ func TestBoostTransitions(t *testing.T) {
 	}
 	// A sample of moves that must never happen.
 	for _, m := range [][2]string{
-		{models.BoostPendingApproval, models.BoostRunning}, {models.BoostRunning, models.BoostRejected},
+		{models.BoostPendingApproval, models.BoostRunning}, {models.BoostRejected, models.BoostRunning},
 		{models.BoostRunning, models.BoostNeedsRefund}, {models.BoostCompleted, models.BoostRunning},
 		{models.BoostCancelled, models.BoostPendingApproval}, {models.BoostNeedsRefund, models.BoostPendingApproval},
-		{models.BoostRejected, models.BoostApproved}, {models.BoostChangesRequested, models.BoostApproved},
+		{models.BoostRejected, models.BoostPendingApproval}, {models.BoostChangesRequested, models.BoostApproved},
 	} {
 		if boostMoveAllowed(m[0], m[1]) {
 			t.Errorf("%s -> %s must be refused", m[0], m[1])

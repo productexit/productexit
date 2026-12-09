@@ -165,6 +165,10 @@ export function taskKindLabel(k: StaffTaskKind): string {
       return 'Stop the campaign'
     case 'boost_refund':
       return 'Refund in Stripe'
+    case 'boost_launch_failed':
+      return 'Fix the Meta launch'
+    case 'boost_meta_rejected':
+      return 'Meta rejected the ad'
     default: {
       const exhaustive: never = k
       return exhaustive

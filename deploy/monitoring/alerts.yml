@@ -126,6 +126,30 @@ groups:
           summary: "Escrow.com transactions are not being mirrored"
           description: "Syncs, webhooks or refreshes have been failing, or a transaction no longer matches its deal. Deals may not advance."
 
+  - name: productexit-boosts
+    rules:
+      # Meta's lifetime budget should make this impossible. Counted once per boost.
+      - alert: BoostOverspend
+        expr: sum by (job) (increase(productexit_boost_overspend_total[2h])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A boost spent more than its media budget"
+          description: "Meta reported spend more than 2% over a boost's media budget. Pause the campaign in Ads Manager and check its ad set's lifetime budget (docs/runbooks/boosts.md)."
+
+      - alert: BoostSpendGuardHolding
+        expr: sum by (job) (increase(productexit_boost_spend_guard_holds_total[1h])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Boost launches are held by the spend guard"
+          description: "Approved boosts wait because open media budgets would pass platform_settings.boost_max_open_budget_cents. Raise the limit or let running boosts finish."
+
+      - alert: BoostLaunchGaveUp
+        expr: sum by (job) (increase(productexit_boost_launch_gave_up_total[1h])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "A boost could not be launched through Meta"
+          description: "The launcher stopped retrying a boost after repeated failures. See the boost's staff task and its last error on /admin/boosts."
+
   - name: productexit-email
     rules:
       - alert: EmailOutboxFailedRows

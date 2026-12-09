@@ -1,12 +1,18 @@
-# Runbook: listing boosts (pilot, fulfilled by hand)
+# Runbook: listing boosts
 
 ## When to use
 
-Running a paid listing boost in Meta Ads Manager during the epic 32 phase B
-pilot: reviewing the ad, building the campaign, entering its daily stats,
-pausing or ending it, handling a Meta rejection, and issuing refunds. Code:
-`server/internal/service/boosts*.go`, `ad_creative.go`; admin API under
+Running a paid listing boost: reviewing the ad, and then either building the
+campaign by hand in Meta Ads Manager (the epic 32 phase B pilot, sections 2 to
+5) or letting the Marketing API run it (phase C, section 8), handling a Meta
+rejection, and issuing refunds. Code: `server/internal/service/boosts*.go`,
+`ad_creative.go`, `boosts_meta.go`, `internal/metaads`; admin API under
 `/api/v1/admin/boosts`.
+
+**Which mode is on?** Admin, Integrations, *Meta ads (boosts)*: "Connected"
+means the Marketing API runs every newly approved boost (`fulfilment =
+meta_api`); "Not connected" means staff run them by hand (`manual`). A boost
+keeps the mode it was launched in.
 
 Product Exit is the advertiser. Every boost runs from **our** ad account and
 Page, so a banned ad account stops every boost: never skip the review.
@@ -106,8 +112,9 @@ entry made before the refund is issued recomputes it.
 
 ## 4. Pauses, resumes and ends
 
-The system pauses and ends boosts itself and leaves you a **staff task**
-(shown on the boost and at `/admin/billing`):
+The system pauses and ends boosts itself and, for a boost run by hand, leaves
+you a **staff task**, shown on the boost and at `/admin/billing` (a boost run
+through the Marketing API needs none: see section 8):
 
 | Event | Boost | Your task |
 |-------|-------|-----------|
@@ -155,6 +162,110 @@ boosts by status, fee revenue (price − media budget), media spend, refunds
 flagged and issued, cost per click and per paid listing view, repeat sellers
 and the "would you boost again?" answers from the results email. These are
 the pilot's go/no-go numbers.
+
+## 8. Automated mode: the Meta Marketing API (phase C)
+
+### Setting it up (once)
+
+1. **Business verification** of Product Exit's Business Manager, with the
+   Facebook Page (and Instagram account) linked. The ad account must be in
+   **USD** (the launcher refuses an account in another currency than the
+   boost's) with a payment method.
+2. A Meta developer app with Marketing API **standard access**, and its app
+   secret (`META_APP_SECRET`, shared with the Page posts).
+3. A **system user** in Business Manager with `ads_management` on **this ad
+   account only** and the Page assigned, and a long-lived token for it.
+4. An **account spending limit** in Business Manager (Billing, Account spending
+   limit): a second fence on top of each ad set's lifetime budget and of
+   `platform_settings.boost_max_open_budget_cents` (the sum of media budgets
+   of scheduled, running and paused boosts plus the next one, in cents; the
+   launcher holds a boost in `approved` above it and `BoostSpendGuardHolding`
+   fires).
+5. At Admin, Integrations, *Meta ads (boosts)*: `META_AD_ACCOUNT_ID`,
+   `META_SYSTEM_USER_TOKEN`, optionally `META_INSTAGRAM_ACTOR_ID`; with
+   `META_PAGE_ID` and `META_APP_SECRET` under *Social posts*. The card then
+   shows the account status, amount spent and the spending limit left (read
+   at most every five minutes).
+
+### Switching from manual to automated
+
+- Finish or launch by hand every boost already in **To launch** first: the
+  launcher takes any `approved` boost within a minute of the credentials being
+  saved. Boosts already marked launched stay manual to the end (their stats
+  are still entered by hand; the syncer never touches them).
+- Clearing any of the credentials switches back: the loops stop, and boosts
+  approved from then on are run by hand. Boosts already run by the API keep
+  `fulfilment = meta_api`; manage them in Ads Manager until the credentials
+  are back.
+
+### What the system does
+
+- **Launcher** (`boost_launcher`, every minute): for each approved boost it
+  uploads the square and vertical images, then creates the campaign
+  (Traffic, the special ad category from
+  `platform_settings.boost_special_ad_category`, paused), the ad set (lifetime
+  budget = the media budget, end = start + the package's days, link clicks,
+  billed on impressions, the countries in `boost_targeting` minus sanctioned
+  ones read at that moment, minimum age, the category's interests resolved to
+  Meta ids and cached in `platform_settings.boost_interest_ids`; with a special
+  ad category only the countries), the creative (square image in feeds,
+  vertical in stories and reels, the landing URL, Learn More, as the Page) and
+  the ad, then sets all three active. Every object is named
+  `PE-boost-<full boost id>` (plus "ad set", "creative <key>", "ad <key>"),
+  and each id is saved before the next call: a retry finds what an earlier
+  attempt made instead of making it twice. The boost becomes `scheduled` with
+  no start date yet.
+- **Syncer** (`boost_syncer`, every 30 minutes): reads the ad's review status
+  and the campaign's daily and lifetime figures (`boost_daily_stats` rows with
+  source `meta_api`; reach is Meta's lifetime reach; spend is converted to
+  cents exactly, fractions of a cent dropped). The **first delivery**
+  (`ACTIVE` or impressions) makes the boost `running`, sets its start to then
+  and its end to start + the package's days, emails `boost_live` and moves
+  the ad set's end to match, so a long Meta review doesn't shorten the boost.
+  At its end it is `completed` (refund computed and flagged as in section 6);
+  it keeps syncing for **3 days** for Meta's late figures, then freezes the
+  totals, and only then do the results email and the final reach refund go
+  out. Spend above the media budget by more than 2% fires `BoostOverspend`.
+- **Pauses, resumes and ends** (under offer, back on sale, mask changed, sold,
+  removed, admin Pause/Resume/End early) record the wanted status; the
+  launcher applies it in Meta within a minute (the campaign is set paused or
+  active; a resume also moves the ad set's end out by the paused time). A
+  changed creative (after a mask change both sides approve) gets a new
+  creative and ad in the same ad set, and the old ad is paused. **No
+  `boost_pause`, `boost_resume` or `boost_stop` tasks are opened** for these
+  boosts.
+- **Rate limits** from Meta are waited out; they never count as a failure.
+  Any other failure is retried after 1, 5, 15 and 60 minutes; after 5 in a
+  row the launcher stops, opens a `boost_launch_failed` task and fires
+  `BoostLaunchGaveUp`.
+
+### What staff still do
+
+- Review and approve every ad (section 1). Nothing runs without it.
+- On the boost page, the *Meta Marketing API* section shows the campaign, ad
+  set, ad and creative ids (links into Ads Manager), the wanted status, the
+  status set in Meta, what Meta reports, the last sync and the last error.
+  **Force sync** pulls everything now (audited `boost.force_sync`).
+  **Pause**, **Resume** and **End early** work as before and drive Meta.
+- **A launch that gave up**: read the last error (an inactive account, a
+  token without access, the wrong currency, no country left to target), fix
+  it, then **Retry the launch** (audited `boost.launch_retried`). If it can't
+  be fixed, **Mark launched** is allowed again and you build it by hand.
+- **A Meta rejection** (`DISAPPROVED`): the boost is `rejected` with Meta's
+  feedback on the page, a full refund is flagged, the seller is emailed and a
+  `boost_meta_rejected` task opens. Either **Edit copy** to meet the policy
+  and **Retry with Meta** (once, before the refund is issued: back to
+  `approved`, refund flag cleared, and the launcher makes a new creative and
+  ad; the seller's approval stands and the edited text shows in Studio), or
+  leave it rejected and issue the refund. A second rejection can't be
+  retried.
+- Issue flagged refunds in Stripe (section 6) and close the tasks.
+- Keep an eye on the account spending limit left (Admin, Integrations).
+
+### Not in this mode
+
+No Meta Pixel, Conversions API, `fbclid` storage or other tracker is added
+(32.C5): the campaign optimises for link clicks, which needs none.
 
 ## Never
 

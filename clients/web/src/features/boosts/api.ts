@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { apiFetch, apiFetchBlob } from '../../lib/api'
-import { adminBoostDetailSchema, adminBoostListSchema, studioBoostSchema, type BoostTab } from './schemas'
+import { adminBoostDetailSchema, adminBoostListSchema, metaAdsConnectionSchema, studioBoostSchema, type BoostTab } from './schemas'
 
 // The key starts with 'studio', so the billing return page's invalidation of
 // ['studio'] refreshes the card after a boost is paid for.
@@ -107,6 +107,8 @@ export type AdminBoostAction =
   | { kind: 'pause'; reason: 'staff' | 'platform_rejected'; note: string }
   | { kind: 'resume' }
   | { kind: 'end'; note: string }
+  | { kind: 'sync' }
+  | { kind: 'retry' }
 
 function actionRequest(a: AdminBoostAction): { path: string; method: 'POST' | 'PUT'; body?: unknown } {
   switch (a.kind) {
@@ -130,6 +132,10 @@ function actionRequest(a: AdminBoostAction): { path: string; method: 'POST' | 'P
       return { path: 'resume', method: 'POST' }
     case 'end':
       return { path: 'end', method: 'POST', body: { note: a.note } }
+    case 'sync':
+      return { path: 'sync', method: 'POST' }
+    case 'retry':
+      return { path: 'retry', method: 'POST' }
     default: {
       const exhaustive: never = a
       return exhaustive
@@ -151,5 +157,13 @@ export function useAdminBoostAction(id: string) {
       void queryClient.invalidateQueries({ queryKey: ['admin', 'queues'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'billing', 'report'] })
     },
+  })
+}
+
+/** The Meta Marketing API connection (admin only; the server caches the account read for five minutes). */
+export function useMetaAdsConnection() {
+  return useQuery({
+    queryKey: ['admin', 'integrations', 'meta-ads'],
+    queryFn: ({ signal }) => apiFetch('/api/v1/admin/integrations/meta-ads', metaAdsConnectionSchema, { signal }),
   })
 }

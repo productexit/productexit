@@ -203,7 +203,15 @@ export const adminBoostSchema = z.object({
 })
 export type AdminBoost = z.infer<typeof adminBoostSchema>
 
-export const staffTaskKindSchema = z.enum(['review_call', 'boost_pause', 'boost_resume', 'boost_stop', 'boost_refund'])
+export const staffTaskKindSchema = z.enum([
+  'review_call',
+  'boost_pause',
+  'boost_resume',
+  'boost_stop',
+  'boost_refund',
+  'boost_launch_failed',
+  'boost_meta_rejected',
+])
 export type StaffTaskKind = z.infer<typeof staffTaskKindSchema>
 
 export const staffTaskSchema = z.object({
@@ -243,12 +251,41 @@ export const boostEventSchema = z.object({
 })
 export type BoostEvent = z.infer<typeof boostEventSchema>
 
+const metaStatusSchema = z.enum(['', 'active', 'paused', 'stopped'])
+
+/** A boost's objects and state in Meta (phase C, the Marketing API). */
+export const boostMetaViewSchema = z.object({
+  configured: z.boolean(),
+  accountId: z.string(),
+  campaignId: z.string(),
+  adSetId: z.string(),
+  creativeId: z.string(),
+  adId: z.string(),
+  campaignUrl: z.string(),
+  adSetUrl: z.string(),
+  adUrl: z.string(),
+  desiredStatus: metaStatusSchema,
+  appliedStatus: metaStatusSchema,
+  effectiveStatus: z.string(),
+  reviewFeedback: z.string(),
+  lastError: z.string(),
+  attempts: z.number().int(),
+  nextAttemptAt: time.nullable(),
+  gaveUpAt: time.nullable(),
+  statsFrozenAt: time.nullable(),
+  retries: z.number().int(),
+  canRetry: z.boolean(),
+  canForceSync: z.boolean(),
+})
+export type BoostMetaView = z.infer<typeof boostMetaViewSchema>
+
 export const adminBoostDetailSchema = z.object({
   ...adminBoostSchema.shape,
   targeting: boostTargetingSchema,
   history: z.array(boostEventSchema),
   tasks: z.array(staffTaskSchema),
   canAct: z.boolean(),
+  meta: boostMetaViewSchema.nullable(),
 })
 export type AdminBoostDetail = z.infer<typeof adminBoostDetailSchema>
 
@@ -278,6 +315,24 @@ export const boostReportSchema = z.object({
 })
 export type BoostReport = z.infer<typeof boostReportSchema>
 
+/** The Marketing API connection on /admin/integrations. */
+export const metaAdsConnectionSchema = z.object({
+  configured: z.boolean(),
+  missing: z.array(z.string()),
+  ok: z.boolean(),
+  error: z.string(),
+  accountId: z.string(),
+  accountStatus: z.string(),
+  active: z.boolean(),
+  currency: z.string(),
+  amountSpentCents: cents,
+  spendCapCents: cents.nullable(),
+  remainingCents: cents.nullable(),
+  checkedAt: time.nullable(),
+  throttledUntil: time.nullable(),
+})
+export type MetaAdsConnection = z.infer<typeof metaAdsConnectionSchema>
+
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 type Api = components['schemas']
 export const contractMatches = {
@@ -293,4 +348,6 @@ export const contractMatches = {
   detail: true satisfies Same<AdminBoostDetail, Api['AdminBoostDetail']>,
   report: true satisfies Same<BoostReport, Api['BoostReport']>,
   taskKind: true satisfies Same<StaffTaskKind, Api['StaffTaskKind']>,
+  meta: true satisfies Same<BoostMetaView, Api['BoostMetaView']>,
+  connection: true satisfies Same<MetaAdsConnection, Api['MetaAdsConnection']>,
 }

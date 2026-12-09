@@ -149,3 +149,39 @@ tests:
             exp_annotations:
               summary: "Emails were given up on"
               description: "New email_outbox rows are marked failed. See Admin, Emails for the reason."
+
+  # Boosts: an overspend pages, a held launch and a launch given up open tickets.
+  - interval: 1m
+    input_series:
+      - series: 'productexit_boost_overspend_total{job="productexit-api", instance="a"}'
+        values: '0x20 1x40'
+      - series: 'productexit_boost_overspend_total{job="productexit-api", instance="b"}'
+        values: '0x60'
+      - series: 'productexit_boost_spend_guard_holds_total{job="productexit-api", instance="a"}'
+        values: '0x20 0+1x40'
+      - series: 'productexit_boost_launch_gave_up_total{job="productexit-api", instance="a"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BoostOverspend
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: BoostSpendGuardHolding
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: BoostOverspend
+        exp_alerts:
+          - exp_labels: { severity: page, job: productexit-api }
+            exp_annotations:
+              summary: "A boost spent more than its media budget"
+              description: "Meta reported spend more than 2% over a boost's media budget. Pause the campaign in Ads Manager and check its ad set's lifetime budget (docs/runbooks/boosts.md)."
+      - eval_time: 30m
+        alertname: BoostSpendGuardHolding
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: productexit-api }
+            exp_annotations:
+              summary: "Boost launches are held by the spend guard"
+              description: "Approved boosts wait because open media budgets would pass platform_settings.boost_max_open_budget_cents. Raise the limit or let running boosts finish."
+      - eval_time: 30m
+        alertname: BoostLaunchGaveUp
+        exp_alerts: []

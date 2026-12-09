@@ -36,6 +36,18 @@ var (
 		Namespace: namespace, Name: "email_delivery_failures_total",
 		Help: "Failed outbox deliveries: outcome retry is tried again, gave_up marks the row failed.",
 	}, []string{"outcome"})
+	boostOverspend = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace, Name: "boost_overspend_total",
+		Help: "Boosts whose Meta spend went more than 2% over their media budget (counted once per boost).",
+	})
+	boostSpendGuardHolds = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace, Name: "boost_spend_guard_holds_total",
+		Help: "Boost launches held because open media budgets would pass boost_max_open_budget_cents.",
+	})
+	boostLaunchGaveUp = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace, Name: "boost_launch_gave_up_total",
+		Help: "Boosts the Marketing API launcher stopped retrying after repeated failures (a staff task is open).",
+	})
 )
 
 // Outcomes of a failed email delivery.
@@ -49,6 +61,7 @@ func init() {
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		httpRequests, httpDuration, escrowSyncFailures, emailFailures,
+		boostOverspend, boostSpendGuardHolds, boostLaunchGaveUp,
 		loopRuns, loopErrors, loopLastRun, loopLastSuccess, loopInterval, loopRegistered, loopLeader,
 	)
 	// Present at zero, so the first failure shows as an increase.
@@ -98,3 +111,12 @@ func EscrowSyncFailed() { escrowSyncFailures.Inc() }
 
 // EmailFailed counts a failed delivery; outcome is EmailRetry or EmailGaveUp.
 func EmailFailed(outcome string) { emailFailures.WithLabelValues(outcome).Inc() }
+
+// BoostOverspent counts a boost whose spend passed its media budget by more than 2%.
+func BoostOverspent() { boostOverspend.Inc() }
+
+// BoostSpendGuardHeld counts a launch held by the open-budget guard.
+func BoostSpendGuardHeld() { boostSpendGuardHolds.Inc() }
+
+// BoostLaunchGaveUp counts a boost the launcher stopped retrying.
+func BoostLaunchGaveUp() { boostLaunchGaveUp.Inc() }

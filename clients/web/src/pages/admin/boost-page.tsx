@@ -8,7 +8,7 @@ import { useAdminBoost, useAdminBoostAction, type AdminBoostAction, type BoostSt
 import { BoostCopyForm } from '../../features/boosts/copy-editor'
 import { boostStatusLabel, boostTabLabel, endReasonText, taskKindLabel } from '../../features/boosts/labels'
 import { BoostResults } from '../../features/boosts/results'
-import type { AdminBoostDetail } from '../../features/boosts/schemas'
+import type { AdminBoostDetail, BoostMetaView } from '../../features/boosts/schemas'
 import { useCompleteTask } from '../../features/promotions/api'
 import { activityTime, longDate, longDateTime, money, moneyTextToCents } from '../../lib/format'
 
@@ -56,6 +56,7 @@ export function AdminBoostPage() {
         {b.pauseReason && ` (${b.pauseReason.replaceAll('_', ' ')})`}
       </p>
       <Summary b={b} />
+      {b.meta && <MetaSection b={b} meta={b.meta} />}
       {b.canAct ? (
         <Actions b={b} run={run} pending={action.isPending} error={action.error} />
       ) : (
@@ -110,6 +111,7 @@ function Summary({ b }: { b: AdminBoostDetail }) {
     ['Seller approval', b.sellerApprovedAt ? longDateTime(b.sellerApprovedAt) : 'Not yet'],
     ['Staff approval', b.staffApprovedAt ? `${longDateTime(b.staffApprovedAt)}${b.staffApprover ? ` by ${b.staffApprover}` : ''}` : 'Not yet'],
     ['Runs', b.startsAt ? `${longDate(b.startsAt)} to ${b.endsAt ? longDate(b.endsAt) : '…'}` : 'Not launched'],
+    ['Fulfilment', b.fulfilment === 'meta_api' ? 'Meta Marketing API' : 'By hand in Ads Manager'],
     ['Meta campaign id', campaignId || '—'],
   ]
   if (b.endReason) rows.push(['Ended', `${b.endedAt ? `${longDate(b.endedAt)}: ` : ''}${endReasonText(b.endReason)}`])
@@ -171,6 +173,94 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         {copied === 'yes' ? 'Copied' : copied === 'failed' ? "Couldn't copy: select the text instead" : ''}
       </span>
     </>
+  )
+}
+
+function metaStatusText(s: BoostMetaView['desiredStatus']): string {
+  switch (s) {
+    case '':
+      return 'Not set'
+    case 'active':
+      return 'Active'
+    case 'paused':
+      return 'Paused'
+    case 'stopped':
+      return 'Stopped'
+    default: {
+      const exhaustive: never = s
+      return exhaustive
+    }
+  }
+}
+
+/** Phase C: the boost's objects in Meta, with links into Ads Manager, and the sync state. */
+function MetaSection({ b, meta }: { b: AdminBoostDetail; meta: BoostMetaView }) {
+  const ids: [string, string, string][] = [
+    ['Campaign', meta.campaignId, meta.campaignUrl],
+    ['Ad set', meta.adSetId, meta.adSetUrl],
+    ['Ad', meta.adId, meta.adUrl],
+    ['Creative', meta.creativeId, ''],
+  ]
+  const pending = meta.desiredStatus !== '' && meta.desiredStatus !== meta.appliedStatus
+  return (
+    <Section title="Meta Marketing API">
+      {!meta.configured && (
+        <p role="note" className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Meta credentials are not set, so nothing is synced. Set them at Admin, Integrations.
+        </p>
+      )}
+      {b.status === 'approved' && !meta.gaveUpAt && (
+        <p className="mb-3 text-[15px] text-slate-700">
+          The launcher builds and starts this campaign within a minute of approval
+          {meta.nextAttemptAt ? `; next attempt ${longDateTime(meta.nextAttemptAt)}` : ''}.
+        </p>
+      )}
+      {meta.gaveUpAt && (
+        <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+          The launcher gave up after {meta.attempts} failed attempts ({longDateTime(meta.gaveUpAt)}). Fix the cause, then Retry.
+        </p>
+      )}
+      <dl className="grid gap-x-8 text-[15px] sm:grid-cols-2">
+        {ids.map(([label, id, url]) => (
+          <div key={label} className="border-b border-slate-100 py-1.5">
+            <dt className="text-sm text-slate-500">{label}</dt>
+            <dd className="font-mono text-sm break-all">
+              {id ? (
+                url ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">
+                    {id}<span className="sr-only"> (opens Ads Manager)</span>
+                  </a>
+                ) : id
+              ) : '—'}
+            </dd>
+          </div>
+        ))}
+        <div className="border-b border-slate-100 py-1.5">
+          <dt className="text-sm text-slate-500">Wanted status</dt>
+          <dd>{metaStatusText(meta.desiredStatus)}{pending && ' (being applied)'}</dd>
+        </div>
+        <div className="border-b border-slate-100 py-1.5">
+          <dt className="text-sm text-slate-500">Status set in Meta</dt>
+          <dd>{metaStatusText(meta.appliedStatus)}</dd>
+        </div>
+        <div className="border-b border-slate-100 py-1.5">
+          <dt className="text-sm text-slate-500">Meta reports</dt>
+          <dd>{meta.effectiveStatus ? meta.effectiveStatus.replaceAll('_', ' ').toLowerCase() : '—'}</dd>
+        </div>
+        <div className="border-b border-slate-100 py-1.5">
+          <dt className="text-sm text-slate-500">Last sync</dt>
+          <dd>{b.lastSyncedAt ? longDateTime(b.lastSyncedAt) : 'Never'}{meta.statsFrozenAt && ' · figures final'}</dd>
+        </div>
+      </dl>
+      {meta.reviewFeedback && (
+        <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">
+          <p className="font-semibold">Meta's review feedback</p>
+          <p className="whitespace-pre-wrap">{meta.reviewFeedback}</p>
+          {meta.canRetry && <p className="mt-1">Edit the copy to meet the policy, then Retry (once).</p>}
+        </div>
+      )}
+      {meta.lastError && <p className="mt-3 text-sm text-red-800">Last error: {meta.lastError}</p>}
+    </Section>
   )
 }
 
@@ -301,13 +391,17 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
   const [panel, setPanel] = useState<Panel>('')
   const maskPause = b.status === 'paused' && b.pauseReason === 'mask_changed'
   const reviewing = b.status === 'pending_approval' || b.status === 'changes_requested'
+  // Phase C: the Marketing API launches and syncs; staff build by hand only when it gave up.
+  const metaRetry = b.status === 'rejected' && (b.meta?.canRetry ?? false)
   const can = {
     approve: (b.status === 'pending_approval' || maskPause) && !b.staffApprovedAt && b.creative.contentHash !== '',
     changes: b.status === 'pending_approval',
-    copy: reviewing || maskPause,
+    copy: reviewing || maskPause || metaRetry,
     reject: reviewing || b.status === 'approved' || b.status === 'scheduled',
-    launch: b.status === 'approved',
-    stats: b.startsAt !== null,
+    launch: b.status === 'approved' && (b.meta === null || b.meta.gaveUpAt !== null),
+    stats: b.startsAt !== null && b.fulfilment === 'manual',
+    sync: b.meta?.canForceSync ?? false,
+    retry: b.meta?.canRetry ?? false,
     pause: b.status === 'running' || b.status === 'scheduled',
     resume: b.status === 'paused',
     end: b.status === 'approved' || b.status === 'scheduled' || b.status === 'running' || b.status === 'paused',
@@ -333,6 +427,14 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
         {can.pause && <button type="button" aria-expanded={panel === 'pause'} onClick={open('pause')} className={button}>Pause</button>}
         {can.resume && (
           <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'resume' })} className={button}>Resume</button>
+        )}
+        {can.sync && (
+          <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'sync' })} className={button}>Force sync</button>
+        )}
+        {can.retry && (
+          <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'retry' })} className={button}>
+            {b.status === 'rejected' ? 'Retry with Meta' : 'Retry the launch'}
+          </button>
         )}
         {can.end && <button type="button" onClick={() => setPanel('end')} className={dangerButton}>End early</button>}
         {can.reject && <button type="button" onClick={() => setPanel('reject')} className={dangerButton}>Reject</button>}
@@ -377,7 +479,9 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
           <p className="text-[15px] text-slate-700">
             {b.status === 'approved'
               ? 'It never ran, so it is cancelled and a full refund is flagged.'
-              : 'It stops now and the unspent media budget is flagged for refund. Stop the campaign in Ads Manager too.'}
+              : b.fulfilment === 'meta_api'
+                ? 'It stops now and the unspent media budget is flagged for refund. The campaign is paused in Meta within a minute.'
+                : 'It stops now and the unspent media budget is flagged for refund. Stop the campaign in Ads Manager too.'}
           </p>
           <NoteForm label="Note" submit="End the boost" max={500} pending={pending} error={error} onCancel={close}
             onSubmit={(note) => run({ kind: 'end', note }, close)} />

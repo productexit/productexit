@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { adminBoost, adminBoostDetail, boostId, boostReport, runningBoost } from '../../test/mocks/fixtures'
+import { adminBoost, adminBoostDetail, boostId, boostMeta, boostReport, metaAdsConnection, runningBoost } from '../../test/mocks/fixtures'
 import { testSession, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -185,6 +185,80 @@ describe('admin boosts', () => {
     await waitFor(() => expect(bodies[1]).toEqual({ path: 'end', body: { note: 'Seller asked.' } }))
     await waitFor(() => expect(screen.getByText('Completed', { selector: 'p' })).toHaveFocus())
     expect(screen.queryByRole('button', { name: 'End early' })).not.toBeInTheDocument()
+  })
+
+  it('shows a Marketing API boost with Ads Manager links, no hand steps, and force-syncs it', async () => {
+    let synced = 0
+    const running = adminBoostDetail({
+      ...runningBoost(), previewUrls: {}, tab: 'running', fulfilment: 'meta_api', lastSyncedAt: '2026-12-08T09:30:00Z',
+      external: { meta_campaign_id: '238000001' }, meta: boostMeta({ desiredStatus: 'paused', appliedStatus: 'active' }),
+    })
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/boosts/:id', () => HttpResponse.json(running)),
+      http.post('*/api/v1/admin/boosts/:id/sync', () => {
+        synced++
+        return HttpResponse.json({ ...running, meta: boostMeta({ desiredStatus: 'paused', appliedStatus: 'paused' }) })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(`/admin/boosts/${boostId}`)
+    expect(await screen.findByRole('heading', { name: 'Meta Marketing API' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /238000001/ })).toHaveAttribute('href', expect.stringContaining('selected_campaign_ids=238000001'))
+    expect(screen.getByRole('link', { name: /238000004/ })).toHaveAttribute('href', expect.stringContaining('selected_ad_ids=238000004'))
+    expect(screen.getByText('Paused (being applied)')).toBeInTheDocument()
+    expect(screen.getByText('Meta Marketing API', { selector: 'dd' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark launched' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enter daily stats' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'End early' }))
+    expect(screen.getByRole('dialog', { name: 'End this boost early?' })).toHaveTextContent(/paused in Meta within a minute/)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Force sync' }))
+    await waitFor(() => expect(synced).toBe(1))
+    await waitFor(() => expect(screen.getAllByText('Paused', { selector: 'dd' })).toHaveLength(2))
+  })
+
+  it('retries once after Meta rejects the ad, with the feedback shown', async () => {
+    let retried = 0
+    const rejected = adminBoostDetail({
+      ...runningBoost(), previewUrls: {}, status: 'rejected', tab: 'needs_refund', fulfilment: 'meta_api', endReason: 'rejected',
+      meta: boostMeta({ effectiveStatus: 'DISAPPROVED', reviewFeedback: 'Financial claims: no income claims.', canRetry: true, desiredStatus: 'stopped', appliedStatus: 'paused' }),
+    })
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/boosts/:id', () => HttpResponse.json(rejected)),
+      http.post('*/api/v1/admin/boosts/:id/retry', () => {
+        retried++
+        return HttpResponse.json({ ...rejected, status: 'approved', tab: 'to_launch', endReason: '', meta: boostMeta({ retries: 1, desiredStatus: '' }) })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(`/admin/boosts/${boostId}`)
+    expect(await screen.findByText('Financial claims: no income claims.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit copy' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retry with Meta' }))
+    await waitFor(() => expect(retried).toBe(1))
+    await waitFor(() => expect(screen.getByText('Approved, waiting to launch', { selector: 'p' })).toHaveFocus())
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument()
+    // The launcher owns an approved API boost: no hand launch.
+    expect(screen.queryByRole('button', { name: 'Mark launched' })).not.toBeInTheDocument()
+  })
+
+  it('shows the Meta connection on the integrations page', async () => {
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/integrations', () => HttpResponse.json({
+        storageKeyDedicated: true,
+        groups: [{ id: 'meta_ads', label: 'Meta ads (boosts)', help: 'Boosts through the Marketing API.', settings: [] }],
+      })),
+      http.get('*/api/v1/admin/integrations/meta-ads', () => HttpResponse.json(metaAdsConnection)),
+    )
+    renderApp('/admin/integrations')
+    expect(await screen.findByText(/Connected: approved boosts are launched/)).toBeInTheDocument()
+    expect(screen.getByText(/Spending limit \$10,000, \$9,876.55 left/)).toBeInTheDocument()
   })
 
   it('is read-only for support', async () => {

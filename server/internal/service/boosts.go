@@ -16,6 +16,7 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metaads"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/storage"
@@ -56,14 +57,17 @@ const (
 // boostMoves are the allowed status changes. Beyond the spec's table:
 // approved goes back to pending_approval when the mask forces a new creative,
 // scheduled can pause (a campaign set up in Ads Manager that must not start),
-// and a resume before the start date returns to scheduled.
+// and a resume before the start date returns to scheduled. Phase C adds Meta
+// disapproving an ad that already ran (running/paused -> rejected) and staff's
+// one retry after that (rejected -> approved).
 var boostMoves = map[string][]string{
 	models.BoostPendingApproval:  {models.BoostChangesRequested, models.BoostApproved, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 	models.BoostChangesRequested: {models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 	models.BoostApproved:         {models.BoostScheduled, models.BoostRunning, models.BoostPendingApproval, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
 	models.BoostScheduled:        {models.BoostRunning, models.BoostPaused, models.BoostRejected, models.BoostNeedsRefund, models.BoostCancelled},
-	models.BoostRunning:          {models.BoostPaused, models.BoostCompleted, models.BoostCancelled},
-	models.BoostPaused:           {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled},
+	models.BoostRunning:          {models.BoostPaused, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
+	models.BoostPaused:           {models.BoostRunning, models.BoostScheduled, models.BoostCompleted, models.BoostCancelled, models.BoostRejected},
+	models.BoostRejected:         {models.BoostApproved},
 }
 
 // boostMoveAllowed reports whether a boost may go from one status to another.
@@ -79,6 +83,12 @@ type BoostService struct {
 	origin   string
 	secret   []byte
 	now      func() time.Time
+	// Phase C: the Marketing API credentials (read live), an overridable
+	// base URL (tests), Meta's rate-limit state and the account read cache.
+	settings     Settings
+	metaBase     string
+	throttle     *metaads.Throttle
+	accountCache *metaAccountCache
 }
 
 // NewBoostService builds the service. secret signs the "would you boost
@@ -91,7 +101,8 @@ func NewBoostService(pool *pgxpool.Pool, logger *slog.Logger, listings *ListingS
 		listings = NewListingService(pool)
 	}
 	return &BoostService{pool: pool, logger: logger, listings: listings, images: images,
-		origin: strings.TrimRight(origin, "/"), secret: secret, now: time.Now}
+		origin: strings.TrimRight(origin, "/"), secret: secret, now: time.Now,
+		throttle: &metaads.Throttle{}, accountCache: &metaAccountCache{}}
 }
 
 var errBoostNotFound = apierr.NotFound("Boost not found.")
@@ -351,7 +362,9 @@ func resumeBoost(b *repos.BoostRow, now time.Time) string {
 		}
 	}
 	setDesired(b, boostDesiredActive)
-	if b.StartsAt != nil && b.StartsAt.After(now) {
+	// No start yet (a Marketing API boost that hasn't delivered), or one in
+	// the future: it waits as scheduled.
+	if b.StartsAt == nil || b.StartsAt.After(now) {
 		return models.BoostScheduled
 	}
 	return models.BoostRunning
@@ -374,7 +387,13 @@ func endBoost(b *repos.BoostRow, cause string, now time.Time) string {
 	b.EndedAt, b.EndReason = &now, cause
 	setDesired(b, boostDesiredStopped)
 	if ran {
-		due := now.Add(boostResultsDelay)
+		// The results email waits for late figures: 48 hours of staff entering
+		// stats, or the syncer's three days of pulls (it freezes the totals then).
+		delay := boostResultsDelay
+		if b.Fulfilment == models.BoostMetaAPI {
+			delay = boostMetaFinalSync
+		}
+		due := now.Add(delay)
 		b.ResultsDueAt = &due
 	}
 	flagRefund(b, cause, now)
@@ -484,7 +503,8 @@ func boostsListingGone(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, caus
 // boostEndedFollowUp asks staff to stop a campaign that exists in Ads Manager
 // and to issue any refund, and tells the seller when a paid boost never ran.
 func boostEndedFollowUp(ctx context.Context, tx pgx.Tx, b repos.BoostRow, hadCampaign bool) error {
-	if hadCampaign {
+	// A Marketing API boost is stopped by the launcher and syncer (desired_status), not by staff.
+	if hadCampaign && b.Fulfilment != models.BoostMetaAPI {
 		if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostStop, b.ID, b.ListingID,
 			"Stop campaign "+boostCampaignName(b.ID)+" in Ads Manager: "+strings.TrimSuffix(boostCauseText(b.EndReason), ".")+"."); err != nil {
 			return err
@@ -508,9 +528,11 @@ func boostPausedFollowUp(ctx context.Context, tx pgx.Tx, b repos.BoostRow, why s
 	if err := repos.CloseBoostTasks(ctx, tx, b.ID, []string{models.TaskBoostResume}, "superseded: paused again"); err != nil {
 		return err
 	}
-	if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostPause, b.ID, b.ListingID,
-		"Pause campaign "+boostCampaignName(b.ID)+" in Ads Manager: "+why); err != nil {
-		return err
+	if b.Fulfilment != models.BoostMetaAPI {
+		if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostPause, b.ID, b.ListingID,
+			"Pause campaign "+boostCampaignName(b.ID)+" in Ads Manager: "+why); err != nil {
+			return err
+		}
 	}
 	return notifyBoost(ctx, tx, b, emailtpl.BoostPaused, fmt.Sprintf("%d", b.PausedAt.Unix()),
 		"Your boost is paused", why, map[string]string{"Reason": why})
@@ -525,9 +547,11 @@ func boostResumedFollowUp(ctx context.Context, tx pgx.Tx, b repos.BoostRow) erro
 	if b.EndsAt != nil {
 		ends = b.EndsAt.UTC().Format("January 2, 2006")
 	}
-	if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostResume, b.ID, b.ListingID,
-		"Resume campaign "+boostCampaignName(b.ID)+" in Ads Manager and set its end to "+ends+" (paused time added)."); err != nil {
-		return err
+	if b.Fulfilment != models.BoostMetaAPI {
+		if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostResume, b.ID, b.ListingID,
+			"Resume campaign "+boostCampaignName(b.ID)+" in Ads Manager and set its end to "+ends+" (paused time added)."); err != nil {
+			return err
+		}
 	}
 	return notifyBoost(ctx, tx, b, emailtpl.BoostResumed, fmt.Sprintf("%d", time.Now().UnixNano()),
 		"Your boost is running again", "It now ends "+ends+".", map[string]string{"Ends": ends})
@@ -687,7 +711,7 @@ func boostCharged(ctx context.Context, tx pgx.Tx, paymentIntent string, refunded
 		if err != nil {
 			return err
 		}
-		if hadCampaign {
+		if hadCampaign && b.Fulfilment != models.BoostMetaAPI {
 			if err := repos.InsertBoostTask(ctx, tx, models.TaskBoostStop, b.ID, b.ListingID,
 				"Stop campaign "+boostCampaignName(b.ID)+" in Ads Manager: the payment was refunded."); err != nil {
 				return err

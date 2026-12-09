@@ -56,6 +56,14 @@ type BoostRow struct {
 	BoostAgain        string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	// Phase C (migration 088): the launcher and syncer's schedule. Only the
+	// metaads repo functions write them; SaveBoost leaves them alone.
+	MetaLeaseUntil *time.Time
+	MetaNextAt     *time.Time
+	MetaAttempts   int
+	MetaError      string
+	MetaGaveUpAt   *time.Time
+	StatsFrozenAt  *time.Time
 }
 
 const boostColumns = `b.id, b.entitlement_id, b.product_id, b.listing_id, b.user_id, b.package_key, b.price_cents,
@@ -64,7 +72,8 @@ const boostColumns = `b.id, b.entitlement_id, b.product_id, b.listing_id, b.user
 	b.paused_seconds, b.ended_at, b.end_reason, b.results_due_at, b.results_sent_at, b.fulfilment, b.external,
 	b.spend_cents, b.impressions, b.reach, b.clicks, b.last_synced_at, b.mask_checked_at, b.refund_flagged_at,
 	COALESCE(b.refund_reason, ''), b.refund_cents, b.refund_issued_at, b.refund_issued_cents, COALESCE(b.boost_again, ''),
-	b.created_at, b.updated_at`
+	b.created_at, b.updated_at, b.meta_lease_until, b.meta_next_at, b.meta_attempts, b.meta_error, b.meta_gave_up_at,
+	b.stats_frozen_at`
 
 func scanBoost(row pgx.Row) (BoostRow, error) {
 	var b BoostRow
@@ -75,7 +84,8 @@ func scanBoost(row pgx.Row) (BoostRow, error) {
 		&b.PausedSeconds, &b.EndedAt, &b.EndReason, &b.ResultsDueAt, &b.ResultsSentAt, &b.Fulfilment, &external,
 		&b.SpendCents, &b.Impressions, &b.Reach, &b.Clicks, &b.LastSyncedAt, &b.MaskCheckedAt, &b.RefundFlaggedAt,
 		&b.RefundReason, &b.RefundCents, &b.RefundIssuedAt, &b.RefundIssuedCents, &b.BoostAgain,
-		&b.CreatedAt, &b.UpdatedAt)
+		&b.CreatedAt, &b.UpdatedAt, &b.MetaLeaseUntil, &b.MetaNextAt, &b.MetaAttempts, &b.MetaError, &b.MetaGaveUpAt,
+		&b.StatsFrozenAt)
 	if err != nil {
 		return b, translate(err)
 	}
@@ -355,7 +365,8 @@ func scanAdminBoost(row pgx.Row) (AdminBoostRow, error) {
 		&b.PausedSeconds, &b.EndedAt, &b.EndReason, &b.ResultsDueAt, &b.ResultsSentAt, &b.Fulfilment, &external,
 		&b.SpendCents, &b.Impressions, &b.Reach, &b.Clicks, &b.LastSyncedAt, &b.MaskCheckedAt, &b.RefundFlaggedAt,
 		&b.RefundReason, &b.RefundCents, &b.RefundIssuedAt, &b.RefundIssuedCents, &b.BoostAgain,
-		&b.CreatedAt, &b.UpdatedAt, &b.SellerName, &b.ListingName, &b.ListingStatus, &b.PackageName, &b.StaffApprover)
+		&b.CreatedAt, &b.UpdatedAt, &b.MetaLeaseUntil, &b.MetaNextAt, &b.MetaAttempts, &b.MetaError, &b.MetaGaveUpAt,
+		&b.StatsFrozenAt, &b.SellerName, &b.ListingName, &b.ListingStatus, &b.PackageName, &b.StaffApprover)
 	if err != nil {
 		return b, translate(err)
 	}
@@ -468,7 +479,12 @@ func DueBoostIDs(ctx context.Context, db DBTX, limit int) (start, end, results [
 		AND ends_at <= now() ORDER BY ends_at LIMIT $1`); err != nil {
 		return
 	}
+	// A meta_api boost's results wait for the syncer's final pull
+	// (stats_frozen_at), or four more days if it never comes (credentials
+	// removed), so the email is never stuck.
 	results, err = collect(`SELECT id FROM boost_campaigns WHERE results_due_at <= now() AND results_sent_at IS NULL
+		AND (fulfilment = 'manual' OR stats_frozen_at IS NOT NULL OR starts_at IS NULL
+		     OR results_due_at <= now() - interval '4 days')
 		ORDER BY results_due_at LIMIT $1`)
 	return
 }

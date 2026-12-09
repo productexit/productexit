@@ -5,7 +5,7 @@ Operations procedures for Product Exit. Each one is checked against the code it 
 | Runbook | What it covers |
 |---|---|
 | [backup-restore.md](backup-restore.md) | Backing up and restoring the database and uploaded files. |
-| [boosts.md](boosts.md) | Running a paid listing boost in Meta Ads Manager (epic 32 pilot): reviewing the ad, building the campaign, entering daily stats, pausing and ending, Meta rejections and refunds. |
+| [boosts.md](boosts.md) | Running a paid listing boost (epic 32): reviewing the ad, building the campaign by hand in Ads Manager or setting up and following the Meta Marketing API mode, pausing and ending, Meta rejections, retries and refunds. |
 | [dispute-refer-to-escrow.md](dispute-refer-to-escrow.md) | Resolving a dispute with "refer to Escrow.com". |
 | [escrow-sync-stuck.md](escrow-sync-stuck.md) | Diagnosing and clearing a stuck Escrow.com sync. |
 | [legal-publish.md](legal-publish.md) | Publishing a Terms, Privacy, Acceptable Use, Cookie or Fees version from `/admin/legal`: re-acceptance, choosing the effective date, the notice email, checks after it takes effect, and correcting a mistake. |

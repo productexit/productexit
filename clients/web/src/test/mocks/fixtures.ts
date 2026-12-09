@@ -433,8 +433,28 @@ export function adminBoostDetail(overrides: Record<string, unknown> = {}) {
     history: [{ action: 'boost.seller_approved', actorName: 'Priya N.', data: null, at: '2026-12-01T00:00:00Z' }],
     tasks: [],
     canAct: true,
+    meta: null,
     ...overrides,
   }
+}
+
+/** A boost's Meta state (phase C), launched and running through the Marketing API. */
+export function boostMeta(overrides: Record<string, unknown> = {}) {
+  return {
+    configured: true, accountId: '1234', campaignId: '238000001', adSetId: '238000002', creativeId: '238000003', adId: '238000004',
+    campaignUrl: 'https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=1234&selected_campaign_ids=238000001',
+    adSetUrl: 'https://adsmanager.facebook.com/adsmanager/manage/adsets?act=1234&selected_adset_ids=238000002',
+    adUrl: 'https://adsmanager.facebook.com/adsmanager/manage/ads?act=1234&selected_ad_ids=238000004',
+    desiredStatus: 'active', appliedStatus: 'active', effectiveStatus: 'ACTIVE', reviewFeedback: '', lastError: '',
+    attempts: 0, nextAttemptAt: null, gaveUpAt: null, statsFrozenAt: null, retries: 0, canRetry: false, canForceSync: true,
+    ...overrides,
+  }
+}
+
+export const metaAdsConnection = {
+  configured: true, missing: [], ok: true, error: '', accountId: '1234', accountStatus: 'active', active: true, currency: 'USD',
+  amountSpentCents: 12_345, spendCapCents: 1_000_000, remainingCents: 1_000_000 - 12_345, checkedAt: '2026-12-08T10:00:00Z',
+  throttledUntil: null,
 }
 
 export const boostReport = {

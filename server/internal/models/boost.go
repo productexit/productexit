@@ -273,6 +273,63 @@ type AdminBoostDetail struct {
 	History   []BoostEvent       `json:"history"`
 	Tasks     []StaffTask        `json:"tasks"`
 	CanAct    bool               `json:"canAct"`
+	// Meta is the Marketing API state (phase C); nil for a boost staff run by hand.
+	Meta *BoostMetaView `json:"meta"`
+}
+
+// BoostMetaView is a boost's state in Meta, for the admin page (32.C4).
+type BoostMetaView struct {
+	// Configured is whether the Marketing API credentials are set now.
+	Configured  bool   `json:"configured"`
+	AccountID   string `json:"accountId"`
+	CampaignID  string `json:"campaignId"`
+	AdSetID     string `json:"adSetId"`
+	CreativeID  string `json:"creativeId"`
+	AdID        string `json:"adId"`
+	CampaignURL string `json:"campaignUrl"`
+	AdSetURL    string `json:"adSetUrl"`
+	AdURL       string `json:"adUrl"`
+	// DesiredStatus is what the lifecycle wants (active | paused | stopped);
+	// AppliedStatus what was last set in Meta; EffectiveStatus what Meta reports.
+	DesiredStatus   string     `json:"desiredStatus"`
+	AppliedStatus   string     `json:"appliedStatus"`
+	EffectiveStatus string     `json:"effectiveStatus"`
+	ReviewFeedback  string     `json:"reviewFeedback"`
+	LastError       string     `json:"lastError"`
+	Attempts        int        `json:"attempts"`
+	NextAttemptAt   *time.Time `json:"nextAttemptAt"`
+	GaveUpAt        *time.Time `json:"gaveUpAt"`
+	StatsFrozenAt   *time.Time `json:"statsFrozenAt"`
+	Retries         int        `json:"retries"`
+	CanRetry        bool       `json:"canRetry"`
+	CanForceSync    bool       `json:"canForceSync"`
+}
+
+// BoostInterestID is a targeting interest resolved to Meta's id (cached in
+// platform_settings.boost_interest_ids).
+type BoostInterestID struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	ResolvedAt time.Time `json:"resolvedAt"`
+}
+
+// MetaAdsConnection is the Marketing API connection on /admin/integrations,
+// from a cheap account read cached for five minutes.
+type MetaAdsConnection struct {
+	Configured bool     `json:"configured"`
+	Missing    []string `json:"missing"`
+	// OK is true when the account could be read with the token.
+	OK               bool       `json:"ok"`
+	Error            string     `json:"error"`
+	AccountID        string     `json:"accountId"`
+	AccountStatus    string     `json:"accountStatus"`
+	Active           bool       `json:"active"`
+	Currency         string     `json:"currency"`
+	AmountSpentCents int64      `json:"amountSpentCents"`
+	SpendCapCents    *int64     `json:"spendCapCents"`
+	RemainingCents   *int64     `json:"remainingCents"`
+	CheckedAt        *time.Time `json:"checkedAt"`
+	ThrottledUntil   *time.Time `json:"throttledUntil"`
 }
 
 // BoostEvent is one audited change to a boost.

@@ -106,11 +106,32 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("facebook status %d (code %d/%d): %s", e.Status, e.Code, e.Subcode, e.Message)
 }
 
+// AppSecretProof is the appsecret_proof Graph API calls carry: HMAC-SHA256 of
+// the access token keyed with the app secret, in hex. Shared with metaads.
+func AppSecretProof(token, appSecret string) string {
+	mac := hmac.New(sha256.New, []byte(appSecret))
+	mac.Write([]byte(token))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// Redact replaces every non-empty secret in s with [redacted] and bounds its
+// length, so a Graph API error or a transport error (which quotes the URL)
+// never carries a token, an app secret or a proof into a log line.
+func Redact(s string, secrets ...string) string {
+	for _, secret := range secrets {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "[redacted]")
+		}
+	}
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300])
+	}
+	return s
+}
+
 func (c *Client) do(ctx context.Context, method, path string, form url.Values, dst any) error {
 	if c.appSecret != "" {
-		mac := hmac.New(sha256.New, []byte(c.appSecret))
-		mac.Write([]byte(c.token))
-		form.Set("appsecret_proof", hex.EncodeToString(mac.Sum(nil)))
+		form.Set("appsecret_proof", AppSecretProof(c.token, c.appSecret))
 	}
 	endpoint := c.base + "/" + GraphVersion + path
 	var body io.Reader
@@ -160,17 +181,13 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values, d
 	return json.NewDecoder(bytes.NewReader(raw)).Decode(dst)
 }
 
-// clean keeps the token and secret out of a message and bounds its length.
+// clean keeps the token, secret and proof out of a message and bounds its length.
 func (c *Client) clean(s string) string {
-	for _, secret := range []string{c.token, c.appSecret} {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[redacted]")
-		}
+	proof := ""
+	if c.appSecret != "" {
+		proof = AppSecretProof(c.token, c.appSecret)
 	}
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300])
-	}
-	return s
+	return Redact(s, c.token, c.appSecret, proof)
 }
 
 func (c *Client) redact(err error) error { return errors.New(c.clean(err.Error())) }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { FormError, SubmitButton } from '../../components/form'
@@ -418,9 +419,17 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
   const close = () => setPanel('')
   const open = (p: Panel) => () => setPanel(panel === p ? '' : p)
   const any = Object.values(can).some(Boolean)
+  // Cancel returns focus to the button that opened the panel (a saved form
+  // moves it to the status instead, in AdminBoostPage).
+  const section = useRef<HTMLElement>(null)
+  const cancel = () => {
+    const from = panel
+    flushSync(() => setPanel(''))
+    section.current?.querySelector<HTMLButtonElement>(`button[data-panel="${from}"]`)?.focus()
+  }
 
   return (
-    <section className={card} aria-labelledby="boost-actions-heading">
+    <section ref={section} className={card} aria-labelledby="boost-actions-heading">
       <h3 id="boost-actions-heading" className="text-xl font-bold">Actions</h3>
       {!any && <p className="mt-2 text-slate-600">Nothing to do on a finished boost.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -429,11 +438,11 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
             Approve the ad
           </button>
         )}
-        {can.changes && <button type="button" aria-expanded={panel === 'changes'} onClick={open('changes')} className={button}>Request changes</button>}
-        {can.copy && <button type="button" aria-expanded={panel === 'copy'} onClick={open('copy')} className={button}>Edit copy</button>}
-        {can.launch && <button type="button" aria-expanded={panel === 'launch'} onClick={open('launch')} className={button}>Mark launched</button>}
-        {can.stats && <button type="button" aria-expanded={panel === 'stats'} onClick={open('stats')} className={button}>Enter daily stats</button>}
-        {can.pause && <button type="button" aria-expanded={panel === 'pause'} onClick={open('pause')} className={button}>Pause</button>}
+        {can.changes && <button type="button" data-panel="changes" aria-expanded={panel === 'changes'} onClick={open('changes')} className={button}>Request changes</button>}
+        {can.copy && <button type="button" data-panel="copy" aria-expanded={panel === 'copy'} onClick={open('copy')} className={button}>Edit copy</button>}
+        {can.launch && <button type="button" data-panel="launch" aria-expanded={panel === 'launch'} onClick={open('launch')} className={button}>Mark launched</button>}
+        {can.stats && <button type="button" data-panel="stats" aria-expanded={panel === 'stats'} onClick={open('stats')} className={button}>Enter daily stats</button>}
+        {can.pause && <button type="button" data-panel="pause" aria-expanded={panel === 'pause'} onClick={open('pause')} className={button}>Pause</button>}
         {can.resume && (
           <button type="button" aria-disabled={pending || undefined} onClick={() => run({ kind: 'resume' })} className={button}>Resume</button>
         )}
@@ -445,8 +454,8 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
             {b.status === 'rejected' ? 'Retry with Meta' : 'Retry the launch'}
           </button>
         )}
-        {can.end && <button type="button" onClick={() => setPanel('end')} className={dangerButton}>End early</button>}
-        {can.reject && <button type="button" onClick={() => setPanel('reject')} className={dangerButton}>Reject</button>}
+        {can.end && <button type="button" data-panel="end" onClick={() => setPanel('end')} className={dangerButton}>End early</button>}
+        {can.reject && <button type="button" data-panel="reject" onClick={() => setPanel('reject')} className={dangerButton}>Reject</button>}
       </div>
       {panel === '' && <div className="mt-3"><FormError error={error} /></div>}
       {panel === 'changes' && (
@@ -456,7 +465,7 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
           max={2000}
           pending={pending}
           error={error}
-          onCancel={close}
+          onCancel={cancel}
           onSubmit={(note) => run({ kind: 'request-changes', note }, close)}
         />
       )}
@@ -466,20 +475,20 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
           pending={pending}
           error={error}
           submitLabel="Save copy"
-          onCancel={close}
+          onCancel={cancel}
           onSubmit={(input) => run({ kind: 'copy', ...input }, close)}
         />
       )}
-      {panel === 'launch' && <LaunchForm pending={pending} error={error} onCancel={close} run={run} />}
-      {panel === 'stats' && <StatsForm b={b} pending={pending} error={error} onCancel={close} run={run} />}
-      {panel === 'pause' && <PauseForm pending={pending} error={error} onCancel={close} run={run} />}
+      {panel === 'launch' && <LaunchForm onDone={close} pending={pending} error={error} onCancel={cancel} run={run} />}
+      {panel === 'stats' && <StatsForm onDone={close} b={b} pending={pending} error={error} onCancel={cancel} run={run} />}
+      {panel === 'pause' && <PauseForm onDone={close} pending={pending} error={error} onCancel={cancel} run={run} />}
       {panel === 'reject' && (
         <Dialog title="Reject this boost?" onClose={close}>
           <p className="text-[15px] text-slate-700">
             The ad won't run, a full refund of {money(b.priceCents, b.currency.toUpperCase())} is flagged for you to issue in Stripe, and the
             seller is emailed your reason.
           </p>
-          <NoteForm label="Reason (sent to the seller)" submit="Reject the boost" max={2000} pending={pending} error={error} onCancel={close}
+          <NoteForm label="Reason (sent to the seller)" submit="Reject the boost" max={2000} pending={pending} error={error} onCancel={cancel} inDialog
             onSubmit={(reason) => run({ kind: 'reject', reason }, close)} />
         </Dialog>
       )}
@@ -492,7 +501,7 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
                 ? 'It stops now and the unspent media budget is flagged for refund. The campaign is paused in Meta within a minute.'
                 : 'It stops now and the unspent media budget is flagged for refund. Stop the campaign in Ads Manager too.'}
           </p>
-          <NoteForm label="Note" submit="End the boost" max={500} pending={pending} error={error} onCancel={close}
+          <NoteForm label="Note" submit="End the boost" max={500} pending={pending} error={error} onCancel={cancel} inDialog
             onSubmit={(note) => run({ kind: 'end', note }, close)} />
         </Dialog>
       )}
@@ -500,7 +509,16 @@ function Actions({ b, run, pending, error }: { b: AdminBoostDetail; run: Run; pe
   )
 }
 
-function NoteForm({ label, submit, max, pending, error, onCancel, onSubmit }: {
+/** Moves focus to the first field of a form that just opened. */
+function useFocusFirstField(enabled = true) {
+  const ref = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (enabled) ref.current?.querySelector<HTMLElement>('input, textarea, select')?.focus()
+  }, [enabled])
+  return ref
+}
+
+function NoteForm({ label, submit, max, pending, error, onCancel, onSubmit, inDialog = false }: {
   label: string
   submit: string
   max: number
@@ -508,11 +526,15 @@ function NoteForm({ label, submit, max, pending, error, onCancel, onSubmit }: {
   error: Error | null
   onCancel: () => void
   onSubmit: (note: string) => void
+  /** A Dialog moves focus in and back itself. */
+  inDialog?: boolean
 }) {
   const id = useId()
   const [note, setNote] = useState('')
+  const formRef = useFocusFirstField(!inDialog)
   return (
     <form
+      ref={formRef}
       className="mt-4 space-y-3"
       onSubmit={(e) => {
         e.preventDefault()
@@ -540,8 +562,10 @@ function FormShell({ children, onSubmit, submit, pending, error, onCancel }: {
   error: Error | null
   onCancel: () => void
 }) {
+  const formRef = useFocusFirstField()
   return (
     <form
+      ref={formRef}
       className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
@@ -563,7 +587,7 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function LaunchForm({ pending, error, onCancel, run }: { pending: boolean; error: Error | null; onCancel: () => void; run: Run }) {
+function LaunchForm({ pending, error, onCancel, onDone, run }: { pending: boolean; error: Error | null; onCancel: () => void; onDone: () => void; run: Run }) {
   const [start, setStart] = useState(today())
   const [campaignId, setCampaignId] = useState('')
   return (
@@ -574,7 +598,7 @@ function LaunchForm({ pending, error, onCancel, run }: { pending: boolean; error
       onCancel={onCancel}
       onSubmit={() =>
         // Today starts it now; a later day schedules it for that day's start, in your time zone.
-        run({ kind: 'launch', startsAt: start === today() ? null : new Date(`${start}T00:00:00`).toISOString(), metaCampaignId: campaignId.trim() }, onCancel)}
+        run({ kind: 'launch', startsAt: start === today() ? null : new Date(`${start}T00:00:00`).toISOString(), metaCampaignId: campaignId.trim() }, onDone)}
     >
       <p className="text-sm text-slate-600">Only once the ad is Active in Ads Manager. A start today or earlier runs it and emails the seller.</p>
       <label className="block text-sm font-medium text-slate-700">
@@ -589,12 +613,12 @@ function LaunchForm({ pending, error, onCancel, run }: { pending: boolean; error
   )
 }
 
-function PauseForm({ pending, error, onCancel, run }: { pending: boolean; error: Error | null; onCancel: () => void; run: Run }) {
+function PauseForm({ pending, error, onCancel, onDone, run }: { pending: boolean; error: Error | null; onCancel: () => void; onDone: () => void; run: Run }) {
   const [reason, setReason] = useState<'staff' | 'platform_rejected'>('staff')
   const [note, setNote] = useState('')
   return (
     <FormShell submit="Pause the boost" pending={pending} error={error} onCancel={onCancel}
-      onSubmit={() => run({ kind: 'pause', reason, note: note.trim() }, onCancel)}>
+      onSubmit={() => run({ kind: 'pause', reason, note: note.trim() }, onDone)}>
       <fieldset>
         <legend className="text-sm font-medium text-slate-700">Why</legend>
         <label className="mt-1 flex items-center gap-2 text-[15px]">
@@ -619,7 +643,7 @@ type DayRow = { day: string; impressions: string; reach: string; clicks: string;
 const emptyRow = (day = ''): DayRow => ({ day, impressions: '', reach: '', clicks: '', spend: '' })
 const whole = (s: string) => (/^\d+$/.test(s.replace(/[,\s]/g, '')) ? Number(s.replace(/[,\s]/g, '')) : null)
 
-function StatsForm({ b, pending, error, onCancel, run }: { b: AdminBoostDetail; pending: boolean; error: Error | null; onCancel: () => void; run: Run }) {
+function StatsForm({ b, pending, error, onCancel, onDone, run }: { b: AdminBoostDetail; pending: boolean; error: Error | null; onCancel: () => void; onDone: () => void; run: Run }) {
   const [mode, setMode] = useState<'rows' | 'csv'>('rows')
   const [rows, setRows] = useState<DayRow[]>(() => [emptyRow(today())])
   const [csv, setCsv] = useState('')
@@ -634,7 +658,7 @@ function StatsForm({ b, pending, error, onCancel, run }: { b: AdminBoostDetail; 
     }
     if (mode === 'csv') {
       setInvalid('')
-      run({ kind: 'stats-csv', csv, lifetimeReach: reach }, onCancel)
+      run({ kind: 'stats-csv', csv, lifetimeReach: reach }, onDone)
       return
     }
     const days: BoostStatsDay[] = []
@@ -647,7 +671,7 @@ function StatsForm({ b, pending, error, onCancel, run }: { b: AdminBoostDetail; 
       days.push({ day: r.day, impressions: parsed.impressions, reach: parsed.reach, clicks: parsed.clicks, spendCents: parsed.spendCents })
     }
     setInvalid('')
-    run({ kind: 'stats', days, lifetimeReach: reach }, onCancel)
+    run({ kind: 'stats', days, lifetimeReach: reach }, onDone)
   }
 
   const update = (i: number, patch: Partial<DayRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
 import type { BoostCopyInput } from './api'
 import { HEADLINE_MAX, PRIMARY_TEXT_MAX, type BoostCopy } from './schemas'
@@ -64,6 +64,11 @@ export function BoostCopyForm({
   const [headline, setHeadline] = useState(copy.headline)
   const [primaryText, setPrimaryText] = useState(copy.primaryText)
   const tooLong = charCount(headline) > HEADLINE_MAX || charCount(primaryText) > PRIMARY_TEXT_MAX
+  const formRef = useRef<HTMLFormElement>(null)
+  // The button that opened the form is gone or far away: start in the first field.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input, textarea')?.focus()
+  }, [])
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -72,7 +77,7 @@ export function BoostCopyForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <form ref={formRef} onSubmit={submit} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <CountedField label="Headline" value={headline} max={HEADLINE_MAX} multiline={false} onChange={setHeadline} />
       <CountedField label="Primary text" value={primaryText} max={PRIMARY_TEXT_MAX} multiline onChange={setPrimaryText} />
       <p className="text-sm text-slate-600">

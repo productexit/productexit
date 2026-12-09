@@ -177,7 +177,12 @@ export function useSaveIntegrations() {
   return useMutation({
     mutationFn: (values: Record<string, string>) =>
       apiFetch('/api/v1/admin/integrations', integrationListSchema, { method: 'PUT', body: { values } }),
-    onSuccess: (list) => queryClient.setQueryData(integrationsKey, list),
+    onSuccess: (list) => {
+      queryClient.setQueryData(integrationsKey, list)
+      // The Meta connection status depends on these values (the server's
+      // account cache is keyed by the credentials, so it reads afresh).
+      void queryClient.invalidateQueries({ queryKey: [...integrationsKey, 'meta-ads'] })
+    },
   })
 }
 

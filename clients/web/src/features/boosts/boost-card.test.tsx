@@ -128,6 +128,40 @@ describe('Studio boost card', () => {
     expect(sent).toEqual([{ headline: 'snapcron.io', primaryText: boost().creative.copy.primaryText }])
   })
 
+  it('starts editing in the first field and returns focus to Edit text on cancel', async () => {
+    const card = await setup(studioBoost({ current: boost() }))
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Edit text' }))
+    expect(within(card).getByLabelText('Headline')).toHaveFocus()
+    await user.click(within(card).getByRole('button', { name: 'Cancel' }))
+    expect(within(card).queryByLabelText('Headline')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Edit text' })).toHaveFocus())
+  })
+
+  it('reloads the card when Checkout says the listing can no longer be boosted', async () => {
+    let boosted = false
+    server.use(
+      http.post('*/api/v1/billing/checkout', () => {
+        boosted = true
+        return HttpResponse.json(
+          { error: { code: 'BOOST_NOT_AVAILABLE', message: 'This listing already has a boost.', reason: 'already_boosted' } },
+          { status: 409 },
+        )
+      }),
+    )
+    const card = await setup(studioBoost())
+    // Later reads of the card (only a refetch) see the listing boosted.
+    server.use(
+      http.get('*/api/v1/studio/products/:id/boost', () =>
+        HttpResponse.json(boosted
+          ? studioBoost({ eligibility: { eligible: false, reason: 'already_boosted', detail: 'already_boosted', message: '' } })
+          : studioBoost())),
+    )
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Boost for 7 days, $299' }))
+    expect(await within(card).findByText(/already has a boost. One boost runs at a time/)).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /Boost for 7 days/ })).toHaveAttribute('aria-disabled', 'true')
+  })
+
   it('saves edited text and moves focus to the status', async () => {
     const card = await setup(
       studioBoost({ current: boost({ status: 'changes_requested', canApprove: false, reviewNote: 'Drop the exclamation marks.' }) }),

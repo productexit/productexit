@@ -1,11 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
+import { ApiError } from '../../lib/api'
 import { formatCount, longDate, money } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import { useCheckout } from '../billing/api'
 import { AdPreviews } from './ad-preview'
-import { useStudioBoost, useStudioBoostAction } from './api'
+import { studioBoostKey, useStudioBoost, useStudioBoostAction } from './api'
 import { BoostCopyForm } from './copy-editor'
 import { boostStatusLabel, eligibilityText, endReasonText, pauseReasonText } from './labels'
 import { BoostResults } from './results'
@@ -82,6 +84,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function Packages({ productId, card, packages }: { productId: string; card: StudioBoost; packages: BoostPackage[] }) {
   const checkout = useCheckout()
+  const queryClient = useQueryClient()
   const { eligibility } = card
   const blocked = !eligibility.eligible
   const reasonId = `boost-ineligible-${productId}`
@@ -117,7 +120,16 @@ function Packages({ productId, card, packages }: { productId: string; card: Stud
                 aria-describedby={blocked ? reasonId : undefined}
                 onClick={() => {
                   if (blocked || checkout.isPending || checkout.isSuccess) return
-                  checkout.mutate({ productKey: p.productKey, productId, returnPath: `/studio/listings/${productId}` })
+                  checkout.mutate({ productKey: p.productKey, productId, returnPath: `/studio/listings/${productId}` }, {
+                    onError: (err) => {
+                      // The listing can't be boosted any more (boosted
+                      // elsewhere, no longer public, boosts off): reload the
+                      // card so it says why instead of offering packages.
+                      if (err instanceof ApiError && err.code === 'BOOST_NOT_AVAILABLE') {
+                        void queryClient.invalidateQueries({ queryKey: studioBoostKey(productId) })
+                      }
+                    },
+                  })
                 }}
                 className={`mt-3 w-full ${primaryButton} aria-disabled:cursor-not-allowed`}
               >
@@ -137,6 +149,15 @@ function CurrentBoost({ productId, boost, onMoved }: { productId: string; boost:
   const action = useStudioBoostAction(productId)
   const [editing, setEditing] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  // Cancelling the text form returns focus to the button that opened it.
+  const editButton = useRef<HTMLButtonElement>(null)
+  const refocusEdit = useRef(false)
+  useEffect(() => {
+    if (!editing && refocusEdit.current) {
+      refocusEdit.current = false
+      editButton.current?.focus()
+    }
+  }, [editing])
   const currency = boost.currency.toUpperCase()
 
   const approve = () => {
@@ -155,6 +176,7 @@ function CurrentBoost({ productId, boost, onMoved }: { productId: string; boost:
           submitLabel="Save text"
           onCancel={() => {
             action.reset()
+            refocusEdit.current = true
             setEditing(false)
           }}
           onSubmit={(input) =>
@@ -174,6 +196,7 @@ function CurrentBoost({ productId, boost, onMoved }: { productId: string; boost:
           )}
           {boost.canEdit && (
             <button
+              ref={editButton}
               type="button"
               onClick={() => {
                 action.reset()

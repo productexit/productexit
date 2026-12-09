@@ -14,6 +14,14 @@ const queues = http.get('*/api/v1/admin/queues', () =>
 const png = http.get('*/api/v1/admin/boosts/:id/creatives/:file', () =>
   new HttpResponse(new Uint8Array([137, 80, 78, 71]), { headers: { 'Content-Type': 'image/png' } }))
 
+const integrationList = {
+  storageKeyDedicated: true,
+  groups: [{
+    id: 'meta_ads', label: 'Meta ads (boosts)', help: 'Boosts through the Marketing API.',
+    settings: [{ key: 'META_SYSTEM_USER_TOKEN', label: 'System user token', help: '', secret: true, source: 'unset', set: false, value: '', hint: '' }],
+  }],
+}
+
 beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:preview')
   URL.revokeObjectURL = vi.fn()
@@ -244,6 +252,64 @@ describe('admin boosts', () => {
     expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument()
     // The launcher owns an approved API boost: no hand launch.
     expect(screen.queryByRole('button', { name: 'Mark launched' })).not.toBeInTheDocument()
+  })
+
+  it('starts each panel in its first field and returns focus to its button on Cancel', async () => {
+    server.use(
+      asRole('admin'),
+      queues,
+      png,
+      http.get('*/api/v1/admin/boosts/:id', () => HttpResponse.json(adminBoostDetail({ ...runningBoost(), previewUrls: {}, tab: 'running' }))),
+    )
+    const user = userEvent.setup()
+    renderApp(`/admin/boosts/${boostId}`)
+    for (const [opener, field] of [['Enter daily stats', 'Day, row 1'], ['Pause', /Product Exit paused it/]] as const) {
+      const button = await screen.findByRole('button', { name: opener })
+      await user.click(button)
+      expect(screen.getByLabelText(field)).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: opener })).toHaveFocus())
+    }
+  })
+
+  it('starts Edit copy in the headline and returns focus to it on Cancel', async () => {
+    server.use(
+      asRole('admin'),
+      queues,
+      png,
+      http.get('*/api/v1/admin/boosts/:id', () => HttpResponse.json(adminBoostDetail())),
+    )
+    const user = userEvent.setup()
+    renderApp(`/admin/boosts/${boostId}`)
+    for (const [opener, field] of [['Edit copy', 'Headline'], ['Request changes', 'What the seller should change']] as const) {
+      await user.click(await screen.findByRole('button', { name: opener }))
+      expect(screen.getByLabelText(field)).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: opener })).toHaveFocus())
+    }
+  })
+
+  it('refreshes the Meta connection after its credentials are saved', async () => {
+    let connectionReads = 0
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/integrations', () => HttpResponse.json(integrationList)),
+      http.put('*/api/v1/admin/integrations', () => HttpResponse.json(integrationList)),
+      http.get('*/api/v1/admin/integrations/meta-ads', () => {
+        connectionReads++
+        return HttpResponse.json(connectionReads === 1
+          ? { ...metaAdsConnection, configured: false, ok: false, missing: ['META_SYSTEM_USER_TOKEN'] }
+          : metaAdsConnection)
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin/integrations')
+    expect(await screen.findByText(/Not connected: boosts are run by hand/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/System user token/), 'EAAG-new')
+    await user.click(screen.getByRole('button', { name: 'Save Meta ads (boosts)' }))
+    expect(await screen.findByText(/Connected: approved boosts are launched/)).toBeInTheDocument()
+    expect(connectionReads).toBe(2)
   })
 
   it('shows the Meta connection on the integrations page', async () => {

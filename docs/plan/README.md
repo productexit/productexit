@@ -47,6 +47,7 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 | 29 | Sold listings and content pages (shipped) | P3 | M | 07 |
 | 30 | Multi-currency and tax (shipped) | P3 | L | 20 |
 | 31 | Growth: digest, matchmaking, public API (shipped) | P3 | L | 09, 11 |
+| 32 | [Listing boosts and social promotion](32-listing-boosts.md) | P2 | L | 20, 21, 17, 07 |
 
 Sizes: **S** ≈ under a week, **M** ≈ 1–2 weeks, **L** ≈ 2–4 weeks, for one full-stack engineer.
 

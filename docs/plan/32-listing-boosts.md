@@ -265,11 +265,14 @@ Product Exit is the advertiser of record. The seller never connects an ad accoun
 - **Refund policy (proposal, founders to confirm):**
   | Situation | Refund |
   |-----------|--------|
-  | Cancelled by the seller before running, rejected by staff or by Meta, or never started (`needs_refund`) | Full |
-  | Ended early because the listing was removed by moderation or the seller was suspended | None |
-  | Ended early because the listing sold or went under offer and didn't return | Unspent media budget (media budget − spend) |
-  | Ran to the end but reach < `min_reach` | Media budget × (1 − reach / min_reach), rounded down to the cent |
+  | Cancelled by the seller before running, rejected by staff or by Meta before it delivered, or never started (`needs_refund`), with nothing spent | Full |
+  | The same, but the Meta campaign was already switched on | Unspent media budget until Meta's final figures show nothing was spent, then full |
+  | Ended early because the listing was removed by moderation, the seller was suspended, or staff revoked the entitlement | None |
+  | Ended early because the listing sold, or went under offer and didn't return (14 days, or the deal ended with the listing off sale); staff ended it; Meta rejected an ad that had run | Unspent media budget (media budget − spend) |
+  | Ran to the end but reach < `min_reach` | Media budget × (1 − reach / min_reach), rounded down to the cent, flagged with the results email |
   | Ran to the end and met `min_reach` | None |
+
+  No refund is more than the price paid (comps and 100% coupons refund nothing). `refund_cents` is the total due; it is outstanding while above `refund_issued_cents`, so a partial Stripe refund leaves the rest flagged. After the results email the amount only goes up.
 - The system **computes and flags** the refund (`refund_flagged_at`, `refund_reason`, amount in the admin view) and staff issue it in Stripe, as the plan refund flow does today. A full refund revokes the entitlement through the existing `charge.refunded` handling; a partial one does not, which is correct here.
 - Emails (all through the outbox, category `reports` except where noted): `boost_review_ready` (Always), `boost_changes_requested` (Always), `boost_live`, `boost_paused`, `boost_resumed`, `boost_ended` (results summary: reach, clicks, paid views, NDA requests/messages/offers during the boost, link to Studio), `boost_not_started` (Always). Add each as an `emailtpl.Def`. Never put the seller's email or a buyer's identity in the data.
 

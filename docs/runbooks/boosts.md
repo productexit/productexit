@@ -43,10 +43,10 @@ on). `/admin/queues` counts *To review* (waiting for staff's approval) and
 
 | Tab | Statuses |
 |-----|----------|
-| To review | `pending_approval`, `changes_requested` |
+| To review | `pending_approval`, `changes_requested`, and `paused` waiting for staff to approve a new ad |
 | To launch | `approved`, `scheduled` |
-| Running | `running`, `paused` |
-| Needs refund | any boost with a flagged refund that Stripe hasn't reported as refunded |
+| Running | `running`, `paused` (approved ad) |
+| Needs refund | any boost whose flagged refund is more than Stripe has reported refunded (a partial refund leaves the rest here) |
 | Done | `completed`, `cancelled`, `rejected`, `needs_refund` |
 
 ## 1. Review the ad
@@ -58,14 +58,21 @@ sees on the listing. Check:
 - Nothing makes an earnings promise ("make money", "passive income"). Revenue
   appears only when it is connector-verified and the NDA doesn't hide it.
 - The headline and primary text describe the business; no contact details, no
-  links (the server refuses them, but read it anyway).
+  links (the server refuses them, spelled-out "at"/"dot" and look-alike
+  characters included, but read it anyway). A seller can't add revenue claims
+  the listing can't make, or the real name while the NDA hides it; your own
+  edits can, and the page then lists a warning above the copy. Fix the text
+  before approving.
 - The listing page itself is fine to send traffic to.
 
 Then **Approve**, **Request changes** (with a note; the seller is emailed and
 must edit and approve again), **Edit copy** (the seller must approve your
-text), or **Reject** with a reason (full refund flagged, seller emailed). The
-boost reaches `approved` only once both the seller and staff have approved, in
-either order. Every action is audited as `boost.*`.
+text), or **Reject** with a reason (full refund flagged, seller emailed). Reject
+works only before the boost runs; once it has started, use **End early**. An
+approval is for the version on screen: if the seller edited it meanwhile, the
+page answers that the ad changed and shows the new one. The boost reaches
+`approved` only once both the seller and staff have approved, in either order.
+Every action is audited as `boost.*`.
 
 ## 2. Build the campaign in Ads Manager
 
@@ -107,8 +114,10 @@ days; the lifetime figure is what the reach promise is measured against).
 Re-entering a day replaces it.
 
 Keep entering stats for two days after a boost ends: the results email to the
-seller and the final reach refund wait 48 hours for late figures, and any
-entry made before the refund is issued recomputes it.
+seller and the reach refund wait 48 hours for late figures. The reach refund is
+flagged only when the results go out; an unspent-media refund is recomputed by
+every entry. After the results email the amount the seller was told never goes
+down: later figures that raise it update the `boost_refund` task.
 
 ## 4. Pauses, resumes and ends
 
@@ -120,9 +129,11 @@ through the Marketing API needs none: see section 8):
 |-------|-------|-----------|
 | Listing goes under offer | `paused` (`under_offer`) | `boost_pause`: pause the campaign |
 | Deal cancelled, listing back on sale | resumes; `ends_at` moves out by the paused time | `boost_resume`: resume it and set the new end date |
-| NDA now hides something the ad showed | `paused` (`mask_changed`), new creative to approve | `boost_pause`; after both approve the new ad, `boost_resume`: swap the creative and resume |
+| NDA now hides something the ad showed (or its verified revenue went) | `paused` (`mask_changed`), new creative to approve | `boost_review`: review the new ad; `boost_pause`; after both approve, `boost_resume`: swap the creative and resume. A boost you had paused stays paused (reason kept) until you **Resume** |
+| Under offer for 14 days and the listing still isn't back on sale, or Escrow.com refunded the buyer | `completed` or `cancelled` (`listing_ended`) | `boost_stop`: stop the campaign |
 | Listing sold, ended, removed, or seller suspended | `completed` or `cancelled` | `boost_stop`: stop the campaign |
-| A refund is flagged | | `boost_refund`: refund in Stripe |
+| The entitlement is revoked at `/admin/billing/entitlements` | `cancelled` (`revoked`), no refund flagged | `boost_stop`: stop the campaign |
+| A refund is flagged | | `boost_refund`: refund in Stripe (its amount is kept up to date; it closes when nothing is owed) |
 
 Close each task once done. Admins can also **Pause** (reason `staff` or
 `platform_rejected`), **Resume** (needs both approvals and a public listing)
@@ -139,21 +150,27 @@ and **End early** with a note.
 ## 6. Refunds
 
 The system computes and flags refunds; staff issue them in Stripe (Payments →
-the boost's payment → Refund, amount as flagged). Refunds are in integer
-cents, rounded down.
+the boost's payment → Refund, the amount the task names). Refunds are in
+integer cents, rounded down, and **never more than the seller paid** (a staff
+comp or a 100% coupon refunds nothing; a discounted boost at most its price).
 
 | Situation | Refund |
 |-----------|--------|
-| Cancelled by the seller before running, rejected, or never started (`needs_refund`) | Full price |
-| Ended early because the listing was removed by moderation or the seller was suspended | None |
-| Ended early because the listing sold, ended, or went under offer and didn't return; or staff ended it | Media budget − spend |
-| Ran to the end but reach < minimum reach | Media budget × (1 − reach / minimum reach) |
+| Cancelled by the seller before running, rejected, or never started (`needs_refund`), with nothing spent | Full price |
+| The same, but Meta was already running the campaign | Media budget − spend at once; the rest once the final figures (3 days on) show nothing was spent |
+| Ended early because the listing was removed by moderation, the seller was suspended, or the entitlement was revoked | None |
+| Ended early because the listing sold, ended, or went under offer and didn't return; staff ended it; or Meta rejected an ad that had already run | Media budget − spend |
+| Ran to the end but reach < minimum reach (flagged with the results) | Media budget × (1 − reach / minimum reach) |
 | Ran to the end and met the minimum reach | None |
 
-Stripe's `charge.refunded` webhook records the refund on the boost (full or
-partial) and closes the `boost_refund` task. A **full** refund also revokes
-the entitlement; a partial one doesn't. A boost in `needs_refund` was paid for
-while its listing could no longer be boosted: refund it in full.
+Stripe's `charge.refunded` webhook records the charge's total refunded on the
+boost. The `boost_refund` task then shows what is still owed and closes once
+nothing is: a partial refund leaves the boost in *Needs refund* for the rest.
+A **full** refund also revokes the entitlement; a partial one doesn't. A boost
+in `needs_refund` was paid for while its listing could no longer be boosted:
+refund it in full. A payment for a product deleted before it arrived has no
+boost: its `boost_refund` task (no listing, the seller named) gives the
+payment to refund.
 
 ## 7. Reporting
 
@@ -208,8 +225,9 @@ the pilot's go/no-go numbers.
   billed on impressions, the countries in `boost_targeting` minus sanctioned
   ones read at that moment, minimum age, the category's interests resolved to
   Meta ids and cached in `platform_settings.boost_interest_ids`; with a special
-  ad category only the countries), the creative (square image in feeds,
-  vertical in stories and reels, the landing URL, Learn More, as the Page) and
+  ad category only the countries; Advantage+ audience off, so these are hard
+  limits), the creative (vertical image in Facebook and Instagram stories and
+  reels, square everywhere else, the landing URL, Learn More, as the Page) and
   the ad, then sets all three active. Every object is named
   `PE-boost-<full boost id>` (plus "ad set", "creative <key>", "ad <key>"),
   and each id is saved before the next call: a retry finds what an earlier
@@ -217,12 +235,13 @@ the pilot's go/no-go numbers.
   no start date yet.
 - **Syncer** (`boost_syncer`, every 30 minutes): reads the ad's review status
   and the campaign's daily and lifetime figures (`boost_daily_stats` rows with
-  source `meta_api`; reach is Meta's lifetime reach; spend is converted to
+  source `meta_api`; clicks are **link clicks** (`inline_link_clicks`), as in
+  manual mode; reach is Meta's lifetime reach; spend is converted to
   cents exactly, fractions of a cent dropped). The **first delivery**
   (`ACTIVE` or impressions) makes the boost `running`, sets its start to then
   and its end to start + the package's days, emails `boost_live` and moves
   the ad set's end to match, so a long Meta review doesn't shorten the boost.
-  At its end it is `completed` (refund computed and flagged as in section 6);
+  At its end it is `completed` (the reach refund is flagged with the results, section 6);
   it keeps syncing for **3 days** for Meta's late figures, then freezes the
   totals, and only then do the results email and the final reach refund go
   out. Spend above the media budget by more than 2% fires `BoostOverspend`.
@@ -251,7 +270,10 @@ the pilot's go/no-go numbers.
   token without access, the wrong currency, no country left to target), fix
   it, then **Retry the launch** (audited `boost.launch_retried`). If it can't
   be fixed, **Mark launched** is allowed again and you build it by hand.
-- **A Meta rejection** (`DISAPPROVED`): the boost is `rejected` with Meta's
+- **A Meta rejection** (`DISAPPROVED`) after the ad delivered: the boost ends
+  (`rejected`, cause `platform_rejected`), its unspent media is flagged and the
+  seller gets the results email; there is nothing to retry.
+- **A Meta rejection** before it delivered: the boost is `rejected` with Meta's
   feedback on the page, a full refund is flagged, the seller is emailed and a
   `boost_meta_rejected` task opens. Either **Edit copy** to meet the policy
   and **Retry with Meta** (once, before the refund is issued: back to

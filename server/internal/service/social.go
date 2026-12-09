@@ -384,9 +384,18 @@ func (s *SocialService) processOne(ctx context.Context, cfg models.SocialAutopos
 	}
 	var attempt *uuid.UUID
 	if err := safego.Call(ctx, "social post "+job.ID.String(), func() error { return s.handle(ctx, cfg, job, &attempt) }); err != nil {
-		// A panic or a database error: count the attempt so the row backs off
-		// instead of blocking the queue.
-		if ferr := s.recordFailure(context.WithoutCancel(ctx), job, attempt, err); ferr != nil {
+		save := context.WithoutCancel(ctx)
+		if attempt != nil {
+			// A panic or a database error once the publish attempt began:
+			// the post may be live, so it is never retried by itself.
+			metrics.Fail(ctx, err)
+			s.logger.WarnContext(ctx, "social post in doubt", "post", job.ID, "network", job.Network, "err", err)
+			return true, repos.MarkSocialInDoubt(save, s.pool, job.ID, *attempt,
+				truncateRunes(errSocialInDoubt.Error()+": "+err.Error(), 500))
+		}
+		// A panic or a database error before any post: count the attempt so
+		// the row backs off instead of blocking the queue.
+		if ferr := s.recordFailure(save, job, nil, err); ferr != nil {
 			return true, ferr
 		}
 	}
@@ -394,7 +403,8 @@ func (s *SocialService) processOne(ctx context.Context, cfg models.SocialAutopos
 }
 
 // handle works on a leased job. *attempt is set once a publish attempt is
-// recorded, so a failure is recorded against it.
+// recorded, so an error returned after that (a panic, a failed write) leaves
+// the row in doubt rather than retried.
 func (s *SocialService) handle(ctx context.Context, cfg models.SocialAutopost, job repos.SocialJob, attempt **uuid.UUID) error {
 	if job.PublishAttempt != nil {
 		// An earlier attempt never saved its result (a crash, a lost save, a
@@ -441,6 +451,12 @@ func (s *SocialService) handle(ctx context.Context, cfg models.SocialAutopost, j
 		return repos.SkipLeasedSocialPost(ctx, s.pool, job.ID, job.LeaseUntil, "not public")
 	}
 	p := s.postFor(d)
+	// Draw the card first: a failure here posted nothing, so it is retried.
+	img, err := p.Image(ctx)
+	if err != nil {
+		return fmt.Errorf("listing card: %w", err)
+	}
+	p.Image = func(context.Context) ([]byte, error) { return img, nil }
 	id := uuid.New()
 	started, err := repos.BeginSocialPublish(ctx, s.pool, job.ID, job.LeaseUntil, id)
 	if err != nil || !started {

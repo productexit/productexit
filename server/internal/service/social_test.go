@@ -243,7 +243,7 @@ type socialHarness struct {
 func newSocialHarness(t *testing.T, pool *pgxpool.Pool, plans []string) *socialHarness {
 	t.Helper()
 	h := &socialHarness{pool: pool, fb: &fakeNetwork{}, x: &fakeNetwork{limit: xTextLimit}}
-	h.svc = NewSocialService(pool, nil, nil, NewListingService(pool), nil, "https://productexit.test")
+	h.svc = NewSocialService(pool, nil, nil, NewListingService(pool), newSEO(t, pool), "https://productexit.test")
 	h.svc.override = map[string]socialNetwork{models.SocialFacebookPage: h.fb, models.SocialX: h.x}
 	h.svc.config = &models.SocialAutopost{Enabled: true, Networks: models.SocialNetworks, Plans: plans}
 	return h
@@ -762,6 +762,16 @@ func TestSocialInDoubtIsNeverReposted(t *testing.T) {
 	h.tick(t, unclear)
 	if len(h.x.texts) != 0 {
 		t.Fatal("an in-doubt post was published again")
+	}
+
+	// A panic inside the call (the network may have answered already).
+	panicky, _ := seoListing(t, pool, "Panicky", "published")
+	cleanupSocial(t, pool, panicky)
+	h.x.onPublish = func() { panic("client bug") }
+	h.tick(t, panicky)
+	h.x.onPublish = nil
+	if r := socialRows(t, pool, panicky)[models.SocialX]; r.status != models.SocialFailed || !strings.Contains(r.lastErr, "may have been published") {
+		t.Fatalf("panic mid-call: %+v", r)
 	}
 
 	// A worker started an attempt and its lease ran out before it saved.

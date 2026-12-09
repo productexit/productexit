@@ -168,7 +168,8 @@ func SkipLeasedSocialPost(ctx context.Context, db DBTX, id uuid.UUID, lease time
 // RecordSocialFailure counts a failed attempt and releases the row. next nil
 // marks it failed; a failed deletion keeps its external id and request so
 // staff can retry it. A publish failure (attempt set) is the network refusing
-// it, so nothing was posted: the attempt and any doubt are cleared. The row
+// it, so nothing was posted: the attempt and any doubt are cleared; without
+// attempt, a recorded attempt is kept (the next worker flags it). The row
 // changes only while the worker still holds it (attempt, else lease). retryIn
 // is counted on the database clock.
 func RecordSocialFailure(ctx context.Context, db DBTX, id uuid.UUID, lease time.Time, attempt *uuid.UUID, msg string, retryIn *time.Duration) error {
@@ -180,7 +181,8 @@ func RecordSocialFailure(ctx context.Context, db DBTX, id uuid.UUID, lease time.
 	_, err := db.Exec(ctx, `UPDATE social_posts SET attempts = attempts + 1, last_error = left($2, 500),
 		status = CASE WHEN $3::float8 IS NULL AND status IN ('pending', 'posted') THEN 'failed' ELSE status END,
 		next_attempt_at = COALESCE(now() + make_interval(secs => $3::float8), next_attempt_at), lease_until = NULL,
-		publish_attempt_id = NULL, publish_started_at = NULL,
+		publish_attempt_id = CASE WHEN $5::uuid IS NOT NULL THEN NULL ELSE publish_attempt_id END,
+		publish_started_at = CASE WHEN $5::uuid IS NOT NULL THEN NULL ELSE publish_started_at END,
 		in_doubt_at = CASE WHEN $5::uuid IS NOT NULL THEN NULL ELSE in_doubt_at END, updated_at = now()
 		WHERE id = $1 AND CASE WHEN $5::uuid IS NOT NULL THEN publish_attempt_id = $5 ELSE lease_until = $4 END`,
 		id, msg, secs, lease, attempt)

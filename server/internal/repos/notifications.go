@@ -81,7 +81,8 @@ type NewEmail struct {
 	DedupeKey   string
 	Status      string // OutboxPending or OutboxSkipped
 	// SendAfter delays the email; zero means now on the database's clock,
-	// which is the clock ClaimDueEmail compares with.
+	// which is the clock ClaimDueEmail compares with (clock_timestamp, so
+	// emails queued in one transaction keep the order they were queued in).
 	SendAfter time.Time
 }
 
@@ -101,7 +102,7 @@ func EnqueueEmail(ctx context.Context, db DBTX, e NewEmail) (bool, error) {
 	}
 	tag, err := db.Exec(ctx, `
 		INSERT INTO email_outbox (user_id, template_key, data, dedupe_key, status, send_after)
-		VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()))
+		VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, clock_timestamp()))
 		ON CONFLICT (dedupe_key) DO NOTHING`,
 		e.UserID, e.TemplateKey, data, e.DedupeKey, e.Status, sendAfter)
 	if err != nil {

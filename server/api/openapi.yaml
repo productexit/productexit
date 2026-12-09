@@ -3517,6 +3517,49 @@ paths:
                   reviews: { type: array, items: { $ref: "#/components/schemas/ReportedReview" } }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/social:
+    get:
+      summary: Posts on Product Exit's social pages (support and admin)
+      description: >
+        The social_autopost setting, whether each network is enabled and has its credentials, and the 200 most recent
+        posts. New public listings are posted by the social_poster loop; removal, a seller's opt-out or a tightened
+        NDA mask takes a post down.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, posted, failed, deleted, skipped] } }
+      responses:
+        "200":
+          description: The setting, the networks and recent posts, newest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SocialAdminView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/social/{postId}/retry:
+    parameters: [{ name: postId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      summary: Retry a failed post or deletion now (admin only)
+      description: Resets its attempts. Audited as social.retry. 409 unless the post failed.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Queued }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/social/{postId}/delete:
+    parameters: [{ name: postId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      summary: Take a post down, or cancel one not posted yet (admin only)
+      description: A live post is deleted from the network by the poster. Audited as social.delete. 409 when it is already deleted or being deleted.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Requested }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/admin/reviews/{reviewId}/hide:
     post:
       summary: Hide a review from the profile and the rating (admin only)
@@ -5844,6 +5887,49 @@ components:
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: [string, "null"], format: date-time }
         revokedAt: { type: [string, "null"], format: date-time }
+    SocialNetwork: { type: string, enum: [facebook_page, x] }
+    SocialAutopost:
+      type: object
+      description: platform_settings.social_autopost. An empty plans list means every plan.
+      required: [enabled, networks, plans]
+      properties:
+        enabled: { type: boolean }
+        networks: { type: array, items: { $ref: "#/components/schemas/SocialNetwork" } }
+        plans: { type: array, items: { $ref: "#/components/schemas/ListingPlan" } }
+    SocialNetworkState:
+      type: object
+      required: [network, enabled, configured]
+      properties:
+        network: { $ref: "#/components/schemas/SocialNetwork" }
+        enabled: { type: boolean, description: On in the setting }
+        configured: { type: boolean, description: Every credential is set }
+    AdminSocialPost:
+      type: object
+      required: [id, listingId, listingName, listingStatus, network, status, url, attempts, lastError, nextAttemptAt, postedAt,
+                 deleteRequestedAt, deleteReason, deletedAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        listingId: { type: [string, "null"], format: uuid, description: Null once the listing row was deleted }
+        listingName: { type: string, description: The product's real name (staff only) }
+        listingStatus: { type: string }
+        network: { $ref: "#/components/schemas/SocialNetwork" }
+        status: { type: string, enum: [pending, posted, failed, deleted, skipped] }
+        url: { type: string, description: The post on the network; empty until posted }
+        attempts: { type: integer }
+        lastError: { type: string }
+        nextAttemptAt: { type: string, format: date-time }
+        postedAt: { $ref: "#/components/schemas/NullableTime" }
+        deleteRequestedAt: { $ref: "#/components/schemas/NullableTime" }
+        deleteReason: { type: string, description: Why it was taken down or never posted }
+        deletedAt: { $ref: "#/components/schemas/NullableTime" }
+        createdAt: { type: string, format: date-time }
+    SocialAdminView:
+      type: object
+      required: [settings, networks, posts]
+      properties:
+        settings: { $ref: "#/components/schemas/SocialAutopost" }
+        networks: { type: array, items: { $ref: "#/components/schemas/SocialNetworkState" } }
+        posts: { type: array, items: { $ref: "#/components/schemas/AdminSocialPost" } }
     BillingProduct:
       type: object
       required: [key, name, description, kind, amountCents, currency, interval, active, synced, metadata]
@@ -7412,7 +7498,7 @@ components:
       type: object
       required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
-                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, plan, planFeeBps, feeBps]
+                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, plan, planFeeBps, feeBps]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
@@ -7424,6 +7510,7 @@ components:
         endsAt: { $ref: "#/components/schemas/NullableTime" }
         publicAt: { $ref: "#/components/schemas/NullableTime" }
         earlyAccessOptOut: { type: boolean, description: The seller chose to show the listing to everyone at once }
+        socialAutopostOptOut: { type: boolean, description: "The seller keeps the listing off Product Exit's Facebook Page and X account" }
         plan: { $ref: "#/components/schemas/ListingPlan" }
         planFeeBps: { type: [integer, "null"], description: "The plan's success fee; null means the platform's" }
         feeBps: { type: integer, description: "Success fee in basis points a deal on this listing will record (managed rate, else plan, else platform)" }
@@ -7590,6 +7677,7 @@ components:
         requireVerifiedIdentity: { type: boolean, description: Editable only while the listing is not live. }
         requireProofOfFunds: { type: boolean, description: Editable only while the listing is not live. The required tier follows the asking price. }
         useLoi: { type: boolean, description: Send every accepted offer through a letter of intent, including offers under the platform threshold. Editable while the listing is a draft or live. }
+        socialAutopostOptOut: { type: boolean, description: "Keep the listing off Product Exit's social pages. Editable while the listing is a draft or live; opting out takes posts already made down." }
     SignRequest:
       type: object
       description: >

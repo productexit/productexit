@@ -257,6 +257,11 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, Images: images,
 	})
 
+	// New public listings go to Product Exit's own Facebook Page and X account
+	// (platform_settings.social_autopost); removed listings' posts come down.
+	socialSvc := service.NewSocialService(pool, logger, integrationStore, listingSvc, seoSvc, cfg.PublicWebOrigin)
+	go socialSvc.RunPoster(closerCtx, 5*time.Minute)
+
 	watchSvc := service.NewWatchService(pool, logger, cfg.PublicWebOrigin)
 	go watchSvc.RunScheduler(closerCtx, time.Minute)
 
@@ -354,6 +359,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Billing:           billing,
 			Entitlements:      service.NewEntitlementService(pool),
 			Promotions:        promotions,
+			Social:            socialSvc,
 			Admin:             adminSvc,
 			RateLimits:        ratelimit.NewPolicy(limiter, pool),
 			TrustedProxies:    trustedProxies,

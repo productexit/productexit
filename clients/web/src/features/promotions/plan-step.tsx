@@ -6,6 +6,7 @@ import { formatBps } from '../platform/api'
 import { usePublish } from '../studio/api'
 import type { StudioProduct } from '../studio/schemas'
 import { usePromotion } from './api'
+import { SocialOptOut } from './social-opt-out'
 import type { ListingPlan, PlanOption } from './schemas'
 
 function price(cents: number, currency: string): string {
@@ -91,6 +92,7 @@ export function PlanStep({ product, left, onPublish }: { product: StudioProduct;
           </p>
         </fieldset>
       )}
+      <SocialOptOut product={product} />
       <div className="mt-4"><FormError error={publish.error ?? checkout.error} /></div>
       <div className="mt-6 flex items-center justify-end gap-4">
         <p className="text-[15px] text-slate-600">{left === 0 ? 'Ready to go' : `${left} ${left === 1 ? 'item' : 'items'} left`}</p>

@@ -11,7 +11,7 @@ const soldListing = {
   priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
   handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
   reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-  requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
+  requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, plan: 'basic', planFeeBps: null, feeBps: 500,
 }
 
 const stripe = {

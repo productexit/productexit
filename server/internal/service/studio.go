@@ -433,6 +433,9 @@ type UpdateListingInput struct {
 	RequireProofOfFunds     *bool `json:"requireProofOfFunds"`
 	// UseLOI opts every accepted offer into a letter of intent, including ones under the platform threshold.
 	UseLOI *bool `json:"useLoi"`
+	// SocialAutopostOptOut keeps the listing off Product Exit's social pages.
+	// Editable on a draft and while live; opting out takes live posts down.
+	SocialAutopostOptOut *bool `json:"socialAutopostOptOut"`
 }
 
 // UpdateListing edits (creating if needed) the product's draft listing.
@@ -529,8 +532,14 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			if err != nil {
 				return err
 			}
-			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason, UseLOI: in.UseLOI}); err != nil {
+			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason, UseLOI: in.UseLOI,
+				SocialAutopostOptOut: in.SocialAutopostOptOut}); err != nil {
 				return err
+			}
+			if in.SocialAutopostOptOut != nil && *in.SocialAutopostOptOut {
+				if err := repos.RequestSocialDeletion(ctx, tx, current.ID, "seller opted out"); err != nil {
+					return err
+				}
 			}
 			if in.Inclusions != nil {
 				return repos.ReplaceInclusions(ctx, tx, current.ID, inclusions)
@@ -545,7 +554,7 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			SaleReason: reason, SupportDays: in.SupportDays, NonCompeteMonths: in.NonCompeteMonths,
 			HandoverSignedName:      signedName,
 			RequireVerifiedIdentity: in.RequireVerifiedIdentity, RequireProofOfFunds: in.RequireProofOfFunds,
-			UseLOI: in.UseLOI,
+			UseLOI: in.UseLOI, SocialAutopostOptOut: in.SocialAutopostOptOut,
 		}
 		changed := func(next *int64, cur int64) bool { return next != nil && *next != cur }
 		if changed(in.AskingPriceCents, listing.AskingPriceCents) {

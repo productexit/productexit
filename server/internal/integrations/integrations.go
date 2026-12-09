@@ -50,6 +50,7 @@ var Groups = []struct{ ID, Label, Help string }{
 	{"resend", "Resend", "Bounce and complaint webhooks. Mail still goes out over SMTP. Point a Resend webhook at /api/v1/webhooks/resend so a hard bounce or a spam complaint stops further mail to that address. Soft bounces are ignored. Password reset, address confirmation and suspension notices still go out."},
 	{"turnstile", "Bot protection", "Cloudflare Turnstile on signup, login, the valuation calculator and the newsletter. Leave the secret empty in development to skip the check. Production refuses those requests until it is set."},
 	{"plausible", "Plausible", "Verified traffic. Sellers paste a read-only Plausible Stats API key for a site on their verified domain; nothing else is needed. Set the API base only for a self-hosted Plausible instance."},
+	{"social", "Social posts", "Product Exit's own Facebook Page and X account. New public listings are posted there when platform_settings.social_autopost is enabled; a network with its credentials unset is skipped."},
 	{"storage", "File storage", "Due-diligence files. Local disk is the default. Set the driver to s3 to use an S3-compatible bucket. Changing the driver does not move files already stored."},
 }
 
@@ -93,6 +94,14 @@ var Defs = []Def{
 
 	{Key: "TURNSTILE_SITE_KEY", Group: "turnstile", Label: "Site key", Help: "Public site key (0x…). The web app reads it from GET /api/v1/settings. The secret is never sent to the browser."},
 	{Key: "TURNSTILE_SECRET_KEY", Group: "turnstile", Label: "Secret key", Help: "Secret key (0x…). Verifies tokens with Cloudflare. Required in production.", Secret: true},
+
+	{Key: "META_PAGE_ID", Group: "social", Label: "Facebook Page ID", Help: "The numeric id of Product Exit's Facebook Page"},
+	{Key: "META_PAGE_ACCESS_TOKEN", Group: "social", Label: "Facebook Page access token", Help: "A long-lived Page token from a system user with pages_manage_posts on the Page", Secret: true},
+	{Key: "META_APP_SECRET", Group: "social", Label: "Meta app secret", Help: "Optional. When set, every Graph API call carries appsecret_proof", Secret: true},
+	{Key: "X_API_KEY", Group: "social", Label: "X API key", Help: "The app's consumer key (needs a paid X API tier with write access)", Secret: true},
+	{Key: "X_API_SECRET", Group: "social", Label: "X API key secret", Secret: true},
+	{Key: "X_ACCESS_TOKEN", Group: "social", Label: "X access token", Help: "Product Exit's account token, with read and write permission", Secret: true},
+	{Key: "X_ACCESS_SECRET", Group: "social", Label: "X access token secret", Secret: true},
 
 	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local. s3 stores images, data-room files and exports in one bucket (avatars/, logos/, product-images/, og/). Switching does not copy objects"},
 	{Key: "PLAUSIBLE_API_BASE", Group: "plausible", Label: "API base URL", Help: "Defaults to https://plausible.io. Set it for a self-hosted Plausible instance; the Stats API v2 query endpoint is <base>/api/v2/query", URL: true},

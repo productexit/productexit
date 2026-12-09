@@ -272,7 +272,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		    non_compete_months, handover_signed_at, handover_signed_name,
 		    reserve_price_cents, auction_days, ends_at, current_bid_cents, bid_count,
 		    removed_at, removal_reason, review_note, submitted_at,
-		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out,
+		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out, social_autopost_opt_out,
 		    EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id AND d.status = 'due_diligence' AND d.exclusivity_ends_at > now()),
 		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END, l.sale_types_accepted,
 		    COALESCE(l.managed_fee_bps, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END)
@@ -287,7 +287,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		&l.PriceConfirmedAt, &l.SaleReason, &l.SupportDays, &l.NonCompeteMonths, &l.HandoverSignedAt, &l.HandoverSignedName,
 		&l.ReservePriceCents, &l.AuctionDays, &l.EndsAt, &l.CurrentBidCents, &l.BidCount,
 		&l.RemovedAt, &l.RemovalReason, &l.ReviewNote, &l.SubmittedAt,
-		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps, &l.SaleTypesAccepted, &effectiveFee)
+		&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PublicAt, &l.EarlyAccessOptOut, &l.SocialAutopostOptOut, &l.UnderLOI, &l.Plan, &l.PlanFeeBps, &l.SaleTypesAccepted, &effectiveFee)
 	if err != nil {
 		return l, translate(err)
 	}
@@ -362,6 +362,8 @@ type ListingPatch struct {
 	UseLOI                  *bool
 	// Currency is the listing currency. Nil leaves it.
 	Currency *string
+	// SocialAutopostOptOut keeps the listing off Product Exit's social pages.
+	SocialAutopostOptOut *bool
 }
 
 // UpdateListing applies a patch to a listing.
@@ -382,10 +384,11 @@ func UpdateListing(ctx context.Context, db DBTX, listingID uuid.UUID, p ListingP
 		    require_proof_of_funds = COALESCE($14, require_proof_of_funds),
 		    use_loi = COALESCE($15, use_loi),
 		    currency = COALESCE($16, currency),
+		    social_autopost_opt_out = COALESCE($17, social_autopost_opt_out),
 		    updated_at = now()
 		WHERE id = $1`, listingID, p.AskingPriceCents, p.SaleReason, p.SupportDays, p.NonCompeteMonths,
 		p.ConfirmPrice, p.ClearPriceConfirmation, p.ListingType, p.ReservePriceCents, p.AuctionDays, p.ClearAuction,
-		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds, p.UseLOI, p.Currency)
+		p.HandoverSignedName, p.RequireVerifiedIdentity, p.RequireProofOfFunds, p.UseLOI, p.Currency, p.SocialAutopostOptOut)
 	return err
 }
 
@@ -451,6 +454,10 @@ func ProductActivity(ctx context.Context, db DBTX, productID uuid.UUID) (offers,
 // (inclusions, conversations, sources, metrics) cascade; offers, bids and deals
 // are RESTRICT, so the caller must have confirmed there are none.
 func DeleteProduct(ctx context.Context, db DBTX, productID uuid.UUID) error {
+	// Posts on Product Exit's social pages outlive the listing row until taken down.
+	if err := detachProductSocialPosts(ctx, db, productID); err != nil {
+		return err
+	}
 	if _, err := db.Exec(ctx, `DELETE FROM listings WHERE product_id = $1`, productID); err != nil {
 		return err
 	}

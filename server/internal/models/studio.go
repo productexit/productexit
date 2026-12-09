@@ -169,6 +169,9 @@ type StudioListing struct {
 	// it is in early access. EarlyAccessOptOut skips early access.
 	PublicAt          *time.Time `json:"publicAt"`
 	EarlyAccessOptOut bool       `json:"earlyAccessOptOut"`
+	// SocialAutopostOptOut keeps the listing off Product Exit's Facebook Page
+	// and X account (epic 32). Editable on a draft and while live.
+	SocialAutopostOptOut bool `json:"socialAutopostOptOut"`
 	// UnderLOI is true while exclusivity on the listing's deal is still running.
 	UnderLOI bool `json:"underLoi"`
 }

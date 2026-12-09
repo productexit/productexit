@@ -65,12 +65,15 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"newsletter_scheduler": func(ctx context.Context) {
 			NewNewsletterService(pool, logger, nil, "", nil).RunScheduler(ctx, every)
 		},
-		"escrow_syncer":             func(ctx context.Context) { escrow.RunSyncer(ctx, every) },
-		"watch_scheduler":           func(ctx context.Context) { NewWatchService(pool, logger, "").RunScheduler(ctx, every) },
-		"offer_expirer":             func(ctx context.Context) { offers.RunExpirer(ctx, logger, every) },
-		"exclusivity_reminders":     func(ctx context.Context) { deals.RunExclusivityReminders(ctx, logger, every) },
-		"review_scheduler":          func(ctx context.Context) { NewReviewService(pool, logger).RunScheduler(ctx, every) },
-		"github_syncer":             func(ctx context.Context) { github.RunSyncer(ctx, every) },
+		"escrow_syncer":         func(ctx context.Context) { escrow.RunSyncer(ctx, every) },
+		"watch_scheduler":       func(ctx context.Context) { NewWatchService(pool, logger, "").RunScheduler(ctx, every) },
+		"offer_expirer":         func(ctx context.Context) { offers.RunExpirer(ctx, logger, every) },
+		"exclusivity_reminders": func(ctx context.Context) { deals.RunExclusivityReminders(ctx, logger, every) },
+		"review_scheduler":      func(ctx context.Context) { NewReviewService(pool, logger).RunScheduler(ctx, every) },
+		"github_syncer":         func(ctx context.Context) { github.RunSyncer(ctx, every) },
+		"social_poster": func(ctx context.Context) {
+			NewSocialService(pool, logger, nil, NewListingService(pool), nil, "").RunPoster(ctx, every)
+		},
 		"promotion_scheduler":       func(ctx context.Context) { NewPromotionService(pool, logger).RunScheduler(ctx, every) },
 		"proof_of_funds_maintainer": func(ctx context.Context) { NewBuyerService(pool, logger).RunMaintainer(ctx, every) },
 		"analytics_scheduler": func(ctx context.Context) {

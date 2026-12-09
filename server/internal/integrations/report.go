@@ -56,6 +56,10 @@ var checks = []check{
 		impact: "code stats and repository transfer checks are unavailable"},
 	{name: "turnstile", required: []string{"TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"}, absent: slog.LevelError,
 		impact: "signup, login, valuation and the newsletter return 503 until bot protection is configured"},
+	{name: "facebook_page", required: []string{"META_PAGE_ID", "META_PAGE_ACCESS_TOKEN"}, absent: slog.LevelWarn,
+		impact: "new listings are not posted to Product Exit's Facebook Page"},
+	{name: "x", required: []string{"X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"}, absent: slog.LevelWarn,
+		impact: "new listings are not posted to Product Exit's X account"},
 	{name: "resend", webhook: "RESEND_WEBHOOK_SECRET", absent: slog.LevelWarn,
 		impact: "hard bounces and spam complaints are not recorded, so those addresses keep being mailed"},
 }

@@ -127,6 +127,7 @@ export const studioListingSchema = z.object({
   underLoi: z.boolean(),
   publicAt: z.iso.datetime({ offset: true }).nullable(),
   earlyAccessOptOut: z.boolean(),
+  socialAutopostOptOut: z.boolean(),
   plan: listingPlanSchema,
   planFeeBps: z.number().int().nullable(),
   feeBps: z.number().int(),

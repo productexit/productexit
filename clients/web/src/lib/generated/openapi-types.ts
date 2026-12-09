@@ -8212,6 +8212,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/social": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Posts on Product Exit's social pages (support and admin)
+         * @description The social_autopost setting, whether each network is enabled and has its credentials, and the 200 most recent posts. New public listings are posted by the social_poster loop; removal, a seller's opt-out or a tightened NDA mask takes a post down.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "pending" | "posted" | "failed" | "deleted" | "skipped";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The setting, the networks and recent posts, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SocialAdminView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/social/{postId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a failed post or deletion now (admin only)
+         * @description Resets its attempts. Audited as social.retry. 409 unless the post failed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    postId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Queued */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/social/{postId}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a post down, or cancel one not posted yet (admin only)
+         * @description A live post is deleted from the network by the poster. Audited as social.delete. 409 when it is already deleted or being deleted.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    postId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Requested */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews/{reviewId}/hide": {
         parameters: {
             query?: never;
@@ -13983,6 +14117,54 @@ export interface components {
             /** Format: date-time */
             revokedAt: string | null;
         };
+        /** @enum {string} */
+        SocialNetwork: "facebook_page" | "x";
+        /** @description platform_settings.social_autopost. An empty plans list means every plan. */
+        SocialAutopost: {
+            enabled: boolean;
+            networks: components["schemas"]["SocialNetwork"][];
+            plans: components["schemas"]["ListingPlan"][];
+        };
+        SocialNetworkState: {
+            network: components["schemas"]["SocialNetwork"];
+            /** @description On in the setting */
+            enabled: boolean;
+            /** @description Every credential is set */
+            configured: boolean;
+        };
+        AdminSocialPost: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Null once the listing row was deleted
+             */
+            listingId: string | null;
+            /** @description The product's real name (staff only) */
+            listingName: string;
+            listingStatus: string;
+            network: components["schemas"]["SocialNetwork"];
+            /** @enum {string} */
+            status: "pending" | "posted" | "failed" | "deleted" | "skipped";
+            /** @description The post on the network; empty until posted */
+            url: string;
+            attempts: number;
+            lastError: string;
+            /** Format: date-time */
+            nextAttemptAt: string;
+            postedAt: components["schemas"]["NullableTime"];
+            deleteRequestedAt: components["schemas"]["NullableTime"];
+            /** @description Why it was taken down or never posted */
+            deleteReason: string;
+            deletedAt: components["schemas"]["NullableTime"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SocialAdminView: {
+            settings: components["schemas"]["SocialAutopost"];
+            networks: components["schemas"]["SocialNetworkState"][];
+            posts: components["schemas"]["AdminSocialPost"][];
+        };
         BillingProduct: {
             key: string;
             name: string;
@@ -15657,6 +15839,8 @@ export interface components {
             publicAt: components["schemas"]["NullableTime"];
             /** @description The seller chose to show the listing to everyone at once */
             earlyAccessOptOut: boolean;
+            /** @description The seller keeps the listing off Product Exit's Facebook Page and X account */
+            socialAutopostOptOut: boolean;
             plan: components["schemas"]["ListingPlan"];
             /** @description The plan's success fee; null means the platform's */
             planFeeBps: number | null;
@@ -15900,6 +16084,8 @@ export interface components {
             requireProofOfFunds?: boolean;
             /** @description Send every accepted offer through a letter of intent */
             useLoi?: boolean;
+            /** @description Keep the listing off Product Exit's social pages. Editable while the listing is a draft or live; opting out takes posts already made down. */
+            socialAutopostOptOut?: boolean;
         };
         /** @description One signature. The server records the time, the caller's IP address and browser, the consent version and the exact text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED, 409 ESIGN_CONSENT_OUTDATED, and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks. */
         SignRequest: {

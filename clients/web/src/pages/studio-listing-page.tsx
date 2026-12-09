@@ -34,6 +34,7 @@ import { EarlyAccessCard } from '../features/membership/early-access-card'
 import { BoostCard } from '../features/promotions/boost-card'
 import { MatchesCard } from '../features/matching/matches-card'
 import { PlanStep } from '../features/promotions/plan-step'
+import { SocialPostsCard } from '../features/promotions/social-opt-out'
 import { ConnectStripeButton } from '../features/studio/revenue-source'
 import { RevenueHandoverCard } from '../features/studio/revenue-handover'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
@@ -523,6 +524,7 @@ function ProductDetail({ id }: { id: string }) {
         {listed && <ReviewerActivityCard productId={p.id} />}
         {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} />}
         <EarlyAccessCard product={p} />
+        <SocialPostsCard product={p} />
         <BuyerRequirementsCard product={p} />
         <GitHubCard product={p} />
         <Panel>

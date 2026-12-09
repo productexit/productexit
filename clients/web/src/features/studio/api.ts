@@ -223,6 +223,8 @@ export type ListingPatch = {
   requireVerifiedIdentity?: boolean
   requireProofOfFunds?: boolean
   useLoi?: boolean
+  /** Keep the listing off Product Exit's social pages; editable on a draft and while live. */
+  socialAutopostOptOut?: boolean
 }
 
 export function useUpdateListing(productId: string) {

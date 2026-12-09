@@ -124,6 +124,8 @@ func ClassifySource(src, ref, ownHost string) string {
 	switch strings.ToLower(strings.TrimSpace(src)) {
 	case "email", "alert", "email_alert":
 		return models.ViewSourceEmailAlert
+	case SocialSource: // Product Exit's own posts (service/social.go)
+		return models.ViewSourceSocial
 	}
 	ref = strings.ToLower(strings.TrimSpace(ref))
 	if ref == "" {

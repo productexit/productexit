@@ -228,6 +228,10 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 	if err := repos.MarkListingRemoved(ctx, tx, listingID, actorID, reason); err != nil {
 		return err
 	}
+	// Take down the listing's posts on Product Exit's social pages (32.A2).
+	if err := repos.RequestSocialDeletion(ctx, tx, listingID, "listing removed"); err != nil {
+		return err
+	}
 	if bySuspension {
 		if err := repos.MarkListingSuspensionRemoved(ctx, tx, listingID); err != nil {
 			return err

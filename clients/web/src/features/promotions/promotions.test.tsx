@@ -129,4 +129,27 @@ describe('promotions', () => {
     expect(within(card).getByText(/aren't on sale at the moment/)).toBeInTheDocument()
     expect(within(card).queryByRole('link', { name: /billing catalog/ })).not.toBeInTheDocument()
   })
+
+  it('lets the seller of a live listing keep it off our social pages', async () => {
+    const patches: unknown[] = []
+    let listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [] })),
+      http.put('*/api/v1/studio/products/:id/listing', async ({ request }) => {
+        patches.push(await request.json())
+        listed = { ...listed, listing: { ...listed.listing, socialAutopostOptOut: true } }
+        return HttpResponse.json({ product: listed })
+      }),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Social posts' })
+    const box = within(card).getByRole('checkbox', { name: /Don't post this listing/ })
+    expect(box).not.toBeChecked()
+    expect(within(card).getByText(/takes down posts already made/)).toBeInTheDocument()
+    await userEvent.setup().click(box)
+    await waitFor(() => expect(patches).toEqual([{ socialAutopostOptOut: true }]))
+    await waitFor(() => expect(within(card).getByRole('checkbox', { name: /Don't post this listing/ })).toBeChecked())
+  })
 })

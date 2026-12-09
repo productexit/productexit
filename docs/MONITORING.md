@@ -111,7 +111,7 @@ Plus the standard `go_*` and `process_*` metrics. The loops are
 `deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
 `executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
 `promotion_scheduler`, `proof_of_funds_maintainer`, `rate_limit_janitor`,
-`referral_approver`, `revenue_importer`, `review_scheduler`, `traffic_importer` and
+`referral_approver`, `revenue_importer`, `review_scheduler`, `social_poster`, `traffic_importer` and
 `watch_scheduler`. A new loop needs `metrics.NewLoop` and `loop.Run` (a test
 checks `app.go`).
 

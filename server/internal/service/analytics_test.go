@@ -63,6 +63,8 @@ func TestClassifySource(t *testing.T) {
 		{"", "https://random-blog.example/post", models.ViewSourceOther},
 		{"email", "", models.ViewSourceEmailAlert},
 		{"alert", "https://www.google.com/", models.ViewSourceEmailAlert},
+		{"social_post", "", models.ViewSourceSocial},
+		{"social_post", "https://www.google.com/", models.ViewSourceSocial},
 	} {
 		if got := ClassifySource(c.src, c.ref, own); got != c.want {
 			t.Errorf("ClassifySource(%q, %q) = %s, want %s", c.src, c.ref, got, c.want)

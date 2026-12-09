@@ -63,6 +63,7 @@ export const adminNav: AdminNavGroup[] = [
       { to: '/admin/legal', label: 'Legal documents', hint: 'Terms, privacy, fees', adminOnly: true },
       { to: '/admin/case-studies', label: 'Success stories', hint: 'Write up consented sales', adminOnly: true },
       { to: '/admin/categories', label: 'Category pages', hint: 'Landing-page intros', adminOnly: true },
+      { to: '/admin/social', label: 'Social posts', hint: 'New listings on Facebook and X', adminOnly: false },
     ],
   },
   {

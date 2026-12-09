@@ -59,6 +59,7 @@ type Deps struct {
 	Billing        *service.BillingService
 	Entitlements   *service.EntitlementService
 	Promotions     *service.PromotionService
+	Social         *service.SocialService
 	Analytics      *service.AnalyticsService
 	MFA            *service.MFAService
 	Account        *service.AccountService
@@ -281,6 +282,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/disputes/{disputeId}/documents/{documentId}", withUser(h.adminDisputeDocument))
 					r.Get("/message-reports", withUser(h.adminMessageReports))
 					r.Get("/review-reports", withUser(h.adminReviewReports))
+					r.Get("/social", withUser(h.adminSocialPosts))
 					h.addOnStaffRoutes(r)
 				})
 				r.Group(func(r chi.Router) {
@@ -310,6 +312,8 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/settings/identity-threshold", withUser(h.adminGetIdentityThreshold))
 					r.Put("/settings/identity-threshold", withUser(h.adminSetIdentityThreshold))
 					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
+					r.Post("/social/{postId}/retry", withUser(h.adminRetrySocialPost))
+					r.Post("/social/{postId}/delete", withUser(h.adminDeleteSocialPost))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))
 					r.Get("/users", withUser(h.listAdminUsers))

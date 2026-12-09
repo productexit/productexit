@@ -61,7 +61,7 @@ Product Exit is the advertiser of record. The seller never connects an ad accoun
 - Within an hour of a listing becoming public (`public_at` passed, status `published`), one post is created per enabled network, once per listing per network.
 - Eligibility is configurable: `platform_settings.social_autopost` = `{"enabled": false, "networks": ["facebook_page", "x"], "plans": ["plus", "premium"]}`. `plans: []` means every plan. Read the plan through `effectivePlanSQL`.
 - The seller can opt out per listing (`listings.social_autopost_opt_out`, a checkbox on the publish/plan step, default unchecked, editable while live).
-- Post text is built from the masked view: name (or the generic phrase), tagline, category, asking price with currency, verification badges, and the listing URL with `?src=social_post`. Image: the existing OG card. A post never contains a field `MaskDetail` hides; a test covers each `nda_hidden` section (mirror `TestSEORespectsNDAMask`).
+- Post text is built from the masked view: name (or the generic phrase), tagline, category, asking price with currency, verification badges, and the listing URL with `?src=social_post`. Image: a social variant of the OG card (`SEOService.SocialCard`, uploaded as bytes), which shows MRR only under the ad rule (verified, connector-sourced, not masked). A post never contains a field `MaskDetail` hides; a test covers each `nda_hidden` section (mirror `TestSEORespectsNDAMask`).
 - A failed post retries with backoff (1, 5, 30 min, then hourly, max 6 attempts) and then is marked `failed` and shown on `/admin/social`.
 - With the network's credentials unset, the network is skipped and reported by `integrations.Report`; startup never fails.
 
@@ -85,7 +85,7 @@ Product Exit is the advertiser of record. The seller never connects an ad accoun
   ALTER TABLE listings ADD COLUMN social_autopost_opt_out BOOLEAN NOT NULL DEFAULT false;
   ```
   Plus the `social_autopost` setting row (disabled).
-- `service/social.go`: `SocialService.RunPoster` (loop `social_poster`, every 5 min). Each tick: insert `pending` rows for eligible public listings without one (one `INSERT … SELECT … ON CONFLICT DO NOTHING`), then claim due rows `FOR UPDATE SKIP LOCKED` and post each in `safego.Call`. **Don't hook `listingWentLive`**: it fires before `public_at`.
+- `service/social.go`: `SocialService.RunPoster` (loop `social_poster`, every 5 min). Each tick: insert `pending` rows for eligible public listings without one (one `INSERT … SELECT … ON CONFLICT DO NOTHING`), then lease due rows (`FOR UPDATE SKIP LOCKED` in one short statement, never held across a network call) and post each in `safego.Call`, at most once (a publish attempt id is stored before the call; an unclear result is flagged in doubt for staff). **Don't hook `listingWentLive`**: it fires before `public_at`.
 - Clients: `internal/facebookpage` (Graph API `POST /{page-id}/photos` with `url` = the public OG image URL and `caption`) and `internal/xposts` (API v2 `POST /2/tweets` with media upload). Both take a base URL so tests use a fake server.
 - Credentials as `integrations.Defs`: `META_PAGE_ID`, `META_PAGE_ACCESS_TOKEN` (a long-lived Page token from a system user), `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`. Add `checks` entries for the startup report.
 - X posting needs a paid X API tier. Confirm the cost before enabling the network; the setting can leave `x` out.

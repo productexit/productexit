@@ -36,7 +36,10 @@ const (
 	socialBatch = 20
 	// socialContentVersion is part of content_hash; bump it when the post's
 	// fields change.
-	socialContentVersion = "social-1"
+	socialContentVersion = "social-2"
+	// socialLease is how long a worker keeps a claimed row. A publish call
+	// that outlasts it is in doubt: the next worker flags it for staff.
+	socialLease = 5 * time.Minute
 	// xTextLimit and xURLWeight are X's limits: 280 weighted characters, and
 	// every link counts as 23.
 	xTextLimit = 280
@@ -62,16 +65,33 @@ func socialBackoff(attempts int) time.Duration {
 // errSocialGone means the network no longer has the post.
 var errSocialGone = errors.New("post no longer exists")
 
+// errSocialInDoubt wraps a publish error after which the post may be live
+// anyway: no answer (a timeout, a dropped connection), a gateway error, or a
+// success without an id. Such a row is never posted again by itself.
+var errSocialInDoubt = errors.New("the post may have been published")
+
+// socialPublishError classifies a failed create call. status is the network's
+// HTTP answer (0 for none): a 4xx, a 500 or a 503 means the network refused it
+// and nothing was posted, so it is retried; anything else is in doubt.
+func socialPublishError(status int, err error) error {
+	if (status >= 400 && status < 500) || status == 500 || status == 503 {
+		return err
+	}
+	return fmt.Errorf("%w: %w", errSocialInDoubt, err)
+}
+
 // socialPost is what a network publishes. Everything comes from the anonymous
 // masked view of the listing.
 type socialPost struct {
-	Detail   models.ListingDetail
-	Link     string // absolute, with ?src=social_post
-	ImageURL string // the public OG card
-	Image    func(context.Context) ([]byte, error)
+	Detail models.ListingDetail
+	Link   string // absolute, with ?src=social_post
+	// Image draws the post's card (SEOService.SocialCard: MRR only when it
+	// may be claimed), uploaded to the network as bytes.
+	Image func(context.Context) ([]byte, error)
 }
 
 // socialNetwork publishes and deletes posts on one of Product Exit's accounts.
+// publish wraps an error after which the post may be live in errSocialInDoubt.
 type socialNetwork interface {
 	publish(ctx context.Context, p socialPost) (externalID, url string, err error)
 	remove(ctx context.Context, externalID string) error
@@ -80,8 +100,15 @@ type socialNetwork interface {
 type facebookNetwork struct{ c *facebookpage.Client }
 
 func (f facebookNetwork) publish(ctx context.Context, p socialPost) (string, string, error) {
-	post, err := f.c.PostPhoto(ctx, p.ImageURL, socialText(p.Detail, p.Link, 0))
-	return post.ID, post.URL, err
+	img, err := p.Image(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("listing card: %w", err)
+	}
+	post, err := f.c.PostPhoto(ctx, img, socialText(p.Detail, p.Link, 0))
+	if err != nil {
+		return "", "", socialPublishError(facebookpage.StatusOf(err), err)
+	}
+	return post.ID, post.URL, nil
 }
 
 func (f facebookNetwork) remove(ctx context.Context, id string) error {
@@ -99,12 +126,17 @@ func (x xNetwork) publish(ctx context.Context, p socialPost) (string, string, er
 	if err != nil {
 		return "", "", fmt.Errorf("listing card: %w", err)
 	}
+	// An uploaded image that is never used posts nothing: a failure here is
+	// a plain one.
 	media, err := x.c.UploadImage(ctx, img)
 	if err != nil {
 		return "", "", err
 	}
 	post, err := x.c.CreatePost(ctx, socialText(p.Detail, p.Link, xTextLimit), []string{media})
-	return post.ID, post.URL, err
+	if err != nil {
+		return "", "", socialPublishError(xposts.StatusOf(err), err)
+	}
+	return post.ID, post.URL, nil
 }
 
 func (x xNetwork) remove(ctx context.Context, id string) error {
@@ -131,6 +163,16 @@ type SocialService struct {
 	// stored setting (tests).
 	override map[string]socialNetwork
 	config   *models.SocialAutopost
+	// detail replaces listings.Detail (tests).
+	detail func(ctx context.Context, id uuid.UUID) (models.ListingDetail, error)
+}
+
+// listingDetail is the anonymous masked view of a listing.
+func (s *SocialService) listingDetail(ctx context.Context, id uuid.UUID) (models.ListingDetail, error) {
+	if s.detail != nil {
+		return s.detail(ctx, id)
+	}
+	return s.listings.Detail(ctx, id, nil)
 }
 
 // NewSocialService builds the service. settings holds the networks' credentials.
@@ -266,69 +308,104 @@ func (s *SocialService) tick(ctx context.Context, only []uuid.UUID) error {
 	return nil
 }
 
-// checkMasks requests deletion of live posts that showed a section the NDA
-// now hides. Plain edits keep the post.
+// checkMasks requests deletion of live posts that showed something the
+// listing no longer allows: a section the NDA now hides, or a revenue claim
+// that is no longer verified. Plain edits keep the post. Each post is
+// compared on its own: one that fails (or panics) is logged, counted and
+// backed off, and the rest are still compared.
 func (s *SocialService) checkMasks(ctx context.Context, only []uuid.UUID) error {
 	candidates, err := repos.SocialMaskCandidates(ctx, s.pool, only, 100)
 	if err != nil {
 		return err
 	}
 	for _, c := range candidates {
-		reason := ""
-		d, err := s.listings.Detail(ctx, c.ListingID, nil)
-		var ae *apierr.Error
-		switch {
-		case errors.As(err, &ae) && ae.Status == 404:
-			// Not visible any more: removal already asked for the deletion.
-		case err != nil:
-			return err
-		default:
-			if hash, _ := socialFingerprint(d); hash != c.ContentHash {
-				for _, section := range c.Shown {
-					if d.NDASettings.Hides(section) {
-						reason = "the listing's " + section + " became confidential"
-						break
-					}
-				}
-			}
+		err := safego.Call(ctx, "social mask check "+c.ID.String(), func() error { return s.checkMask(ctx, c) })
+		if err == nil || ctx.Err() != nil {
+			continue
 		}
-		if err := repos.MarkSocialChecked(ctx, s.pool, c.ID, reason); err != nil {
-			return err
+		metrics.Fail(ctx, err)
+		s.logger.WarnContext(ctx, "social mask check failed", "post", c.ID, "listing", c.ListingID, "err", err)
+		if derr := repos.DeferSocialCheck(ctx, s.pool, c.ID, truncateRunes(err.Error(), 500), socialBackoff(c.Attempts+1)); derr != nil {
+			return derr
 		}
 	}
 	return nil
 }
 
-// processOne claims one due row and handles it. found is false when none is due.
+func (s *SocialService) checkMask(ctx context.Context, c repos.SocialMaskCandidate) error {
+	reason := ""
+	d, err := s.listingDetail(ctx, c.ListingID)
+	var ae *apierr.Error
+	switch {
+	case errors.As(err, &ae) && ae.Status == 404:
+		// Not visible any more: removal already asked for the deletion.
+	case err != nil:
+		return err
+	default:
+		if hash, _ := socialFingerprint(d); hash != c.ContentHash {
+			reason = socialTightened(c.Shown, d)
+		}
+	}
+	return repos.MarkSocialChecked(ctx, s.pool, c.ID, reason)
+}
+
+// socialTightened says why a post that showed shown must come down now, or
+// "" when it may stay.
+func socialTightened(shown []string, d models.ListingDetail) string {
+	for _, section := range shown {
+		switch {
+		case section == repos.SocialShownRevenue:
+			if !revenueVerified(d) {
+				return "the listing's revenue is no longer verified"
+			}
+		case d.NDASettings.Hides(section):
+			return "the listing's " + section + " became confidential"
+		case section == models.NDASectionFinancials && socialCardMRR(d) == nil:
+			// The card showed a verified MRR figure the listing no longer
+			// supports (as for ads).
+			return "the listing's revenue figure is no longer verified"
+		}
+	}
+	return ""
+}
+
+// processOne leases one due row and handles it with no transaction open
+// across a network call. found is false when none is due.
 func (s *SocialService) processOne(ctx context.Context, cfg models.SocialAutopost, post, del []string, only []uuid.UUID) (found bool, err error) {
 	if len(post) == 0 && len(del) == 0 {
 		return false, nil
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	job, err := repos.ClaimSocialJob(ctx, tx, post, del, only)
+	job, err := repos.ClaimSocialJob(ctx, s.pool, post, del, only, socialLease)
 	if errors.Is(err, repos.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if err := safego.Call(ctx, "social post "+job.ID.String(), func() error { return s.handle(ctx, tx, cfg, job) }); err != nil {
-		// A panic or a database error: count the attempt outside the
-		// rolled-back transaction so the row backs off instead of blocking the queue.
-		_ = tx.Rollback(ctx)
-		if ferr := s.recordFailure(ctx, s.pool, job, err); ferr != nil {
+	var attempt *uuid.UUID
+	if err := safego.Call(ctx, "social post "+job.ID.String(), func() error { return s.handle(ctx, cfg, job, &attempt) }); err != nil {
+		// A panic or a database error: count the attempt so the row backs off
+		// instead of blocking the queue.
+		if ferr := s.recordFailure(context.WithoutCancel(ctx), job, attempt, err); ferr != nil {
 			return true, ferr
 		}
-		return true, nil
 	}
-	return true, tx.Commit(ctx)
+	return true, nil
 }
 
-func (s *SocialService) handle(ctx context.Context, tx pgx.Tx, cfg models.SocialAutopost, job repos.SocialJob) error {
+// handle works on a leased job. *attempt is set once a publish attempt is
+// recorded, so a failure is recorded against it.
+func (s *SocialService) handle(ctx context.Context, cfg models.SocialAutopost, job repos.SocialJob, attempt **uuid.UUID) error {
+	if job.PublishAttempt != nil {
+		// An earlier attempt never saved its result (a crash, a lost save, a
+		// call that outlived its lease): the post may be live. Posting is at
+		// most once, so staff decide.
+		err := fmt.Errorf("%w: the attempt started but its result was never saved; check the %s page before retrying",
+			errSocialInDoubt, job.Network)
+		metrics.Fail(ctx, err)
+		s.logger.WarnContext(ctx, "social post in doubt", "post", job.ID, "network", job.Network)
+		return repos.MarkSocialInDoubt(ctx, s.pool, job.ID, *job.PublishAttempt, err.Error())
+	}
 	net := s.network(job.Network)
 	if net == nil {
 		return errors.New(job.Network + " is not configured")
@@ -336,83 +413,141 @@ func (s *SocialService) handle(ctx context.Context, tx pgx.Tx, cfg models.Social
 	if job.Delete {
 		err := net.remove(ctx, job.ExternalID)
 		if err == nil || errors.Is(err, errSocialGone) {
-			return repos.MarkSocialDeleted(ctx, tx, job.ID)
+			return repos.MarkSocialDeleted(context.WithoutCancel(ctx), s.pool, job.ID, job.LeaseUntil)
 		}
-		return s.recordFailure(ctx, tx, job, err)
+		return s.recordFailure(context.WithoutCancel(ctx), job, nil, err)
 	}
 
 	if job.ListingID == nil {
-		return repos.MarkSocialSkipped(ctx, tx, job.ID, "listing deleted")
+		return repos.SkipLeasedSocialPost(ctx, s.pool, job.ID, job.LeaseUntil, "listing deleted")
 	}
-	ok, err := repos.SocialListingEligible(ctx, tx, *job.ListingID, cfg.Plans)
+	ok, err := repos.SocialListingEligible(ctx, s.pool, *job.ListingID, cfg.Plans)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return repos.MarkSocialSkipped(ctx, tx, job.ID, "no longer eligible")
+		return repos.SkipLeasedSocialPost(ctx, s.pool, job.ID, job.LeaseUntil, "no longer eligible")
 	}
 	// The masked anonymous view, as SEO and the OG card use: never raw rows.
-	d, err := s.listings.Detail(ctx, *job.ListingID, nil)
+	d, err := s.listingDetail(ctx, *job.ListingID)
 	var ae *apierr.Error
 	if errors.As(err, &ae) && ae.Status == 404 {
-		return repos.MarkSocialSkipped(ctx, tx, job.ID, "not public")
+		return repos.SkipLeasedSocialPost(ctx, s.pool, job.ID, job.LeaseUntil, "not public")
 	}
 	if err != nil {
 		return err
 	}
 	if d.Status != models.ListingPublished || d.EarlyAccessUntil != nil {
-		return repos.MarkSocialSkipped(ctx, tx, job.ID, "not public")
+		return repos.SkipLeasedSocialPost(ctx, s.pool, job.ID, job.LeaseUntil, "not public")
 	}
 	p := s.postFor(d)
+	id := uuid.New()
+	started, err := repos.BeginSocialPublish(ctx, s.pool, job.ID, job.LeaseUntil, id)
+	if err != nil || !started {
+		return err // !started: the lease was lost or the row was cancelled
+	}
+	*attempt = &id
 	externalID, url, err := net.publish(ctx, p)
+	save := context.WithoutCancel(ctx)
+	if errors.Is(err, errSocialInDoubt) {
+		metrics.Fail(ctx, err)
+		s.logger.WarnContext(ctx, "social post in doubt", "post", job.ID, "network", job.Network, "err", err)
+		return repos.MarkSocialInDoubt(save, s.pool, job.ID, id, truncateRunes(err.Error(), 500))
+	}
 	if err != nil {
-		return s.recordFailure(ctx, tx, job, err)
+		return s.recordFailure(save, job, &id, err)
 	}
 	hash, shown := socialFingerprint(d)
-	return repos.MarkSocialPosted(ctx, tx, job.ID, externalID, url, hash, shown)
+	var saved bool
+	for try := range 3 {
+		if saved, err = repos.MarkSocialPosted(save, s.pool, job.ID, id, externalID, url, hash, shown); err == nil {
+			break
+		}
+		if try < 2 {
+			time.Sleep(time.Duration(try+1) * 500 * time.Millisecond)
+		}
+	}
+	if err != nil || !saved {
+		// Live on the network but not recorded. The row keeps its attempt,
+		// so the next worker flags it in doubt rather than posting again.
+		if err == nil {
+			err = errors.New("the attempt was replaced (staff retried it)")
+		}
+		err = fmt.Errorf("posted %s (%s) but could not record it: %w", externalID, url, err)
+		metrics.Fail(ctx, err)
+		s.logger.ErrorContext(ctx, "social post not recorded", "post", job.ID, "network", job.Network,
+			"externalId", externalID, "url", url, "err", err)
+	}
+	return nil
 }
 
 func (s *SocialService) postFor(d models.ListingDetail) socialPost {
-	file := d.ID.String() + ".png"
 	return socialPost{
-		Detail:   d,
-		Link:     s.origin + d.Path + "?src=" + SocialSource,
-		ImageURL: s.origin + "/api/v1/og/listings/" + file,
+		Detail: d,
+		Link:   s.origin + d.Path + "?src=" + SocialSource,
 		Image: func(ctx context.Context) ([]byte, error) {
 			if s.seo == nil {
 				return nil, errors.New("no card renderer")
 			}
-			return s.seo.OGImage(ctx, file)
+			return s.seo.SocialCard(ctx, d)
 		},
 	}
 }
 
 // recordFailure counts a failed attempt and schedules the next, or marks the
-// row failed after socialMaxAttempts.
-func (s *SocialService) recordFailure(ctx context.Context, db repos.DBTX, job repos.SocialJob, cause error) error {
+// row failed after socialMaxAttempts. attempt is the publish attempt that
+// failed, if one started.
+func (s *SocialService) recordFailure(ctx context.Context, job repos.SocialJob, attempt *uuid.UUID, cause error) error {
 	metrics.Fail(ctx, cause)
 	s.logger.WarnContext(ctx, "social post attempt failed", "post", job.ID, "network", job.Network, "delete", job.Delete, "err", cause)
 	attempts := job.Attempts + 1
-	var next *time.Time
+	var retryIn *time.Duration
 	if attempts < socialMaxAttempts {
-		at := time.Now().Add(socialBackoff(attempts))
-		next = &at
+		wait := socialBackoff(attempts)
+		retryIn = &wait
 	}
-	msg := cause.Error()
-	if r := []rune(msg); len(r) > 500 {
-		msg = string(r[:500])
+	return repos.RecordSocialFailure(ctx, s.pool, job.ID, job.LeaseUntil, attempt, truncateRunes(cause.Error(), 500), retryIn)
+}
+
+// socialCardMRR is the MRR a social card may show: as in ads, only when
+// revenue may be claimed (verified, financials not masked) and the newest
+// month came from a connector. nil otherwise.
+func socialCardMRR(d models.ListingDetail) *int64 {
+	m := d.Metrics.MRRCents
+	if m == nil || *m <= 0 || !revenueClaimAllowed(d) || !connectorRevenueSource(d.Metrics.RevenueSource) {
+		return nil
 	}
-	return repos.RecordSocialFailure(ctx, db, job.ID, msg, next)
+	return m
+}
+
+// socialCardDetail is d as the social card draws it: without an MRR figure
+// that may not be claimed.
+func socialCardDetail(d models.ListingDetail) models.ListingDetail {
+	d.Metrics.MRRCents = socialCardMRR(d)
+	return d
+}
+
+// revenueVerified reports whether the listing's revenue verification passed
+// (the "Revenue verified" badge in a post's text).
+func revenueVerified(d models.ListingDetail) bool {
+	for _, v := range d.Verifications {
+		if v.Kind == models.VerificationRevenue && v.Status == "passed" {
+			return true
+		}
+	}
+	return false
 }
 
 // socialFingerprint hashes the masked fields a post (text and card) uses, and
-// lists the NDA sections whose content it showed: identity (name, logo, slug)
-// and financials (MRR on the card).
+// lists what it showed: the NDA sections identity (name, logo, slug) and
+// financials (an MRR figure on the card, only when it may be claimed), and
+// repos.SocialShownRevenue for a revenue claim (the "Revenue verified" badge
+// or that figure), so a withdrawn verification takes the post down.
 func socialFingerprint(d models.ListingDetail) (string, []string) {
 	sum := sha256.New()
 	mrr := int64(-1)
-	if d.Metrics.MRRCents != nil {
-		mrr = *d.Metrics.MRRCents
+	if m := socialCardMRR(d); m != nil {
+		mrr = *m
 	}
 	_, _ = fmt.Fprint(sum, socialContentVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|",
 		d.ListingType, "|", d.AskingPriceCents, "|", d.Currency, "|", d.Path, "|", d.LogoURL != "", "|", mrr)
@@ -425,8 +560,11 @@ func socialFingerprint(d models.ListingDetail) (string, []string) {
 	if !d.NDASettings.Hides(models.NDASectionIdentity) {
 		shown = append(shown, models.NDASectionIdentity)
 	}
-	if !d.NDASettings.Hides(models.NDASectionFinancials) && mrr > 0 {
+	if mrr > 0 {
 		shown = append(shown, models.NDASectionFinancials)
+	}
+	if revenueVerified(d) || mrr > 0 {
+		shown = append(shown, repos.SocialShownRevenue)
 	}
 	return hex.EncodeToString(sum.Sum(nil)), shown
 }

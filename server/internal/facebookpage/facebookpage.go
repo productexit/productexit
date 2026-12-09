@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -59,15 +60,16 @@ type Post struct {
 	URL string
 }
 
-// PostPhoto publishes a photo post: Meta fetches imageURL, and caption is the
-// post text.
-func (c *Client) PostPhoto(ctx context.Context, imageURL, caption string) (Post, error) {
-	form := url.Values{"url": {imageURL}, "caption": {caption}, "published": {"true"}}
+// PostPhoto publishes a photo post: png is uploaded as the photo (multipart
+// "source"), so the image is exactly what Product Exit drew and needs no
+// public URL, and caption is the post text.
+func (c *Client) PostPhoto(ctx context.Context, png []byte, caption string) (Post, error) {
+	form := url.Values{"caption": {caption}, "published": {"true"}}
 	var out struct {
 		ID     string `json:"id"`
 		PostID string `json:"post_id"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/"+url.PathEscape(c.pageID)+"/photos", form, &out); err != nil {
+	if err := c.doMultipart(ctx, "/"+url.PathEscape(c.pageID)+"/photos", form, "source", "listing.png", png, &out); err != nil {
 		return Post{}, err
 	}
 	id := out.PostID
@@ -129,17 +131,60 @@ func Redact(s string, secrets ...string) string {
 	return s
 }
 
+// StatusOf returns the HTTP status of a Graph API error answer, or 0 when err
+// is not one (a transport error, a timeout, an unreadable answer).
+func StatusOf(err error) int {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		return ae.Status
+	}
+	return 0
+}
+
 func (c *Client) do(ctx context.Context, method, path string, form url.Values, dst any) error {
 	if c.appSecret != "" {
 		form.Set("appsecret_proof", AppSecretProof(c.token, c.appSecret))
 	}
 	endpoint := c.base + "/" + GraphVersion + path
 	var body io.Reader
+	contentType := ""
 	if method == http.MethodDelete {
 		endpoint += "?" + form.Encode()
 	} else {
 		body = strings.NewReader(form.Encode())
+		contentType = "application/x-www-form-urlencoded"
 	}
+	return c.send(ctx, method, endpoint, body, contentType, dst)
+}
+
+// doMultipart POSTs form plus one file part.
+func (c *Client) doMultipart(ctx context.Context, path string, form url.Values, field, filename string, file []byte, dst any) error {
+	if c.appSecret != "" {
+		form.Set("appsecret_proof", AppSecretProof(c.token, c.appSecret))
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, vs := range form {
+		for _, v := range vs {
+			if err := mw.WriteField(k, v); err != nil {
+				return err
+			}
+		}
+	}
+	part, err := mw.CreateFormFile(field, filename)
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(file); err != nil {
+		return err
+	}
+	if err := mw.Close(); err != nil {
+		return err
+	}
+	return c.send(ctx, http.MethodPost, c.base+"/"+GraphVersion+path, &buf, mw.FormDataContentType(), dst)
+}
+
+func (c *Client) send(ctx context.Context, method, endpoint string, body io.Reader, contentType string, dst any) error {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		return c.redact(err)
@@ -147,8 +192,8 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values, d
 	// The token goes in a header, never the URL, so it can't reach a log line.
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

@@ -27,6 +27,7 @@ const post = {
   deleteReason: '',
   deletedAt: null,
   createdAt: '2026-12-01T00:00:00Z',
+  inDoubtAt: null,
 }
 const view = (posts: unknown[]) => ({
   settings: { enabled: true, networks: ['facebook_page', 'x'], plans: ['plus', 'premium'] },
@@ -61,6 +62,20 @@ describe('admin social posts', () => {
     expect(retried).toBe(true)
     expect(within(row).queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument()
     await waitFor(() => expect(within(row).getByText('Waiting to post').closest('td')).toHaveFocus())
+  })
+
+  it('warns that an in-doubt post may be live', async () => {
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/social', () =>
+        HttpResponse.json(view([{ ...post, attempts: 1, lastError: 'the post may have been published', inDoubtAt: '2026-12-01T00:05:00Z' }]))),
+    )
+    renderApp('/admin/social')
+    const row = (await screen.findByRole('link', { name: 'Invoicely' })).closest('tr')!
+    expect(within(row).getByText(/May be live\./)).toBeInTheDocument()
+    expect(within(row).getByText(/Check X before you retry/)).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Retry Invoicely on X' })).toBeInTheDocument()
   })
 
   it('is read-only for support', async () => {

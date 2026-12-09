@@ -15316,6 +15316,8 @@ export interface components {
             deletedAt: components["schemas"]["NullableTime"];
             /** Format: date-time */
             createdAt: string;
+            /** @description Set when a publish call ended without a clear answer, or its result was never saved: the post may be live on the network. It is never posted again by itself; staff check the page and then retry or cancel it. */
+            inDoubtAt: components["schemas"]["NullableTime"];
         };
         SocialAdminView: {
             settings: components["schemas"]["SocialAutopost"];

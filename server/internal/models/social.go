@@ -57,4 +57,8 @@ type AdminSocialPost struct {
 	DeleteReason string     `json:"deleteReason"`
 	DeletedAt    *time.Time `json:"deletedAt"`
 	CreatedAt    time.Time  `json:"createdAt"`
+	// InDoubtAt is set when a publish call ended without a clear answer (or
+	// its result was never saved): the post may be live on the network.
+	// Staff check the page before retrying.
+	InDoubtAt *time.Time `json:"inDoubtAt"`
 }

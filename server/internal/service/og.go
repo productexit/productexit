@@ -137,18 +137,33 @@ func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.card(ctx, d, d.ID.String(), "")
+}
+
+// SocialCard is the card Product Exit's own social posts carry. Posts follow
+// the ad rule: MRR appears only when revenue may be claimed and the newest
+// month came from a connector (socialCardDetail), so a self-reported figure
+// never goes out under Product Exit's name. d must be the anonymous masked
+// view. It is cached apart from the public card (id "<listing id>-social").
+func (s *SEOService) SocialCard(ctx context.Context, d models.ListingDetail) ([]byte, error) {
+	return s.card(ctx, socialCardDetail(d), d.ID.String()+"-social", "social|")
+}
+
+// card draws (or reads from the cache) the card for d under cacheID; variant
+// is part of the hash, so two variants never share a cached image.
+func (s *SEOService) card(ctx context.Context, d models.ListingDetail, cacheID, variant string) ([]byte, error) {
 	sum := sha256.New()
 	mrr := int64(-1)
 	if d.Metrics.MRRCents != nil {
 		mrr = *d.Metrics.MRRCents
 	}
-	_, _ = fmt.Fprint(sum, ogStyleVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|", d.AskingPriceCents, "|", d.Currency, "|", d.ListingType, "|", mrr, "|", d.LogoURL)
+	_, _ = fmt.Fprint(sum, variant, ogStyleVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|", d.AskingPriceCents, "|", d.Currency, "|", d.ListingType, "|", mrr, "|", d.LogoURL)
 	for _, v := range d.Verifications {
 		_, _ = fmt.Fprint(sum, "|", v.Kind, v.Status)
 	}
 	key := hex.EncodeToString(sum.Sum(nil))[:16]
 	if s.images != nil {
-		if b, err := s.images.GetOG(ctx, d.ID.String(), key); err == nil {
+		if b, err := s.images.GetOG(ctx, cacheID, key); err == nil {
 			return b, nil
 		}
 	}
@@ -161,7 +176,7 @@ func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 		return nil, err
 	}
 	if s.images != nil {
-		_ = s.images.PutOG(ctx, d.ID.String(), key, b)
+		_ = s.images.PutOG(ctx, cacheID, key, b)
 	}
 	return b, nil
 }

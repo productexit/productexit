@@ -157,6 +157,16 @@ type apiError struct {
 
 func (e *apiError) Error() string { return fmt.Sprintf("x status %d: %s", e.Status, e.Detail) }
 
+// StatusOf returns the HTTP status of an X API error answer, or 0 when err is
+// not one (a transport error, a timeout, an unreadable answer).
+func StatusOf(err error) int {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		return ae.Status
+	}
+	return 0
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader, contentType string, dst any) error {
 	endpoint := c.base + path
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)

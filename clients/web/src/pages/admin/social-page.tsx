@@ -76,6 +76,12 @@ function Row({ post, isAdmin }: { post: AdminSocialPost; isAdmin: boolean }) {
             View post{' '}<span className="sr-only">for {name} on {networkLabel(post.network)}</span>
           </a>
         )}
+        {post.inDoubtAt && !post.url && (
+          <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-sm text-amber-900">
+            <strong>May be live.</strong> The last attempt ended without a clear answer, so it won't be posted again by itself.
+            Check {networkLabel(post.network)} before you retry, or delete the row if the post is already there.
+          </span>
+        )}
         {post.deleteReason && <span className="block text-sm text-slate-600">{post.deleteReason}</span>}
         {post.lastError && (
           <span className="block text-sm text-red-700">

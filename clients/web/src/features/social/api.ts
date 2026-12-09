@@ -28,6 +28,7 @@ export const adminSocialPostSchema = z.object({
   deleteReason: z.string(),
   deletedAt: time.nullable(),
   createdAt: time,
+  inDoubtAt: time.nullable(),
 })
 export type AdminSocialPost = z.infer<typeof adminSocialPostSchema>
 

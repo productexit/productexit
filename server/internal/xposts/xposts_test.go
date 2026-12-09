@@ -118,7 +118,10 @@ func TestErrorsNeverHoldCredentials(t *testing.T) {
 	}))
 	defer srv.Close()
 	_, err := New(srv.URL, creds).CreatePost(context.Background(), "x", nil)
-	if err == nil || strings.Contains(err.Error(), "at-token") || strings.Contains(err.Error(), "ck-key") {
-		t.Fatalf("err = %v", err)
+	if err == nil || strings.Contains(err.Error(), "at-token") || strings.Contains(err.Error(), "ck-key") || StatusOf(err) != http.StatusForbidden {
+		t.Fatalf("err = %v (status %d)", err, StatusOf(err))
+	}
+	if _, err := New("http://127.0.0.1:1", creds).CreatePost(context.Background(), "x", nil); err == nil || StatusOf(err) != 0 {
+		t.Fatalf("network err = %v", err)
 	}
 }

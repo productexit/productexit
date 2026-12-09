@@ -6427,7 +6427,7 @@ components:
     AdminSocialPost:
       type: object
       required: [id, listingId, listingName, listingStatus, network, status, url, attempts, lastError, nextAttemptAt, postedAt,
-                 deleteRequestedAt, deleteReason, deletedAt, createdAt]
+                 deleteRequestedAt, deleteReason, deletedAt, createdAt, inDoubtAt]
       properties:
         id: { type: string, format: uuid }
         listingId: { type: [string, "null"], format: uuid, description: Null once the listing row was deleted }
@@ -6444,6 +6444,11 @@ components:
         deleteReason: { type: string, description: Why it was taken down or never posted }
         deletedAt: { $ref: "#/components/schemas/NullableTime" }
         createdAt: { type: string, format: date-time }
+        inDoubtAt:
+          description: >-
+            Set when a publish call ended without a clear answer, or its result was never saved: the post may be live
+            on the network. It is never posted again by itself; staff check the page and then retry or cancel it.
+          $ref: "#/components/schemas/NullableTime"
     SocialAdminView:
       type: object
       required: [settings, networks, posts]

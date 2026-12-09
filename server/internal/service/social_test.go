@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/models"
@@ -110,15 +113,16 @@ func TestSocialTextHidesIdentity(t *testing.T) {
 	if !strings.Contains(text, "A SaaS business in Finance") || !strings.Contains(text, "/saas-business-") {
 		t.Fatalf("expected the generic phrase and slug:\n%s", text)
 	}
-	if _, shown := socialFingerprint(d); len(shown) != 0 {
+	if _, shown := socialFingerprint(d); !slices.Equal(shown, []string{repos.SocialShownRevenue}) {
 		t.Fatalf("shown = %v", shown)
 	}
 }
 
 func TestSocialFingerprint(t *testing.T) {
 	d := socialDetail()
+	d.Metrics.RevenueSource = "stripe"
 	h1, shown := socialFingerprint(d)
-	if !slices.Equal(shown, []string{models.NDASectionIdentity, models.NDASectionFinancials}) {
+	if !slices.Equal(shown, []string{models.NDASectionIdentity, models.NDASectionFinancials, repos.SocialShownRevenue}) {
 		t.Fatalf("shown = %v", shown)
 	}
 	d.Description = "changed" // not in the post
@@ -126,12 +130,54 @@ func TestSocialFingerprint(t *testing.T) {
 		t.Fatal("a field the post doesn't use changed the hash")
 	}
 	d.Tagline = "changed"
-	if h3, _ := socialFingerprint(d); h3 == h1 {
+	h3, _ := socialFingerprint(d)
+	if h3 == h1 {
 		t.Fatal("the tagline must change the hash")
 	}
-	d.Metrics.MRRCents = nil
-	if _, shown := socialFingerprint(d); !slices.Equal(shown, []string{models.NDASectionIdentity}) {
-		t.Fatalf("no MRR on the card, so no financials: %v", shown)
+	// A self-reported newest month: no MRR on the card, so no financials,
+	// but the badge still claims verified revenue.
+	d.Metrics.RevenueSource = "self_reported"
+	h4, shown := socialFingerprint(d)
+	if h4 == h3 || !slices.Equal(shown, []string{models.NDASectionIdentity, repos.SocialShownRevenue}) {
+		t.Fatalf("self-reported MRR: shown = %v", shown)
+	}
+	// No verification: no claim at all, and the hash changes.
+	d.Verifications = nil
+	if h5, shown := socialFingerprint(d); h5 == h4 || !slices.Equal(shown, []string{models.NDASectionIdentity}) {
+		t.Fatalf("unverified: shown = %v", shown)
+	}
+}
+
+// Social cards follow the ad rule: MRR only when revenue may be claimed and
+// the newest month came from a connector.
+func TestSocialCardMRR(t *testing.T) {
+	d := socialDetail()
+	for _, tc := range []struct {
+		name   string
+		change func(*models.ListingDetail)
+		want   bool
+	}{
+		{"connector and verified", func(d *models.ListingDetail) { d.Metrics.RevenueSource = "paddle" }, true},
+		{"self-reported", func(d *models.ListingDetail) { d.Metrics.RevenueSource = "self_reported" }, false},
+		{"no source", func(*models.ListingDetail) {}, false},
+		{"not verified", func(d *models.ListingDetail) {
+			d.Metrics.RevenueSource = "stripe"
+			d.Verifications = []models.Verification{{Kind: models.VerificationRevenue, Status: "failed"}}
+		}, false},
+		{"financials masked", func(d *models.ListingDetail) {
+			d.Metrics.RevenueSource = "stripe"
+			d.NDASettings = models.NDASettings{Mode: models.NDABuiltin, Hidden: []string{models.NDASectionFinancials}}
+		}, false},
+	} {
+		c := d
+		tc.change(&c)
+		card := socialCardDetail(c)
+		if got := card.Metrics.MRRCents != nil; got != tc.want {
+			t.Errorf("%s: MRR on the card = %v, want %v", tc.name, got, tc.want)
+		}
+		if c.Metrics.MRRCents == nil {
+			t.Errorf("%s: the caller's detail was changed", tc.name)
+		}
 	}
 }
 
@@ -154,11 +200,16 @@ type fakeNetwork struct {
 	n       int
 	failing error
 	gone    bool
+	// onPublish runs inside the publish call, before it answers.
+	onPublish func()
 }
 
 func (f *fakeNetwork) publish(_ context.Context, p socialPost) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onPublish != nil {
+		f.onPublish()
+	}
 	if f.failing != nil {
 		return "", "", f.failing
 	}
@@ -270,7 +321,7 @@ func TestSocialRespectsNDAMask(t *testing.T) {
 		hides := func(s string) bool { return mode != "none" && hasSection(hidden, s) }
 		for i, text := range []string{h.fb.texts[0], h.x.texts[0]} {
 			p := []socialPost{h.fb.posts[0], h.x.posts[0]}[i]
-			all := text + "\n" + p.Link + "\n" + p.ImageURL
+			all := text + "\n" + p.Link
 			if hides(models.NDASectionIdentity) {
 				if strings.Contains(strings.ToLower(all), "mysteryco") || strings.Contains(all, models.Slugify(fullName)) {
 					t.Errorf("hidden=%v: the real name leaked:\n%s", hidden, all)
@@ -314,8 +365,9 @@ func TestSocialRespectsNDAMask(t *testing.T) {
 			wantShown = append(wantShown, models.NDASectionIdentity)
 		}
 		if !hides(models.NDASectionFinancials) {
-			wantShown = append(wantShown, models.NDASectionFinancials)
+			wantShown = append(wantShown, models.NDASectionFinancials) // a connector's verified MRR
 		}
+		wantShown = append(wantShown, repos.SocialShownRevenue)
 		if r := rows[models.SocialX]; r.status != models.SocialPosted || r.hash == "" || !slices.Equal(r.shown, wantShown) {
 			t.Errorf("hidden=%v: row = %+v, want shown %v", hidden, r, wantShown)
 		}
@@ -590,12 +642,18 @@ func TestSocialTakedowns(t *testing.T) {
 // The real networks are built only from complete credentials, and post
 // through their clients.
 func TestSocialNetworksFromSettings(t *testing.T) {
-	var fbCaption, xText string
+	var fbCaption, fbImage, xText string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/42/photos"):
-			_ = r.ParseForm()
-			fbCaption = r.Form.Get("caption")
+			if err := r.ParseMultipartForm(1 << 20); err == nil {
+				fbCaption = r.MultipartForm.Value["caption"][0]
+				if fh := r.MultipartForm.File["source"]; len(fh) == 1 {
+					f, _ := fh[0].Open()
+					b, _ := io.ReadAll(f)
+					fbImage = string(b)
+				}
+			}
 			_, _ = w.Write([]byte(`{"id":"1","post_id":"42_1"}`))
 		case r.URL.Path == "/2/media/upload":
 			_, _ = w.Write([]byte(`{"data":{"id":"9"}}`))
@@ -621,15 +679,242 @@ func TestSocialNetworksFromSettings(t *testing.T) {
 	d := socialDetail()
 	p := svc.postFor(d)
 	p.Image = func(context.Context) ([]byte, error) { return []byte("png"), nil }
-	if p.ImageURL != "https://productexit.test/api/v1/og/listings/"+d.ID.String()+".png" {
-		t.Fatalf("image = %s", p.ImageURL)
-	}
 	id, url, err := svc.network(models.SocialFacebookPage).publish(context.Background(), p)
-	if err != nil || id != "42_1" || url == "" || !strings.Contains(fbCaption, "Mysteryco") {
-		t.Fatalf("facebook: %s %s %v %q", id, url, err, fbCaption)
+	if err != nil || id != "42_1" || url == "" || !strings.Contains(fbCaption, "Mysteryco") || fbImage != "png" {
+		t.Fatalf("facebook: %s %s %v %q (image %q: the card must be uploaded, not fetched from the public OG URL)", id, url, err, fbCaption, fbImage)
 	}
 	id, _, err = svc.network(models.SocialX).publish(context.Background(), p)
 	if err != nil || id != "5" || xWeight(xText) > xTextLimit || !strings.HasSuffix(xText, "?src=social_post") {
 		t.Fatalf("x: %s %v %q", id, err, xText)
+	}
+}
+
+func TestSocialPublishErrorClassification(t *testing.T) {
+	cause := errors.New("boom")
+	for status, inDoubt := range map[int]bool{0: true, 400: false, 403: false, 429: false, 500: false, 502: true, 503: false, 504: true} {
+		if got := errors.Is(socialPublishError(status, cause), errSocialInDoubt); got != inDoubt {
+			t.Errorf("status %d: in doubt = %v, want %v", status, got, inDoubt)
+		}
+	}
+}
+
+func socialPostID(t *testing.T, pool *pgxpool.Pool, listing uuid.UUID, network string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `SELECT id FROM social_posts WHERE listing_id = $1 AND network = $2`, listing, network).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// No row lock is held while the network is called: a removal during the
+// call goes through at once, and the post it raced with is taken down.
+func TestSocialNoLockAcrossNetworkCall(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	h := newSocialHarness(t, pool, []string{})
+	h.svc.config.Networks = []string{models.SocialX}
+	id, _ := seoListing(t, pool, "Racing", "published")
+	cleanupSocial(t, pool, id)
+	var raceErr error
+	h.x.onPublish = func() {
+		h.x.onPublish = nil
+		raceErr = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '2s'`); err != nil {
+				return err
+			}
+			return repos.RequestSocialDeletion(ctx, tx, id, "listing removed")
+		})
+	}
+	h.tick(t, id)
+	if raceErr != nil {
+		t.Fatalf("a removal during the publish call was blocked: %v", raceErr)
+	}
+	// The post is recorded with its deletion requested, and the same tick
+	// takes it down.
+	r := socialRows(t, pool, id)[models.SocialX]
+	if len(h.x.texts) != 1 || r.status != models.SocialDeleted || r.ext == "" || r.reason != "listing removed" ||
+		len(h.x.deleted) != 1 || h.x.deleted[0] != r.ext {
+		t.Fatalf("a post cancelled mid-call must be recorded and taken down: %+v (deleted %v)", r, h.x.deleted)
+	}
+}
+
+// Posting is at most once: a call without a clear answer, or an attempt
+// whose result was never saved, is flagged for staff and never reposted.
+func TestSocialInDoubtIsNeverReposted(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	h := newSocialHarness(t, pool, []string{})
+	h.svc.config.Networks = []string{models.SocialX}
+	unclear, _ := seoListing(t, pool, "Unclear", "published")
+	lost, _ := seoListing(t, pool, "Lostsave", "published")
+	cleanupSocial(t, pool, unclear, lost)
+
+	// The network timed out: in doubt at once.
+	h.x.failing = fmt.Errorf("%w: x: context deadline exceeded", errSocialInDoubt)
+	h.tick(t, unclear)
+	h.x.failing = nil
+	r := socialRows(t, pool, unclear)[models.SocialX]
+	if r.status != models.SocialFailed || !strings.Contains(r.lastErr, "may have been published") {
+		t.Fatalf("unclear answer: %+v", r)
+	}
+	exec(t, pool, `UPDATE social_posts SET next_attempt_at = now() - interval '1 minute' WHERE listing_id = $1`, unclear)
+	h.tick(t, unclear)
+	if len(h.x.texts) != 0 {
+		t.Fatal("an in-doubt post was published again")
+	}
+
+	// A worker started an attempt and its lease ran out before it saved.
+	h.tick(t, lost)
+	postID := socialPostID(t, pool, lost, models.SocialX)
+	exec(t, pool, `UPDATE social_posts SET status = 'pending', external_id = NULL, url = NULL, publish_attempt_id = gen_random_uuid(),
+		publish_started_at = now() - interval '10 minutes', lease_until = now() - interval '1 minute' WHERE id = $1`, postID)
+	h.x.texts = nil
+	h.tick(t, lost)
+	if r := socialRows(t, pool, lost)[models.SocialX]; r.status != models.SocialFailed || len(h.x.texts) != 0 {
+		t.Fatalf("a lost save must be flagged, not reposted: %+v (posts %d)", r, len(h.x.texts))
+	}
+
+	// Staff see both, and only their Retry posts again.
+	view, err := h.svc.AdminView(ctx, models.SocialFailed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagged := 0
+	for _, p := range view.Posts {
+		if p.ListingID != nil && (*p.ListingID == unclear || *p.ListingID == lost) && p.InDoubtAt != nil {
+			flagged++
+		}
+	}
+	if flagged != 2 {
+		t.Fatalf("in-doubt rows shown to staff = %d, want 2", flagged)
+	}
+	admin := newUser(t, pool, "Social doubt admin")
+	exec(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE actor_id = $1`, admin)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, admin)
+	})
+	if err := h.svc.Retry(ctx, admin, postID); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(t, lost)
+	var inDoubt bool
+	if err := pool.QueryRow(ctx, `SELECT in_doubt_at IS NOT NULL FROM social_posts WHERE id = $1`, postID).Scan(&inDoubt); err != nil {
+		t.Fatal(err)
+	}
+	if r := socialRows(t, pool, lost)[models.SocialX]; r.status != models.SocialPosted || inDoubt || len(h.x.texts) != 1 {
+		t.Fatalf("after staff retry: %+v in doubt %v", r, inDoubt)
+	}
+}
+
+// One listing whose comparison fails (or panics) is backed off; the posts
+// behind it are still compared and taken down.
+func TestSocialMaskCheckSurvivesABadListing(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	h := newSocialHarness(t, pool, []string{})
+	h.svc.config.Networks = []string{models.SocialX}
+	bad, _ := seoListing(t, pool, "Brokenrow", "published")
+	good, _ := seoListing(t, pool, "Goodrow", "published")
+	cleanupSocial(t, pool, bad, good)
+	h.tick(t, bad, good)
+
+	// Both changed; the bad one is compared first.
+	exec(t, pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = '{identity}', updated_at = now() + interval '1 second'
+		WHERE id IN (SELECT product_id FROM listings WHERE id = ANY($1))`, []uuid.UUID{bad, good})
+	exec(t, pool, `UPDATE social_posts SET checked_at = NULL WHERE listing_id = $1`, bad)
+	exec(t, pool, `UPDATE social_posts SET checked_at = posted_at - interval '1 second' WHERE listing_id = $1`, good)
+	h.svc.detail = func(ctx context.Context, id uuid.UUID) (models.ListingDetail, error) {
+		if id == bad {
+			panic("corrupt listing")
+		}
+		return h.svc.listings.Detail(ctx, id, nil)
+	}
+	h.tick(t, bad, good)
+	if r := socialRows(t, pool, good)[models.SocialX]; r.status != models.SocialDeleted {
+		t.Fatalf("the post behind a bad one was not taken down: %+v", r)
+	}
+	var wait time.Duration
+	var lastErr string
+	if err := pool.QueryRow(ctx, `SELECT next_attempt_at - now(), COALESCE(last_error, '') FROM social_posts WHERE listing_id = $1`, bad).
+		Scan(&wait, &lastErr); err != nil {
+		t.Fatal(err)
+	}
+	if wait <= 0 || !strings.Contains(lastErr, "corrupt listing") {
+		t.Fatalf("the bad post must back off: wait %v, error %q", wait, lastErr)
+	}
+	// Once it works again (and is due), it is compared and taken down too.
+	h.svc.detail = nil
+	exec(t, pool, `UPDATE social_posts SET next_attempt_at = now() WHERE listing_id = $1`, bad)
+	h.tick(t, bad, good)
+	if r := socialRows(t, pool, bad)[models.SocialX]; r.status != models.SocialDeleted {
+		t.Fatalf("after recovery: %+v", r)
+	}
+}
+
+// A post that claimed verified revenue comes down when the verification is
+// withdrawn, even though that doesn't touch the listing's updated_at.
+func TestSocialRevenueClaimWithdrawn(t *testing.T) {
+	pool := newTestPool(t)
+	h := newSocialHarness(t, pool, []string{})
+	h.svc.config.Networks = []string{models.SocialX}
+	id, _ := seoListing(t, pool, "Claimco", "published")
+	cleanupSocial(t, pool, id)
+	h.tick(t, id)
+	if r := socialRows(t, pool, id)[models.SocialX]; r.status != models.SocialPosted || !slices.Contains(r.shown, repos.SocialShownRevenue) {
+		t.Fatalf("posted: %+v", r)
+	}
+	exec(t, pool, `UPDATE product_verifications SET status = 'failed'
+		WHERE kind = 'revenue' AND product_id = (SELECT product_id FROM listings WHERE id = $1)`, id)
+	h.tick(t, id)
+	if r := socialRows(t, pool, id)[models.SocialX]; r.status != models.SocialDeleted || !strings.Contains(r.reason, "no longer verified") {
+		t.Fatalf("withdrawn verification: %+v", r)
+	}
+}
+
+// The post's card never shows a self-reported MRR; the public link-preview
+// card is unchanged.
+func TestSocialCardOmitsSelfReportedMRR(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, _ := seoListing(t, pool, "Selfreport", "published")
+	exec(t, pool, `UPDATE product_metrics SET source = 'self_reported'
+		WHERE product_id = (SELECT product_id FROM listings WHERE id = $1)`, id)
+	d, err := NewListingService(pool).Detail(ctx, id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Metrics.MRRCents == nil || d.Metrics.RevenueSource != "self_reported" {
+		t.Fatalf("fixture: %+v", d.Metrics)
+	}
+	card, err := seo.SocialCard(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noMRR := d
+	noMRR.Metrics.MRRCents = nil
+	want, err := renderOG(noMRR, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(card, want) {
+		t.Fatal("the social card must be drawn without the self-reported MRR")
+	}
+	public, err := seo.OGImage(ctx, id.String()+".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withMRR, _ := renderOG(d, nil)
+	if !bytes.Equal(public, withMRR) || bytes.Equal(public, card) {
+		t.Fatal("the public card keeps its figures, and the two are cached apart")
+	}
+	// Cached reads return each variant, not the other's.
+	if again, _ := seo.SocialCard(ctx, d); !bytes.Equal(again, card) {
+		t.Fatal("cached social card")
+	}
+	if again, _ := seo.OGImage(ctx, id.String()+".png"); !bytes.Equal(again, public) {
+		t.Fatal("cached public card")
 	}
 }

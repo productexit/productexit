@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,10 +24,24 @@ func TestPostPhotoAndDelete(t *testing.T) {
 		if strings.Contains(r.URL.RawQuery, token) {
 			t.Errorf("token in the URL: %s", r.URL)
 		}
-		_ = r.ParseForm()
 		form = map[string]string{}
-		for k := range r.Form {
-			form[k] = r.Form.Get(k)
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Errorf("multipart: %v", err)
+			}
+			for k := range r.MultipartForm.Value {
+				form[k] = r.MultipartForm.Value[k][0]
+			}
+			if fh := r.MultipartForm.File["source"]; len(fh) == 1 {
+				f, _ := fh[0].Open()
+				b, _ := io.ReadAll(f)
+				form["source"] = string(b)
+			}
+		} else {
+			_ = r.ParseForm()
+			for k := range r.Form {
+				form[k] = r.Form.Get(k)
+			}
 		}
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/"+GraphVersion+"/12345/photos":
@@ -43,7 +58,7 @@ func TestPostPhotoAndDelete(t *testing.T) {
 	defer srv.Close()
 
 	c := New(srv.URL, "12345", token, "app-secret")
-	post, err := c.PostPhoto(context.Background(), "https://productexit.test/api/v1/og/listings/x.png", "Hello")
+	post, err := c.PostPhoto(context.Background(), []byte("\x89PNG-bytes"), "Hello")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +67,7 @@ func TestPostPhotoAndDelete(t *testing.T) {
 	}
 	mac := hmac.New(sha256.New, []byte("app-secret"))
 	mac.Write([]byte(token))
-	if form["url"] != "https://productexit.test/api/v1/og/listings/x.png" || form["caption"] != "Hello" ||
+	if form["source"] != "\x89PNG-bytes" || form["url"] != "" || form["caption"] != "Hello" ||
 		form["appsecret_proof"] != hex.EncodeToString(mac.Sum(nil)) {
 		t.Fatalf("form = %v", form)
 	}
@@ -71,12 +86,12 @@ func TestErrorsNeverHoldTheToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"Invalid token EAAG-secret-token","code":190}}`))
 	}))
 	defer srv.Close()
-	_, err := New(srv.URL, "1", token, "").PostPhoto(context.Background(), "https://x.test/a.png", "c")
-	if err == nil || strings.Contains(err.Error(), token) || errors.Is(err, ErrGone) {
-		t.Fatalf("err = %v", err)
+	_, err := New(srv.URL, "1", token, "").PostPhoto(context.Background(), []byte("png"), "c")
+	if err == nil || strings.Contains(err.Error(), token) || errors.Is(err, ErrGone) || StatusOf(err) != http.StatusBadRequest {
+		t.Fatalf("err = %v (status %d)", err, StatusOf(err))
 	}
-	_, err = New("http://127.0.0.1:1", "1", token, "").PostPhoto(context.Background(), "https://x.test/a.png", "c")
-	if err == nil || strings.Contains(err.Error(), token) {
+	_, err = New("http://127.0.0.1:1", "1", token, "").PostPhoto(context.Background(), []byte("png"), "c")
+	if err == nil || strings.Contains(err.Error(), token) || StatusOf(err) != 0 {
 		t.Fatalf("network err = %v", err)
 	}
 }

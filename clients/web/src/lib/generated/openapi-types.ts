@@ -2367,6 +2367,235 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/boost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Boost card for one of the seller's products (owner only)
+         * @description The current boost (null when none is in progress), the seller's earlier boosts, the packages on sale (active, Stripe-synced catalog entries with metadata.grants = boost) and whether the listing can be boosted now. Buying goes through POST /billing/checkout with the package's productKey and this productId. Other people get 404, as does a former owner's boost after a sale.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Boost card */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StudioBoost"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/boost/creatives/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A preview image of the boost's ad (owner only)
+         * @description file is square.png (1080x1080), vertical.png (1080x1920) or landscape.png (1200x628). The image of the current boost (or the latest one), drawn from the creative snapshot; the previewUrls in the Boost card carry ?v=<creative version> so a new creative is fetched again. Needs the bearer token, so fetch it as a blob.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Cache buster; ignored. */
+                    v?: number;
+                };
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                    file: "square.png" | "vertical.png" | "landscape.png";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The PNG */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/boost/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit the ad's headline and primary text (owner only)
+         * @description Plain text within Meta's limits (headline 40 characters, primary text 125). Links, web addresses, emails and phone numbers are refused (400 VALIDATION_FAILED); the text the templates wrote is always accepted. Allowed while pending approval or after staff asked for changes (which moves it back to pending approval), and while paused for a new creative; 409 once approved. A seller's edit resets staff's approval. Needs a verified email.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        headline: string;
+                        primaryText: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The Boost card after the edit */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StudioBoost"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/boost/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve the ad (owner only)
+         * @description Records the seller's approval. Staff approve too, in either order; whichever is second moves the boost to approved (or, paused for a new creative after the NDA mask changed, resumes it). 409 when there is nothing to approve or the seller already approved. Needs a verified email.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Boost card after approving */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StudioBoost"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/boost/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel the boost before it starts running (owner only)
+         * @description Flags a full refund, which staff issue in Stripe. 409 once the ad has started.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Boost card after cancelling (the boost moves to history) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StudioBoost"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/listing/accept-high-bid": {
         parameters: {
             query?: never;
@@ -3531,6 +3760,97 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boosts/survey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the "would you boost again?" confirmation page
+         * @description The two links in the boost_ended email. The token is an HMAC of the boost id and the answer (yes or no) and never expires. GET only shows a page with a button (mail scanners prefetch GET); the button POSTs back.
+         */
+        get: {
+            parameters: {
+                query: {
+                    token: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Confirmation page (HTML). Nothing is recorded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description The token is not valid (HTML page) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Record the "would you boost again?" answer
+         * @description Stores the answer on the boost (a later answer replaces it; audited boost.survey_answered).
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description Signed token. Required when it is not in the form body. */
+                    token?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Thank-you page (HTML) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description The token is not valid (HTML page) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
             };
         };
         delete?: never;
@@ -5152,10 +5472,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Revenue by product, plan refunds owed and staff tasks (admin only) */
+        /** Revenue by product, plan refunds owed, staff tasks and the boost numbers (admin only) */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The period of the Boosts section */
+                    days?: number;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -8334,6 +8657,694 @@ export interface paths {
                     };
                     content?: never;
                 };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The boost queue (support and admin)
+         * @description One tab: to_review (pending_approval, changes_requested), to_launch (approved, scheduled), running (running, paused), needs_refund (a flagged refund not yet issued in Stripe), done (completed, cancelled, rejected, needs_refund). At most 200, oldest first (done: newest first). Staff see the real listing name.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    tab?: "to_review" | "to_launch" | "running" | "needs_refund" | "done";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boosts in the tab */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            boosts: components["schemas"]["AdminBoost"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One boost's admin page (support and admin)
+         * @description The creative, the targeting the boost will use (sanctioned countries removed), the landing URL and campaign name for Ads Manager, the audit history, its staff tasks, and canAct (true for admins).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boost */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/creatives/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+                file: "square.png" | "vertical.png" | "landscape.png";
+            };
+            cookie?: never;
+        };
+        /** A boost ad image, to upload in Ads Manager (support and admin) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Cache buster; ignored. */
+                    v?: number;
+                };
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                    file: "square.png" | "vertical.png" | "landscape.png";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The PNG */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve the ad for Product Exit (admin only)
+         * @description Staff approval; with the sellers it moves the boost to approved (either order). Audited boost.staff_approved or boost.approved.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the seller to change the ad text (admin only)
+         * @description pending_approval to changes_requested; both approvals reset and the seller is emailed boost_changes_requested. Audited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit the ad text (admin only)
+         * @description Same limits and rules as the sellers edit. Resets the sellers approval and emails boost_review_ready. Audited boost.copy_edited.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        headline: string;
+                        primaryText: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject the boost (admin only)
+         * @description Any state before it runs. Flags a full refund and emails boost_not_started. Audited boost.rejected.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark launched in Ads Manager (admin only)
+         * @description From approved, while the listing is public. startsAt (default now, at most 7 days ago, at most 30 days ahead) and the Meta campaign id; a start now or earlier runs it (emails boost_live), a later one schedules it. ends_at is the start plus the packages days. Audited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        startsAt?: string | null;
+                        metaCampaignId: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter daily delivery stats (admin only)
+         * @description Upserts each day (manual source) and recomputes the totals; impressions, clicks and spend add up, reach is lifetimeReach when given (Ads Managers lifetime figure) else the larger of the stored total and the best day. Days must fall within the boost. A finished boosts refund is recomputed until issued. Audited boost.stats_entered.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        days: {
+                            /** Format: date */
+                            day: string;
+                            /** Format: int64 */
+                            impressions: number;
+                            /** Format: int64 */
+                            reach: number;
+                            /** Format: int64 */
+                            clicks: number;
+                            /** Format: int64 */
+                            spendCents: number;
+                        }[];
+                        /** Format: int64 */
+                        lifetimeReach?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/stats/csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter daily stats pasted from an Ads Manager export (admin only)
+         * @description CSV with a header row (a Day, Date or Reporting starts column, Impressions, Reach, Link clicks or Clicks, Amount spent) or bare rows of day,impressions,reach,clicks,spend. Same rules as /stats. At most 64 KB.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        csv: string;
+                        /** Format: int64 */
+                        lifetimeReach?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause the boost (admin only)
+         * @description running or scheduled to paused, reason staff (default) or platform_rejected. Emails boost_paused. Audited boost.paused.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        reason?: "staff" | "platform_rejected";
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a paused boost (admin only)
+         * @description Needs the listing public and both approvals of the current creative. ends_at moves out by the paused time after the start. Emails boost_resumed. Audited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/boosts/{boostId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boostId: components["parameters"]["BoostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the boost early (admin only)
+         * @description One that ran is completed with the unspent media budget flagged for refund; one that never ran is cancelled with a full refund. Audited.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    boostId: components["parameters"]["BoostId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        note: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The boost's admin page after the action */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminBoostDetail"];
+                    };
+                };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
@@ -14334,6 +15345,8 @@ export interface components {
                 message: string;
                 /** @description Set on BUYER_REQUIREMENTS_NOT_MET (each item is a requirement the buyer has not met: identity or proof_of_funds), and on DOCUMENT_HAS_PLACEHOLDERS and LEGAL_HAS_PLACEHOLDERS (each item is a blank, unknown placeholder or draft note still in the document). */
                 missing?: string[];
+                /** @description A sub-code. On BOOST_NOT_AVAILABLE (409): not_public, already_boosted or disabled. */
+                reason?: string;
             };
         };
         /** @description Cloudflare Turnstile token for this form (widget action signup, login, valuation, valuation_report or newsletter). Required when TURNSTILE_SECRET_KEY is set: a missing token is 400 TURNSTILE_REQUIRED and a rejected one is 400 TURNSTILE_FAILED. With the secret unset, development skips the check and production answers 503 UNAVAILABLE. */
@@ -14988,7 +16001,271 @@ export interface components {
             /** Format: date-time */
             homepageUntil: string | null;
         };
+        /** @enum {string} */
+        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund";
+        /** @enum {string} */
+        BoostStatus: "pending_approval" | "changes_requested" | "approved" | "scheduled" | "running" | "paused" | "completed" | "cancelled" | "rejected" | "needs_refund";
+        /**
+         * @description Empty unless paused
+         * @enum {string}
+         */
+        BoostPauseReason: "" | "under_offer" | "mask_changed" | "staff" | "platform_rejected";
+        BoostCopy: {
+            headline: string;
+            primaryText: string;
+            /** @description "Verified revenue" only for connector-verified revenue the NDA does not hide */
+            description: string;
+        };
+        BoostCreative: {
+            version: number;
+            templateVersion: string;
+            /** @description Empty when the boost was never eligible (needs_refund) */
+            contentHash: string;
+            /** @description NDA sections whose content the creative shows */
+            shown: ("identity" | "financials")[];
+            inputs: {
+                /** @description The name, or "A SaaS business in {category}" while the NDA hides the identity */
+                name: string;
+                tagline: string;
+                categoryLabel: string;
+                stageLabel: string;
+                priceLabel: string;
+                priceText: string;
+                verifiedRevenue: boolean;
+                mrrText: string;
+                showLogo: boolean;
+                path: string;
+            };
+            copy: components["schemas"]["BoostCopy"];
+            generated: components["schemas"]["BoostCopy"];
+            /** @enum {string} */
+            editedBy: "" | "seller" | "staff";
+            /** @description Storage keys by format */
+            images: {
+                [key: string]: string;
+            };
+        };
+        BoostPackage: {
+            /** @description Pass to POST /billing/checkout with the productId */
+            productKey: string;
+            name: string;
+            description: string;
+            /** Format: int64 */
+            amountCents: number;
+            /** @description Upper case */
+            currency: string;
+            days: number;
+            /**
+             * Format: int64
+             * @description The part of the price spent on ads
+             */
+            mediaBudgetCents: number;
+            /**
+             * Format: int64
+             * @description The promise: "reaches at least N people"
+             */
+            minReach: number;
+        };
+        BoostEligibility: {
+            eligible: boolean;
+            /** @enum {string} */
+            reason: "" | "not_public" | "already_boosted" | "disabled";
+            /** @enum {string} */
+            detail: "" | "no_listing" | "draft" | "in_review" | "early_access" | "under_offer" | "ended" | "sold" | "removed" | "already_boosted" | "disabled" | "no_packages";
+            message: string;
+        };
+        BoostDay: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            impressions: number;
+            /** Format: int64 */
+            reach: number;
+            /** Format: int64 */
+            clicks: number;
+            /** Format: int64 */
+            spendCents: number;
+            /** @enum {string} */
+            source: "manual" | "meta_api";
+        };
+        /** @description What happened on the listing during the boost window (label "during your boost", never "caused by") */
+        BoostWindowCounts: {
+            paidViews: number;
+            ndaRequests: number;
+            messages: number;
+            watches: number;
+            offers: number;
+        };
+        Boost: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            listingId: string;
+            packageKey: string;
+            packageName: string;
+            status: components["schemas"]["BoostStatus"];
+            pauseReason: components["schemas"]["BoostPauseReason"];
+            /** Format: int64 */
+            priceCents: number;
+            /** Format: int64 */
+            mediaBudgetCents: number;
+            currency: string;
+            durationDays: number;
+            /** Format: int64 */
+            minReach: number;
+            creative: components["schemas"]["BoostCreative"];
+            /** @description square, vertical and landscape image URLs (bearer token required) */
+            previewUrls: {
+                [key: string]: string;
+            };
+            /** @description Staff's note when asking for changes */
+            reviewNote: string;
+            sellerApprovedAt: components["schemas"]["NullableTime"];
+            staffApprovedAt: components["schemas"]["NullableTime"];
+            canEdit: boolean;
+            canApprove: boolean;
+            canCancel: boolean;
+            startsAt: components["schemas"]["NullableTime"];
+            endsAt: components["schemas"]["NullableTime"];
+            daysLeft: number | null;
+            /** Format: int64 */
+            pausedSeconds: number;
+            endedAt: components["schemas"]["NullableTime"];
+            /** @enum {string} */
+            endReason: "" | "seller_cancelled" | "rejected" | "not_started" | "listing_unavailable" | "staff_cancelled" | "refunded" | "removed" | "suspended" | "sold" | "listing_ended" | "staff_ended" | "completed";
+            /** Format: int64 */
+            spendCents: number;
+            /** Format: int64 */
+            impressions: number;
+            /** Format: int64 */
+            reach: number;
+            /** Format: int64 */
+            clicks: number;
+            lastSyncedAt: components["schemas"]["NullableTime"];
+            daily: components["schemas"]["BoostDay"][];
+            during: components["schemas"]["BoostWindowCounts"] | null;
+            /** Format: int64 */
+            refundCents: number;
+            refundReason: string;
+            refundFlaggedAt: components["schemas"]["NullableTime"];
+            refundIssuedAt: components["schemas"]["NullableTime"];
+            /** Format: int64 */
+            refundIssuedCents: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        StudioBoost: {
+            current: components["schemas"]["Boost"] | null;
+            history: components["schemas"]["Boost"][];
+            packages: components["schemas"]["BoostPackage"][];
+            eligibility: components["schemas"]["BoostEligibility"];
+        };
+        AdminBoost: components["schemas"]["Boost"] & {
+            /** Format: uuid */
+            sellerId: string;
+            sellerName: string;
+            /** @description The real name (staff only) */
+            listingName: string;
+            listingStatus: string;
+            listingPath: string;
+            staffApprover: string;
+            /** @enum {string} */
+            fulfilment: "manual" | "meta_api";
+            /** @description meta_campaign_id and desired_status (active, paused, stopped) */
+            external: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            boostAgain: "" | "yes" | "no";
+            /** @enum {string} */
+            tab: "to_review" | "to_launch" | "running" | "needs_refund" | "done";
+        };
+        AdminBoostDetail: components["schemas"]["AdminBoost"] & {
+            targeting: {
+                countries: string[];
+                ageMin: number;
+                interests: string[];
+                /** @description In the setting but sanctioned */
+                removedCountries: string[];
+                specialAdCategory: string | null;
+                landingUrl: string;
+                campaignName: string;
+                lifetimeBudgetText: string;
+            };
+            history: {
+                action: string;
+                actorName: string;
+                data: {
+                    [key: string]: unknown;
+                } | null;
+                /** Format: date-time */
+                at: string;
+            }[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["StaffTaskKind"];
+                /** Format: uuid */
+                boostId: string | null;
+                detail: string;
+                /** Format: uuid */
+                listingId: string;
+                listingName: string;
+                /** Format: uuid */
+                sellerId: string;
+                sellerName: string;
+                sellerEmail: string;
+                /** @enum {string} */
+                status: "open" | "done";
+                note: string;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                completedAt: string | null;
+            }[];
+            canAct: boolean;
+        };
+        /** @description The boost go/no-go numbers for boosts created in the period */
+        BoostReport: {
+            periodDays: number;
+            byStatus: {
+                [key: string]: number;
+            };
+            sold: number;
+            currency: string;
+            /** Format: int64 */
+            grossCents: number;
+            /**
+             * Format: int64
+             * @description Price minus media budget
+             */
+            feeRevenueCents: number;
+            /** Format: int64 */
+            mediaBudgetCents: number;
+            /** Format: int64 */
+            mediaSpendCents: number;
+            refundsFlagged: number;
+            /** Format: int64 */
+            refundFlaggedCents: number;
+            refundsIssued: number;
+            /** Format: int64 */
+            refundIssuedCents: number;
+            /** Format: int64 */
+            clicks: number;
+            paidViews: number;
+            /** Format: int64 */
+            costPerClickCents: number | null;
+            /** Format: int64 */
+            costPerPaidViewCents: number | null;
+            repeatSellers: number;
+            sellers: number;
+            againYes: number;
+            againNo: number;
+        };
         BillingReport: {
+            boosts: components["schemas"]["BoostReport"];
             products: {
                 productKey: string;
                 productName: string;
@@ -15021,8 +16298,14 @@ export interface components {
             tasks: {
                 /** Format: uuid */
                 id: string;
-                /** @enum {string} */
-                kind: "review_call";
+                kind: components["schemas"]["StaffTaskKind"];
+                /**
+                 * Format: uuid
+                 * @description Set for boost follow-ups
+                 */
+                boostId: string | null;
+                /** @description What to do */
+                detail: string;
                 /** Format: uuid */
                 listingId: string;
                 listingName: string;
@@ -15691,8 +16974,11 @@ export interface components {
             uniqueVisitors: number;
         };
         AnalyticsSource: {
-            /** @enum {string} */
-            source: "search" | "direct" | "social" | "email_alert" | "internal" | "other" | "ai_agent";
+            /**
+             * @description paid is a boost's ad (?src=boost or ?src=paid); label it Boost (paid)
+             * @enum {string}
+             */
+            source: "search" | "direct" | "social" | "email_alert" | "internal" | "other" | "ai_agent" | "paid";
             views: number;
             /** @description Fraction of all views in the range */
             share: number;
@@ -16580,6 +17866,10 @@ export interface components {
             openDisputes: number;
             openReports: number;
             openReviewReports: number;
+            /** @description Boosts waiting for staff's approval */
+            boostsToReview: number;
+            /** @description Boosts with a flagged refund not yet issued in Stripe */
+            boostsNeedRefund: number;
         };
         KPICount: {
             status: string;
@@ -17391,6 +18681,7 @@ export interface components {
         InstallmentId: string;
         MeasurementId: string;
         SessionId: string;
+        BoostId: string;
         ReferralCode: string;
     };
     requestBodies: never;

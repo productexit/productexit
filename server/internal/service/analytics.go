@@ -118,10 +118,13 @@ var (
 		"news.ycombinator.com", "youtube.com", "youtu.be", "instagram.com", "threads.net", "bsky.app", "mastodon.", "producthunt.com", "indiehackers.com"}
 )
 
-// ClassifySource sorts a visit into a referrer class. A campaign tag from an
-// email wins, then our own pages, then the referrer's host.
+// ClassifySource sorts a visit into a referrer class. A campaign tag (paid
+// boost, email, our own social posts) wins, then our own pages, then the
+// referrer's host, so a Facebook referrer with src=boost counts as paid.
 func ClassifySource(src, ref, ownHost string) string {
 	switch strings.ToLower(strings.TrimSpace(src)) {
+	case BoostSource, "paid": // a boost's ad (service/boosts.go)
+		return models.ViewSourcePaid
 	case "email", "alert", "email_alert":
 		return models.ViewSourceEmailAlert
 	case SocialSource: // Product Exit's own posts (service/social.go)

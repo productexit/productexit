@@ -1023,6 +1023,102 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/StudioPromotion" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/boost:
+    get:
+      summary: The Boost card for one of the seller's products (owner only)
+      description: >
+        The current boost (null when none is in progress), the seller's earlier boosts, the packages on sale
+        (active, Stripe-synced catalog entries with metadata.grants = boost) and whether the listing can be boosted
+        now. Buying goes through POST /billing/checkout with the package's productKey and this productId. Other
+        people get 404, as does a former owner's boost after a sale.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200":
+          description: The Boost card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioBoost" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/boost/creatives/{file}:
+    get:
+      summary: A preview image of the boost's ad (owner only)
+      description: >
+        file is square.png (1080x1080), vertical.png (1080x1920) or landscape.png (1200x628). The image of the
+        current boost (or the latest one), drawn from the creative snapshot; the previewUrls in the Boost card carry
+        ?v=<creative version> so a new creative is fetched again. Needs the bearer token, so fetch it as a blob.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ProductId" }
+        - { name: file, in: path, required: true, schema: { type: string, enum: [square.png, vertical.png, landscape.png] } }
+        - { name: v, in: query, required: false, schema: { type: integer }, description: Cache buster; ignored. }
+      responses:
+        "200": { description: The PNG, content: { image/png: { schema: { type: string, format: binary } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/boost/copy:
+    put:
+      summary: Edit the ad's headline and primary text (owner only)
+      description: >
+        Plain text within Meta's limits (headline 40 characters, primary text 125). Links, web addresses, emails and
+        phone numbers are refused (400 VALIDATION_FAILED); the text the templates wrote is always accepted. Allowed
+        while pending approval or after staff asked for changes (which moves it back to pending approval), and while
+        paused for a new creative; 409 once approved. A seller's edit resets staff's approval. Needs a verified email.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [headline, primaryText]
+              properties:
+                headline: { type: string, maxLength: 40 }
+                primaryText: { type: string, maxLength: 125 }
+      responses:
+        "200":
+          description: The Boost card after the edit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioBoost" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/boost/approve:
+    post:
+      summary: Approve the ad (owner only)
+      description: >
+        Records the seller's approval. Staff approve too, in either order; whichever is second moves the boost to
+        approved (or, paused for a new creative after the NDA mask changed, resumes it). 409 when there is nothing to
+        approve or the seller already approved. Needs a verified email.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200":
+          description: The Boost card after approving
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioBoost" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/boost/cancel:
+    post:
+      summary: Cancel the boost before it starts running (owner only)
+      description: Flags a full refund, which staff issue in Stripe. 409 once the ad has started.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200":
+          description: The Boost card after cancelling (the boost moves to history)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioBoost" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/listing/accept-high-bid:
     post:
       summary: Sell an auction that ended below its minimum price to the highest bidder. The seller signs the handover contract.
@@ -1491,6 +1587,33 @@ paths:
         "204": { description: Marked }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/boosts/survey:
+    get:
+      summary: Show the "would you boost again?" confirmation page
+      description: >
+        The two links in the boost_ended email. The token is an HMAC of the boost id and the answer (yes or no) and
+        never expires. GET only shows a page with a button (mail scanners prefetch GET); the button POSTs back.
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Confirmation page (HTML). Nothing is recorded.", content: { text/html: { schema: { type: string } } } }
+        "400": { description: "The token is not valid (HTML page)", content: { text/html: { schema: { type: string } } } }
+    post:
+      summary: Record the "would you boost again?" answer
+      description: Stores the answer on the boost (a later answer replaces it; audited boost.survey_answered).
+      parameters:
+        - { name: token, in: query, required: false, schema: { type: string }, description: Signed token. Required when it is not in the form body. }
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                token: { type: string }
+      responses:
+        "200": { description: "Thank-you page (HTML)", content: { text/html: { schema: { type: string } } } }
+        "400": { description: "The token is not valid (HTML page)", content: { text/html: { schema: { type: string } } } }
   /api/v1/email/unsubscribe:
     get:
       summary: Show an unsubscribe confirmation page
@@ -2153,8 +2276,10 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/admin/billing/report:
     get:
-      summary: Revenue by product, plan refunds owed and staff tasks (admin only)
+      summary: Revenue by product, plan refunds owed, staff tasks and the boost numbers (admin only)
       security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 3650, default: 30 }, description: The period of the Boosts section }
       responses:
         "200":
           description: The report
@@ -3556,6 +3681,329 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "204": { description: Requested }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts:
+    get:
+      summary: The boost queue (support and admin)
+      description: >
+        One tab: to_review (pending_approval, changes_requested), to_launch (approved, scheduled), running (running,
+        paused), needs_refund (a flagged refund not yet issued in Stripe), done (completed, cancelled, rejected,
+        needs_refund). At most 200, oldest first (done: newest first). Staff see the real listing name.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: tab, in: query, schema: { type: string, enum: [to_review, to_launch, running, needs_refund, done], default: to_review } }
+      responses:
+        "200":
+          description: The boosts in the tab
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [boosts]
+                properties:
+                  boosts: { type: array, items: { $ref: "#/components/schemas/AdminBoost" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    get:
+      summary: One boost's admin page (support and admin)
+      description: >
+        The creative, the targeting the boost will use (sanctioned countries removed), the landing URL and campaign
+        name for Ads Manager, the audit history, its staff tasks, and canAct (true for admins).
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The boost
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/creatives/{file}:
+    parameters:
+      - { $ref: "#/components/parameters/BoostId" }
+      - { name: file, in: path, required: true, schema: { type: string, enum: [square.png, vertical.png, landscape.png] } }
+    get:
+      summary: A boost ad image, to upload in Ads Manager (support and admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: v, in: query, required: false, schema: { type: integer }, description: Cache buster; ignored. }
+      responses:
+        "200": { description: The PNG, content: { image/png: { schema: { type: string, format: binary } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/approve:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Approve the ad for Product Exit (admin only)
+      description: >
+        Staff approval; with the sellers it moves the boost to approved (either order). Audited boost.staff_approved or boost.approved.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/request-changes:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Ask the seller to change the ad text (admin only)
+      description: >
+        pending_approval to changes_requested; both approvals reset and the seller is emailed boost_changes_requested. Audited.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/copy:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    put:
+      summary: Edit the ad text (admin only)
+      description: >
+        Same limits and rules as the sellers edit. Resets the sellers approval and emails boost_review_ready. Audited boost.copy_edited.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [headline, primaryText]
+              properties:
+                headline: { type: string, maxLength: 40 }
+                primaryText: { type: string, maxLength: 125 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/reject:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Reject the boost (admin only)
+      description: >
+        Any state before it runs. Flags a full refund and emails boost_not_started. Audited boost.rejected.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/launch:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Mark launched in Ads Manager (admin only)
+      description: >
+        From approved, while the listing is public. startsAt (default now, at most 7 days ago, at most 30 days ahead) and the Meta campaign id; a start now or earlier runs it (emails boost_live), a later one schedules it. ends_at is the start plus the packages days. Audited.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [metaCampaignId]
+              properties:
+                startsAt: { type: [string, "null"], format: date-time }
+                metaCampaignId: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/stats:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Enter daily delivery stats (admin only)
+      description: >
+        Upserts each day (manual source) and recomputes the totals; impressions, clicks and spend add up, reach is lifetimeReach when given (Ads Managers lifetime figure) else the larger of the stored total and the best day. Days must fall within the boost. A finished boosts refund is recomputed until issued. Audited boost.stats_entered.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days:
+                  type: array
+                  minItems: 1
+                  maxItems: 120
+                  items:
+                    type: object
+                    required: [day, impressions, reach, clicks, spendCents]
+                    properties:
+                      day: { type: string, format: date }
+                      impressions: { type: integer, format: int64, minimum: 0 }
+                      reach: { type: integer, format: int64, minimum: 0 }
+                      clicks: { type: integer, format: int64, minimum: 0 }
+                      spendCents: { type: integer, format: int64, minimum: 0 }
+                lifetimeReach: { type: [integer, "null"], format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/stats/csv:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Enter daily stats pasted from an Ads Manager export (admin only)
+      description: >
+        CSV with a header row (a Day, Date or Reporting starts column, Impressions, Reach, Link clicks or Clicks, Amount spent) or bare rows of day,impressions,reach,clicks,spend. Same rules as /stats. At most 64 KB.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: { type: string }
+                lifetimeReach: { type: [integer, "null"], format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/pause:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Pause the boost (admin only)
+      description: >
+        running or scheduled to paused, reason staff (default) or platform_rejected. Emails boost_paused. Audited boost.paused.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                reason: { type: string, enum: [staff, platform_rejected] }
+                note: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/resume:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: Resume a paused boost (admin only)
+      description: >
+        Needs the listing public and both approvals of the current creative. ends_at moves out by the paused time after the start. Emails boost_resumed. Audited.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/boosts/{boostId}/end:
+    parameters: [{ $ref: "#/components/parameters/BoostId" }]
+    post:
+      summary: End the boost early (admin only)
+      description: >
+        One that ran is completed with the unspent media budget flagged for refund; one that never ran is cancelled with a full refund. Audited.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: The boost's admin page after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminBoostDetail" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -5746,6 +6194,7 @@ components:
     InstallmentId: { name: installmentId, in: path, required: true, schema: { type: string, format: uuid } }
     MeasurementId: { name: measurementId, in: path, required: true, schema: { type: string, format: uuid } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string, format: uuid } }
+    BoostId: { name: boostId, in: path, required: true, schema: { type: string, format: uuid } }
     ReferralCode: { name: code, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9]{8}$" } }
   securitySchemes:
     bearerAuth:
@@ -6104,6 +6553,10 @@ components:
                 Set on BUYER_REQUIREMENTS_NOT_MET (each item is a requirement the buyer has not met:
                 identity or proof_of_funds), and on DOCUMENT_HAS_PLACEHOLDERS and LEGAL_HAS_PLACEHOLDERS
                 (each item is a blank, unknown placeholder or draft note still in the document).
+            reason:
+              type: string
+              description: >
+                A sub-code. On BOOST_NOT_AVAILABLE (409): not_public, already_boosted or disabled.
     TurnstileToken:
       type: string
       maxLength: 2048
@@ -6785,10 +7238,243 @@ components:
         featuredFrom: { type: [string, "null"], format: date-time, description: Set while a bought placement waits for early access to end }
         featuredUntil: { type: [string, "null"], format: date-time }
         homepageUntil: { type: [string, "null"], format: date-time }
+    StaffTaskKind:
+      type: string
+      enum: [review_call, boost_pause, boost_resume, boost_stop, boost_refund]
+    BoostStatus:
+      type: string
+      enum: [pending_approval, changes_requested, approved, scheduled, running, paused, completed, cancelled, rejected, needs_refund]
+    BoostPauseReason:
+      type: string
+      enum: ["", under_offer, mask_changed, staff, platform_rejected]
+      description: Empty unless paused
+    BoostCopy:
+      type: object
+      required: [headline, primaryText, description]
+      properties:
+        headline: { type: string, maxLength: 40 }
+        primaryText: { type: string, maxLength: 125 }
+        description: { type: string, maxLength: 30, description: '"Verified revenue" only for connector-verified revenue the NDA does not hide' }
+    BoostCreative:
+      type: object
+      required: [version, templateVersion, contentHash, shown, inputs, copy, generated, editedBy, images]
+      properties:
+        version: { type: integer }
+        templateVersion: { type: string }
+        contentHash: { type: string, description: Empty when the boost was never eligible (needs_refund) }
+        shown: { type: array, items: { type: string, enum: [identity, financials] }, description: NDA sections whose content the creative shows }
+        inputs:
+          type: object
+          required: [name, tagline, categoryLabel, stageLabel, priceLabel, priceText, verifiedRevenue, mrrText, showLogo, path]
+          properties:
+            name: { type: string, description: 'The name, or "A SaaS business in {category}" while the NDA hides the identity' }
+            tagline: { type: string }
+            categoryLabel: { type: string }
+            stageLabel: { type: string }
+            priceLabel: { type: string }
+            priceText: { type: string }
+            verifiedRevenue: { type: boolean }
+            mrrText: { type: string }
+            showLogo: { type: boolean }
+            path: { type: string }
+        copy: { $ref: "#/components/schemas/BoostCopy" }
+        generated: { $ref: "#/components/schemas/BoostCopy" }
+        editedBy: { type: string, enum: ["", seller, staff] }
+        images: { type: object, additionalProperties: { type: string }, description: Storage keys by format, once drawn }
+    BoostPackage:
+      type: object
+      required: [productKey, name, description, amountCents, currency, days, mediaBudgetCents, minReach]
+      properties:
+        productKey: { type: string, description: Pass to POST /billing/checkout with the productId }
+        name: { type: string }
+        description: { type: string }
+        amountCents: { type: integer, format: int64 }
+        currency: { type: string, description: Upper case, e.g. USD }
+        days: { type: integer }
+        mediaBudgetCents: { type: integer, format: int64, description: The part of the price spent on ads }
+        minReach: { type: integer, format: int64, description: 'The promise: "reaches at least N people"' }
+    BoostEligibility:
+      type: object
+      required: [eligible, reason, detail, message]
+      properties:
+        eligible: { type: boolean }
+        reason: { type: string, enum: ["", not_public, already_boosted, disabled] }
+        detail:
+          type: string
+          enum: ["", no_listing, draft, in_review, early_access, under_offer, ended, sold, removed, already_boosted, disabled, no_packages]
+        message: { type: string }
+    BoostDay:
+      type: object
+      required: [day, impressions, reach, clicks, spendCents, source]
+      properties:
+        day: { type: string, format: date }
+        impressions: { type: integer, format: int64 }
+        reach: { type: integer, format: int64 }
+        clicks: { type: integer, format: int64 }
+        spendCents: { type: integer, format: int64 }
+        source: { type: string, enum: [manual, meta_api] }
+    BoostWindowCounts:
+      type: object
+      description: What happened on the listing during the boost window (label "during your boost", never "caused by")
+      required: [paidViews, ndaRequests, messages, watches, offers]
+      properties:
+        paidViews: { type: integer }
+        ndaRequests: { type: integer }
+        messages: { type: integer }
+        watches: { type: integer }
+        offers: { type: integer }
+    Boost:
+      type: object
+      required: [id, productId, listingId, packageKey, packageName, status, pauseReason, priceCents, mediaBudgetCents, currency,
+                 durationDays, minReach, creative, previewUrls, reviewNote, sellerApprovedAt, staffApprovedAt, canEdit, canApprove,
+                 canCancel, startsAt, endsAt, daysLeft, pausedSeconds, endedAt, endReason, spendCents, impressions, reach, clicks,
+                 lastSyncedAt, daily, during, refundCents, refundReason, refundFlaggedAt, refundIssuedAt, refundIssuedCents, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        listingId: { type: string, format: uuid }
+        packageKey: { type: string }
+        packageName: { type: string }
+        status: { $ref: "#/components/schemas/BoostStatus" }
+        pauseReason: { $ref: "#/components/schemas/BoostPauseReason" }
+        priceCents: { type: integer, format: int64 }
+        mediaBudgetCents: { type: integer, format: int64 }
+        currency: { type: string }
+        durationDays: { type: integer }
+        minReach: { type: integer, format: int64 }
+        creative: { $ref: "#/components/schemas/BoostCreative" }
+        previewUrls: { type: object, additionalProperties: { type: string }, description: "square, vertical and landscape image URLs (bearer token required)" }
+        reviewNote: { type: string, description: Staff's note when asking for changes, or the rejection reason }
+        sellerApprovedAt: { $ref: "#/components/schemas/NullableTime" }
+        staffApprovedAt: { $ref: "#/components/schemas/NullableTime" }
+        canEdit: { type: boolean }
+        canApprove: { type: boolean }
+        canCancel: { type: boolean }
+        startsAt: { $ref: "#/components/schemas/NullableTime" }
+        endsAt: { $ref: "#/components/schemas/NullableTime" }
+        daysLeft: { type: [integer, "null"] }
+        pausedSeconds: { type: integer, format: int64 }
+        endedAt: { $ref: "#/components/schemas/NullableTime" }
+        endReason:
+          type: string
+          enum: ["", seller_cancelled, rejected, not_started, listing_unavailable, staff_cancelled, refunded, removed, suspended, sold, listing_ended, staff_ended, completed]
+        spendCents: { type: integer, format: int64 }
+        impressions: { type: integer, format: int64 }
+        reach: { type: integer, format: int64 }
+        clicks: { type: integer, format: int64 }
+        lastSyncedAt: { $ref: "#/components/schemas/NullableTime" }
+        daily: { type: array, items: { $ref: "#/components/schemas/BoostDay" } }
+        during: { oneOf: [{ $ref: "#/components/schemas/BoostWindowCounts" }, { type: "null" }] }
+        refundCents: { type: integer, format: int64 }
+        refundReason: { type: string }
+        refundFlaggedAt: { $ref: "#/components/schemas/NullableTime" }
+        refundIssuedAt: { $ref: "#/components/schemas/NullableTime" }
+        refundIssuedCents: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+    StudioBoost:
+      type: object
+      required: [current, history, packages, eligibility]
+      properties:
+        current: { oneOf: [{ $ref: "#/components/schemas/Boost" }, { type: "null" }] }
+        history: { type: array, items: { $ref: "#/components/schemas/Boost" } }
+        packages: { type: array, items: { $ref: "#/components/schemas/BoostPackage" } }
+        eligibility: { $ref: "#/components/schemas/BoostEligibility" }
+    AdminBoost:
+      allOf:
+        - { $ref: "#/components/schemas/Boost" }
+        - type: object
+          required: [sellerId, sellerName, listingName, listingStatus, listingPath, staffApprover, fulfilment, external, boostAgain, tab]
+          properties:
+            sellerId: { type: string, format: uuid }
+            sellerName: { type: string }
+            listingName: { type: string, description: The real name (staff only) }
+            listingStatus: { type: string }
+            listingPath: { type: string }
+            staffApprover: { type: string }
+            fulfilment: { type: string, enum: [manual, meta_api] }
+            external: { type: object, additionalProperties: true, description: "meta_campaign_id and desired_status (active, paused, stopped)" }
+            boostAgain: { type: string, enum: ["", "yes", "no"] }
+            tab: { type: string, enum: [to_review, to_launch, running, needs_refund, done] }
+    AdminBoostDetail:
+      allOf:
+        - { $ref: "#/components/schemas/AdminBoost" }
+        - type: object
+          required: [targeting, history, tasks, canAct]
+          properties:
+            targeting:
+              type: object
+              required: [countries, ageMin, interests, removedCountries, specialAdCategory, landingUrl, campaignName, lifetimeBudgetText]
+              properties:
+                countries: { type: array, items: { type: string } }
+                ageMin: { type: integer }
+                interests: { type: array, items: { type: string } }
+                removedCountries: { type: array, items: { type: string }, description: In the setting but sanctioned, so never targeted }
+                specialAdCategory: { type: [string, "null"] }
+                landingUrl: { type: string }
+                campaignName: { type: string }
+                lifetimeBudgetText: { type: string }
+            history:
+              type: array
+              items:
+                type: object
+                required: [action, actorName, data, at]
+                properties:
+                  action: { type: string }
+                  actorName: { type: string }
+                  data: { type: [object, "null"], additionalProperties: true }
+                  at: { type: string, format: date-time }
+            tasks:
+              type: array
+              items:
+                type: object
+                required: [id, kind, boostId, detail, listingId, listingName, sellerId, sellerName, sellerEmail, status, note, createdAt, completedAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  kind: { $ref: "#/components/schemas/StaffTaskKind" }
+                  boostId: { type: [string, "null"], format: uuid }
+                  detail: { type: string }
+                  listingId: { type: string, format: uuid }
+                  listingName: { type: string }
+                  sellerId: { type: string, format: uuid }
+                  sellerName: { type: string }
+                  sellerEmail: { type: string }
+                  status: { type: string, enum: [open, done] }
+                  note: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  completedAt: { type: [string, "null"], format: date-time }
+            canAct: { type: boolean }
+    BoostReport:
+      type: object
+      description: The boost go/no-go numbers for boosts created in the period
+      required: [periodDays, byStatus, sold, currency, grossCents, feeRevenueCents, mediaBudgetCents, mediaSpendCents, refundsFlagged,
+                 refundFlaggedCents, refundsIssued, refundIssuedCents, clicks, paidViews, costPerClickCents, costPerPaidViewCents,
+                 repeatSellers, sellers, againYes, againNo]
+      properties:
+        periodDays: { type: integer }
+        byStatus: { type: object, additionalProperties: { type: integer } }
+        sold: { type: integer }
+        currency: { type: string }
+        grossCents: { type: integer, format: int64 }
+        feeRevenueCents: { type: integer, format: int64, description: Price minus media budget }
+        mediaBudgetCents: { type: integer, format: int64 }
+        mediaSpendCents: { type: integer, format: int64 }
+        refundsFlagged: { type: integer }
+        refundFlaggedCents: { type: integer, format: int64 }
+        refundsIssued: { type: integer }
+        refundIssuedCents: { type: integer, format: int64 }
+        clicks: { type: integer, format: int64 }
+        paidViews: { type: integer }
+        costPerClickCents: { type: [integer, "null"], format: int64 }
+        costPerPaidViewCents: { type: [integer, "null"], format: int64 }
+        repeatSellers: { type: integer }
+        sellers: { type: integer }
+        againYes: { type: integer }
+        againNo: { type: integer }
     BillingReport:
       type: object
-      required: [products, refundsDue, tasks]
+      required: [products, refundsDue, tasks, boosts]
       properties:
+        boosts: { $ref: "#/components/schemas/BoostReport" }
         products:
           type: array
           items:
@@ -6821,10 +7507,12 @@ components:
           type: array
           items:
             type: object
-            required: [id, kind, listingId, listingName, sellerId, sellerName, sellerEmail, status, note, createdAt, completedAt]
+            required: [id, kind, boostId, detail, listingId, listingName, sellerId, sellerName, sellerEmail, status, note, createdAt, completedAt]
             properties:
               id: { type: string, format: uuid }
-              kind: { type: string, enum: [review_call] }
+              kind: { $ref: "#/components/schemas/StaffTaskKind" }
+              boostId: { type: [string, "null"], format: uuid, description: Set for boost follow-ups }
+              detail: { type: string, description: What to do, for boost follow-ups }
               listingId: { type: string, format: uuid }
               listingName: { type: string }
               sellerId: { type: string, format: uuid }
@@ -7392,7 +8080,7 @@ components:
       type: object
       required: [source, views, share]
       properties:
-        source: { type: string, enum: [search, direct, social, email_alert, internal, other, ai_agent] }
+        source: { type: string, enum: [search, direct, social, email_alert, internal, other, ai_agent, paid], description: "paid is a boost's ad (?src=boost or ?src=paid); label it Boost (paid)" }
         views: { type: integer }
         share: { type: number, description: Fraction of all views in the range }
     AnalyticsFunnel:
@@ -8124,13 +8812,15 @@ components:
         accessTokenExpiresAt: { type: string, format: date-time }
     StaffQueues:
       type: object
-      required: [pendingReview, openFlags, openDisputes, openReports, openReviewReports]
+      required: [pendingReview, openFlags, openDisputes, openReports, openReviewReports, boostsToReview, boostsNeedRefund]
       properties:
         pendingReview: { type: integer }
         openFlags: { type: integer }
         openDisputes: { type: integer }
         openReports: { type: integer }
         openReviewReports: { type: integer }
+        boostsToReview: { type: integer, description: Boosts waiting for staff's approval }
+        boostsNeedRefund: { type: integer, description: Boosts with a flagged refund not yet issued in Stripe }
     KPICount:
       type: object
       required: [status, count]

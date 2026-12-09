@@ -25,6 +25,7 @@ const (
 	noProText         = "Pro is not on sale at the moment."
 	noRewardsText     = "No referral rewards are offered at the moment."
 	noTeamSeatsText   = "Team seats are not offered at the moment, because Pro is not on sale."
+	noBoostsText      = "Boosts: Not on sale at the moment."
 	valuationKey      = "valuation_report"
 	ddReviewKey       = "dd_review"
 	backgroundKey     = "background_check"
@@ -56,6 +57,7 @@ var legalPlaceholders = map[string]func(*legalValues) (string, error){
 	"referral_perk":           (*legalValues).referralPerk,
 	"buyer_pro_plans":         (*legalValues).buyerProPlans,
 	"team_seats":              (*legalValues).teamSeats,
+	"boost_packages":          (*legalValues).boostPackages,
 	"early_access_benefit":    (*legalValues).earlyAccessBenefit,
 	"free_saved_search_limit": (*legalValues).freeSavedSearchLimit,
 	"free_watchlist_limit":    (*legalValues).freeWatchlistLimit,
@@ -271,6 +273,26 @@ func (v *legalValues) referralPerk() (string, error) {
 		plural(p.DurationDays(), "day") + " when a listing of theirs first goes live, unless the referral is held for review or has been cancelled.", nil
 }
 
+// isBoostOffer is a boost package that can be sold as one (checkBoostProduct).
+func isBoostOffer(p models.BillingProduct) bool { return p.IsBoost() && checkBoostProduct(p) == nil }
+
+// boostPackages lists each boost on sale: price, days, the ad budget in it
+// and the minimum reach promised.
+func (v *legalValues) boostPackages() (string, error) {
+	offers, err := v.sellable(isBoostOffer)
+	if err != nil || len(offers) == 0 {
+		return noBoostsText, err
+	}
+	slices.SortStableFunc(offers, func(a, b models.BillingProduct) int { return a.DurationDays() - b.DurationDays() })
+	lines := make([]string, len(offers))
+	for i, p := range offers {
+		lines[i] = "- **" + escapeMarkdown(p.Name) + ":** " + formatPrice(p.AmountCents, p.Currency) + " for " +
+			plural(p.DurationDays(), "day") + ", of which " + formatPrice(p.MediaBudgetCents(), p.Currency) +
+			" is ad budget. Minimum reach: " + formatCount(p.MinReach()) + " people."
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 func isProOffer(p models.BillingProduct) bool {
 	return p.Grants() == models.BuyerPro && p.Kind == models.BillingKindSubscription && p.Subject() == models.SubjectUser
 }
@@ -454,7 +476,7 @@ func (v *legalValues) otherProducts() (string, error) {
 		return "", err
 	}
 	offers, err := v.sellable(func(p models.BillingProduct) bool {
-		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isSeatOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p) && !isBackgroundCheckOffer(p)
+		return plans.planFor(p) == "" && !isFeaturedOffer(p) && !isProOffer(p) && !isSeatOffer(p) && !isValuationOffer(p) && !isDDReviewOffer(p) && !isBackgroundCheckOffer(p) && !p.IsBoost()
 	})
 	if err != nil || len(offers) == 0 {
 		return "", err

@@ -1,32 +1,23 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg" // decoders for stored logos
-	"image/png"
 	"strings"
 
 	"github.com/google/uuid"
-	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goregular"
-	"golang.org/x/image/font/opentype"
-	"golang.org/x/image/math/fixed"
 	_ "golang.org/x/image/webp"
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
-	"github.com/productexit/productexit/server/internal/storage"
 )
 
 const (
@@ -35,112 +26,9 @@ const (
 	ogMargin = 72
 )
 
-// Brand colours, shared with the default card (clients/web/scripts/brand-assets.mjs):
-// the app icon's navy plate, brand-600 for the bar and brand-300 for accents on dark.
-var (
-	ogBg     = color.RGBA{0x0e, 0x10, 0x24, 0xff}
-	ogPanel  = color.RGBA{0x1f, 0x21, 0x45, 0xff}
-	ogBar    = color.RGBA{0x5b, 0x2f, 0xe0, 0xff}
-	ogAccent = color.RGBA{0xb8, 0xa6, 0xfd, 0xff}
-	ogText   = color.RGBA{0xff, 0xff, 0xff, 0xff}
-	ogMuted  = color.RGBA{0xa9, 0xa7, 0xc6, 0xff}
-)
-
 // ogStyleVersion is part of the cache key: bump it when the card's design
 // changes so cached cards are redrawn.
 const ogStyleVersion = "brand-2"
-
-// ogMarkPNG is the white logo mark, generated from public/brand/mark.svg by
-// clients/web/scripts/brand-assets.mjs. Rerun that script when the logo changes.
-//
-//go:embed og_mark.png
-var ogMarkPNG []byte
-
-func ogMark() image.Image {
-	m, err := png.Decode(bytes.NewReader(ogMarkPNG))
-	if err != nil {
-		return nil
-	}
-	return m
-}
-
-type ogFaces struct{ title, body, small, big, bold font.Face }
-
-func newOGFaces() (*ogFaces, error) {
-	reg, err := opentype.Parse(goregular.TTF)
-	if err != nil {
-		return nil, err
-	}
-	bold, err := opentype.Parse(gobold.TTF)
-	if err != nil {
-		return nil, err
-	}
-	mk := func(f *opentype.Font, size float64) (font.Face, error) {
-		return opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingFull})
-	}
-	var out ogFaces
-	if out.title, err = mk(bold, 64); err != nil {
-		return nil, err
-	}
-	if out.body, err = mk(reg, 32); err != nil {
-		return nil, err
-	}
-	if out.small, err = mk(reg, 26); err != nil {
-		return nil, err
-	}
-	if out.big, err = mk(bold, 52); err != nil {
-		return nil, err
-	}
-	if out.bold, err = mk(bold, 28); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-func drawText(img *image.RGBA, face font.Face, c color.Color, x, y int, s string) {
-	d := font.Drawer{Dst: img, Src: image.NewUniform(c), Face: face, Dot: fixed.P(x, y)}
-	d.DrawString(s)
-}
-
-// wrap breaks s into at most maxLines lines no wider than width pixels, ending
-// the last with an ellipsis when it had to cut.
-func wrap(face font.Face, s string, width, maxLines int) []string {
-	var lines []string
-	cur := ""
-	words := strings.Fields(s)
-	fits := func(t string) bool { return font.MeasureString(face, t).Ceil() <= width }
-	for i, w := range words {
-		next := w
-		if cur != "" {
-			next = cur + " " + w
-		}
-		switch {
-		case fits(next):
-			cur = next
-		case len(lines) == maxLines-1:
-			rest := strings.Join(words[i:], " ")
-			if cur != "" {
-				rest = cur + " " + rest
-			}
-			for rest != "" && !fits(rest+"…") {
-				r := []rune(rest)
-				rest = string(r[:len(r)-1])
-			}
-			return append(lines, strings.TrimSpace(rest)+"…")
-		default:
-			lines = append(lines, cur)
-			cur = w
-		}
-	}
-	if cur != "" {
-		lines = append(lines, cur)
-	}
-	return lines
-}
-
-func fillRect(img *image.RGBA, r image.Rectangle, c color.Color) {
-	draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
-}
 
 // renderOG draws the 1200x630 card from the fields a visitor without an NDA
 // may see. logo may be nil.
@@ -166,15 +54,7 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	drawText(img, faces.small, ogMuted, ogWidth-ogMargin-w, 78, label)
 
 	// Logo, or a monogram of the name.
-	box := image.Rect(ogMargin, 130, ogMargin+120, 250)
-	fillRect(img, box, ogPanel)
-	if logo != nil {
-		xdraw.ApproxBiLinear.Scale(img, box, logo, logo.Bounds(), xdraw.Over, nil)
-	} else {
-		initial := strings.ToUpper(string([]rune(strings.TrimSpace(d.Name + "?"))[:1]))
-		iw := font.MeasureString(faces.title, initial).Ceil()
-		drawText(img, faces.title, ogAccent, box.Min.X+(120-iw)/2, box.Min.Y+84, initial)
-	}
+	drawLogoBox(img, faces.title, image.Rect(ogMargin, 130, ogMargin+120, 250), logo, d.Name)
 
 	textX := ogMargin + 120 + 36
 	y := 190
@@ -219,11 +99,7 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 		bx += bw + 14
 	}
 
-	var buf bytes.Buffer
-	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return encodePNG(img)
 }
 
 func stageText(stage string) string {
@@ -291,18 +167,5 @@ func (s *SEOService) OGImage(ctx context.Context, file string) ([]byte, error) {
 }
 
 func (s *SEOService) loadLogo(ctx context.Context, productID uuid.UUID) image.Image {
-	if s.images == nil {
-		return nil
-	}
-	for _, ext := range []string{".png", ".jpg", ".webp"} {
-		body, err := s.images.GetImage(ctx, storage.PrefixLogos, logoBase(productID)+ext)
-		if err != nil {
-			continue
-		}
-		img, _, err := image.Decode(bytes.NewReader(body))
-		if err == nil {
-			return img
-		}
-	}
-	return nil
+	return loadLogoImage(ctx, s.images, productID)
 }

@@ -15,6 +15,9 @@ const (
 	PrefixLogos         = "logos"
 	PrefixProductImages = "product-images"
 	PrefixOG            = "og"
+	// PrefixAds holds boost ad creatives: ads/<boost id>/<format>-<hash>.png,
+	// content-addressed, so an object never changes once written.
+	PrefixAds = "ads"
 )
 
 // imageExts are the extensions a profile or listing image can have. A replacement deletes the
@@ -132,6 +135,41 @@ func (m *Images) PutOG(ctx context.Context, id, hash string, png []byte) error {
 		return err
 	}
 	return m.store.Put(ctx, PrefixOG+"/"+id+".meta", []byte(hash), "text/plain")
+}
+
+// AdKey is the storage key of a boost creative image.
+func AdKey(boostID, name string) (string, error) {
+	if err := safeObjectName(boostID); err != nil {
+		return "", err
+	}
+	if err := safeObjectName(name); err != nil {
+		return "", err
+	}
+	return PrefixAds + "/" + boostID + "/" + name, nil
+}
+
+// PutAd stores a boost creative under its key (see AdKey).
+func (m *Images) PutAd(ctx context.Context, key string, png []byte) error {
+	if err := adKeyValid(key); err != nil {
+		return err
+	}
+	return m.store.Put(ctx, key, png, "image/png")
+}
+
+// GetAd reads a boost creative by its key.
+func (m *Images) GetAd(ctx context.Context, key string) ([]byte, error) {
+	if err := adKeyValid(key); err != nil {
+		return nil, err
+	}
+	return m.store.Get(ctx, key)
+}
+
+func adKeyValid(key string) error {
+	parts := strings.Split(key, "/")
+	if len(parts) != 3 || parts[0] != PrefixAds || safeObjectName(parts[1]) != nil || safeObjectName(parts[2]) != nil {
+		return errors.New("storage: invalid ad key")
+	}
+	return nil
 }
 
 func knownPrefix(prefix string) bool {

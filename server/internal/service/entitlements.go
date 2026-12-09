@@ -31,12 +31,19 @@ func UserSubject() Subject { return Subject{Type: models.SubjectUser} }
 // EntitlementService is how features ask "did this user pay for that?". They
 // call Has and never look at Stripe or at purchases.
 type EntitlementService struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	boosts *BoostService
 }
 
 // NewEntitlementService creates an EntitlementService.
 func NewEntitlementService(pool *pgxpool.Pool) *EntitlementService {
 	return &EntitlementService{pool: pool}
+}
+
+// WithBoosts sets the service that turns a granted boost into a boost row.
+func (s *EntitlementService) WithBoosts(b *BoostService) *EntitlementService {
+	s.boosts = b
+	return s
 }
 
 // Has reports whether the user holds an active entitlement for key on subject.
@@ -106,7 +113,9 @@ func (s *EntitlementService) Grant(ctx context.Context, actorID uuid.UUID, in Gr
 			StartsAt: now, EndsAt: in.EndsAt, Source: models.EntitlementAdmin,
 		}
 		// A featured promo with no end date runs for the product's usual length.
-		if in.EndsAt == nil {
+		if product.IsBoost() {
+			ent.EndsAt = nil // a boost's days run on the boost itself
+		} else if in.EndsAt == nil {
 			if err := scheduleFeatured(ctx, tx, &ent, product, now); err != nil {
 				return err
 			}
@@ -116,6 +125,14 @@ func (s *EntitlementService) Grant(ctx context.Context, actorID uuid.UUID, in Gr
 			return err
 		}
 		if err := listingPlanGranted(ctx, tx, ent, id, product); err != nil {
+			return err
+		}
+		// A comped boost: refused when the listing can't be boosted now.
+		boosts := s.boosts
+		if boosts == nil {
+			boosts = NewBoostService(s.pool, nil, nil, nil, "", nil)
+		}
+		if err := boosts.granted(ctx, tx, ent, id, product, 0, true); err != nil {
 			return err
 		}
 		if out, err = repos.GetEntitlement(ctx, tx, id); err != nil {

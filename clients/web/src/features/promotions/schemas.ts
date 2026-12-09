@@ -58,7 +58,9 @@ export const billingReportSchema = z.object({
   tasks: z.array(
     z.object({
       id: z.uuid(),
-      kind: z.enum(['review_call']),
+      kind: z.enum(['review_call', 'boost_pause', 'boost_resume', 'boost_stop', 'boost_refund']),
+      boostId: z.uuid().nullable(),
+      detail: z.string(),
       listingId: z.uuid(),
       listingName: z.string(),
       sellerId: z.uuid(),

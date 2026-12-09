@@ -966,6 +966,16 @@ INSERT INTO billing_products (key, name, description, kind, amount_cents, curren
     ('featured_30d', 'Featured for 30 days', 'Your listing in the featured strip', 'one_time', 11900, 'usd', '{"subject": "listing", "duration_days": 30}')
 ON CONFLICT (key) DO NOTHING;
 
+-- Listing boosts (epic 32 phase B): Product Exit runs the ad. Unsynced like the
+-- rest, so they can't be bought until an admin saves them to Stripe, and
+-- platform_settings.boost_enabled stays off. Prices are the founders' proposal.
+INSERT INTO billing_products (key, name, description, kind, amount_cents, currency, metadata) VALUES
+    ('boost_starter', 'Boost, 7 days', 'Your listing advertised on Facebook and Instagram for 7 days', 'one_time', 29900, 'usd',
+     '{"subject": "listing", "grants": "boost", "duration_days": 7, "media_budget_cents": 20000, "min_reach": 8000}'),
+    ('boost_growth', 'Boost, 14 days', 'Your listing advertised on Facebook and Instagram for 14 days', 'one_time', 59900, 'usd',
+     '{"subject": "listing", "grants": "boost", "duration_days": 14, "media_budget_cents": 42000, "min_reach": 18000}')
+ON CONFLICT (key) DO NOTHING;
+
 -- Two promos so the featured strip has something in it, and one Plus listing.
 INSERT INTO entitlements (id, user_id, product_key, subject_type, subject_id, ends_at, source)
 SELECT d.id::uuid, p.owner_id, d.key, 'listing', p.id, d.ends_at, 'admin'

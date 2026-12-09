@@ -284,6 +284,14 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	promotions := service.NewPromotionService(pool, logger)
 	go promotions.RunScheduler(closerCtx, 10*time.Minute)
 
+	// Paid listing boosts (epic 32 phase B): fulfilment creates the boost, staff
+	// run it in Ads Manager, and this starts and ends boosts, sends results and
+	// pauses one whose creative shows a section the NDA now hides.
+	boosts := service.NewBoostService(pool, logger, listingSvc, images, cfg.PublicWebOrigin,
+		[]byte(purposekey.Derive(cfg.JWTSecret, purposekey.BoostSurvey)))
+	billing.WithBoosts(boosts)
+	go boosts.RunScheduler(closerCtx, time.Minute)
+
 	buyers := service.NewBuyerService(pool, logger)
 	go buyers.RunMaintainer(closerCtx, time.Minute)
 
@@ -357,7 +365,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Profiles:          profiles,
 			Identity:          identity,
 			Billing:           billing,
-			Entitlements:      service.NewEntitlementService(pool),
+			Entitlements:      service.NewEntitlementService(pool).WithBoosts(boosts),
+			Boosts:            boosts,
 			Promotions:        promotions,
 			Social:            socialSvc,
 			Admin:             adminSvc,

@@ -13,6 +13,9 @@ const (
 	// ViewSourceAIAgent is an AI assistant fetching the listing for a person or
 	// a search answer. It counts as a view but never as a unique visitor.
 	ViewSourceAIAgent = "ai_agent"
+	// ViewSourcePaid is a visit from a boost's ad (?src=boost or ?src=paid).
+	// These are people, so they count as unique visitors.
+	ViewSourcePaid = "paid"
 )
 
 // AnalyticsDay is one day of the views chart. Views include AgentViews (AI

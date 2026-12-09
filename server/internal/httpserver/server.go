@@ -60,6 +60,7 @@ type Deps struct {
 	Entitlements   *service.EntitlementService
 	Promotions     *service.PromotionService
 	Social         *service.SocialService
+	Boosts         *service.BoostService
 	Analytics      *service.AnalyticsService
 	MFA            *service.MFAService
 	Account        *service.AccountService
@@ -194,6 +195,9 @@ func NewHandler(d Deps) http.Handler {
 		// GET confirms; POST unsubscribes. Scanners prefetch GET.
 		r.Get("/email/unsubscribe", h.unsubscribe)
 		r.Post("/email/unsubscribe", h.unsubscribe)
+		// The "would you boost again" links: GET confirms, POST records.
+		r.Get("/boosts/survey", h.boostSurvey)
+		r.Post("/boosts/survey", h.boostSurvey)
 		r.Post("/webhooks/checkr", h.checkrWebhook)
 		r.Post("/webhooks/stripe", h.stripeWebhook)
 		r.Post("/webhooks/stripe/connect", h.stripeConnectWebhook)
@@ -254,6 +258,7 @@ func NewHandler(d Deps) http.Handler {
 
 			h.messageRoutes(r)
 			h.studioRoutes(r)
+			h.boostStudioRoutes(r)
 			h.ndaRoutes(r)
 			h.dealRoutes(r)
 			h.soldDealRoutes(r)
@@ -283,6 +288,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Get("/message-reports", withUser(h.adminMessageReports))
 					r.Get("/review-reports", withUser(h.adminReviewReports))
 					r.Get("/social", withUser(h.adminSocialPosts))
+					h.boostStaffRoutes(r)
 					h.addOnStaffRoutes(r)
 				})
 				r.Group(func(r chi.Router) {
@@ -314,6 +320,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/billing/tasks/{taskId}/complete", withUser(h.adminCompleteTask))
 					r.Post("/social/{postId}/retry", withUser(h.adminRetrySocialPost))
 					r.Post("/social/{postId}/delete", withUser(h.adminDeleteSocialPost))
+					h.boostAdminRoutes(r)
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))
 					r.Get("/users", withUser(h.listAdminUsers))

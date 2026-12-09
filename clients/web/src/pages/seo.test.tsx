@@ -12,7 +12,13 @@ import { renderApp } from '../test/render'
 import { listingShortId } from '../features/listing/api'
 
 function Probe() {
-  return <output data-testid="path">{useLocation().pathname}</output>
+  const location = useLocation()
+  return (
+    <>
+      <output data-testid="path">{location.pathname}</output>
+      <output data-testid="search">{location.search}</output>
+    </>
+  )
 }
 
 describe('listing addresses', () => {
@@ -45,6 +51,31 @@ describe('listing addresses', () => {
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/listings/shiplog-20000000'))
     // The page keeps its data across the move: no second fetch for the same listing.
     expect(requested).toEqual([listingId])
+  })
+
+  it('keeps a boost ad\'s tracking tags when it moves to the canonical address', async () => {
+    const queries: string[] = []
+    server.use(
+      http.get('*/api/v1/listings/:id', ({ request }) => {
+        queries.push(new URL(request.url).search)
+        return HttpResponse.json({ listing: listingDetail() })
+      }),
+    )
+    const tags = '?src=boost&utm_source=meta&utm_medium=paid_social&utm_campaign=boost-1234abcd'
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/listings/old-name-20000000${tags}`]}>
+          <AuthProvider>
+            <App />
+            <Probe />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: 'ShipLog' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/listings/shiplog-20000000'))
+    expect(screen.getByTestId('search')).toHaveTextContent(tags)
+    expect(queries).toHaveLength(1)
   })
 })
 

@@ -1111,6 +1111,12 @@ func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uu
 		if reason := deleteBlockedReason(offers, bids); reason != "" {
 			return apierr.Conflict(reason)
 		}
+		// A boost is a payment record; it keeps the product.
+		if boosted, err := repos.ProductHasBoosts(ctx, tx, productID); err != nil {
+			return err
+		} else if boosted {
+			return apierr.Conflict("This listing has been boosted, so it can't be deleted. Contact support to close it.")
+		}
 		imgs, err = repos.ProductImages(ctx, tx, productID)
 		if err != nil {
 			return err

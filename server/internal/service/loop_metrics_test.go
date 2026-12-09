@@ -74,7 +74,10 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"social_poster": func(ctx context.Context) {
 			NewSocialService(pool, logger, nil, NewListingService(pool), nil, "").RunPoster(ctx, every)
 		},
-		"promotion_scheduler":       func(ctx context.Context) { NewPromotionService(pool, logger).RunScheduler(ctx, every) },
+		"promotion_scheduler": func(ctx context.Context) { NewPromotionService(pool, logger).RunScheduler(ctx, every) },
+		"boost_scheduler": func(ctx context.Context) {
+			NewBoostService(pool, logger, NewListingService(pool), nil, "", nil).RunScheduler(ctx, every)
+		},
 		"proof_of_funds_maintainer": func(ctx context.Context) { NewBuyerService(pool, logger).RunMaintainer(ctx, every) },
 		"analytics_scheduler": func(ctx context.Context) {
 			NewAnalyticsService(pool, logger, "secret", "http://localhost").RunScheduler(ctx, every)

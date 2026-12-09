@@ -556,6 +556,9 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 			if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
 				return err
 			}
+			if err := boostsFollowListing(ctx, tx, d.ListingID, next); err != nil {
+				return err
+			}
 			if err := repos.ResumePausedOffers(ctx, tx, d.ListingID); err != nil {
 				return err
 			}

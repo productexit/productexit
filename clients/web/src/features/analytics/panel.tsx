@@ -21,6 +21,8 @@ function sourceLabel(source: ViewSource): string {
       return 'Other sites'
     case 'ai_agent':
       return 'AI agents'
+    case 'paid':
+      return 'Boost (paid)'
     default: {
       const exhaustive: never = source
       return exhaustive

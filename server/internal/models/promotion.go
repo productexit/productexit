@@ -116,10 +116,23 @@ type RefundDue struct {
 	DueSince      time.Time `json:"dueSince"`
 }
 
+// Staff task kinds: the premium review call, and boost follow-ups in Meta Ads
+// Manager and Stripe (epic 32 phase B).
+const (
+	TaskReviewCall  = "review_call"
+	TaskBoostPause  = "boost_pause"
+	TaskBoostResume = "boost_resume"
+	TaskBoostStop   = "boost_stop"
+	TaskBoostRefund = "boost_refund"
+)
+
 // StaffTask is a manual follow-up, such as a premium review call.
 type StaffTask struct {
-	ID          uuid.UUID  `json:"id"`
-	Kind        string     `json:"kind"`
+	ID   uuid.UUID `json:"id"`
+	Kind string    `json:"kind"`
+	// BoostID is set for boost follow-ups; Detail says what to do.
+	BoostID     *uuid.UUID `json:"boostId"`
+	Detail      string     `json:"detail"`
 	ListingID   uuid.UUID  `json:"listingId"`
 	ListingName string     `json:"listingName"`
 	SellerID    uuid.UUID  `json:"sellerId"`

@@ -423,6 +423,10 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 	if err := repos.SetListingStatus(ctx, tx, listing.ID, models.ListingUnderOffer); err != nil {
 		return uuid.Nil, err
 	}
+	// A running boost pauses while the listing is under offer (32.B7).
+	if err := boostsFollowListing(ctx, tx, listing.ID, models.ListingUnderOffer); err != nil {
+		return uuid.Nil, err
+	}
 	if err := notifyWatchers(ctx, tx, listing.ID, WatchUnderOffer, "", "under_offer:"+dealID.String()); err != nil {
 		return uuid.Nil, err
 	}

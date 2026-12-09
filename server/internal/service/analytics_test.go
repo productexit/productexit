@@ -65,6 +65,12 @@ func TestClassifySource(t *testing.T) {
 		{"alert", "https://www.google.com/", models.ViewSourceEmailAlert},
 		{"social_post", "", models.ViewSourceSocial},
 		{"social_post", "https://www.google.com/", models.ViewSourceSocial},
+		// A boost's ad: paid wins over the Facebook referrer it arrives with.
+		{"boost", "", models.ViewSourcePaid},
+		{"boost", "https://l.facebook.com/", models.ViewSourcePaid},
+		{"BOOST", "https://www.instagram.com/", models.ViewSourcePaid},
+		{"paid", "https://www.google.com/", models.ViewSourcePaid},
+		{"", "https://l.facebook.com/", models.ViewSourceSocial},
 	} {
 		if got := ClassifySource(c.src, c.ref, own); got != c.want {
 			t.Errorf("ClassifySource(%q, %q) = %s, want %s", c.src, c.ref, got, c.want)

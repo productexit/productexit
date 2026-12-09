@@ -99,7 +99,7 @@ func checkPromotionProduct(ctx context.Context, db repos.DBTX, p models.BillingP
 	case p.IsFeatured() && (!oneTimeListing || p.DurationDays() <= 0):
 		return apierr.Validation("A featured placement is a one-time purchase for a listing, with duration_days.")
 	}
-	return nil
+	return checkBoostProduct(p)
 }
 
 // choosePlan settles the plan of a draft being published and returns it. A
@@ -252,6 +252,9 @@ func checkListingPurchase(ctx context.Context, tx pgx.Tx, userID, productID uuid
 			return err
 		}
 		return repos.SetRequestedPlan(ctx, tx, listing.ID, plan)
+	}
+	if product.IsBoost() {
+		return checkBoostPurchase(ctx, tx, productID)
 	}
 	if product.IsFeatured() {
 		listing, err := repos.CurrentListing(ctx, tx, productID, false)
@@ -447,12 +450,18 @@ type BillingReport struct {
 	Products   []models.ProductRevenue `json:"products"`
 	RefundsDue []models.RefundDue      `json:"refundsDue"`
 	Tasks      []models.StaffTask      `json:"tasks"`
+	// Boosts are the boost go/no-go numbers for the last Boosts.PeriodDays.
+	Boosts models.BoostReport `json:"boosts"`
 }
 
-// Report returns revenue by product, refunds owed and staff tasks.
-func (s *PromotionService) Report(ctx context.Context) (BillingReport, error) {
+// Report returns revenue by product, refunds owed, staff tasks and the boost
+// numbers for the last boostDays (30 when 0).
+func (s *PromotionService) Report(ctx context.Context, boostDays int) (BillingReport, error) {
 	var r BillingReport
 	var err error
+	if r.Boosts, err = NewBoostService(s.pool, s.logger, nil, nil, "", nil).Report(ctx, boostDays); err != nil {
+		return r, err
+	}
 	if r.Products, err = repos.RevenueByProduct(ctx, s.pool); err != nil {
 		return r, err
 	}

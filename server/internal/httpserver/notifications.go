@@ -132,6 +132,12 @@ func writeUnsubscribeError(w http.ResponseWriter, r *http.Request, origin string
 // the current request URI, so the token stays in the query.
 func writeUnsubscribePage(w http.ResponseWriter, title, message, origin, action, token string) {
 	var b strings.Builder
+	writeUnsubscribePageTo(&b, title, message, origin, action, token, "Unsubscribe")
+	_, _ = w.Write([]byte(b.String()))
+}
+
+// writeUnsubscribePageTo writes the page; button labels the POST form's button.
+func writeUnsubscribePageTo(b *strings.Builder, title, message, origin, action, token, button string) {
 	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>`)
 	b.WriteString(html.EscapeString(title))
@@ -149,7 +155,9 @@ button{font:inherit;font-weight:600;background:#1d4ed8;color:#fff;border:0;borde
 		b.WriteString(html.EscapeString(action))
 		b.WriteString(`"><input type="hidden" name="token" value="`)
 		b.WriteString(html.EscapeString(token))
-		b.WriteString(`"><p><button type="submit">Unsubscribe</button></p></form>`)
+		b.WriteString(`"><p><button type="submit">`)
+		b.WriteString(html.EscapeString(button))
+		b.WriteString(`</button></p></form>`)
 	}
 	if origin != "" {
 		b.WriteString(`<p><a href="`)
@@ -157,7 +165,6 @@ button{font:inherit;font-weight:600;background:#1d4ed8;color:#fff;border:0;borde
 		b.WriteString(`/studio/settings">Manage your email notifications</a></p>`)
 	}
 	b.WriteString(`</main></body></html>`)
-	_, _ = w.Write([]byte(b.String()))
 }
 
 func (h *handlers) listEmailDeliveries(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {

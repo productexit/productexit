@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -32,7 +33,15 @@ func (h *handlers) studioPromotion(w http.ResponseWriter, r *http.Request, userI
 }
 
 func (h *handlers) adminBillingReport(w http.ResponseWriter, r *http.Request, _ uuid.UUID) error {
-	report, err := h.deps.Promotions.Report(r.Context())
+	days := 0
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 3650 {
+			return apierr.Validation("days must be a whole number from 1 to 3650.")
+		}
+		days = n
+	}
+	report, err := h.deps.Promotions.Report(r.Context(), days)
 	if err != nil {
 		return err
 	}

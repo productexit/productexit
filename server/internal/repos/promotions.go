@@ -221,17 +221,44 @@ func RevenueByProduct(ctx context.Context, db DBTX) ([]models.ProductRevenue, er
 
 // InsertStaffTask opens a task once per kind and listing.
 func InsertStaffTask(ctx context.Context, db DBTX, kind string, listingID uuid.UUID) error {
-	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, listing_id) VALUES ($1, $2) ON CONFLICT (kind, listing_id) DO NOTHING`, kind, listingID)
+	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, listing_id) VALUES ($1, $2)
+		ON CONFLICT (kind, listing_id) WHERE boost_id IS NULL DO NOTHING`, kind, listingID)
+	return err
+}
+
+// InsertBoostTask opens a boost follow-up, unless one of the same kind is
+// still open for that boost.
+func InsertBoostTask(ctx context.Context, db DBTX, kind string, boostID, listingID uuid.UUID, detail string) error {
+	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, listing_id, boost_id, detail) VALUES ($1, $2, $3, left($4, 500))
+		ON CONFLICT (kind, boost_id) WHERE boost_id IS NOT NULL AND status = 'open' DO NOTHING`, kind, listingID, boostID, detail)
+	return err
+}
+
+// CloseBoostTasks marks a boost's open tasks of the given kinds done (they no
+// longer apply, e.g. a pause that a resume overtook).
+func CloseBoostTasks(ctx context.Context, db DBTX, boostID uuid.UUID, kinds []string, note string) error {
+	_, err := db.Exec(ctx, `UPDATE staff_tasks SET status = 'done', note = $3, completed_at = now()
+		WHERE boost_id = $1 AND kind = ANY($2) AND status = 'open'`, boostID, kinds, note)
 	return err
 }
 
 // StaffTasks lists open tasks first (oldest first), then recently finished ones.
 func StaffTasks(ctx context.Context, db DBTX) ([]models.StaffTask, error) {
+	return staffTasks(ctx, db, nil)
+}
+
+// BoostStaffTasks lists one boost's tasks.
+func BoostStaffTasks(ctx context.Context, db DBTX, boostID uuid.UUID) ([]models.StaffTask, error) {
+	return staffTasks(ctx, db, &boostID)
+}
+
+func staffTasks(ctx context.Context, db DBTX, boostID *uuid.UUID) ([]models.StaffTask, error) {
 	rows, err := db.Query(ctx, `
-		SELECT t.id, t.kind, t.listing_id, p.name, u.id, u.display_name, u.email, t.status, t.note, t.created_at, t.completed_at
+		SELECT t.id, t.kind, t.boost_id, t.detail, t.listing_id, p.name, u.id, u.display_name, u.email, t.status, t.note, t.created_at, t.completed_at
 		FROM staff_tasks t JOIN listings l ON l.id = t.listing_id JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
-		ORDER BY (t.status = 'open') DESC, t.completed_at DESC NULLS FIRST, t.created_at LIMIT 200`)
+		WHERE ($1::uuid IS NULL OR t.boost_id = $1)
+		ORDER BY (t.status = 'open') DESC, t.completed_at DESC NULLS FIRST, t.created_at LIMIT 200`, boostID)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +266,7 @@ func StaffTasks(ctx context.Context, db DBTX) ([]models.StaffTask, error) {
 	out := []models.StaffTask{}
 	for rows.Next() {
 		var t models.StaffTask
-		if err := rows.Scan(&t.ID, &t.Kind, &t.ListingID, &t.ListingName, &t.SellerID, &t.SellerName, &t.SellerEmail,
+		if err := rows.Scan(&t.ID, &t.Kind, &t.BoostID, &t.Detail, &t.ListingID, &t.ListingName, &t.SellerID, &t.SellerName, &t.SellerEmail,
 			&t.Status, &t.Note, &t.CreatedAt, &t.CompletedAt); err != nil {
 			return nil, err
 		}

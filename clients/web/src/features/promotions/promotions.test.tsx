@@ -30,7 +30,7 @@ describe('promotions', () => {
         HttpResponse.json({
           products: [{ productKey: 'listing_plan_premium', productName: 'Premium listing', currency: 'usd', payments: 2, grossCents: 59800, refundedCents: 29900, netCents: 29900, last30DaysCents: 29900, activeGrants: 0 }],
           refundsDue: [],
-          tasks: [{ id, kind: 'review_call', listingId: id, listingName: 'Shiplog', sellerId: testUser.id, sellerName: 'Sam', sellerEmail: 'sam@example.com', status: 'open', note: '', createdAt: '2026-03-01T00:00:00Z', completedAt: null }],
+          tasks: [{ id, kind: 'review_call', boostId: null, detail: '', listingId: id, listingName: 'Shiplog', sellerId: testUser.id, sellerName: 'Sam', sellerEmail: 'sam@example.com', status: 'open', note: '', createdAt: '2026-03-01T00:00:00Z', completedAt: null }],
         }),
       ),
       http.post('*/api/v1/admin/billing/tasks/:task/complete', async ({ request }) => {

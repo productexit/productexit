@@ -209,6 +209,9 @@ func endLOIDeal(ctx context.Context, tx pgx.Tx, d models.Deal, actorID *uuid.UUI
 	if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
 		return err
 	}
+	if err := boostsFollowListing(ctx, tx, d.ListingID, next); err != nil {
+		return err
+	}
 	if err := repos.ResumePausedOffers(ctx, tx, d.ListingID); err != nil {
 		return err
 	}

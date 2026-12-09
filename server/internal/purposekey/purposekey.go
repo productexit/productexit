@@ -16,6 +16,8 @@ const (
 	OAuthState    = "productexit/oauth-state-key/v1"
 	GitHubState   = "productexit/github-state/v1"
 	SignupSignals = "productexit/signup-signals/v1"
+	// BoostSurvey signs the "would you boost again" answers in boost_ended.
+	BoostSurvey = "productexit/boost-survey/v1"
 )
 
 // Derive returns a 32-byte key for purpose from secret (HKDF-SHA256, no salt).

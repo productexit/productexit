@@ -155,7 +155,7 @@ func TestListingPlans(t *testing.T) {
 	if !inStrip("") || inStrip(p.Category) {
 		t.Fatal("premium belongs in the homepage strip only")
 	}
-	report, err := promos.Report(ctx)
+	report, err := promos.Report(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestListingPlans(t *testing.T) {
 	if inStrip("") || inStrip(p.Category) {
 		t.Fatal("a removed listing is still featured")
 	}
-	report, _ = promos.Report(ctx)
+	report, _ = promos.Report(ctx, 0)
 	if slices.ContainsFunc(report.RefundsDue, func(r models.RefundDue) bool { return r.ListingID == listingID }) {
 		t.Fatal("refund owed on a free plan")
 	}
@@ -289,7 +289,7 @@ func TestListingPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	owed := func() bool {
-		r, err := promos.Report(ctx)
+		r, err := promos.Report(ctx, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

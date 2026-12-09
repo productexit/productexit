@@ -560,6 +560,10 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.SetListingStatus(ctx, tx, d.ListingID, models.ListingSold); err != nil {
 		return err
 	}
+	// A boost still on the listing ends with the sale (32.B7).
+	if err := boostsFollowListing(ctx, tx, d.ListingID, models.ListingSold); err != nil {
+		return err
+	}
 	if err := notifyWatchers(ctx, tx, d.ListingID, WatchSold, "", "sold"); err != nil {
 		return err
 	}

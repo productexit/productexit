@@ -41,6 +41,7 @@ type BillingService struct {
 	now                   func() time.Time
 	settings              Settings
 	cache                 cachedClient[*stripebilling.Client]
+	boosts                *BoostService
 }
 
 // NewBillingService creates a BillingService. A nil client means no Stripe
@@ -56,6 +57,20 @@ func NewBillingService(pool *pgxpool.Pool, client *stripebilling.Client, opts Bi
 func (s *BillingService) WithSettings(settings Settings) *BillingService {
 	s.settings = settings
 	return s
+}
+
+// WithBoosts sets the service that turns a boost payment into a boost (it
+// draws the creative). Without it a plain one is built on first use.
+func (s *BillingService) WithBoosts(b *BoostService) *BillingService {
+	s.boosts = b
+	return s
+}
+
+func (s *BillingService) boostService() *BoostService {
+	if s.boosts == nil {
+		s.boosts = NewBoostService(s.pool, nil, nil, nil, s.origin, nil)
+	}
+	return s.boosts
 }
 
 func (s *BillingService) stripeConfig() (*stripebilling.Client, string) {
@@ -153,6 +168,14 @@ func (in *ProductInput) validate() error {
 	}
 	if in.Metadata["grants"] == models.BuyerProSeat && in.Metadata["subject"] == models.SubjectListing {
 		return apierr.Validation("A buyer_pro_seat add-on is for the user.")
+	}
+	for _, key := range []string{"media_budget_cents", "min_reach"} {
+		if v, ok := in.Metadata[key]; ok {
+			n, isNum := v.(float64)
+			if !isNum || n < 0 || n > 1e12 || n != float64(int64(n)) {
+				return apierr.Validation("metadata." + key + " must be a whole number.")
+			}
+		}
 	}
 	if v, ok := in.Metadata["duration_days"]; ok {
 		n, isNum := v.(float64)
@@ -317,6 +340,15 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 	client, _ := s.stripeConfig()
 	if client == nil {
 		return CheckoutResult{}, errBillingNotConfigured
+	}
+	// Money flows through us to ad platforms on the seller's behalf, so a boost
+	// is screened like other paid market actions.
+	if product.IsBoost() {
+		if err := screenParty(ctx, s.pool, s.pool, userID, partyScreen{
+			stage: "boost_checkout", entityType: "product", entityID: subject.ID, actor: &userID,
+		}); err != nil {
+			return CheckoutResult{}, err
+		}
 	}
 	if subject.Type == models.SubjectListing {
 		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -651,7 +683,9 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 			}
 		}
 		ent.EndsAt = &end
-	} else if d := product.DurationDays(); d > 0 {
+	} else if d := product.DurationDays(); d > 0 && !product.IsBoost() {
+		// A boost's days run on its boost row once it launches; the right
+		// itself doesn't lapse (one entitlement makes one boost).
 		end := now.AddDate(0, 0, d)
 		ent.EndsAt = &end
 	}
@@ -670,7 +704,14 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 	}); err != nil {
 		return err
 	}
-	return listingPlanGranted(ctx, tx, ent, entID, product)
+	if err := listingPlanGranted(ctx, tx, ent, entID, product); err != nil {
+		return err
+	}
+	paid := sess.AmountTotal
+	if paid == 0 {
+		paid = purchase.AmountCents
+	}
+	return s.boostService().granted(ctx, tx, ent, entID, product, paid, false)
 }
 
 // invoicePaid extends a subscription's entitlement to the end of the period the invoice paid for.
@@ -748,7 +789,13 @@ func (s *BillingService) subscriptionChanged(ctx context.Context, tx pgx.Tx, typ
 // chargeRefunded revokes what a fully refunded payment bought. Refunds are
 // issued in the Stripe dashboard; a partial refund leaves the entitlement.
 func (s *BillingService) chargeRefunded(ctx context.Context, tx pgx.Tx, ch stripebilling.Charge) error {
-	if !ch.Refunded && (ch.Amount == 0 || ch.AmountRefunded < ch.Amount) {
+	full := ch.Refunded || (ch.Amount > 0 && ch.AmountRefunded >= ch.Amount)
+	// A boost's flagged refund is often partial (unspent media, a reach
+	// shortfall): record it either way, so staff see it issued.
+	if err := boostCharged(ctx, tx, ch.PaymentIntent, ch.AmountRefunded, full); err != nil {
+		return err
+	}
+	if !full {
 		return nil
 	}
 	n, err := repos.RefundPurchases(ctx, tx, ch.PaymentIntent)

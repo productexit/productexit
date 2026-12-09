@@ -20,8 +20,8 @@ import (
 
 const (
 	legalMigration = "056_legal_drafts_and_fees.sql"
-	// feesMigration holds the newest fees text, loaded as a draft (paid background checks).
-	feesMigration = "081_paid_background_checks.sql"
+	// feesMigration holds the newest fees text, loaded as a draft (listing boosts).
+	feesMigration = "087_fees_boosts.sql"
 )
 
 var (

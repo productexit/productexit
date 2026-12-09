@@ -23,6 +23,9 @@ type Error struct {
 	// (BUYER_REQUIREMENTS_NOT_MET) or a document's blanks
 	// (DOCUMENT_HAS_PLACEHOLDERS, LEGAL_HAS_PLACEHOLDERS).
 	Missing []string `json:"missing,omitempty"`
+	// Reason is a machine-readable sub-code, such as why a listing can't be
+	// boosted (BOOST_NOT_AVAILABLE: not_public, already_boosted, disabled).
+	Reason string `json:"reason,omitempty"`
 	// RetryAfter, when set, is sent as a Retry-After header.
 	RetryAfter time.Duration `json:"-"`
 }

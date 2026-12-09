@@ -107,7 +107,7 @@ configured, 404.
 | `productexit_escrow_sync_failures_total` | | Failed syncs, webhooks and refreshes, and mismatches |
 
 Plus the standard `go_*` and `process_*` metrics. The loops are
-`account_deleter`, `analytics_scheduler`, `auction_closer`, `data_exporter`,
+`account_deleter`, `analytics_scheduler`, `auction_closer`, `boost_scheduler`, `data_exporter`,
 `deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
 `executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
 `promotion_scheduler`, `proof_of_funds_maintainer`, `rate_limit_janitor`,

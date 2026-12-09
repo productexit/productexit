@@ -6,7 +6,7 @@ import (
 )
 
 func TestDeriveIsDeterministicAndPerPurpose(t *testing.T) {
-	purposes := []string{ShareLinks, Unsubscribe, AnalyticsSalt, OAuthState, GitHubState, SignupSignals}
+	purposes := []string{ShareLinks, Unsubscribe, AnalyticsSalt, OAuthState, GitHubState, SignupSignals, BoostSurvey}
 	seen := map[string]string{}
 	for _, p := range purposes {
 		a, b := Derive("master", p), Derive("master", p)

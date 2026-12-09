@@ -82,6 +82,10 @@ type QueueCounts struct {
 	OpenReports   int `json:"openReports"`
 	// OpenReviewReports counts reviews reported and not yet decided.
 	OpenReviewReports int `json:"openReviewReports"`
+	// BoostsToReview are boosts waiting for staff's approval; BoostsNeedRefund
+	// have a flagged refund not yet issued in Stripe (epic 32).
+	BoostsToReview   int `json:"boostsToReview"`
+	BoostsNeedRefund int `json:"boostsNeedRefund"`
 }
 
 // Queues counts what staff have waiting.
@@ -103,7 +107,10 @@ func (s *AdminService) Queues(ctx context.Context, actorID uuid.UUID) (QueueCoun
 	if c.OpenReports, err = repos.OpenMessageReportCount(ctx, s.pool); err != nil {
 		return c, err
 	}
-	c.OpenReviewReports, err = repos.OpenReviewReportCount(ctx, s.pool)
+	if c.OpenReviewReports, err = repos.OpenReviewReportCount(ctx, s.pool); err != nil {
+		return c, err
+	}
+	c.BoostsToReview, c.BoostsNeedRefund, err = repos.BoostQueueCounts(ctx, s.pool)
 	return c, err
 }
 
@@ -230,6 +237,14 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 	}
 	// Take down the listing's posts on Product Exit's social pages (32.A2).
 	if err := repos.RequestSocialDeletion(ctx, tx, listingID, "listing removed"); err != nil {
+		return err
+	}
+	// End its boost: no refund for a moderation removal or a suspension (32.B7).
+	boostCause := boostCauseRemoved
+	if bySuspension {
+		boostCause = boostCauseSuspended
+	}
+	if err := boostsListingGone(ctx, tx, listingID, boostCause); err != nil {
 		return err
 	}
 	if bySuspension {

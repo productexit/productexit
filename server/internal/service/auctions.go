@@ -252,6 +252,9 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		if err := repos.SetListingStatus(ctx, tx, listingID, models.ListingEnded); err != nil {
 			return err
 		}
+		if err := boostsFollowListing(ctx, tx, listingID, models.ListingEnded); err != nil {
+			return err
+		}
 		if err := repos.AddAudit(ctx, tx, l.SellerID, "auction.ended_unsold", "listing", listingID,
 			map[string]any{"bidCount": l.BidCount, "highBidCents": l.CurrentBidCents}); err != nil {
 			return err
@@ -281,6 +284,9 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		// The deal transaction would roll the refusal back into a retry on every
 		// closer pass. End the auction instead so it does not stay due forever.
 		if err := repos.SetListingStatus(ctx, tx, listingID, models.ListingEnded); err != nil {
+			return err
+		}
+		if err := boostsFollowListing(ctx, tx, listingID, models.ListingEnded); err != nil {
 			return err
 		}
 		return repos.AddAudit(ctx, tx, l.SellerID, "auction.ended_ineligible", "listing", listingID,

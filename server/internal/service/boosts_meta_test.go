@@ -540,7 +540,7 @@ func TestBoostMetaRejectionAndOneRetry(t *testing.T) {
 	f := h.fake
 	ad, campaign := extString(b, extAd), extString(b, extCampaign)
 	f.SetEffective(ad, "DISAPPROVED")
-	f.Feedback[ad] = map[string]map[string]string{"global": {"Financial claims": "Ads can't make income claims."}}
+	f.Feedback[ad] = map[string]any{"global": map[string]string{"Financial claims": "Ads can't make income claims."}}
 	if err := h.sync(b.ID); err != nil {
 		t.Fatal(err)
 	}

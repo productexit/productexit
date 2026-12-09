@@ -359,31 +359,51 @@ const (
 	Ads       Edge = "ads"
 )
 
+// nameFilterField is the filtering field for an object's name on each edge.
+// The ad creatives edge has no filtering, so it is searched page by page.
+var nameFilterField = map[Edge]string{Campaigns: "campaign.name", AdSets: "adset.name", Ads: "ad.name"}
+
+// findMaxPages bounds a name search (100 objects a page).
+const findMaxPages = 50
+
 // FindByName returns the id of the object with exactly this name in the ad
 // account, or "" when there is none. A retry after a lost response finds the
-// object the first attempt made instead of making a second.
+// object the first attempt made instead of making a second. The name is
+// compared here as well, and every page is read, so a filter Meta ignores (or
+// an edge without one) costs pages, never a duplicate.
 func (c *Client) FindByName(ctx context.Context, edge Edge, name string) (string, error) {
-	params := url.Values{
-		"fields":    {"id,name"},
-		"limit":     {"25"},
-		"filtering": {jsonParam([]map[string]any{{"field": "name", "operator": "EQUAL", "value": name}})},
+	params := url.Values{"fields": {"id,name"}, "limit": {"100"}}
+	if field := nameFilterField[edge]; field != "" {
+		params.Set("filtering", jsonParam([]map[string]any{{"field": field, "operator": "EQUAL", "value": name}}))
 	}
 	// Archived and deleted objects are excluded by default; paused ones are not.
-	var out struct {
-		Data []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	if err := c.do(ctx, http.MethodGet, c.act()+"/"+string(edge), params, &out); err != nil {
-		return "", err
-	}
-	for _, o := range out.Data {
-		if o.Name == name && o.ID != "" {
-			return o.ID, nil
+	for page := 0; page < findMaxPages; page++ {
+		var out struct {
+			Data []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"data"`
+			Paging struct {
+				Cursors struct {
+					After string `json:"after"`
+				} `json:"cursors"`
+				Next string `json:"next"`
+			} `json:"paging"`
 		}
+		if err := c.do(ctx, http.MethodGet, c.act()+"/"+string(edge), params, &out); err != nil {
+			return "", err
+		}
+		for _, o := range out.Data {
+			if o.Name == name && o.ID != "" {
+				return o.ID, nil
+			}
+		}
+		if out.Paging.Next == "" || out.Paging.Cursors.After == "" {
+			return "", nil
+		}
+		params.Set("after", out.Paging.Cursors.After)
 	}
-	return "", nil
+	return "", fmt.Errorf("meta: more than %d pages of %s to search", findMaxPages, edge)
 }
 
 // --- Create ---
@@ -439,6 +459,9 @@ func (t Targeting) param() string {
 	if len(t.Interests) > 0 {
 		spec["flexible_spec"] = []map[string]any{{"interests": t.Interests}}
 	}
+	// Advantage+ audience off: the countries (sanctions screened), age and
+	// interests are hard limits, not suggestions Meta may widen.
+	spec["targeting_automation"] = map[string]any{"advantage_audience": 0}
 	// Placements are automatic: no publisher_platforms means all of them.
 	return jsonParam(spec)
 }
@@ -486,8 +509,8 @@ type CreativeSpec struct {
 }
 
 // CreateCreative creates the ad creative, using placement asset
-// customisation: the square image in feeds, the vertical one in stories and
-// reels. The call to action is Learn More.
+// customisation: the vertical image in Facebook and Instagram stories and
+// reels, the square one everywhere else. The call to action is Learn More.
 func (c *Client) CreateCreative(ctx context.Context, s CreativeSpec) (string, error) {
 	story := map[string]any{"page_id": s.PageID}
 	if s.InstagramActor != "" {
@@ -513,11 +536,13 @@ func (c *Client) CreateCreative(ctx context.Context, s CreativeSpec) (string, er
 		"optimization_type":    "PLACEMENT",
 		"asset_customization_rules": []map[string]any{
 			{
+				// Full-screen vertical placements only: Facebook and Instagram
+				// stories and reels. Audience Network and Messenger are left to
+				// the square rule (they have no 9:16 story slot of their own).
 				"customization_spec": map[string]any{
-					"publisher_platforms": []string{"facebook", "instagram", "messenger", "audience_network"},
+					"publisher_platforms": []string{"facebook", "instagram"},
 					"facebook_positions":  []string{"story", "facebook_reels"},
 					"instagram_positions": []string{"story", "reels"},
-					"messenger_positions": []string{"story"},
 				},
 				"image_label": map[string]string{"name": "pe_vertical"},
 				"priority":    1,
@@ -597,17 +622,22 @@ type InsightDay struct {
 	Day         string // YYYY-MM-DD, the ad account's time zone
 	Impressions int64
 	Reach       int64
-	Clicks      int64
-	SpendCents  int64
+	// Clicks are link clicks (inline_link_clicks): clicks that go to the
+	// listing, not likes, expands or profile taps.
+	Clicks     int64
+	SpendCents int64
 }
 
 type insightRow struct {
 	DateStart   string `json:"date_start"`
 	Impressions string `json:"impressions"`
 	Reach       string `json:"reach"`
-	Clicks      string `json:"clicks"`
+	LinkClicks  string `json:"inline_link_clicks"`
 	Spend       string `json:"spend"`
 }
+
+// insightFields are the figures read from insights.
+const insightFields = "impressions,reach,inline_link_clicks,spend"
 
 func (r insightRow) parse() (InsightDay, error) {
 	d := InsightDay{Day: r.DateStart}
@@ -623,7 +653,7 @@ func (r insightRow) parse() (InsightDay, error) {
 		}
 		return n
 	}
-	d.Impressions, d.Reach, d.Clicks = num(r.Impressions), num(r.Reach), num(r.Clicks)
+	d.Impressions, d.Reach, d.Clicks = num(r.Impressions), num(r.Reach), num(r.LinkClicks)
 	if err != nil {
 		return d, fmt.Errorf("meta insights for %s: %w", r.DateStart, err)
 	}
@@ -641,7 +671,7 @@ func (r insightRow) parse() (InsightDay, error) {
 // are absent.
 func (c *Client) Insights(ctx context.Context, objectID string, since, until time.Time) ([]InsightDay, error) {
 	params := url.Values{
-		"fields":         {"impressions,reach,clicks,spend"},
+		"fields":         {insightFields},
 		"time_increment": {"1"},
 		"time_range":     {jsonParam(map[string]string{"since": since.Format("2006-01-02"), "until": until.Format("2006-01-02")})},
 		"limit":          {"100"},
@@ -680,7 +710,7 @@ func (c *Client) Insights(ctx context.Context, objectID string, since, until tim
 // Lifetime returns an object's whole-life totals: reach doesn't add up across
 // days, so the reach promise is measured against this figure.
 func (c *Client) Lifetime(ctx context.Context, objectID string) (InsightDay, error) {
-	params := url.Values{"fields": {"impressions,reach,clicks,spend"}, "date_preset": {"maximum"}}
+	params := url.Values{"fields": {insightFields}, "date_preset": {"maximum"}}
 	var resp struct {
 		Data []insightRow `json:"data"`
 	}
@@ -708,26 +738,49 @@ type AdStatus struct {
 // Ad reads an ad's effective status and review feedback.
 func (c *Client) Ad(ctx context.Context, adID string) (AdStatus, error) {
 	var out struct {
-		EffectiveStatus  string                       `json:"effective_status"`
-		ConfiguredStatus string                       `json:"configured_status"`
-		Feedback         map[string]map[string]string `json:"ad_review_feedback"`
+		EffectiveStatus  string `json:"effective_status"`
+		ConfiguredStatus string `json:"configured_status"`
+		// {"global": {policy: text}, "placement_specific": {placement: {policy: text}}}
+		Feedback map[string]json.RawMessage `json:"ad_review_feedback"`
 	}
 	params := url.Values{"fields": {"effective_status,configured_status,ad_review_feedback"}}
 	if err := c.do(ctx, http.MethodGet, "/"+url.PathEscape(adID), params, &out); err != nil {
 		return AdStatus{}, err
 	}
-	var lines []string
-	for _, group := range out.Feedback {
-		for policy, text := range group {
-			lines = append(lines, policy+": "+text)
-		}
-	}
+	lines := reviewFeedbackLines(out.Feedback)
 	sort.Strings(lines)
 	fb := c.clean(strings.Join(lines, "\n"))
 	if r := []rune(fb); len(r) > 1000 {
 		fb = string(r[:1000])
 	}
 	return AdStatus{EffectiveStatus: out.EffectiveStatus, ConfiguredStatus: out.ConfiguredStatus, Feedback: fb}, nil
+}
+
+// reviewFeedbackLines flattens ad_review_feedback to "policy: text" lines
+// (global) and "placement, policy: text" lines (placement_specific, one level
+// deeper). A group in a shape we don't know is kept as a line, not dropped.
+func reviewFeedbackLines(fb map[string]json.RawMessage) []string {
+	var lines []string
+	for group, raw := range fb {
+		var flat map[string]string
+		if json.Unmarshal(raw, &flat) == nil {
+			for policy, text := range flat {
+				lines = append(lines, policy+": "+text)
+			}
+			continue
+		}
+		var nested map[string]map[string]string
+		if json.Unmarshal(raw, &nested) == nil {
+			for placement, policies := range nested {
+				for policy, text := range policies {
+					lines = append(lines, placement+", "+policy+": "+text)
+				}
+			}
+			continue
+		}
+		lines = append(lines, group+": "+string(raw))
+	}
+	return lines
 }
 
 // SearchInterests looks up detailed-targeting interests by name.

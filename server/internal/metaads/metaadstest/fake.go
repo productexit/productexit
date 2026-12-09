@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,9 +29,11 @@ type Object struct {
 	Params map[string]string
 }
 
-// Insight is a row the fake returns (strings, as Meta sends them).
+// Insight is a row the fake returns (strings, as Meta sends them). Clicks is
+// inline_link_clicks; AllClicks, Meta's "clicks" (every click on the ad), is
+// sent too so a client reading the wrong field is caught.
 type Insight struct {
-	Day, Impressions, Reach, Clicks, Spend string
+	Day, Impressions, Reach, Clicks, AllClicks, Spend string
 }
 
 type failure struct {
@@ -53,8 +57,9 @@ type Fake struct {
 	failures map[string]*failure
 	// Effective is the effective_status reported for an ad id (default: its configured status).
 	Effective map[string]string
-	// Feedback is ad_review_feedback for an ad id.
-	Feedback map[string]map[string]map[string]string
+	// Feedback is ad_review_feedback for an ad id: "global" maps a policy to
+	// text; "placement_specific" maps a placement to policies.
+	Feedback map[string]map[string]any
 	// Daily and LifetimeRow are insights per object id.
 	Daily       map[string][]Insight
 	LifetimeRow map[string]Insight
@@ -72,7 +77,7 @@ type Fake struct {
 // New starts a fake for one account, token and app secret.
 func New(t testing.TB, account, token, appSecret string) *Fake {
 	f := &Fake{Token: token, AppSecret: appSecret, Account: account, objects: map[string]*Object{}, creates: map[string]int{},
-		failures: map[string]*failure{}, Effective: map[string]string{}, Feedback: map[string]map[string]map[string]string{},
+		failures: map[string]*failure{}, Effective: map[string]string{}, Feedback: map[string]map[string]any{},
 		Daily: map[string][]Insight{}, LifetimeRow: map[string]Insight{}, Interests: map[string][]map[string]string{},
 		AccountJSON: map[string]any{"account_status": 1, "amount_spent": "12345", "spend_cap": "1000000", "currency": "USD"},
 		nextID:      1000}
@@ -247,22 +252,44 @@ func (f *Fake) route(r *http.Request, parts []string, act string) (string, func(
 				Value           string
 			}
 			_ = json.Unmarshal([]byte(r.Form.Get("filtering")), &filter)
-			data := []map[string]string{}
+			field := map[string]string{"campaigns": "campaign.name", "adsets": "adset.name", "ads": "ad.name"}[edge]
+			all := []*Object{}
 			for _, o := range f.objects {
 				if o.Edge != edge {
 					continue
 				}
 				match := true
 				for _, fl := range filter {
-					if fl.Field == "name" && fl.Operator == "EQUAL" && o.Name != fl.Value {
+					switch {
+					case field == "":
+						// Like Meta: the ad creatives edge ignores filtering.
+					case fl.Field != field:
+						f.problem("find %s: filter on %q, want %q", edge, fl.Field, field)
+					case fl.Operator == "EQUAL" && o.Name != fl.Value:
 						match = false
 					}
 				}
 				if match {
-					data = append(data, map[string]string{"id": o.ID, "name": o.Name})
+					all = append(all, o)
 				}
 			}
-			writeJSON(w, map[string]any{"data": data})
+			sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
+			limit, _ := strconv.Atoi(r.Form.Get("limit"))
+			if limit <= 0 || limit > 100 {
+				limit = 25
+			}
+			start, _ := strconv.Atoi(r.Form.Get("after"))
+			start = min(max(start, 0), len(all))
+			end := min(start+limit, len(all))
+			data := []map[string]string{}
+			for _, o := range all[start:end] {
+				data = append(data, map[string]string{"id": o.ID, "name": o.Name})
+			}
+			out := map[string]any{"data": data}
+			if end < len(all) {
+				out["paging"] = map[string]any{"cursors": map[string]string{"after": strconv.Itoa(end)}, "next": "more"}
+			}
+			writeJSON(w, out)
 		}
 	case len(parts) == 2 && parts[0] == act && !get:
 		edge := parts[1]
@@ -288,7 +315,7 @@ func (f *Fake) route(r *http.Request, parts []string, act string) (string, func(
 		return "insights", func(w http.ResponseWriter) {
 			row := func(i Insight) map[string]string {
 				return map[string]string{"date_start": i.Day, "date_stop": i.Day, "impressions": i.Impressions,
-					"reach": i.Reach, "clicks": i.Clicks, "spend": i.Spend}
+					"reach": i.Reach, "inline_link_clicks": i.Clicks, "clicks": i.AllClicks, "spend": i.Spend}
 			}
 			data := []map[string]string{}
 			if r.Form.Get("date_preset") == "maximum" {

@@ -81,6 +81,8 @@ export const staffQueuesSchema = z.object({
   openDisputes: z.number().int(),
   openReports: z.number().int(),
   openReviewReports: z.number().int(),
+  boostsToReview: z.number().int(),
+  boostsNeedRefund: z.number().int(),
 })
 export type StaffQueues = z.infer<typeof staffQueuesSchema>
 

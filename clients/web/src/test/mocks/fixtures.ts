@@ -345,3 +345,102 @@ export const noTrack = {
   dealsAsBuyer: 0, dealsAsSeller: 0, volumeBand: '', ratingAverage: null, ratingCount: 0, accuracyAverage: null,
   communicationAverage: null, handoverAverage: null, medianResponseSeconds: null, recentDeals: [],
 }
+
+// --- Listing boosts (epic 32 phase B) ---
+
+export const boostId = '60000000-0000-4000-8000-000000000001'
+
+export function boost(overrides: Record<string, unknown> = {}) {
+  const copy = { headline: 'Snapcron', primaryText: 'Cron monitoring with Slack alerts. Developer tools, asking $9,000.', description: 'Verified revenue' }
+  return {
+    id: boostId, productId, listingId: '20000000-0000-4000-8000-000000000013', packageKey: 'boost_starter', packageName: 'Boost, 7 days',
+    status: 'pending_approval', pauseReason: '', priceCents: 29_900, mediaBudgetCents: 20_000, currency: 'usd', durationDays: 7, minReach: 8_000,
+    creative: {
+      version: 1, templateVersion: 'v1', contentHash: 'abc123', shown: ['identity', 'financials'],
+      inputs: {
+        name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', categoryLabel: 'Developer tools', stageLabel: 'Post-revenue',
+        priceLabel: 'Asking price', priceText: '$9,000', verifiedRevenue: true, mrrText: '$310', showLogo: false, path: '/listings/snapcron-20000000',
+      },
+      copy, generated: copy, editedBy: '', images: {},
+    },
+    previewUrls: {
+      square: `/api/v1/studio/products/${productId}/boost/creatives/square.png?v=1`,
+      vertical: `/api/v1/studio/products/${productId}/boost/creatives/vertical.png?v=1`,
+      landscape: `/api/v1/studio/products/${productId}/boost/creatives/landscape.png?v=1`,
+    },
+    reviewNote: '', sellerApprovedAt: null, staffApprovedAt: null, canEdit: true, canApprove: true, canCancel: true,
+    startsAt: null, endsAt: null, daysLeft: null, pausedSeconds: 0, endedAt: null, endReason: '',
+    spendCents: 0, impressions: 0, reach: 0, clicks: 0, lastSyncedAt: null, daily: [], during: null,
+    refundCents: 0, refundReason: '', refundFlaggedAt: null, refundIssuedAt: null, refundIssuedCents: 0, createdAt: '2026-12-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+/** A boost that has run for three days. */
+export function runningBoost(overrides: Record<string, unknown> = {}) {
+  return boost({
+    status: 'running', canEdit: false, canApprove: false, canCancel: false,
+    sellerApprovedAt: '2026-12-01T00:00:00Z', staffApprovedAt: '2026-12-01T00:00:00Z',
+    startsAt: '2026-12-02T00:00:00Z', endsAt: '2026-12-09T00:00:00Z', daysLeft: 4,
+    spendCents: 8_500, impressions: 12_000, reach: 5_200, clicks: 140, lastSyncedAt: '2026-12-05T00:00:00Z',
+    daily: [
+      { day: '2026-12-02', impressions: 4_000, reach: 2_000, clicks: 40, spendCents: 2_800, source: 'manual' },
+      { day: '2026-12-03', impressions: 4_000, reach: 1_800, clicks: 50, spendCents: 2_900, source: 'manual' },
+      { day: '2026-12-04', impressions: 4_000, reach: 1_400, clicks: 50, spendCents: 2_800, source: 'manual' },
+    ],
+    during: { paidViews: 96, ndaRequests: 3, messages: 2, watches: 5, offers: 1 },
+    ...overrides,
+  })
+}
+
+export const boostPackages = [
+  { productKey: 'boost_starter', name: 'Boost, 7 days', description: 'Your listing advertised on Facebook and Instagram for 7 days', amountCents: 29_900, currency: 'USD', days: 7, mediaBudgetCents: 20_000, minReach: 8_000 },
+  { productKey: 'boost_growth', name: 'Boost, 14 days', description: 'Your listing advertised on Facebook and Instagram for 14 days', amountCents: 59_900, currency: 'USD', days: 14, mediaBudgetCents: 42_000, minReach: 18_000 },
+]
+
+export function studioBoost(overrides: Record<string, unknown> = {}) {
+  return {
+    current: null, history: [], packages: boostPackages,
+    eligibility: { eligible: true, reason: '', detail: '', message: '' },
+    ...overrides,
+  }
+}
+
+export function adminBoost(overrides: Record<string, unknown> = {}) {
+  return {
+    ...boost({
+      previewUrls: {
+        square: `/api/v1/admin/boosts/${boostId}/creatives/square.png?v=1`,
+        vertical: `/api/v1/admin/boosts/${boostId}/creatives/vertical.png?v=1`,
+        landscape: `/api/v1/admin/boosts/${boostId}/creatives/landscape.png?v=1`,
+      },
+      sellerApprovedAt: '2026-12-01T00:00:00Z', canApprove: false,
+    }),
+    sellerId: '00000000-0000-4000-8000-000000000001', sellerName: 'Priya N.', listingName: 'Snapcron', listingStatus: 'published',
+    listingPath: '/listings/snapcron-20000000', staffApprover: '', fulfilment: 'manual', external: {}, boostAgain: '', tab: 'to_review',
+    ...overrides,
+  }
+}
+
+export function adminBoostDetail(overrides: Record<string, unknown> = {}) {
+  return {
+    ...adminBoost(),
+    targeting: {
+      countries: ['US', 'CA', 'GB'], ageMin: 25, interests: ['Entrepreneurship', 'Small business'], removedCountries: ['RU'],
+      specialAdCategory: null, landingUrl: 'https://productexit.com/listings/snapcron-20000000?src=boost&utm_source=meta&utm_medium=paid_social&utm_campaign=boost-60000000',
+      campaignName: 'PE-boost-60000000', lifetimeBudgetText: '$200.00 lifetime budget (USD)',
+    },
+    history: [{ action: 'boost.seller_approved', actorName: 'Priya N.', data: null, at: '2026-12-01T00:00:00Z' }],
+    tasks: [],
+    canAct: true,
+    ...overrides,
+  }
+}
+
+export const boostReport = {
+  periodDays: 30, byStatus: { running: 2, completed: 3 }, sold: 5, currency: 'usd',
+  grossCents: 149_500, feeRevenueCents: 49_500, mediaBudgetCents: 100_000, mediaSpendCents: 61_000,
+  refundsFlagged: 1, refundFlaggedCents: 29_900, refundsIssued: 0, refundIssuedCents: 0,
+  clicks: 900, paidViews: 610, costPerClickCents: 68, costPerPaidViewCents: 100,
+  repeatSellers: 1, sellers: 4, againYes: 2, againNo: 1,
+}

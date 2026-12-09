@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { DailyBarChart } from '../../components/daily-bar-chart'
 import { Link } from 'react-router'
 import { formatCount, money } from '../../lib/format'
 import { useListingAnalytics, type AnalyticsRange, type ListingAnalytics, type ViewSource } from './api'
@@ -33,9 +34,6 @@ function sourceLabel(source: ViewSource): string {
 const percent = (fraction: number | null) =>
   fraction === null ? '—' : new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(fraction)
 
-const shortDay = (day: string) =>
-  new Date(`${day}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-7">
@@ -55,73 +53,33 @@ function Tile({ label, value, detail }: { label: string; value: string; detail?:
   )
 }
 
-/** Views per day as stacked bars (people below, AI agents on top); the first and last day are labelled; a table is there for screen readers. */
+/** Views per day as stacked bars (people below, AI agents on top); a table is there for screen readers. */
 function ViewsChart({ series }: { series: ListingAnalytics['series'] }) {
-  const [active, setActive] = useState<number | null>(null)
-  const max = Math.max(1, ...series.map((d) => d.views))
-  const last = series.length - 1
   const anyAgents = series.some((d) => d.agentViews > 0)
   return (
-    <figure className="mt-5">
-      {anyAgents && (
+    <DailyBarChart
+      bars={series.map((d) => ({ day: d.day, value: d.views, overlay: d.agentViews }))}
+      legend={anyAgents && (
         <div className="mb-3 flex gap-4 text-xs text-slate-600" aria-hidden="true">
           <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-chart-past" />People</span>
           <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-chart-agent" />AI agents</span>
         </div>
       )}
-      <div className="relative flex h-48 items-end gap-px border-b border-slate-200" aria-hidden="true">
-        {series.map((d, i) => (
-          // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- hover tooltip inside an aria-hidden chart; the sr-only table below carries the data
-          <div
-            key={d.day}
-            className="relative flex h-full flex-1 items-end"
-            onMouseEnter={() => setActive(i)}
-            onMouseLeave={() => setActive(null)}
-          >
-            <div
-              className={`flex w-full flex-col overflow-hidden rounded-t ${i === last ? 'bg-chart-current' : 'bg-chart-past'} ${active === i ? 'opacity-80' : ''}`}
-              style={{ height: `${Math.max(d.views > 0 ? 3 : 1, (d.views / max) * 100)}%` }}
-            >
-              {d.agentViews > 0 && <div className="w-full bg-chart-agent" style={{ height: `${(d.agentViews / d.views) * 100}%` }} />}
-            </div>
-            {active === i && (
-              <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-xs whitespace-nowrap text-white shadow-lg">
-                <p className="text-slate-300">{shortDay(d.day)}</p>
-                <p className="font-mono font-semibold">{formatCount(d.views)} views</p>
-                {d.agentViews > 0 && <p className="font-mono">{formatCount(d.agentViews)} by AI agents</p>}
-                <p className="font-mono">{formatCount(d.uniqueVisitors)} unique people</p>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="flex justify-between pt-2 text-xs text-slate-500" aria-hidden="true">
-        <span>{shortDay(series[0]?.day ?? '')}</span>
-        <span>Peak {formatCount(max)} a day</span>
-        <span>{shortDay(series[last]?.day ?? '')}</span>
-      </div>
-      <table className="sr-only">
-        <caption>Views, AI agent views and unique visitors by day</caption>
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Views</th>
-            <th scope="col">By AI agents</th>
-            <th scope="col">Unique visitors</th>
-          </tr>
-        </thead>
-        <tbody>
-          {series.map((d) => (
-            <tr key={d.day}>
-              <td>{shortDay(d.day)}</td>
-              <td>{d.views}</td>
-              <td>{d.agentViews}</td>
-              <td>{d.uniqueVisitors}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </figure>
+      tooltip={(i) => {
+        const d = series[i]!
+        return (
+          <>
+            <p className="font-mono font-semibold">{formatCount(d.views)} views</p>
+            {d.agentViews > 0 && <p className="font-mono">{formatCount(d.agentViews)} by AI agents</p>}
+            <p className="font-mono">{formatCount(d.uniqueVisitors)} unique people</p>
+          </>
+        )
+      }}
+      peak={(max) => `Peak ${formatCount(max)} a day`}
+      caption="Views, AI agent views and unique visitors by day"
+      columns={['Views', 'By AI agents', 'Unique visitors']}
+      cells={(i) => [series[i]!.views, series[i]!.agentViews, series[i]!.uniqueVisitors]}
+    />
   )
 }
 

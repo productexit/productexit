@@ -44,6 +44,8 @@ const AdminDisputesPage = lazyPage(() => import('./pages/admin/disputes-page').t
 const AdminDisputePage = lazyPage(() => import('./pages/admin/dispute-page').then((m) => m.AdminDisputePage))
 const AdminReportsPage = lazyPage(() => import('./pages/admin/reports-page').then((m) => m.AdminReportsPage))
 const AdminReviewReportsPage = lazyPage(() => import('./pages/admin/review-reports-page').then((m) => m.AdminReviewReportsPage))
+const AdminBoostsPage = lazyPage(() => import('./pages/admin/boosts-page').then((m) => m.AdminBoostsPage))
+const AdminBoostPage = lazyPage(() => import('./pages/admin/boost-page').then((m) => m.AdminBoostPage))
 const AdminSocialPage = lazyPage(() => import('./pages/admin/social-page').then((m) => m.AdminSocialPage))
 const AdminLegalPage = lazyPage(() => import('./pages/admin/legal-page').then((m) => m.AdminLegalPage))
 const AdminUsersPage = lazyPage(() => import('./pages/admin/users-page').then((m) => m.AdminUsersPage))
@@ -167,6 +169,8 @@ export function App() {
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="review-reports" element={<AdminReviewReportsPage />} />
               <Route path="social" element={<AdminSocialPage />} />
+              <Route path="boosts" element={<AdminBoostsPage />} />
+              <Route path="boosts/:boostId" element={<AdminBoostPage />} />
               <Route path="legal" element={<RequireAdmin><AdminLegalPage /></RequireAdmin>} />
               <Route path="users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
               <Route path="audit" element={<RequireAdmin><AdminAuditPage /></RequireAdmin>} />

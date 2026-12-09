@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import { listingSummarySchema, type Category } from '../marketplace/schemas'
@@ -27,10 +27,12 @@ export function usePromotion(productId: string) {
 
 const reportKey = ['admin', 'billing', 'report'] as const
 
-export function useBillingReport() {
+/** Revenue, refunds, staff tasks, and the Boosts section for the last `boostDays`. */
+export function useBillingReport(boostDays = 30) {
   return useQuery({
-    queryKey: reportKey,
-    queryFn: ({ signal }) => apiFetch('/api/v1/admin/billing/report', billingReportSchema, { signal }),
+    queryKey: [...reportKey, boostDays],
+    queryFn: ({ signal }) => apiFetch(`/api/v1/admin/billing/report?days=${boostDays}`, billingReportSchema, { signal }),
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -39,6 +41,10 @@ export function useCompleteTask() {
   return useMutation({
     mutationFn: ({ id, note }: { id: string; note: string }) =>
       apiFetch(`/api/v1/admin/billing/tasks/${id}/complete`, z.undefined(), { method: 'POST', body: { note } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: reportKey }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: reportKey })
+      // Boost tasks show on the boost's admin page too.
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'boosts'] })
+    },
   })
 }

@@ -76,6 +76,8 @@ const ADMIN_PATHS = [
   '/admin/settings',
   '/admin/billing',
   '/admin/billing/catalog',
+  '/admin/boosts',
+  '/admin/boosts?tab=done',
   '/admin/emails',
   '/admin/waitlist',
   '/admin/valuation-leads',
@@ -100,6 +102,7 @@ test('a11y admin portal @a11y', async ({ browser, baseURL }) => {
     for (const [list, pattern] of [
       ['/admin/users', /\/admin\/users\/[^/]+$/],
       ['/admin/listings', /\/admin\/listings\/[^/]+$/],
+      ['/admin/boosts', /\/admin\/boosts\/[^/?]+$/],
     ] as const) {
       await page.goto(list)
       await page.waitForLoadState('networkidle')

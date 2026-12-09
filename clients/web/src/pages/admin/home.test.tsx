@@ -10,7 +10,7 @@ const as = (platformRole: 'admin' | 'support') =>
   http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole } }))
 
 const queues = http.get('*/api/v1/admin/queues', () =>
-  HttpResponse.json({ pendingReview: 3, openFlags: 0, openDisputes: 1, openReports: 0, openReviewReports: 0 }),
+  HttpResponse.json({ pendingReview: 3, openFlags: 0, openDisputes: 1, openReports: 0, openReviewReports: 0, boostsToReview: 0, boostsNeedRefund: 0 }),
 )
 
 describe('admin home', () => {

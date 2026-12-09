@@ -8,7 +8,7 @@ import type { StudioProduct } from '../studio/schemas'
 import { usePromotion } from './api'
 
 /** For a published listing: what is featuring it now, and placements to buy. */
-export function BoostCard({ product }: { product: StudioProduct }) {
+export function FeatureCard({ product }: { product: StudioProduct }) {
   const auth = useAuth()
   const promotion = usePromotion(product.id)
   const checkout = useCheckout()
@@ -18,8 +18,8 @@ export function BoostCard({ product }: { product: StudioProduct }) {
   const isAdmin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
 
   return (
-    <section aria-labelledby="boost-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
-      <h2 id="boost-heading" className="text-xl font-bold tracking-tight">Feature this listing</h2>
+    <section aria-labelledby="feature-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
+      <h2 id="feature-heading" className="text-xl font-bold tracking-tight">Feature this listing</h2>
       <p className="mt-1 text-[15px] text-slate-600">
         Featured listings appear, labelled, in a strip above the marketplace and their category. The strip shows six at a time and takes turns.
       </p>

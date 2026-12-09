@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { listedProduct, productId, readiness, studioProduct } from '../../test/mocks/fixtures'
+import { boostReport, listedProduct, productId, readiness, studioProduct } from '../../test/mocks/fixtures'
 import { signedIn, testListings, testSession, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -31,6 +31,7 @@ describe('promotions', () => {
           products: [{ productKey: 'listing_plan_premium', productName: 'Premium listing', currency: 'usd', payments: 2, grossCents: 59800, refundedCents: 29900, netCents: 29900, last30DaysCents: 29900, activeGrants: 0 }],
           refundsDue: [],
           tasks: [{ id, kind: 'review_call', boostId: null, detail: '', listingId: id, listingName: 'Shiplog', sellerId: testUser.id, sellerName: 'Sam', sellerEmail: 'sam@example.com', status: 'open', note: '', createdAt: '2026-03-01T00:00:00Z', completedAt: null }],
+          boosts: boostReport,
         }),
       ),
       http.post('*/api/v1/admin/billing/tasks/:task/complete', async ({ request }) => {

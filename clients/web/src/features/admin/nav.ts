@@ -54,6 +54,7 @@ export const adminNav: AdminNavGroup[] = [
     items: [
       { to: '/admin/billing', label: 'Revenue', hint: 'Purchases, refunds, review calls', adminOnly: true, end: true },
       { to: '/admin/billing/catalog', label: 'Catalog and entitlements', hint: 'Plans, prices, grants', adminOnly: true },
+      { to: '/admin/boosts', label: 'Boosts', hint: 'Review, launch and report paid ads', adminOnly: false, badge: 'boostsToReview' },
     ],
   },
   {

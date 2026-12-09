@@ -1,4 +1,5 @@
 import { z } from '../../lib/zod-config'
+import { boostReportSchema, staffTaskSchema } from '../boosts/schemas'
 
 export const listingPlanSchema = z.enum(['basic', 'plus', 'premium'])
 export type ListingPlan = z.infer<typeof listingPlanSchema>
@@ -55,22 +56,7 @@ export const billingReportSchema = z.object({
       dueSince: time,
     }),
   ),
-  tasks: z.array(
-    z.object({
-      id: z.uuid(),
-      kind: z.enum(['review_call', 'boost_pause', 'boost_resume', 'boost_stop', 'boost_refund']),
-      boostId: z.uuid().nullable(),
-      detail: z.string(),
-      listingId: z.uuid(),
-      listingName: z.string(),
-      sellerId: z.uuid(),
-      sellerName: z.string(),
-      sellerEmail: z.string(),
-      status: z.enum(['open', 'done']),
-      note: z.string(),
-      createdAt: time,
-      completedAt: time.nullable(),
-    }),
-  ),
+  tasks: z.array(staffTaskSchema),
+  boosts: boostReportSchema,
 })
 export type BillingReport = z.infer<typeof billingReportSchema>

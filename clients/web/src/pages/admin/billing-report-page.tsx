@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { FormError } from '../../components/form'
+import { BoostReportSection } from '../../features/boosts/report'
+import { taskKindLabel } from '../../features/boosts/labels'
 import { useBillingReport, useCompleteTask } from '../../features/promotions/api'
 import type { BillingReport } from '../../features/promotions/schemas'
 import { longDate } from '../../lib/format'
@@ -11,7 +13,8 @@ const card = 'mt-6 rounded-2xl border border-slate-200 bg-white p-6'
 
 /** What each product has earned, plan refunds owed, and follow-ups staff still owe sellers. */
 export function AdminBillingReportPage() {
-  const report = useBillingReport()
+  const [boostDays, setBoostDays] = useState(30)
+  const report = useBillingReport(boostDays)
   return (
     <div>
       <h2 className="text-3xl font-bold tracking-tight">Billing</h2>
@@ -27,10 +30,19 @@ export function AdminBillingReportPage() {
         <>
           <Revenue rows={report.data.products} />
           <Refunds rows={report.data.refundsDue} />
+          <Boosts report={report.data.boosts} days={boostDays} onDays={setBoostDays} />
           <Tasks tasks={report.data.tasks} />
         </>
       )}
     </div>
+  )
+}
+
+function Boosts({ report, days, onDays }: { report: BillingReport['boosts']; days: number; onDays: (d: number) => void }) {
+  return (
+    <section className={card} aria-labelledby="billing-boosts-heading">
+      <BoostReportSection report={report} days={days} onDays={onDays} headingId="billing-boosts-heading" />
+    </section>
   )
 }
 
@@ -91,9 +103,10 @@ function Refunds({ rows }: { rows: BillingReport['refundsDue'] }) {
 function Tasks({ tasks }: { tasks: BillingReport['tasks'] }) {
   return (
     <section className={card}>
-      <h3 className="text-xl font-bold">Review calls</h3>
+      <h3 className="text-xl font-bold">Staff tasks</h3>
+      <p className="mt-1 text-sm text-slate-600">Premium review calls, and the Ads Manager and Stripe steps boosts need.</p>
       {tasks.length === 0 ? (
-        <p className="mt-3 text-slate-600">No review calls yet.</p>
+        <p className="mt-3 text-slate-600">No tasks yet.</p>
       ) : (
         <ul className="mt-3 divide-y divide-slate-100">
           {tasks.map((t) => <TaskRow key={t.id} task={t} />)}
@@ -109,9 +122,16 @@ function TaskRow({ task }: { task: BillingReport['tasks'][number] }) {
   return (
     <li className="py-3">
       <p>
+        <span className="font-semibold">{taskKindLabel(task.kind)}:</span>{' '}
         <Link to={`/admin/listings/${task.listingId}`} className="font-semibold text-brand-700">{task.listingName}</Link>
         {' '}· {task.sellerName} ({task.sellerEmail}) · opened {longDate(task.createdAt)}
+        {task.boostId && (
+          <>
+            {' '}· <Link to={`/admin/boosts/${task.boostId}`} className="text-brand-700 underline">Open the boost</Link>
+          </>
+        )}
       </p>
+      {task.detail && <p className="text-sm text-slate-600">{task.detail}</p>}
       {task.status === 'done' ? (
         <p className="text-sm text-slate-500">
           Done{task.completedAt && ` ${longDate(task.completedAt)}`}{task.note && `: ${task.note}`}

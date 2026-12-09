@@ -13,6 +13,8 @@ const queueTiles: { key: QueueKey; label: string; to: string }[] = [
   { key: 'openDisputes', label: 'Open disputes', to: '/admin/disputes' },
   { key: 'openReports', label: 'Reported messages', to: '/admin/reports' },
   { key: 'openReviewReports', label: 'Reported reviews', to: '/admin/review-reports' },
+  { key: 'boostsToReview', label: 'Boosts to review', to: '/admin/boosts' },
+  { key: 'boostsNeedRefund', label: 'Boost refunds to issue', to: '/admin/boosts?tab=needs_refund' },
 ]
 
 /** The portal's landing page: account search, what is waiting, and every section by group. */

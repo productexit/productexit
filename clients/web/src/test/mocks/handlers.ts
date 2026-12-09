@@ -139,6 +139,14 @@ export const handlers = [
       homepageUntil: null,
     }),
   ),
+  http.get('*/api/v1/studio/products/:id/boost', () =>
+    HttpResponse.json({
+      current: null,
+      history: [],
+      packages: [],
+      eligibility: { eligible: false, reason: 'disabled', detail: 'disabled', message: "Boosts aren't on sale at the moment." },
+    }),
+  ),
   http.get('*/api/v1/listings/facets', () =>
     HttpResponse.json({ techStacks: [{ name: 'Next.js', count: 1 }, { name: 'Go', count: 1 }] }),
   ),

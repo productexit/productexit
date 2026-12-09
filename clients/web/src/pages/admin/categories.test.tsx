@@ -14,7 +14,7 @@ describe('admin category pages', () => {
     server.use(
       http.post('*/api/v1/auth/refresh', () => HttpResponse.json(adminSession)),
       http.get('*/api/v1/admin/queues', () =>
-        HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0, openReviewReports: 0 })),
+        HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0, openReviewReports: 0, boostsToReview: 0, boostsNeedRefund: 0 })),
       http.get('*/api/v1/categories', () =>
         HttpResponse.json({ categories: [{ category: 'finance', label: 'Finance', intro: 'Old intro', listings: 2 }] })),
       http.put('*/api/v1/admin/categories/finance', async ({ request }) => {

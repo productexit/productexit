@@ -31,7 +31,8 @@ import { ValuationReportCard } from '../features/addons/valuation-card'
 import { ReviewerActivityCard } from '../features/addons/reviewer-activity-card'
 import { SaleTypesCard } from '../features/deal-structure/sale-types'
 import { EarlyAccessCard } from '../features/membership/early-access-card'
-import { BoostCard } from '../features/promotions/boost-card'
+import { FeatureCard } from '../features/promotions/feature-card'
+import { ListingBoostCard } from '../features/boosts/boost-card'
 import { MatchesCard } from '../features/matching/matches-card'
 import { PlanStep } from '../features/promotions/plan-step'
 import { SocialPostsCard } from '../features/promotions/social-opt-out'
@@ -511,7 +512,8 @@ function ProductDetail({ id }: { id: string }) {
         <ListingContentPanel product={p} />
       </div>
       <div className="space-y-6">
-        <BoostCard product={p} />
+        <FeatureCard product={p} />
+        <ListingBoostCard productId={p.id} />
         <RevenueHandoverCard product={p} />
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}

@@ -12,7 +12,7 @@ describe('admin KPIs', () => {
     server.use(
       http.post('*/api/v1/auth/refresh', () => HttpResponse.json(adminSession)),
       http.get('*/api/v1/admin/queues', () =>
-        HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0, openReviewReports: 0 })),
+        HttpResponse.json({ pendingReview: 0, openFlags: 0, openDisputes: 0, openReports: 0, openReviewReports: 0, boostsToReview: 0, boostsNeedRefund: 0 })),
       http.get('*/api/v1/admin/kpis', () =>
         HttpResponse.json({
           window: '30d',

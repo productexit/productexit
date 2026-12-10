@@ -3446,6 +3446,43 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/listings/{listingId}/promotion:
+    put:
+      summary: Feature a listing for free and waive its success fee (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetListingPromotionInput" }
+      responses:
+        "204": { description: Promotion set, replacing any earlier one }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: End a listing's promotion now (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      responses:
+        "204": { description: Promotion ended }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/listings/{listingId}/show-to-everyone:
+    post:
+      summary: End a listing's early-access window (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      responses:
+        "204": { description: Listing is open to everyone }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/admin/listings/{listingId}/approve:
     post:
       summary: Publish a listing waiting in the review queue (admin only)
@@ -9146,13 +9183,39 @@ components:
         createdAt: { type: string, format: date-time }
         resolvedAt: { $ref: "#/components/schemas/NullableTime" }
         resolutionNote: { type: string }
+    ListingPromotion:
+      type: object
+      required: [endRule, endsAt, note, createdByName, createdAt, endedAt, endReason, active]
+      properties:
+        endRule: { type: string, enum: [days, date, until_sold, until_removed] }
+        endsAt: { $ref: "#/components/schemas/NullableTime" }
+        note: { type: string }
+        createdByName: { type: string }
+        createdAt: { type: string, format: date-time }
+        endedAt: { $ref: "#/components/schemas/NullableTime" }
+        endReason: { type: string, enum: ["", admin, sold, removed] }
+        active: { type: boolean }
+    SetListingPromotionInput:
+      type: object
+      required: [endRule]
+      properties:
+        endRule: { type: string, enum: [days, date, until_sold, until_removed] }
+        days: { type: integer, minimum: 1, maximum: 3650 }
+        endsOn: { type: string, description: "YYYY-MM-DD, UTC" }
+        note: { type: string, maxLength: 500 }
+        endEarlyAccess: { type: boolean }
     AdminListingDetail:
       allOf:
         - $ref: "#/components/schemas/AdminListingRow"
         - type: object
           required: [tagline, description, category, websiteUrl, saleReason, mrrCents, removedAt, removalReason, reviewNote,
-                     flags, offers, deals, signatures, history, canAct, sellerCreatedAt]
+                     flags, offers, deals, signatures, history, canAct, sellerCreatedAt, publicAt, promotion]
           properties:
+            publicAt: { $ref: "#/components/schemas/NullableTime" }
+            promotion:
+              oneOf:
+                - $ref: "#/components/schemas/ListingPromotion"
+                - type: "null"
             tagline: { type: string }
             description: { type: string }
             category: { type: string }

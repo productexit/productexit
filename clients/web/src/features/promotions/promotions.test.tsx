@@ -124,7 +124,7 @@ describe('promotions', () => {
     server.use(
       signedIn,
       http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
-      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, adminFeature: { endsAt: null } })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: null } })),
     )
     renderApp(`/studio/listings/${listed.id}`)
     const card = await screen.findByRole('region', { name: 'Feature this listing' })
@@ -137,7 +137,7 @@ describe('promotions', () => {
       signedIn,
       http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
       http.get('*/api/v1/studio/products/:id/promotion', () =>
-        HttpResponse.json({ ...noPromotion, adminFeature: { endsAt: '2027-01-15T00:00:00Z' } }),
+        HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: '2027-01-15T00:00:00Z' } }),
       ),
     )
     renderApp(`/studio/listings/${listed.id}`)

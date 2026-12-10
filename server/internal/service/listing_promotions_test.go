@@ -242,19 +242,20 @@ func TestListingPromotionEndsOnRemovalAndSale(t *testing.T) {
 	if err := adminSvc.SetListingPromotion(ctx, admin, soldListing, SetListingPromotionInput{EndRule: models.PromotionUntilSold}); err != nil {
 		t.Fatal(err)
 	}
-	var offerID uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO offers (listing_id, buyer_id, amount_cents, currency, status)
-		VALUES ($1, $2, 4000000, 'USD', 'accepted') RETURNING id`, soldListing, buyer).Scan(&offerID); err != nil {
-		t.Fatal(err)
-	}
-	dealID, err := repos.CreateDeal(ctx, pool, repos.NewDeal{
-		ListingID: soldListing, OfferID: &offerID, BuyerID: buyer, SellerID: seller,
-		AmountCents: 4_000_000, AskingPriceCents: 4_000_000, Currency: "USD", FeeBps: 0, InspectionDays: 7,
-	}, nil)
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
+	offers := NewOfferService(pool)
+	ref, err := offers.MakeOffer(ctx, buyer, soldListing, MakeOfferInput{AmountCents: 3_500_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, pool, `UPDATE listings SET status = 'under_offer' WHERE id = $1`, soldListing)
+	dealID, err := offers.Accept(ctx, seller, ref.ID, AcceptOfferInput{Signing: esigned("Seller Name")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var feeBps int
+	if err := pool.QueryRow(ctx, `SELECT fee_bps FROM deals WHERE id = $1`, dealID).Scan(&feeBps); err != nil || feeBps != 0 {
+		t.Fatalf("deal fee = %d, %v; want 0 from the active promotion", feeBps, err)
+	}
 	exec(t, pool, `UPDATE deals SET status = 'handover_in_progress', funded_at = now() WHERE id = $1`, dealID)
 	d, err := repos.GetDeal(ctx, pool, dealID)
 	if err != nil {
@@ -269,8 +270,5 @@ func TestListingPromotionEndsOnRemovalAndSale(t *testing.T) {
 	promo, err = repos.GetListingPromotion(ctx, pool, soldListing)
 	if err != nil || promo == nil || promo.EndReason != "sold" || promo.EndedAt == nil || promo.Active {
 		t.Fatalf("after sale = %+v, %v", promo, err)
-	}
-	if d.FeeBps != 0 {
-		t.Fatalf("deal fee = %d; want 0", d.FeeBps)
 	}
 }

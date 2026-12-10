@@ -46,6 +46,8 @@ const detail = (canAct: boolean, status = 'pending_review') => ({
   reviewNote: '',
   sellerCreatedAt: '2026-11-15T00:00:00Z',
   canAct,
+  publicAt: null,
+  promotion: null,
   flags: [
     {
       id: '30000000-0000-4000-8000-000000000001', listingId, source: 'system', reason: 'new_seller', detail: 'Account is new.',

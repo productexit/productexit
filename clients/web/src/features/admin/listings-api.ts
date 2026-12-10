@@ -53,7 +53,22 @@ export const auditEntrySchema = z.object({
   createdAt: time,
 })
 
+export const listingPromotionSchema = z.object({
+  endRule: z.enum(['days', 'date', 'until_sold', 'until_removed']),
+  endsAt: time.nullable(),
+  note: z.string(),
+  createdByName: z.string(),
+  createdAt: time,
+  endedAt: time.nullable(),
+  endReason: z.enum(['', 'admin', 'sold', 'removed']),
+  active: z.boolean(),
+})
+export type ListingPromotion = z.infer<typeof listingPromotionSchema>
+export type PromotionEndRule = ListingPromotion['endRule']
+
 const adminListingDetailSchema = adminListingRowSchema.extend({
+  publicAt: time.nullable(),
+  promotion: listingPromotionSchema.nullable(),
   tagline: z.string(),
   description: z.string(),
   category: z.string(),
@@ -142,6 +157,39 @@ export function useListingModeration(listingId: string) {
     approve: useMutation({ mutationFn: () => post('approve'), onSuccess: refresh }),
     requestChanges: useMutation({ mutationFn: (note: string) => post('request-changes', { note }), onSuccess: refresh }),
   }
+}
+
+export type SetPromotionInput = {
+  endRule: PromotionEndRule
+  days?: number
+  endsOn?: string
+  note: string
+  endEarlyAccess: boolean
+}
+
+export function useSetListingPromotion(listingId: string) {
+  const refresh = useRefreshListings()
+  return useMutation({
+    mutationFn: (input: SetPromotionInput) =>
+      apiFetch(`/api/v1/admin/listings/${listingId}/promotion`, z.undefined(), { method: 'PUT', body: input }),
+    onSuccess: refresh,
+  })
+}
+
+export function useEndListingPromotion(listingId: string) {
+  const refresh = useRefreshListings()
+  return useMutation({
+    mutationFn: () => apiFetch(`/api/v1/admin/listings/${listingId}/promotion`, z.undefined(), { method: 'DELETE' }),
+    onSuccess: refresh,
+  })
+}
+
+export function useShowListingToEveryone(listingId: string) {
+  const refresh = useRefreshListings()
+  return useMutation({
+    mutationFn: () => apiFetch(`/api/v1/admin/listings/${listingId}/show-to-everyone`, z.undefined(), { method: 'POST' }),
+    onSuccess: refresh,
+  })
 }
 
 export function useResolveFlag() {

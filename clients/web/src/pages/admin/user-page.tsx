@@ -8,6 +8,7 @@ import {
   useReinstateUser,
   useSetPlatformRole,
   useSetReferralReward,
+  useSetSuccessFeeWaiver,
   useSuspendUser,
   type AdminUserDetail,
   type SuspensionResult,
@@ -80,6 +81,7 @@ function Detail({ user }: { user: AdminUserDetail }) {
       </section>
 
       <RoleCard user={user} isSelf={isSelf} />
+      <SuccessFeeCard user={user} />
       <ReferralRewardCard key={user.id} user={user} />
       <SuppressionCard user={user} />
       <SuspendCard user={user} isSelf={isSelf} onResult={setNotice} />
@@ -147,6 +149,35 @@ function SuppressionCard({ user }: { user: AdminUserDetail }) {
         {clear.isPending ? 'Clearing…' : 'Clear suppression'}
       </button>
       <div className="mt-2"><FormError error={clear.error} /></div>
+    </section>
+  )
+}
+
+function SuccessFeeCard({ user }: { user: AdminUserDetail }) {
+  const save = useSetSuccessFeeWaiver()
+  const waived = user.successFeeWaived
+  const standard = percentFromBps(user.successFeeBps)
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6" aria-labelledby="success-fee-heading">
+      <h3 id="success-fee-heading" className="text-xl font-bold">Success fee</h3>
+      <p className="mt-1 text-slate-600">
+        {waived
+          ? <>The success fee is <strong>waived</strong>: deals on their listings carry no Product Exit fee on Escrow.com.</>
+          : <>Pays the standard {standard} success fee when they sell.</>}
+        {' '}A change applies to deals opened from now on. Deals already open keep their fee.
+      </p>
+      <button
+        type="button"
+        aria-disabled={save.isPending || undefined}
+        onClick={() => {
+          // The button stays in place (only its label changes), so focus stays on it.
+          if (!save.isPending) save.mutate({ userId: user.id, waived: !waived })
+        }}
+        className="press mt-3 rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft aria-disabled:opacity-60"
+      >
+        {save.isPending ? 'Saving…' : waived ? `Charge the ${standard} fee again` : 'Waive the success fee'}
+      </button>
+      <div className="mt-2"><FormError error={save.error} /></div>
     </section>
   )
 }
@@ -256,6 +287,7 @@ function Detailing({ data }: { data: Record<string, unknown> }) {
   else if (data.reason === 'complaint') lines.push('Spam complaint')
   else if (typeof data.reason === 'string') lines.push(data.reason)
   if (typeof data.from === 'string' && typeof data.to === 'string') lines.push(`${data.from} → ${data.to}`)
+  if (typeof data.waived === 'boolean') lines.push(data.waived ? 'Success fee waived' : 'Success fee restored')
   if ('toBps' in data) lines.push(`${shareLabel(data.fromBps)} → ${shareLabel(data.toBps)}`)
   if (data.sent === false && typeof data.error === 'string') lines.push(data.error)
   if (data.sent === true) lines.push('Delivered to the mail server')

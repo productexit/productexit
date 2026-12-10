@@ -153,6 +153,10 @@ type AdminUserDetail struct {
 	// as a referrer; nil means the platform rate, ReferralDefaultBps.
 	ReferralRewardBps  *int `json:"referralRewardBps"`
 	ReferralDefaultBps int  `json:"referralDefaultBps"`
+	// SuccessFeeWaived means deals opened on this seller's listings record no
+	// success fee (fee_bps 0). SuccessFeeBps is the platform's standard rate.
+	SuccessFeeWaived bool `json:"successFeeWaived"`
+	SuccessFeeBps    int  `json:"successFeeBps"`
 }
 
 // PublicProfile is what other people see. It never includes email or Checkr ids.

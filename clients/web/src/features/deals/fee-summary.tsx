@@ -45,7 +45,8 @@ export function FeeSummary({
     <div data-testid="fee-summary" className={`text-sm leading-relaxed ${text}`}>
       <p className="font-semibold">Fees</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">
-        {feeBps != null && (
+        {feeBps === 0 && <li>Product Exit success fee: waived.</li>}
+        {feeBps != null && feeBps > 0 && (
           <li>
             Product Exit success fee: {formatBps(feeBps)} of the price
             {amount !== null && ` (${formatMoney(amount, currency)})`}, paid by the seller.

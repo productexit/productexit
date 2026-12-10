@@ -73,11 +73,23 @@ func ListAdminUsers(ctx context.Context, db DBTX, f AdminUserFilter, limit, offs
 }
 
 // GetAdminUserDetail loads the lookup view of one account.
+// SetSuccessFeeWaived waives (or restores) the success fee on deals opened on
+// this seller's listings from now on, returning the previous value.
+func SetSuccessFeeWaived(ctx context.Context, db DBTX, userID uuid.UUID, waived bool) (bool, error) {
+	var before bool
+	err := db.QueryRow(ctx, `
+		UPDATE users u SET success_fee_waived = $2, updated_at = now()
+		  FROM (SELECT success_fee_waived FROM users WHERE id = $1) prev
+		 WHERE u.id = $1
+		RETURNING prev.success_fee_waived`, userID, waived).Scan(&before)
+	return before, translate(err)
+}
+
 func GetAdminUserDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.AdminUserDetail, error) {
 	var d models.AdminUserDetail
 	dest := append(adminUserDest(&d.AdminUser), &d.FirstName, &d.LastName, &d.BackgroundCheckStatus, &d.IdentityVerifiedAt,
 		&d.LastSignInAt, &d.ListingCount, &d.OffersMade, &d.DealsAsBuyer, &d.DealsAsSeller,
-		&d.EmailSuppressedAt, &d.EmailSuppressedReason, &d.ReferralRewardBps)
+		&d.EmailSuppressedAt, &d.EmailSuppressedReason, &d.ReferralRewardBps, &d.SuccessFeeWaived)
 	err := db.QueryRow(ctx, `
 		SELECT `+adminUserColumns+`, first_name, last_name, background_check_status, identity_verified_at,
 		       (SELECT max(created_at) FROM refresh_tokens WHERE user_id = users.id),
@@ -85,7 +97,7 @@ func GetAdminUserDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.Admi
 		       (SELECT count(*) FROM offers WHERE buyer_id = users.id),
 		       (SELECT count(*) FROM deals WHERE buyer_id = users.id),
 		       (SELECT count(*) FROM deals WHERE seller_id = users.id),
-		       email_suppressed_at, email_suppressed_reason, referral_reward_bps
+		       email_suppressed_at, email_suppressed_reason, referral_reward_bps, success_fee_waived
 		FROM users WHERE id = $1`, id).Scan(dest...)
 	if err != nil {
 		return models.AdminUserDetail{}, translate(err)

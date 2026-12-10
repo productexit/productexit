@@ -75,7 +75,7 @@ func agreementTerms(ctx context.Context, db repos.DBTX, d models.Deal) (Agreemen
 		BuyerName: d.Buyer.DisplayName, SellerName: d.Seller.DisplayName, ProductName: d.ProductName,
 		Reference: d.Reference, Price: formatMoneyIn(d.AmountCents, d.Currency),
 		InspectionDays: d.InspectionDays, SupportDays: d.SupportDays, NonCompeteMonths: d.NonCompeteMonths,
-		Assets: d.LOIAssets,
+		Assets: d.LOIAssets, FeeWaived: d.FeeBps == 0,
 	}
 	// The letter's own terms count only once both parties have signed it.
 	if d.UsesLOI && d.LOIBuyerSignedAt != nil && d.LOISellerSignedAt != nil {

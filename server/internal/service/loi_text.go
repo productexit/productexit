@@ -11,19 +11,21 @@ const LOITextVersion = 2
 
 // LOITerms fills in the built-in letter of intent.
 type LOITerms struct {
-	BuyerName        string
-	SellerName       string
-	ProductName      string
-	Reference        string
-	Amount           string // formatted price
-	Payment          string
-	Assets           string
-	DDDays           int
-	ExclusivityDays  int
-	TargetClose      string
-	SupportDays      int
-	Conditions       string
-	GoverningLaw     string
+	BuyerName       string
+	SellerName      string
+	ProductName     string
+	Reference       string
+	Amount          string // formatted price
+	Payment         string
+	Assets          string
+	DDDays          int
+	ExclusivityDays int
+	TargetClose     string
+	SupportDays     int
+	Conditions      string
+	GoverningLaw    string
+	// FeeWaived is set when Product Exit charges no success fee on this deal.
+	FeeWaived        bool
 	BuyerSignedName  string
 	SellerSignedName string
 	BuyerSignedOn    string
@@ -60,7 +62,12 @@ func LOIText(t LOITerms) string {
 	} else if t.SupportDays > 1 {
 		support = "The seller will provide " + itoa(t.SupportDays) + " days of transition support after closing."
 	}
+	fee := "If the sale completes, the Seller pays Product Exit's success fee as set out in Product Exit's fees page."
+	if t.FeeWaived {
+		fee = "Product Exit has waived its success fee on this sale."
+	}
 	return strings.NewReplacer(
+		"{{Fee}}", fee,
 		"{{Buyer}}", blank(t.BuyerName, "the buyer"),
 		"{{Seller}}", blank(t.SellerName, "the seller"),
 		"{{Product}}", blank(t.ProductName, "the business"),
@@ -105,7 +112,7 @@ THIS LOI IS NOT BINDING, EXCEPT FOR CLAUSES 4 (EXCLUSIVITY), 5 (CONFIDENTIALITY)
 
 8. Conditions. {{Conditions}}
 
-9. Costs (binding). Each party pays its own costs of evaluating and negotiating this purchase, including its advisers. If the sale completes, the Seller pays Product Exit's success fee as set out in Product Exit's fees page.
+9. Costs (binding). Each party pays its own costs of evaluating and negotiating this purchase, including its advisers. {{Fee}}
 
 10. Ending this LOI (binding). Either party may end this LOI at any time by walking away in the deal room. Clause 4 then applies as it says, and clauses 5, 9, 11 and 12 continue. Neither party is liable to the other for ending this LOI or for not reaching a binding agreement, except for a breach of a binding clause.
 

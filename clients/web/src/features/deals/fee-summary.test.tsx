@@ -32,6 +32,12 @@ describe('FeeSummary', () => {
     expect(screen.getByText(/Escrow\.com fee:/)).toHaveTextContent(re)
   })
 
+  it('says the success fee is waived when it is 0', () => {
+    show({ feeBps: 0 })
+    expect(screen.getByText('Product Exit success fee: waived.')).toBeInTheDocument()
+    expect(screen.queryByText(/of the price/)).not.toBeInTheDocument()
+  })
+
   it('renders nothing when no fee data is known', () => {
     const { container } = show({ feeBps: null })
     expect(container).toBeEmptyDOMElement()

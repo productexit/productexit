@@ -272,3 +272,72 @@ func TestListingPromotionEndsOnRemovalAndSale(t *testing.T) {
 		t.Fatalf("after sale = %+v, %v", promo, err)
 	}
 }
+
+// An admin can open a listing in early access to everyone, alone or together
+// with a promotion, and only while it is published and still waiting.
+func TestAdminEndsEarlyAccess(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seller, buyer, admin := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer"), newUser(t, pool, "Admin")
+	cleanupUsers(t, pool, seller, buyer, admin)
+	exec(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin)
+	_, early := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	_, early2 := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	_, draft := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	for _, id := range []uuid.UUID{early, early2, draft} {
+		exec(t, pool, `UPDATE listings SET public_at = now() + interval '2 days' WHERE id = $1`, id)
+	}
+	exec(t, pool, `UPDATE listings SET status = 'draft' WHERE id = $1`, draft)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE entity_id = ANY($1) AND action LIKE 'listing.%'`,
+			[]string{early.String(), early2.String(), draft.String()})
+	})
+
+	svc := NewAdminService(pool)
+	d, err := svc.ListingDetail(ctx, admin, early)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.PublicAt == nil || !d.PublicAt.After(time.Now()) {
+		t.Fatalf("publicAt = %v, want a future time", d.PublicAt)
+	}
+	if err := svc.ShowListingToEveryone(ctx, buyer, early); err == nil {
+		t.Fatal("a non-admin ended early access")
+	}
+	if err := svc.ShowListingToEveryone(ctx, admin, early); err != nil {
+		t.Fatal(err)
+	}
+	var open bool
+	if err := pool.QueryRow(ctx, `SELECT public_at <= now() FROM listings WHERE id = $1`, early).Scan(&open); err != nil || !open {
+		t.Fatalf("public_at not reached: %v %v", open, err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'listing.early_access_ended' AND entity_id = $1`,
+		early.String()).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audit rows = %d, %v", n, err)
+	}
+	for _, id := range []uuid.UUID{early, draft} {
+		var ae *apierr.Error
+		if err := svc.ShowListingToEveryone(ctx, admin, id); !errors.As(err, &ae) || ae.Status != 409 {
+			t.Fatalf("second/draft call: %v, want 409", err)
+		}
+	}
+
+	if err := svc.SetListingPromotion(ctx, admin, early2, SetListingPromotionInput{EndRule: models.PromotionUntilSold, EndEarlyAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := repos.FeaturedListingIDs(ctx, pool, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, x := range ids {
+		found = found || x == early2
+	}
+	if !found {
+		t.Fatal("promoted listing is not in the strip")
+	}
+	if d, err = svc.ListingDetail(ctx, admin, early2); err != nil || d.Promotion == nil || !d.Promotion.Active {
+		t.Fatalf("promotion = %+v, %v", d.Promotion, err)
+	}
+}

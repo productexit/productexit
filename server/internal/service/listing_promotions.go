@@ -75,6 +75,11 @@ func (s *AdminService) SetListingPromotion(ctx context.Context, actorID, listing
 		if err := repos.UpsertListingPromotion(ctx, tx, listingID, actorID, in.EndRule, endsAt, in.Note); err != nil {
 			return err
 		}
+		if in.EndEarlyAccess {
+			if _, err := endEarlyAccessTx(ctx, tx, actorID, listingID, l.Status); err != nil {
+				return err
+			}
+		}
 		return repos.AddAudit(ctx, tx, actorID, "listing.promotion_set", "listing", listingID, map[string]any{
 			"endRule": in.EndRule, "endsAt": endsAt, "note": in.Note,
 		})
@@ -98,5 +103,49 @@ func (s *AdminService) EndListingPromotion(ctx context.Context, actorID, listing
 			return err
 		}
 		return repos.AddAudit(ctx, tx, actorID, "listing.promotion_ended", "listing", listingID, nil)
+	})
+}
+
+// endEarlyAccessTx opens a published listing to everyone now and alerts the
+// saved searches that were waiting. It does nothing, and reports false, unless
+// the listing is published and its public date is still ahead.
+func endEarlyAccessTx(ctx context.Context, tx pgx.Tx, actorID, listingID uuid.UUID, status string) (bool, error) {
+	if status != models.ListingPublished {
+		return false, nil
+	}
+	early, err := repos.ListingInEarlyAccess(ctx, tx, listingID)
+	if err != nil || !early {
+		return false, err
+	}
+	if err := repos.ShowListingToEveryone(ctx, tx, listingID); err != nil {
+		return false, err
+	}
+	if err := matchSavedSearches(ctx, tx, listingID); err != nil {
+		return false, err
+	}
+	return true, repos.AddAudit(ctx, tx, actorID, "listing.early_access_ended", "listing", listingID, nil)
+}
+
+// ShowListingToEveryone ends a published listing's early-access window.
+func (s *AdminService) ShowListingToEveryone(ctx context.Context, actorID, listingID uuid.UUID) error {
+	if err := s.Authorize(ctx, actorID); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		l, err := repos.LockListingModeration(ctx, tx, listingID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return errAdminListingNotFound
+		}
+		if err != nil {
+			return err
+		}
+		ended, err := endEarlyAccessTx(ctx, tx, actorID, listingID, l.Status)
+		if err != nil {
+			return err
+		}
+		if !ended {
+			return apierr.Conflict("Only a published listing in early access can be made public.")
+		}
+		return nil
 	})
 }

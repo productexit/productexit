@@ -70,7 +70,11 @@ func (s *AdminService) ListingDetail(ctx context.Context, actorID, listingID uui
 	if errors.Is(err, repos.ErrNotFound) {
 		return d, errAdminListingNotFound
 	}
+	if err != nil {
+		return d, err
+	}
 	d.CanAct = role == models.RoleAdmin
+	d.Promotion, err = repos.GetListingPromotion(ctx, s.pool, listingID)
 	return d, err
 }
 

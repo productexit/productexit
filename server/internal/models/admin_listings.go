@@ -125,4 +125,8 @@ type AdminListingDetail struct {
 	History         []AuditEntry            `json:"history"`
 	CanAct          bool                    `json:"canAct"`
 	SellerCreatedAt time.Time               `json:"sellerCreatedAt"`
+	// PublicAt is when the listing opens to everyone; a future time means it is
+	// still in early access.
+	PublicAt  *time.Time        `json:"publicAt"`
+	Promotion *ListingPromotion `json:"promotion"`
 }

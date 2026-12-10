@@ -381,10 +381,10 @@ export function useDisconnectStripe(productId: string) {
   )
 }
 
-export type ApiKeySourceKind = 'paddle' | 'lemon_squeezy'
+export type ApiKeySourceKind = 'paddle' | 'lemon_squeezy' | 'dodo_payments'
 
 /**
- * Link Paddle or Lemon Squeezy with a read-only API key. The key goes to the
+ * Link Paddle, Lemon Squeezy or Dodo Payments with a read-only API key. The key goes to the
  * server once, is checked against the provider and stored encrypted; it is never
  * sent back, so there is nothing to cache or show afterwards.
  */

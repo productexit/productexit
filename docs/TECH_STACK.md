@@ -78,7 +78,7 @@ productexit/
 | **DB** | PostgreSQL **16** |
 | **Payments / escrow** | **Escrow.com** (Product Exit as broker; the success fee is a `broker_fee` item). Parties agree, pay and accept on Escrow.com; Product Exit mirrors the state by webhook, sync and refresh. Stripe Connect may follow for small deals. |
 | **Identity / KYC** | Stripe Identity (or the Connect onboarding KYC) required before listing or funding a deal |
-| **Metric verification** | Read-only OAuth connectors: Stripe, Paddle, Lemon Squeezy (revenue); Plausible / Google Analytics (traffic) |
+| **Metric verification** | Read-only OAuth connectors: Stripe, Paddle, Lemon Squeezy, Dodo Payments (revenue); Plausible / Google Analytics (traffic) |
 | **File storage** | S3-compatible (MinIO locally, S3/R2 in prod) for data-room documents |
 | **Email** | Transactional provider (Postmark/Resend) behind an interface; Mailpit locally |
 | **Web app** | React **19**, Vite **8**, TypeScript **6.0**, Tailwind CSS **v4** (`@tailwindcss/vite`) |

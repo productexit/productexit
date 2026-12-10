@@ -2693,18 +2693,18 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/sources/{kind}/api-key:
     post:
-      summary: Connect Paddle or Lemon Squeezy with a read-only API key
+      summary: Connect Paddle, Lemon Squeezy or Dodo Payments with a read-only API key
       description: >
-        kind is paddle or lemon_squeezy. The key is checked against the provider, sealed
+        kind is paddle, lemon_squeezy or dodo_payments. The key is checked against the provider, sealed
         (AES-GCM) before it is stored, and never returned or logged. The first import runs
         within a minute, then daily (24 months plus the current one). Rate limited
         (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a
-        Paddle sandbox key), 409 SOURCE_ALREADY_LINKED when that account backs another product,
+        Paddle sandbox or Dodo Payments test-mode key), 409 SOURCE_ALREADY_LINKED when that account backs another product,
         503 when the provider can't be reached.
       security: [{ bearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/ProductId" }
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [paddle, lemon_squeezy] } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [paddle, lemon_squeezy, dodo_payments] } }
       requestBody:
         required: true
         content:
@@ -2724,7 +2724,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/sources/{kind}:
     delete:
-      summary: Disconnect Paddle or Lemon Squeezy
+      summary: Disconnect Paddle, Lemon Squeezy or Dodo Payments
       description: >
         Wipes the stored key. Past metric months stay, marked with the date the feed stopped;
         the partial current month is dropped and revenue is no longer verified. Nothing is
@@ -2732,7 +2732,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { $ref: "#/components/parameters/ProductId" }
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [paddle, lemon_squeezy] } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [paddle, lemon_squeezy, dodo_payments] } }
       responses:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "401": { $ref: "#/components/responses/Error" }
@@ -7496,7 +7496,7 @@ components:
             priceText: { type: string }
             verifiedRevenue: { type: boolean }
             mrrText: { type: string, description: Set only when the newest month came from a revenue connector }
-            revenueSource: { type: string, description: 'Where the newest month came from: stripe, paddle, lemon_squeezy, self_reported or ""' }
+            revenueSource: { type: string, description: 'Where the newest month came from: stripe, paddle, lemon_squeezy, dodo_payments, self_reported or ""' }
             showLogo: { type: boolean }
             path: { type: string }
         copy: { $ref: "#/components/schemas/BoostCopy" }
@@ -7900,7 +7900,7 @@ components:
         churnBps: { type: [integer, "null"] }
         nrrBps: { type: [integer, "null"] }
         monthlyCostsCents: { type: [integer, "null"], format: int64 }
-        revenueSource: { type: string, enum: ["", self_reported, stripe, paddle, lemon_squeezy] }
+        revenueSource: { type: string, enum: ["", self_reported, stripe, paddle, lemon_squeezy, dodo_payments] }
         revenueSyncedAt: { $ref: "#/components/schemas/NullableTime", description: When the connector last synced }
         revenueVerifiedUntil: { $ref: "#/components/schemas/NullableTime", description: Set when the connector was disconnected; the verified figures stop here }
     TrafficMonth:
@@ -8096,7 +8096,7 @@ components:
       type: object
       required: [source, codes, note]
       properties:
-        source: { type: string, enum: [stripe, paddle, lemon_squeezy] }
+        source: { type: string, enum: [stripe, paddle, lemon_squeezy, dodo_payments] }
         codes: { type: array, items: { type: string, enum: [rebuilt_from_current_subscriptions, discounts_not_subtracted, current_variant_prices] } }
         note: { type: string, description: "The connector's own sync note (system text); empty when there is none." }
     ListingDetail:
@@ -8436,7 +8436,7 @@ components:
         optional: { type: boolean, description: Recommended only; it doesn't count towards publishing }
     SourceKind:
       type: string
-      enum: [github, stripe, paddle, lemon_squeezy, plausible, domain]
+      enum: [github, stripe, paddle, lemon_squeezy, dodo_payments, plausible, domain]
     Source:
       type: object
       required: [kind, externalRef, connectedAt, lastSyncedAt, syncStatus, syncNote, disconnectedAt, promptDisconnect, heldForEarnout, retiredAt]

@@ -236,7 +236,7 @@ func ReplaceServices(ctx context.Context, db DBTX, productID uuid.UUID, services
 func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.Source, error) {
 	rows, err := db.Query(ctx, `
 		SELECT kind, external_ref, connected_at, last_synced_at, sync_status, sync_note, disconnected_at,
-		       disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy')
+		       disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments')
 		         AND EXISTS (SELECT 1 FROM listings l WHERE l.product_id = product_sources.product_id AND l.status = 'sold')
 		         -- An earnout is measured from this connector until its last measurement (epic 28.3).
 		         AND NOT EXISTS (SELECT 1 FROM earnout_measurements m
@@ -248,7 +248,7 @@ func ProductSources(ctx context.Context, db DBTX, productID uuid.UUID) ([]models
 		       disconnected_at IS NULL AND `+sellerHeldSQL("product_sources")+` AND `+earnoutPendingSQL("product_sources.product_id")+`,
 		       retired_at
 		FROM product_sources WHERE product_id = $1
-		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'], kind)`, productID)
+		ORDER BY array_position(ARRAY['github', 'stripe', 'paddle', 'lemon_squeezy', 'dodo_payments', 'plausible', 'domain'], kind)`, productID)
 	if err != nil {
 		return nil, err
 	}

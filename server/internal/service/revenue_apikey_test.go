@@ -89,22 +89,60 @@ func newFakeLemon(t *testing.T) *fakeKeyProvider {
 	return f
 }
 
+// newFakeDodo answers like Dodo Payments (/brands, /discounts, /subscriptions,
+// /payments, /payments/{id}, /refunds) with the same subscription and payment.
+func newFakeDodo(t *testing.T) *fakeKeyProvider {
+	t.Helper()
+	f := &fakeKeyProvider{goodKey: "dodo_live_" + strings.ReplaceAll(uuid.NewString(), "-", "")}
+	now := time.Now().UTC()
+	started := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -4, 3).Format(time.RFC3339)
+	billed := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 3).Format(time.RFC3339)
+	nextBill := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, 3).Format(time.RFC3339)
+	business := "bus_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+f.goodKey {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"code":"UNAUTHORIZED"}`))
+			return
+		}
+		f.bearer.Store(r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/brands":
+			_, _ = fmt.Fprintf(w, `{"items":[{"brand_id":"brd_1","business_id":%q,"name":"Keyed"}]}`, business)
+		case "/subscriptions":
+			f.calls.Add(1)
+			_, _ = fmt.Fprintf(w, `{"items":[{"subscription_id":"sub_1","status":"active","recurring_pre_tax_amount":10000,"currency":"USD",
+			  "created_at":%q,"next_billing_date":%q,"payment_frequency_interval":"Month","payment_frequency_count":1,
+			  "trial_period_days":0,"quantity":1,"customer":{"customer_id":"cus_1"},"discounts":[]}]}`, started, nextBill)
+		case "/payments":
+			_, _ = fmt.Fprintf(w, `{"items":[{"payment_id":"pay_1","total_amount":11000,"currency":"USD","status":"succeeded","created_at":%q}]}`, billed)
+		case "/payments/pay_1":
+			_, _ = fmt.Fprintf(w, `{"payment_id":"pay_1","total_amount":11000,"tax":1000,"currency":"USD","status":"succeeded","created_at":%q}`, billed)
+		default:
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
 func TestAPIKeyConnectorsImportAndDisconnect(t *testing.T) {
-	for _, kind := range []string{"paddle", "lemon_squeezy"} {
+	for _, kind := range []string{"paddle", "lemon_squeezy", "dodo_payments"} {
 		t.Run(kind, func(t *testing.T) {
 			pool := newTestPool(t)
 			ctx := context.Background()
 			var fake *fakeKeyProvider
-			if kind == "paddle" {
-				fake = newFakePaddle(t)
-			} else {
-				fake = newFakeLemon(t)
-			}
 			svc := newRevenueTest(t, pool, newFakeConnect(t))
-			if kind == "paddle" {
-				svc.WithAPIKeyProviders(fake.srv.URL, "")
-			} else {
-				svc.WithAPIKeyProviders("", fake.srv.URL)
+			switch kind {
+			case "paddle":
+				fake = newFakePaddle(t)
+				svc.WithAPIKeyProviders(fake.srv.URL, "", "")
+			case "lemon_squeezy":
+				fake = newFakeLemon(t)
+				svc.WithAPIKeyProviders("", fake.srv.URL, "")
+			default:
+				fake = newFakeDodo(t)
+				svc.WithAPIKeyProviders("", "", fake.srv.URL)
 			}
 			studio := NewStudioService(pool)
 			seller, other := newUser(t, pool, "Seller"), newUser(t, pool, "Other")
@@ -211,7 +249,7 @@ func TestAPIKeyRevokedOnSyncDisconnects(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	fake := newFakePaddle(t)
-	svc := newRevenueTest(t, pool, newFakeConnect(t)).WithAPIKeyProviders(fake.srv.URL, "")
+	svc := newRevenueTest(t, pool, newFakeConnect(t)).WithAPIKeyProviders(fake.srv.URL, "", "")
 	studio := NewStudioService(pool)
 	seller := newUser(t, pool, "Seller")
 	cleanupUsers(t, pool, seller)
@@ -239,4 +277,41 @@ func TestPaddleSandboxKeyRefused(t *testing.T) {
 		t.Fatal("sandbox key accepted")
 	}
 	wantCode(t, err, "INVALID_API_KEY")
+}
+
+func TestDodoTestModeKeyRefused(t *testing.T) {
+	pool := newTestPool(t)
+	svc := newRevenueTest(t, pool, newFakeConnect(t)) // default (live) base
+	studio := NewStudioService(pool)
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+	product := newPostRevenueProduct(t, pool, studio, seller, "Dodo test mode")
+	err := svc.ConnectAPIKey(context.Background(), seller, product, "dodo_payments", "dodo_test_abc123")
+	if err == nil {
+		t.Fatal("test-mode key accepted")
+	}
+	wantCode(t, err, "INVALID_API_KEY")
+	if !strings.Contains(err.Error(), "test-mode") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDodoRevokedOnSyncDisconnects(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	fake := newFakeDodo(t)
+	svc := newRevenueTest(t, pool, newFakeConnect(t)).WithAPIKeyProviders("", "", fake.srv.URL)
+	studio := NewStudioService(pool)
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+	product := newPostRevenueProduct(t, pool, studio, seller, "Dodo revoked key")
+	if err := svc.ConnectAPIKey(ctx, seller, product, "dodo_payments", fake.goodKey); err != nil {
+		t.Fatal(err)
+	}
+	fake.goodKey = "dodo_live_deleted" // the seller deleted the key in Dodo
+	svc.SyncDue(ctx)
+	src, _ := repos.RevenueSource(ctx, pool, product, "dodo_payments")
+	if src.DisconnectedAt == nil || src.TokenEnc != "" {
+		t.Fatalf("revoked key kept: %+v", src)
+	}
 }

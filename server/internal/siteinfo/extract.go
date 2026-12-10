@@ -339,7 +339,8 @@ func detectStack(hdr http.Header, h *head, lowerHTML string) []string {
 	// Payments, analytics, support
 	for needle, name := range map[string]string{
 		"js.stripe.com": "Stripe", "cdn.paddle.com": "Paddle", "lemonsqueezy.com": "Lemon Squeezy",
-		"plausible.io/js": "Plausible", "posthog.com": "PostHog", "googletagmanager.com": "Google Analytics",
+		"dodopayments.com": "Dodo Payments",
+		"plausible.io/js":  "Plausible", "posthog.com": "PostHog", "googletagmanager.com": "Google Analytics",
 		"widget.intercom.io": "Intercom", "client.crisp.chat": "Crisp", "js.sentry-cdn.com": "Sentry",
 		"supabase.co": "Supabase", "clerk.accounts.dev": "Clerk", "firebaseapp.com": "Firebase",
 	} {
@@ -359,7 +360,7 @@ var stackOrder = []string{
 	"Next.js", "Nuxt", "SvelteKit", "Remix", "Astro", "Angular", "React", "Vue", "Ruby on Rails", "Laravel", "Django",
 	"Express", "PHP", "Gatsby", "Hugo", "Docusaurus", "WordPress", "Webflow", "Framer", "Ghost", "Tailwind CSS",
 	"Vercel", "Netlify", "Fly.io", "Heroku", "Render", "Railway", "Cloudflare",
-	"Supabase", "Firebase", "Clerk", "Stripe", "Paddle", "Lemon Squeezy", "Plausible", "PostHog", "Google Analytics",
+	"Supabase", "Firebase", "Clerk", "Stripe", "Paddle", "Lemon Squeezy", "Dodo Payments", "Plausible", "PostHog", "Google Analytics",
 	"Sentry", "Intercom", "Crisp",
 }
 

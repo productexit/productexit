@@ -84,7 +84,7 @@ func ClaimDueSource(ctx context.Context, db DBTX, leaseFor time.Duration) (Sourc
 		UPDATE product_sources SET sync_status = 'syncing', next_sync_at = now() + make_interval(secs => $1)
 		WHERE id = (
 		    SELECT id FROM product_sources
-		    WHERE disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy')
+		    WHERE disconnected_at IS NULL AND kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments')
 		      AND access_token_enc IS NOT NULL AND (next_sync_at IS NULL OR next_sync_at <= now())
 		      -- After a sale the seller's link imports only for an earnout (F-19).
 		      AND NOT (`+sellerHeldSQL("product_sources")+` AND NOT `+earnoutPendingSQL("product_sources.product_id")+`)
@@ -127,7 +127,7 @@ func DisconnectRevenueSource(ctx context.Context, db DBTX, productID uuid.UUID, 
 	}
 	_, err := db.Exec(ctx, `
 		UPDATE product_verifications SET status = 'failed', detail = $2 WHERE product_id = $1 AND kind = 'revenue'
-		  AND NOT EXISTS (SELECT 1 FROM product_sources s WHERE s.product_id = $1 AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy')
+		  AND NOT EXISTS (SELECT 1 FROM product_sources s WHERE s.product_id = $1 AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments')
 		                  AND s.disconnected_at IS NULL)`, productID, kind+" disconnected")
 	return err
 }

@@ -21,7 +21,7 @@ import { HERO_EYEBROW, HERO_SCOPE } from '../lib/positioning'
 
 const steps = [
   { title: 'Build', body: 'Connect your repo and track your SaaS from first commit in your Studio.' },
-  { title: 'Validate', body: 'Link Stripe, Paddle or your waitlist so buyers see verified MRR, churn and growth, not screenshots.' },
+  { title: 'Validate', body: 'Link Stripe, Paddle, Dodo Payments or your waitlist so buyers see verified MRR, churn and growth, not screenshots.' },
   { title: 'Sell & hand over', body: 'Escrow, standard contracts and a transfer checklist for every asset, from repo and Stripe to registrar.' },
 ]
 
@@ -304,7 +304,7 @@ function Features() {
     {
       icon: ShieldCheckIcon,
       title: 'Verified, not self-reported',
-      body: 'Revenue comes straight from Stripe or Paddle; traffic from your analytics; code from a read-only repo scan.',
+      body: 'Revenue comes straight from Stripe, Paddle, Lemon Squeezy or Dodo Payments; traffic from your analytics; code from a read-only repo scan.',
     },
     {
       icon: TransferIcon,

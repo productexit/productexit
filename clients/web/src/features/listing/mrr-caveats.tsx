@@ -4,6 +4,7 @@ const sourceNames: Record<MrrCaveat['source'], string> = {
   stripe: 'Stripe',
   paddle: 'Paddle',
   lemon_squeezy: 'Lemon Squeezy',
+  dodo_payments: 'Dodo Payments',
 }
 
 function codeText(code: MrrCaveat['codes'][number]): string {

@@ -122,7 +122,7 @@ describe('suggested price', () => {
   })
 })
 
-describe('Paddle and Lemon Squeezy connections in Studio', () => {
+describe('Paddle, Lemon Squeezy and Dodo Payments connections in Studio', () => {
   const paddle = {
     kind: 'paddle', externalRef: 'key_ab12', connectedAt: '2026-11-20T00:00:00Z', lastSyncedAt: '2026-11-24T08:00:00Z',
     syncStatus: 'idle', syncNote: '', disconnectedAt: null, promptDisconnect: false,
@@ -165,6 +165,29 @@ describe('Paddle and Lemon Squeezy connections in Studio', () => {
     await user.click(screen.getByRole('button', { name: 'Save key' }))
     expect(await screen.findByText(/didn’t accept that key/)).toBeInTheDocument()
     expect(screen.getByLabelText('Lemon Squeezy API key')).toBeInTheDocument()
+  })
+
+  it('connects Dodo Payments with a pasted read-only key', async () => {
+    let sent: unknown
+    server.use(
+      http.post('*/api/v1/studio/products/:id/sources/dodo_payments/api-key', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ product: studioProduct({ sources: [{ ...paddle, kind: 'dodo_payments', externalRef: 'bus_123' }] }) })
+      }),
+    )
+    open(studioProduct({ sources: [] }))
+    const user = userEvent.setup()
+    await openSources()
+    await user.click(screen.getByRole('button', { name: 'Connect Dodo Payments' }))
+    expect(screen.getByText(/Read access to Subscriptions, Payments, Refunds and Discounts only/)).toBeInTheDocument()
+    const input = screen.getByLabelText('Dodo Payments API key')
+    expect(input).toHaveAttribute('type', 'password')
+    await user.type(input, 'dodo_live_secret')
+    await user.click(screen.getByRole('button', { name: 'Save key' }))
+    await waitFor(() => expect(sent).toEqual({ apiKey: 'dodo_live_secret' }))
+    const sources = screen.getByRole('region', { name: 'Connected sources' })
+    expect(await within(sources).findByText(/Read-only API key · Last synced/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Dodo Payments API key')).not.toBeInTheDocument()
   })
 
   it('disconnects and offers to reconnect', async () => {

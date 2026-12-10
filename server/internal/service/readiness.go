@@ -130,6 +130,8 @@ func sourceName(source string) string {
 		return "Paddle"
 	case "lemon_squeezy":
 		return "Lemon Squeezy"
+	case "dodo_payments":
+		return "Dodo Payments"
 	default:
 		return source
 	}

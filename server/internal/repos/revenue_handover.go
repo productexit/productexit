@@ -67,7 +67,7 @@ func SellerSourcesToRetire(ctx context.Context, db DBTX, limit int) ([]Retirable
 		SELECT s.id, s.product_id, s.kind, s.external_ref, COALESCE(s.access_token_enc, ''), s.last_synced_at,
 		       s.disconnected_at, s.import_from, p.former_owner_id, p.owner_id, p.name
 		  FROM product_sources s JOIN products p ON p.id = s.product_id
-		 WHERE s.kind IN ('stripe', 'paddle', 'lemon_squeezy') AND s.disconnected_at IS NULL
+		 WHERE s.kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments') AND s.disconnected_at IS NULL
 		   AND `+sellerHeldSQL("s")+` AND NOT `+earnoutPendingSQL("s.product_id")+`
 		 ORDER BY s.id LIMIT $1`, limit)
 	if err != nil {
@@ -128,9 +128,9 @@ func RevenueHandoverFor(ctx context.Context, db DBTX, productID uuid.UUID) (*mod
 		ImportFrom: time.Date(at.UTC().Year(), at.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)}
 	rows, err := db.Query(ctx, `
 		SELECT s.kind FROM product_sources s
-		 WHERE s.product_id = $1 AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy') AND s.disconnected_at IS NULL
+		 WHERE s.product_id = $1 AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments') AND s.disconnected_at IS NULL
 		   AND s.access_token_enc IS NOT NULL AND `+sellerHeldSQL("s")+`
-		 ORDER BY array_position(ARRAY['stripe', 'paddle', 'lemon_squeezy'], s.kind)`, productID)
+		 ORDER BY array_position(ARRAY['stripe', 'paddle', 'lemon_squeezy', 'dodo_payments'], s.kind)`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func RevenueHandoverFor(ctx context.Context, db DBTX, productID uuid.UUID) (*mod
 		          JOIN products ep ON ep.id = el.product_id
 		         WHERE el.product_id = $1 AND em.status = 'due' AND ed.seller_id = ep.former_owner_id),
 		       EXISTS (SELECT 1 FROM product_sources s WHERE s.product_id = $1
-		                  AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy') AND s.disconnected_at IS NULL
+		                  AND s.kind IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments') AND s.disconnected_at IS NULL
 		                  AND NOT `+sellerHeldSQL("s")+`)`, productID).Scan(&h.EarnoutLastMeasureOn, &hasOwn)
 	if err != nil {
 		return nil, err

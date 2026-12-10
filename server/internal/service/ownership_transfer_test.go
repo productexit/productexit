@@ -169,7 +169,7 @@ func TestOwnershipTransfersOnRelease(t *testing.T) {
 		t.Fatalf("buyer product editable=%v err=%v", owned.ContentEditable, err)
 	}
 	for _, src := range owned.Sources {
-		if src.Kind == "stripe" || src.Kind == "paddle" || src.Kind == "lemon_squeezy" {
+		if src.Kind == "stripe" || src.Kind == "paddle" || src.Kind == "lemon_squeezy" || src.Kind == "dodo_payments" {
 			t.Fatalf("buyer sees the seller's revenue source: %+v", src)
 		}
 	}

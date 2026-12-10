@@ -178,7 +178,7 @@ func (s *AddOnService) buildReport(ctx context.Context, productID uuid.UUID) (mo
 func reportRecommendations(in valuation.Inputs) []string {
 	var out []string
 	if !in.RevenueVerified {
-		out = append(out, "Connect a revenue source (Stripe, Paddle or Lemon Squeezy). Verified revenue is the biggest single lever on the range.")
+		out = append(out, "Connect a revenue source (Stripe, Paddle, Lemon Squeezy or Dodo Payments). Verified revenue is the biggest single lever on the range.")
 	}
 	if in.MonthlyChurnBps > 500 {
 		out = append(out, "Monthly churn is above 5%. A retention plan, backed by cohort data, is the cheapest way to lift the multiple.")

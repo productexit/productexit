@@ -18,7 +18,7 @@ What sets us apart from Flippa (big, noisy, low trust) and Acquire.com (curated,
 
 | What buyers and sellers worry about | What Product Exit does about it | Where it lives |
 |---|---|---|
-| "Are the numbers real?" | Read-only revenue connectors (Stripe, Paddle, Lemon Squeezy), Plausible traffic, DNS domain check, GitHub repo stats. Each is a visible badge. | Studio sources, `ListingDetail` |
+| "Are the numbers real?" | Read-only revenue connectors (Stripe, Paddle, Lemon Squeezy, Dodo Payments), Plausible traffic, DNS domain check, GitHub repo stats. Each is a visible badge. | Studio sources, `ListingDetail` |
 | "Will I get scammed on payment?" | Escrow.com holds the money; we never touch funds. Identity (Stripe Identity) and background checks (Checkr). | Deal room, escrow |
 | "The legal side is scary." | Built-in NDA, LOI, purchase, IP and transition agreements with e-signature and an executed PDF for each party. | Deal room |
 | "How do I hand over the code, Stripe, the domain?" | Handover checklist, GitHub transfer check, revenue handover after sale. | Deal room, guides |

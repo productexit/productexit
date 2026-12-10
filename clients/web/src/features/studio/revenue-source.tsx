@@ -141,9 +141,14 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
 const apiKeyProviders: Record<ApiKeySourceKind, { name: string; code: string; hint: string }> = {
   paddle: { name: 'Paddle', code: 'PD', hint: 'Paddle > Developer tools > Authentication: create a key with read access only (subscriptions, transactions, adjustments).' },
   lemon_squeezy: { name: 'Lemon Squeezy', code: 'LS', hint: 'Lemon Squeezy > Settings > API: create a key. It is read-only for what we use; we never write.' },
+  dodo_payments: {
+    name: 'Dodo Payments',
+    code: 'DP',
+    hint: 'Dodo Payments > Developer > API Keys: create a key with Read access to Subscriptions, Payments, Refunds and Discounts only. We never write.',
+  },
 }
 
-/** Paddle's or Lemon Squeezy's row in "Connected sources": paste a read-only API key, sync state, disconnect. */
+/** Paddle's, Lemon Squeezy's or Dodo Payments' row in "Connected sources": paste a read-only API key, sync state, disconnect. */
 export function ApiKeySourceRow({ product, kind }: { product: StudioProduct; kind: ApiKeySourceKind }) {
   const { name, code, hint } = apiKeyProviders[kind]
   const connect = useConnectApiKeySource(product.id, kind)

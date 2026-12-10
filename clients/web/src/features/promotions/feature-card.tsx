@@ -14,7 +14,7 @@ export function FeatureCard({ product }: { product: StudioProduct }) {
   const checkout = useCheckout()
   const data = promotion.data
   if (product.listing?.status !== 'published' || !data) return null
-  const { boosts, featuredFrom, featuredUntil, homepageUntil } = data
+  const { boosts, featuredFrom, featuredUntil, homepageUntil, adminFeature } = data
   const isAdmin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
 
   return (
@@ -23,6 +23,14 @@ export function FeatureCard({ product }: { product: StudioProduct }) {
       <p className="mt-1 text-[15px] text-slate-600">
         Featured listings appear, labelled, in a strip above the marketplace and their category. The strip shows six at a time and takes turns.
       </p>
+      {adminFeature && (
+        <p role="status" className="mt-3 text-[15px] font-semibold text-brand-700">
+          {adminFeature.endsAt
+            ? `Featured by Product Exit until ${longDate(adminFeature.endsAt)}.`
+            : 'Featured by Product Exit while this listing is live.'}{' '}
+          No success fee applies to deals opened meanwhile.
+        </p>
+      )}
       {featuredUntil && (
         <p role="status" className="mt-3 text-[15px] font-semibold text-brand-700">
           {featuredFrom ? `Featured from ${longDate(featuredFrom)} to ${longDate(featuredUntil)}.` : `Featured until ${longDate(featuredUntil)}.`}

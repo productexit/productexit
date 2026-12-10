@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -339,5 +340,44 @@ func TestAdminEndsEarlyAccess(t *testing.T) {
 	}
 	if d, err = svc.ListingDetail(ctx, admin, early2); err != nil || d.Promotion == nil || !d.Promotion.Active {
 		t.Fatalf("promotion = %+v, %v", d.Promotion, err)
+	}
+}
+
+// The seller's Studio card shows an active admin promotion and its end.
+func TestStudioShowsAdminFeature(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seller, admin := newUser(t, pool, "Seller"), newUser(t, pool, "Admin")
+	cleanupUsers(t, pool, seller, admin)
+	exec(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin)
+	productID, listingID := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE entity_id = $1 AND action LIKE 'listing.promotion_%'`, listingID.String())
+	})
+	promos := NewPromotionService(pool, slog.New(slog.DiscardHandler))
+	adminSvc := NewAdminService(pool)
+
+	studio := func() models.StudioPromotion {
+		t.Helper()
+		out, err := promos.Studio(ctx, seller, productID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if studio().AdminFeature != nil {
+		t.Fatal("adminFeature set before any promotion")
+	}
+	if err := adminSvc.SetListingPromotion(ctx, admin, listingID, SetListingPromotionInput{EndRule: models.PromotionUntilSold}); err != nil {
+		t.Fatal(err)
+	}
+	if f := studio().AdminFeature; f == nil || f.EndsAt != nil {
+		t.Fatalf("until sold: adminFeature = %+v; want set with no end", f)
+	}
+	if err := adminSvc.EndListingPromotion(ctx, admin, listingID); err != nil {
+		t.Fatal(err)
+	}
+	if studio().AdminFeature != nil {
+		t.Fatal("adminFeature still set after the promotion ended")
 	}
 }

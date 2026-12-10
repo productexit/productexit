@@ -333,6 +333,13 @@ func (s *PromotionService) Studio(ctx context.Context, ownerID, productID uuid.U
 	switch {
 	case err == nil:
 		listingID, out.Plan = listing.ID, listing.Plan
+		promo, err := repos.GetListingPromotion(ctx, s.pool, listingID)
+		if err != nil {
+			return out, err
+		}
+		if promo != nil && promo.Active {
+			out.AdminFeature = &models.AdminFeature{EndsAt: promo.EndsAt}
+		}
 		state, err := repos.GetListingPlan(ctx, s.pool, listingID)
 		if err != nil {
 			return out, err

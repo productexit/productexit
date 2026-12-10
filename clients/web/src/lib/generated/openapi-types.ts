@@ -16377,6 +16377,14 @@ export interface components {
             featuredUntil: string | null;
             /** Format: date-time */
             homepageUntil: string | null;
+            /** @description Set while an admin's promotion features this listing for free */
+            adminFeature: {
+                /**
+                 * Format: date-time
+                 * @description Null means until the listing is sold or removed
+                 */
+                endsAt: string | null;
+            } | null;
         };
         /** @enum {string} */
         StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected" | "boost_review";

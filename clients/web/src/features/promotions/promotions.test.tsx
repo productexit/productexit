@@ -71,6 +71,7 @@ describe('promotions', () => {
           featuredFrom: null,
           featuredUntil: null,
           homepageUntil: null,
+          adminFeature: null,
         }),
       ),
       http.post('*/api/v1/studio/products/:id/listing/publish', () => {
@@ -94,7 +95,7 @@ describe('promotions', () => {
     )
     expect(published).toBe(false)
   })
-  const noPromotion = { plan: 'basic', plans: [], featuredFrom: null, featuredUntil: null, homepageUntil: null }
+  const noPromotion = { plan: 'basic', plans: [], featuredFrom: null, featuredUntil: null, homepageUntil: null, adminFeature: null }
 
   it('lets the seller of a live listing pay to feature it', async () => {
     const checkouts: unknown[] = []
@@ -116,6 +117,32 @@ describe('promotions', () => {
     await waitFor(() =>
       expect(checkouts).toEqual([{ productKey: 'featured_7d', context: { productId: listed.id, returnPath: `/studio/listings/${listed.id}` } }]),
     )
+  })
+
+  it('tells the seller Product Exit features the listing', async () => {
+    const listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, adminFeature: { endsAt: null } })),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Feature this listing' })
+    expect(within(card).getByText(/Featured by Product Exit while this listing is live\. No success fee applies to deals opened meanwhile\./)).toBeInTheDocument()
+  })
+
+  it('shows when a dated promotion ends', async () => {
+    const listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () =>
+        HttpResponse.json({ ...noPromotion, adminFeature: { endsAt: '2027-01-15T00:00:00Z' } }),
+      ),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Feature this listing' })
+    expect(within(card).getByText(/Featured by Product Exit until .*2027/)).toBeInTheDocument()
   })
 
   it('says featuring is not on sale instead of hiding the card', async () => {

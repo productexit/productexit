@@ -7439,7 +7439,7 @@ components:
         currency: { type: string }
     StudioPromotion:
       type: object
-      required: [plan, plans, boosts, featuredFrom, featuredUntil, homepageUntil]
+      required: [plan, plans, boosts, featuredFrom, featuredUntil, homepageUntil, adminFeature]
       properties:
         plan: { $ref: "#/components/schemas/ListingPlan" }
         plans: { type: array, items: { $ref: "#/components/schemas/PlanOption" } }
@@ -7447,6 +7447,12 @@ components:
         featuredFrom: { type: [string, "null"], format: date-time, description: Set while a bought placement waits for early access to end }
         featuredUntil: { type: [string, "null"], format: date-time }
         homepageUntil: { type: [string, "null"], format: date-time }
+        adminFeature:
+          type: [object, "null"]
+          description: Set while an admin's promotion features this listing for free
+          required: [endsAt]
+          properties:
+            endsAt: { type: [string, "null"], format: date-time, description: Null means until the listing is sold or removed }
     StaffTaskKind:
       type: string
       enum: [review_call, boost_pause, boost_resume, boost_stop, boost_refund, boost_launch_failed, boost_meta_rejected, boost_review]

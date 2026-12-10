@@ -15,7 +15,7 @@ wipes the rehearsal's versions, and read every step before you start.
 
 - Rows live in `legal_documents`, one per kind and version. There is at most one
   **draft** per kind; saving replaces it. Migrations ship the drafts (056, then
-  076 for Terms, Privacy and AUP, 078 for the Cookie Policy, 079 for Fees) with
+  076 and 095 for Terms, Privacy and AUP, 078 for the Cookie Policy, 087 for Fees) with
   `effective_at` set to "when the migration ran + 30 days" and
   `requires_reacceptance` off. **Both are placeholders: set the date and the box
   yourself before publishing** (see "Before launch" below).

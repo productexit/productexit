@@ -17,6 +17,7 @@ func TestSuccessFeeWaiver(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer, admin := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer"), newUser(t, pool, "Admin")
 	cleanupUsers(t, pool, seller, buyer, admin)
+	exec(t, pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, buyer) // offers of $10,000+ need it
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE action = 'billing.success_fee_waiver_set' AND entity_id = $1`, seller.String())
 	})

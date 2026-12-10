@@ -124,7 +124,7 @@ describe('promotions', () => {
     server.use(
       signedIn,
       http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
-      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: null } })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: null, publicAt: null } })),
     )
     renderApp(`/studio/listings/${listed.id}`)
     const card = await screen.findByRole('region', { name: 'Feature this listing' })
@@ -137,12 +137,26 @@ describe('promotions', () => {
       signedIn,
       http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
       http.get('*/api/v1/studio/products/:id/promotion', () =>
-        HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: '2027-01-15T00:00:00Z' } }),
+        HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: '2027-01-15T00:00:00Z', publicAt: null } }),
       ),
     )
     renderApp(`/studio/listings/${listed.id}`)
     const card = await screen.findByRole('region', { name: 'Feature this listing' })
-    expect(within(card).getByText(/Featured by Product Exit until .*2027/)).toBeInTheDocument()
+    expect(within(card).getByText(/Featured by Product Exit until Jan 14, 2027\./)).toBeInTheDocument()
+  })
+
+  it('says when a promotion starts while the listing is still in early access', async () => {
+    const listed = listedProduct()
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listed })),
+      http.get('*/api/v1/studio/products/:id/promotion', () =>
+        HttpResponse.json({ ...noPromotion, boosts: [], adminFeature: { endsAt: null, publicAt: '2027-01-02T12:00:00Z' } }),
+      ),
+    )
+    renderApp(`/studio/listings/${listed.id}`)
+    const card = await screen.findByRole('region', { name: 'Feature this listing' })
+    expect(within(card).getByText(/Featured by Product Exit from Jan 2, 2027 while this listing is live\./)).toBeInTheDocument()
   })
 
   it('says featuring is not on sale instead of hiding the card', async () => {

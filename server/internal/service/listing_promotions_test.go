@@ -381,3 +381,50 @@ func TestStudioShowsAdminFeature(t *testing.T) {
 		t.Fatal("adminFeature still set after the promotion ended")
 	}
 }
+
+// Relisting an unsold auction ends its promotion: it is not carried over to the
+// new listing, which the admin promotes afresh.
+func TestRelistEndsThePromotion(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seller, admin := newUser(t, pool, "Seller"), newUser(t, pool, "Admin")
+	cleanupUsers(t, pool, seller, admin)
+	exec(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin)
+	productID, oldListing := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	endEarlyAccess(t, pool, oldListing)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE entity_id = $1 AND action LIKE 'listing.promotion_%'`, oldListing.String())
+	})
+	adminSvc := NewAdminService(pool)
+	if err := adminSvc.SetListingPromotion(ctx, admin, oldListing, SetListingPromotionInput{EndRule: models.PromotionUntilSold}); err != nil {
+		t.Fatal(err)
+	}
+	// An auction that ended below its minimum price.
+	exec(t, pool, `UPDATE listings SET listing_type = 'auction', reserve_price_cents = 6000000, auction_days = 7,
+		ends_at = now() - interval '1 hour', status = 'ended' WHERE id = $1`, oldListing)
+
+	studio := NewStudioService(pool)
+	if _, err := studio.Relist(ctx, seller, productID); err != nil {
+		t.Fatal(err)
+	}
+	promo, err := repos.GetListingPromotion(ctx, pool, oldListing)
+	if err != nil || promo == nil {
+		t.Fatalf("promotion = %+v, %v", promo, err)
+	}
+	if promo.EndReason != "relisted" || promo.Active {
+		t.Fatalf("promotion = %+v; want ended as relisted", promo)
+	}
+	cur, err := repos.CurrentListing(ctx, pool, productID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := repos.FeaturedListingIDs(ctx, pool, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if id == cur.ID || id == oldListing {
+			t.Fatalf("listing %v is in the strip after a relist", id)
+		}
+	}
+}

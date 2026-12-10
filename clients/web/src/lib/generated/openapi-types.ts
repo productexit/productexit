@@ -16384,6 +16384,11 @@ export interface components {
                  * @description Null means until the listing is sold or removed
                  */
                 endsAt: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the listing reaches the featured strip; set only while that is still in the future (early access)
+                 */
+                publicAt: string | null;
             } | null;
         };
         /** @enum {string} */
@@ -18450,7 +18455,7 @@ export interface components {
             createdAt: string;
             endedAt: components["schemas"]["NullableTime"];
             /** @enum {string} */
-            endReason: "" | "admin" | "sold" | "removed";
+            endReason: "" | "admin" | "sold" | "removed" | "relisted";
             active: boolean;
         };
         SetListingPromotionInput: {

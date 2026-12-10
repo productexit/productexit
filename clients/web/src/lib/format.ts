@@ -42,6 +42,17 @@ export function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/**
+ * "Jan 14, 2027" for a dated promotion's `endsAt`, which the server stores as
+ * 00:00 UTC of the day after the last featured day. Always shown in UTC so the
+ * day matches the date the admin chose.
+ */
+export function promotionLastDay(endsAt: string): string {
+  return new Date(new Date(endsAt).getTime() - 1000).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+  })
+}
+
 /** "Nov 26, 2026, 9:12 AM" in the reader's time zone. */
 export function longDateTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })

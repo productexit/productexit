@@ -339,6 +339,9 @@ func (s *PromotionService) Studio(ctx context.Context, ownerID, productID uuid.U
 		}
 		if promo != nil && promo.Active {
 			out.AdminFeature = &models.AdminFeature{EndsAt: promo.EndsAt}
+			if listing.PublicAt != nil && listing.PublicAt.After(s.now()) {
+				out.AdminFeature.PublicAt = listing.PublicAt
+			}
 		}
 		state, err := repos.GetListingPlan(ctx, s.pool, listingID)
 		if err != nil {

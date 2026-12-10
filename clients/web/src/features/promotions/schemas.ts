@@ -28,7 +28,7 @@ export const studioPromotionSchema = z.object({
   featuredFrom: time.nullable(),
   featuredUntil: time.nullable(),
   homepageUntil: time.nullable(),
-  adminFeature: z.object({ endsAt: time.nullable() }).nullable(),
+  adminFeature: z.object({ endsAt: time.nullable(), publicAt: time.nullable() }).nullable(),
 })
 export type StudioPromotion = z.infer<typeof studioPromotionSchema>
 

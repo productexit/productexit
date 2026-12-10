@@ -19,6 +19,6 @@ type ListingPromotion struct {
 	CreatedByName string     `json:"createdByName"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	EndedAt       *time.Time `json:"endedAt"`
-	EndReason     string     `json:"endReason"` // "" | admin | sold | removed
+	EndReason     string     `json:"endReason"` // "" | admin | sold | removed | relisted
 	Active        bool       `json:"active"`
 }

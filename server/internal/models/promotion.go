@@ -97,6 +97,9 @@ type StudioPromotion struct {
 // A nil EndsAt means until the listing is sold or removed.
 type AdminFeature struct {
 	EndsAt *time.Time `json:"endsAt"`
+	// PublicAt is when the listing reaches the strip; set only while that is
+	// still in the future (early access), else nil.
+	PublicAt *time.Time `json:"publicAt"`
 }
 
 // ProductRevenue is what one catalog entry has earned, in one currency.

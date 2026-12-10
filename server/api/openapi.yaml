@@ -7450,9 +7450,10 @@ components:
         adminFeature:
           type: [object, "null"]
           description: Set while an admin's promotion features this listing for free
-          required: [endsAt]
+          required: [endsAt, publicAt]
           properties:
             endsAt: { type: [string, "null"], format: date-time, description: Null means until the listing is sold or removed }
+            publicAt: { type: [string, "null"], format: date-time, description: When the listing reaches the featured strip; set only while that is still in the future (early access) }
     StaffTaskKind:
       type: string
       enum: [review_call, boost_pause, boost_resume, boost_stop, boost_refund, boost_launch_failed, boost_meta_rejected, boost_review]
@@ -9199,7 +9200,7 @@ components:
         createdByName: { type: string }
         createdAt: { type: string, format: date-time }
         endedAt: { $ref: "#/components/schemas/NullableTime" }
-        endReason: { type: string, enum: ["", admin, sold, removed] }
+        endReason: { type: string, enum: ["", admin, sold, removed, relisted] }
         active: { type: boolean }
     SetListingPromotionInput:
       type: object

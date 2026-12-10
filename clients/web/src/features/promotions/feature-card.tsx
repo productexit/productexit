@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { FormError } from '../../components/form'
-import { longDate } from '../../lib/format'
+import { longDate, promotionLastDay } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 import { useAuth } from '../auth/auth-context'
 import { useCheckout } from '../billing/api'
@@ -25,9 +25,9 @@ export function FeatureCard({ product }: { product: StudioProduct }) {
       </p>
       {adminFeature && (
         <p role="status" className="mt-3 text-[15px] font-semibold text-brand-700">
-          {adminFeature.endsAt
-            ? `Featured by Product Exit until ${longDate(adminFeature.endsAt)}.`
-            : 'Featured by Product Exit while this listing is live.'}{' '}
+          {`Featured by Product Exit${adminFeature.publicAt ? ` from ${longDate(adminFeature.publicAt)}` : ''}${
+            adminFeature.endsAt ? ` until ${promotionLastDay(adminFeature.endsAt)}` : ' while this listing is live'
+          }.`}{' '}
           No success fee applies to deals opened meanwhile.
         </p>
       )}

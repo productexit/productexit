@@ -60,7 +60,7 @@ export const listingPromotionSchema = z.object({
   createdByName: z.string(),
   createdAt: time,
   endedAt: time.nullable(),
-  endReason: z.enum(['', 'admin', 'sold', 'removed']),
+  endReason: z.enum(['', 'admin', 'sold', 'removed', 'relisted']),
   active: z.boolean(),
 })
 export type ListingPromotion = z.infer<typeof listingPromotionSchema>

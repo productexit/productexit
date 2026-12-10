@@ -8,7 +8,7 @@ import {
   type ListingPromotion,
   type PromotionEndRule,
 } from '../../features/admin/listings-api'
-import { longDate } from '../../lib/format'
+import { longDate, promotionLastDay } from '../../lib/format'
 
 const inputClass =
   'mt-1 block rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -18,7 +18,7 @@ function endRuleLabel(rule: PromotionEndRule): string {
     case 'days':
       return 'For a number of days'
     case 'date':
-      return 'Until a date'
+      return 'Until a date (UTC)'
     case 'until_sold':
       return 'Until sold'
     case 'until_removed':
@@ -36,7 +36,7 @@ function activeUntil(p: ListingPromotion): string {
   switch (p.endRule) {
     case 'days':
     case 'date':
-      return p.endsAt ? `until ${longDate(p.endsAt)}` : ''
+      return p.endsAt ? `until ${promotionLastDay(p.endsAt)}` : ''
     case 'until_sold':
       return 'until sold'
     case 'until_removed':
@@ -55,6 +55,8 @@ function endedWhy(p: ListingPromotion): string {
       return 'sold'
     case 'removed':
       return 'removed'
+    case 'relisted':
+      return 'the listing was relisted — promote the new listing'
     case 'admin':
     case '':
       return 'ended by staff'
@@ -124,7 +126,7 @@ export function PromotionSection({ l }: { l: AdminListingDetail }) {
         ) : (
           promo && (
             <p className="text-slate-700">
-              Last promotion ended {longDate(promo.endedAt ?? promo.endsAt ?? promo.createdAt)} ({endedWhy(promo)})
+              Last promotion ended {promo.endedAt ? longDate(promo.endedAt) : promo.endsAt ? promotionLastDay(promo.endsAt) : longDate(promo.createdAt)} ({endedWhy(promo)})
             </p>
           )
         )}
@@ -164,7 +166,7 @@ export function PromotionSection({ l }: { l: AdminListingDetail }) {
                       <input type="number" min={1} aria-label="Number of days" value={days} onChange={(e) => setDays(e.target.value)} className={`${inputClass} mt-0 w-24`} />
                     )}
                     {r === 'date' && rule === 'date' && (
-                      <input type="date" aria-label="End date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} className={`${inputClass} mt-0`} />
+                      <input type="date" aria-label="End date (UTC)" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} className={`${inputClass} mt-0`} />
                     )}
                   </div>
                 ))}

@@ -14,6 +14,6 @@ CREATE TABLE listing_promotions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at   TIMESTAMPTZ,
     ended_by   UUID REFERENCES users(id),
-    end_reason TEXT CHECK (end_reason IN ('admin', 'sold', 'removed')),
+    end_reason TEXT CHECK (end_reason IN ('admin', 'sold', 'removed', 'relisted')),
     CHECK ((end_rule IN ('days', 'date')) = (ends_at IS NOT NULL))
 );

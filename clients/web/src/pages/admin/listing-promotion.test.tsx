@@ -61,6 +61,20 @@ describe('listing promotion section', () => {
     expect(screen.getByRole('button', { name: 'Replace promotion' })).toBeInTheDocument()
   })
 
+  it('shows a dated promotion as its last day in UTC', async () => {
+    server.use(asRole('admin'))
+    serve(detail({ promotion: { ...promo, endRule: 'date', endsAt: '2027-01-15T00:00:00Z' } }))
+    renderApp(`/admin/listings/${listingId}`)
+    expect(await screen.findByText('Featured and success fee waived until Jan 14, 2027')).toBeInTheDocument()
+  })
+
+  it('explains a relisted promotion', async () => {
+    server.use(asRole('admin'))
+    serve(detail({ promotion: { ...promo, active: false, endedAt: '2026-12-05T00:00:00Z', endReason: 'relisted' } }))
+    renderApp(`/admin/listings/${listingId}`)
+    expect(await screen.findByText(/the listing was relisted — promote the new listing/)).toBeInTheDocument()
+  })
+
   it('sends the days rule', async () => {
     server.use(asRole('admin'))
     serve(detail())

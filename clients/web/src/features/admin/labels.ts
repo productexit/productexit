@@ -32,6 +32,8 @@ export function auditLabel(action: string): string {
       return 'Email suppressed'
     case 'email.suppression_cleared':
       return 'Email suppression cleared'
+    case 'referral.reward_rate_set':
+      return 'Referral share changed'
     default:
       return action
   }

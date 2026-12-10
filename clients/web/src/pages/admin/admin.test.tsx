@@ -37,6 +37,8 @@ const detail = (u: typeof buyer) => ({
   activity: [],
   emailSuppressedAt: null as string | null,
   emailSuppressedReason: null as 'hard_bounce' | 'complaint' | null,
+  referralRewardBps: null as number | null,
+  referralDefaultBps: 2000,
 })
 
 describe('admin portal', () => {
@@ -129,6 +131,42 @@ describe('admin portal', () => {
     await user.click(screen.getByRole('button', { name: 'Clear suppression' }))
     await waitFor(() => expect(calls).toEqual(['clear']))
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Email suppressed' })).not.toBeInTheDocument())
+  })
+
+  it('sets a negotiated referral share and returns to the standard one', async () => {
+    let current: ReturnType<typeof detail> = detail(buyer)
+    const bodies: unknown[] = []
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: current })),
+      http.put('*/api/v1/admin/users/:id/referral-reward', async ({ request }) => {
+        const body = (await request.json()) as { rewardBps: number | null }
+        bodies.push(body)
+        current = { ...current, referralRewardBps: body.rewardBps }
+        return HttpResponse.json({ user: current })
+      }),
+    )
+    renderApp(`/admin/users/${buyerId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByText(/Earns the standard 20%/)).toBeInTheDocument()
+    const field = screen.getByLabelText(/Share of the success fee/)
+
+    await user.type(field, '101')
+    await user.click(screen.getByRole('button', { name: 'Save share' }))
+    expect(await screen.findByText(/from 0 to 100/)).toBeInTheDocument()
+    expect(bodies).toEqual([])
+
+    await user.clear(field)
+    await user.type(field, '32.5')
+    await user.click(screen.getByRole('button', { name: 'Save share' }))
+    await waitFor(() => expect(bodies).toEqual([{ rewardBps: 3250 }]))
+    expect(await screen.findByText(/negotiated/)).toHaveTextContent('32.5%')
+
+    await user.click(screen.getByRole('button', { name: 'Use the standard share' }))
+    await waitFor(() => expect(bodies).toEqual([{ rewardBps: 3250 }, { rewardBps: null }]))
+    expect(await screen.findByText(/Earns the standard 20%/)).toBeInTheDocument()
+    await waitFor(() => expect(field).toHaveFocus())
+    expect(field).toHaveValue('')
   })
 
   it('never shows a stored secret and saves only what was typed', async () => {

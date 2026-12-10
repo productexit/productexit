@@ -149,6 +149,10 @@ type AdminUserDetail struct {
 	// still go out.
 	EmailSuppressedAt     *time.Time `json:"emailSuppressedAt"`
 	EmailSuppressedReason *string    `json:"emailSuppressedReason"`
+	// ReferralRewardBps is this person's negotiated share of the success fee
+	// as a referrer; nil means the platform rate, ReferralDefaultBps.
+	ReferralRewardBps  *int `json:"referralRewardBps"`
+	ReferralDefaultBps int  `json:"referralDefaultBps"`
 }
 
 // PublicProfile is what other people see. It never includes email or Checkr ids.

@@ -180,6 +180,29 @@ func (h *handlers) clearEmailSuppression(w http.ResponseWriter, r *http.Request,
 	return nil
 }
 
+// setReferralReward sets one referrer's negotiated share of the success fee,
+// or clears it (rewardBps null) so the platform rate applies.
+func (h *handlers) setReferralReward(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	var req struct {
+		RewardBps *int `json:"rewardBps"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	detail, err := h.deps.Admin.SetReferralReward(r.Context(), actorID, targetID, req.RewardBps)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User models.AdminUserDetail `json:"user"`
+	}{User: detail})
+	return nil
+}
+
 func (h *handlers) listIntegrations(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
 	list, err := h.deps.Admin.Integrations(r.Context(), actorID)
 	if err != nil {

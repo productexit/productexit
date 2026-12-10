@@ -77,7 +77,7 @@ func GetAdminUserDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.Admi
 	var d models.AdminUserDetail
 	dest := append(adminUserDest(&d.AdminUser), &d.FirstName, &d.LastName, &d.BackgroundCheckStatus, &d.IdentityVerifiedAt,
 		&d.LastSignInAt, &d.ListingCount, &d.OffersMade, &d.DealsAsBuyer, &d.DealsAsSeller,
-		&d.EmailSuppressedAt, &d.EmailSuppressedReason)
+		&d.EmailSuppressedAt, &d.EmailSuppressedReason, &d.ReferralRewardBps)
 	err := db.QueryRow(ctx, `
 		SELECT `+adminUserColumns+`, first_name, last_name, background_check_status, identity_verified_at,
 		       (SELECT max(created_at) FROM refresh_tokens WHERE user_id = users.id),
@@ -85,7 +85,7 @@ func GetAdminUserDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.Admi
 		       (SELECT count(*) FROM offers WHERE buyer_id = users.id),
 		       (SELECT count(*) FROM deals WHERE buyer_id = users.id),
 		       (SELECT count(*) FROM deals WHERE seller_id = users.id),
-		       email_suppressed_at, email_suppressed_reason
+		       email_suppressed_at, email_suppressed_reason, referral_reward_bps
 		FROM users WHERE id = $1`, id).Scan(dest...)
 	if err != nil {
 		return models.AdminUserDetail{}, translate(err)

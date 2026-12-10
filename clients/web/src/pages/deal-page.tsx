@@ -236,7 +236,7 @@ function EscrowCard({ deal }: { deal: Deal }) {
   const rows: [string, string][] = [
     [deal.source === 'auction' ? 'Winning bid' : 'Agreed price', money(deal.amountCents, c)],
     [deal.source === 'auction' ? 'Starting bid' : 'Asking price', money(deal.askingPriceCents, c)],
-    ['Platform fee (seller pays)', `${percentFromBps(deal.feeBps)} · ${money(deal.feeCents, c)}`],
+    ['Platform fee (seller pays)', deal.feeBps === 0 ? 'Waived' : `${percentFromBps(deal.feeBps)} · ${money(deal.feeCents, c)}`],
     ['Inspection window', `${deal.inspectionDays} days`],
     ['Seller support', deal.supportDays > 0 ? `${deal.supportDays} days` : 'None'],
     ['Non-compete', deal.nonCompeteMonths > 0 ? `${deal.nonCompeteMonths} months` : 'None'],

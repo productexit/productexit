@@ -3058,6 +3058,40 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{userId}/success-fee-waiver:
+    put:
+      summary: Waive or restore the success fee for one seller (admin only)
+      description: >
+        Sets users.success_fee_waived. While it is true, a deal opened on this
+        person's listings records fee_bps 0, so its Escrow.com transaction has no
+        broker_fee item and its agreements say the fee is waived. A deal's fee is
+        fixed when it opens, so deals already open keep theirs. Audited
+        billing.success_fee_waiver_set when the value changes.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [waived]
+              properties:
+                waived: { type: boolean }
+      responses:
+        "200":
+          description: The account after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: "#/components/schemas/AdminUserDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/admin/boosts/{boostId}/sync:
     parameters: [{ $ref: "#/components/parameters/BoostId" }]
     post:
@@ -6804,7 +6838,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/AdminUser" }
         - type: object
-          required: [firstName, lastName, backgroundCheckStatus, identityVerifiedAt, lastSignInAt, listingCount, offersMade, dealsAsBuyer, dealsAsSeller, activity, emailSuppressedAt, emailSuppressedReason, referralRewardBps, referralDefaultBps]
+          required: [firstName, lastName, backgroundCheckStatus, identityVerifiedAt, lastSignInAt, listingCount, offersMade, dealsAsBuyer, dealsAsSeller, activity, emailSuppressedAt, emailSuppressedReason, referralRewardBps, referralDefaultBps, successFeeWaived, successFeeBps]
           properties:
             firstName: { type: string }
             lastName: { type: string }
@@ -6833,6 +6867,12 @@ components:
             referralDefaultBps:
               type: integer
               description: The platform's referral share (platform_settings.referral_reward_bps).
+            successFeeWaived:
+              type: boolean
+              description: True when deals opened on this person's listings record no success fee.
+            successFeeBps:
+              type: integer
+              description: The platform's standard success fee (platform_settings.success_fee_bps).
     SuspensionResult:
       type: object
       required: [user, emailSent, emailError]

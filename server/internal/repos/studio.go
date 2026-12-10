@@ -275,7 +275,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 		    require_verified_identity, require_proof_of_funds, use_loi, public_at, early_access_opt_out, social_autopost_opt_out,
 		    EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id AND d.status = 'due_diligence' AND d.exclusivity_ends_at > now()),
 		    ` + effectivePlanSQL + `, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END, l.sale_types_accepted,
-		    COALESCE(l.managed_fee_bps, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END)
+		    ` + listingFeeSQL + `
 		FROM listings l WHERE product_id = $1
 		ORDER BY (status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, created_at DESC LIMIT 1`
 	if lock {

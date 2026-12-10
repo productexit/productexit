@@ -203,6 +203,31 @@ func (h *handlers) setReferralReward(w http.ResponseWriter, r *http.Request, act
 	return nil
 }
 
+// setSuccessFeeWaiver waives or restores the success fee on one seller's future deals.
+func (h *handlers) setSuccessFeeWaiver(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	targetID, err := uuidParam(r, "userId")
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Waived *bool `json:"waived"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	if req.Waived == nil {
+		return apierr.Validation("waived is required.")
+	}
+	detail, err := h.deps.Admin.SetSuccessFeeWaiver(r.Context(), actorID, targetID, *req.Waived)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User models.AdminUserDetail `json:"user"`
+	}{User: detail})
+	return nil
+}
+
 func (h *handlers) listIntegrations(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
 	list, err := h.deps.Admin.Integrations(r.Context(), actorID)
 	if err != nil {

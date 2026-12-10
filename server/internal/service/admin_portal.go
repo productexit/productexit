@@ -76,7 +76,38 @@ func (s *AdminService) UserDetail(ctx context.Context, actorID, targetID uuid.UU
 		return models.AdminUserDetail{}, err
 	}
 	d.ReferralDefaultBps, err = freeLimit(ctx, s.pool, "referral_reward_bps", defaultRewardBps)
-	return d, err
+	if err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	if err := repos.GetSetting(ctx, s.pool, "success_fee_bps", &d.SuccessFeeBps); err != nil {
+		return models.AdminUserDetail{}, fmt.Errorf("success_fee_bps: %w", err)
+	}
+	return d, nil
+}
+
+// SetSuccessFeeWaiver waives Product Exit's success fee for one seller, or
+// restores it. A deal snapshots its fee when it opens (listingFeeSQL), so the
+// change applies to deals opened from now on; open deals keep theirs.
+func (s *AdminService) SetSuccessFeeWaiver(ctx context.Context, actorID, targetID uuid.UUID, waived bool) (models.AdminUserDetail, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.lockActorAndTarget(ctx, tx, actorID, targetID); err != nil {
+			return err
+		}
+		before, err := repos.SetSuccessFeeWaived(ctx, tx, targetID, waived)
+		if err != nil {
+			return err
+		}
+		if before == waived {
+			return nil
+		}
+		return repos.AddAudit(ctx, tx, actorID, "billing.success_fee_waiver_set", "user", targetID, map[string]any{
+			"waived": waived,
+		})
+	})
+	if err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	return s.UserDetail(ctx, actorID, targetID)
 }
 
 // SetReferralReward gives one referrer a negotiated share of the success fee

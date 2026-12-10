@@ -49,6 +49,8 @@ const adminUserDetailSchema = adminUserSchema.extend({
   emailSuppressedReason: z.enum(['hard_bounce', 'complaint']).nullable(),
   referralRewardBps: z.number().int().nullable(),
   referralDefaultBps: z.number().int(),
+  successFeeWaived: z.boolean(),
+  successFeeBps: z.number().int(),
 })
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>
 
@@ -146,6 +148,19 @@ export function useSetReferralReward() {
       apiFetch(`/api/v1/admin/users/${userId}/referral-reward`, adminUserDetailResponseSchema, {
         method: 'PUT',
         body: { rewardBps },
+      }).then((body) => body.user),
+    onSuccess: refresh,
+  })
+}
+
+/** Waives (or restores) the success fee on deals opened on this seller's listings from now on. */
+export function useSetSuccessFeeWaiver() {
+  const refresh = useRefreshAdminUsers()
+  return useMutation({
+    mutationFn: ({ userId, waived }: { userId: string; waived: boolean }) =>
+      apiFetch(`/api/v1/admin/users/${userId}/success-fee-waiver`, adminUserDetailResponseSchema, {
+        method: 'PUT',
+        body: { waived },
       }).then((body) => body.user),
     onSuccess: refresh,
   })

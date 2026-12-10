@@ -7174,6 +7174,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{userId}/success-fee-waiver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Waive or restore the success fee for one seller (admin only)
+         * @description Sets users.success_fee_waived. While it is true, a deal opened on this person's listings records fee_bps 0, so its Escrow.com transaction has no broker_fee item and its agreements say the fee is waived. A deal's fee is fixed when it opens, so deals already open keep theirs. Audited billing.success_fee_waiver_set when the value changes.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        waived: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The account after the change */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            user: components["schemas"]["AdminUserDetail"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/boosts/{boostId}/sync": {
         parameters: {
             query?: never;
@@ -15695,6 +15748,10 @@ export interface components {
             referralRewardBps: number | null;
             /** @description The platform's referral share (platform_settings.referral_reward_bps). */
             referralDefaultBps: number;
+            /** @description True when deals opened on this person's listings record no success fee. */
+            successFeeWaived: boolean;
+            /** @description The platform's standard success fee (platform_settings.success_fee_bps). */
+            successFeeBps: number;
         };
         SuspensionResult: {
             user: components["schemas"]["AdminUser"];

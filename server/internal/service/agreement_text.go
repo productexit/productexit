@@ -40,6 +40,8 @@ type AgreementTerms struct {
 	Jurisdiction string // share sale: from the seller's disclosure
 	SellerNote   string // the accepted seller note, described; empty if none
 	Earnout      string // the accepted earnout, described; empty if none
+
+	FeeWaived bool // Product Exit charges no success fee on this deal
 }
 
 // AgreementText renders one agreement. It returns "" for a kind with no
@@ -108,7 +110,7 @@ Disputes
 General
 (a) Entire agreement. This agreement, the other agreements signed in this deal room, any seller note and earnout accepted in the deal room, and what the Seller disclosed in writing in the deal room are the whole agreement between the parties about this sale. They replace any earlier discussion and any letter of intent, except the letter's confidentiality clause. Neither party relies on a statement that is not in them, but nothing limits liability for fraud.
 (b) Changes and notices. A change to this agreement is valid only in writing and agreed by both parties, for example a document both sign in the deal room. Notices under this agreement are given in writing through the deal room while it is open, and otherwise to the address given for the party above.
-(c) Costs and taxes. Each party pays its own costs, including its advisers. The Seller pays Product Exit's success fee, as set out in Product Exit's fees page, which Escrow.com collects as a broker fee on the escrow transaction; any fee on a part of the price paid under a seller note is payable as that page says. Escrow.com's own fee is paid as set out in the Escrow.com transaction. Any tax charged on the transfer itself (such as sales tax, VAT or stamp duty) is paid by the Buyer in addition to the price unless the law requires the Seller to pay it. Each party pays its own taxes on income and gains.
+(c) Costs and taxes. Each party pays its own costs, including its advisers. %s Escrow.com's own fee is paid as set out in the Escrow.com transaction. Any tax charged on the transfer itself (such as sales tax, VAT or stamp duty) is paid by the Buyer in addition to the price unless the law requires the Seller to pay it. Each party pays its own taxes on income and gains.
 (d) Transfer. Neither party may transfer its rights or obligations under this agreement without the other's written consent, except that the Buyer may transfer its rights to a later owner of the business together with the business.
 (e) Further steps. Each party will sign any further document, and take any reasonable step, that is needed to give effect to this agreement.
 (f) Severability and waiver. If a court finds part of this agreement unenforceable, the rest stays in effect and that part applies to the greatest extent the law allows. A delay in using a right is not a waiver of it.
@@ -116,7 +118,15 @@ General
 
 Signing
 This agreement is binding once the Buyer and the Seller have each signed it by typing their name in the deal room. Signing electronically has the same effect as signing on paper. Escrow is not funded until both have signed every agreement in this deal.`,
-		blank(t.GoverningLaw, placeholderLaw))
+		blank(t.GoverningLaw, placeholderLaw), successFeeClause(t))
+}
+
+// successFeeClause says who pays Product Exit's success fee, or that it was waived.
+func successFeeClause(t AgreementTerms) string {
+	if t.FeeWaived {
+		return "Product Exit has waived its success fee on this sale."
+	}
+	return "The Seller pays Product Exit's success fee, as set out in Product Exit's fees page, which Escrow.com collects as a broker fee on the escrow transaction; any fee on a part of the price paid under a seller note is payable as that page says."
 }
 
 // paymentClauses describe the price, how it is paid and anything agreed beside it.

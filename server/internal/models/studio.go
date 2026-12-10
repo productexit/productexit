@@ -162,8 +162,9 @@ type StudioListing struct {
 	// PlanFeeBps is the success fee it sets; nil means the platform's.
 	Plan       string `json:"plan"`
 	PlanFeeBps *int   `json:"planFeeBps"`
-	// FeeBps is the success fee a deal on this listing records: the managed-sale
-	// rate, else the plan's, else the platform's.
+	// FeeBps is the success fee a deal on this listing records: 0 when the
+	// seller's fee is waived, else the managed-sale rate, else the plan's, else
+	// the platform's.
 	FeeBps int `json:"feeBps"`
 	// PublicAt is when non-members can see the live listing; in the future while
 	// it is in early access. EarlyAccessOptOut skips early access.
@@ -213,8 +214,9 @@ type ReceivedOffer struct {
 	Buyer            BuyerSummary `json:"buyer"`
 	// UseLOI is the listing's flag, so the seller knows accepting opens an LOI.
 	UseLOI bool `json:"useLoi"`
-	// FeeBps is the success fee a deal from this offer will record: the
-	// listing's plan or managed-sale rate, else the platform's.
+	// FeeBps is the success fee a deal from this offer will record: 0 when the
+	// seller's fee is waived, else the listing's plan or managed-sale rate,
+	// else the platform's.
 	FeeBps int `json:"feeBps"`
 	// SaleType is asset or share: what the buyer's offer is for.
 	SaleType string `json:"saleType"`

@@ -628,6 +628,7 @@ func loiTerms(d models.Deal) LOITerms {
 		Amount: formatMoneyIn(d.AmountCents, d.Currency), Payment: loiPayment(d), Assets: d.LOIAssets,
 		DDDays: d.DDDays, ExclusivityDays: d.ExclusivityDays, TargetClose: signedOn(d.TargetClose),
 		SupportDays: d.LOISupportDays, Conditions: d.LOIConditions, GoverningLaw: d.GoverningLaw,
+		FeeWaived:       d.FeeBps == 0,
 		BuyerSignedName: d.LOIBuyerSignedName, SellerSignedName: d.LOISellerSignedName,
 		BuyerSignedOn: signedOn(d.LOIBuyerSignedAt), SellerSignedOn: signedOn(d.LOISellerSignedAt),
 	}

@@ -34,6 +34,8 @@ export function auditLabel(action: string): string {
       return 'Email suppression cleared'
     case 'referral.reward_rate_set':
       return 'Referral share changed'
+    case 'billing.success_fee_waiver_set':
+      return 'Success fee waiver changed'
     default:
       return action
   }

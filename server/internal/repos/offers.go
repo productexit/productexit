@@ -33,11 +33,19 @@ type ListingForOffer struct {
 	RequireVerifiedIdentity bool
 	RequireProofOfFunds     bool
 	UseLOI                  bool
-	// PlanFeeBps replaces the platform success fee when the listing's plan sets one.
+	// PlanFeeBps replaces the platform success fee when the listing sets one
+	// (listingFeeSQL: a waived seller, a managed sale or a paid plan).
 	PlanFeeBps *int
 	// SaleTypes are the sale types the seller accepts (asset, share).
 	SaleTypes []string
 }
+
+// listingFeeSQL is the success fee a deal on listing l records, or NULL for
+// the platform's success_fee_bps: 0 while an admin has waived the seller's fee
+// (users.success_fee_waived), else the managed-sale fee, else a paid plan's.
+const listingFeeSQL = `(CASE WHEN (SELECT u.success_fee_waived FROM products fp JOIN users u ON u.id = fp.owner_id
+	WHERE fp.id = l.product_id) THEN 0
+	ELSE COALESCE(l.managed_fee_bps, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END) END)`
 
 // LockListing loads a listing with a row lock (use inside a tx).
 func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, error) {
@@ -47,7 +55,7 @@ func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, e
 		       l.support_days, l.non_compete_months,
 		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id,
 		       l.require_verified_identity, l.require_proof_of_funds, l.use_loi,
-		       COALESCE(l.managed_fee_bps, CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END), l.sale_types_accepted
+		       `+listingFeeSQL+`, l.sale_types_accepted
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
@@ -293,7 +301,7 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		       o.created_at, o.decided_at, d.id, p.id, l.asking_price_cents, l.status,
 		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0), o.buyer_id,
 		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note, o.paused_at, l.use_loi, o.sale_type,
-		       COALESCE(l.managed_fee_bps, CASE WHEN `+effectivePlanSQL+` <> 'basic' THEN l.plan_fee_bps END)
+		       `+listingFeeSQL+`
 		FROM offers o
 		JOIN listings l ON l.id = o.listing_id
 		JOIN products p ON p.id = l.product_id

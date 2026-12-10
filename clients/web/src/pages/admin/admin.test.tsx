@@ -39,6 +39,8 @@ const detail = (u: typeof buyer) => ({
   emailSuppressedReason: null as 'hard_bounce' | 'complaint' | null,
   referralRewardBps: null as number | null,
   referralDefaultBps: 2000,
+  successFeeWaived: false,
+  successFeeBps: 150,
 })
 
 describe('admin portal', () => {
@@ -167,6 +169,33 @@ describe('admin portal', () => {
     expect(await screen.findByText(/Earns the standard 20%/)).toBeInTheDocument()
     await waitFor(() => expect(field).toHaveFocus())
     expect(field).toHaveValue('')
+  })
+
+  it('waives the success fee for one seller and restores it', async () => {
+    let current: ReturnType<typeof detail> = detail(buyer)
+    const bodies: unknown[] = []
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users/:id', () => HttpResponse.json({ user: current })),
+      http.put('*/api/v1/admin/users/:id/success-fee-waiver', async ({ request }) => {
+        const body = (await request.json()) as { waived: boolean }
+        bodies.push(body)
+        current = { ...current, successFeeWaived: body.waived }
+        return HttpResponse.json({ user: current })
+      }),
+    )
+    renderApp(`/admin/users/${buyerId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByText(/Pays the standard 1.5% success fee/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Waive the success fee' }))
+    await waitFor(() => expect(bodies).toEqual([{ waived: true }]))
+    const restore = await screen.findByRole('button', { name: 'Charge the 1.5% fee again' })
+    expect(screen.getByText(/deals on their listings carry no Product Exit fee/)).toBeInTheDocument()
+
+    await user.click(restore)
+    await waitFor(() => expect(bodies).toEqual([{ waived: true }, { waived: false }]))
+    expect(await screen.findByText(/Pays the standard 1.5% success fee/)).toBeInTheDocument()
   })
 
   it('never shows a stored secret and saves only what was typed', async () => {

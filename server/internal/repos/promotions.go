@@ -37,14 +37,16 @@ func scanIDs(rows pgx.Rows) ([]uuid.UUID, error) {
 
 // FeaturedListingIDs returns every public, published listing with a placement
 // in force, in a stable order. With no category (the homepage) it also holds
-// premium listings inside their homepage days.
+// premium listings inside their homepage days. An admin's promotion counts on
+// every strip.
 func FeaturedListingIDs(ctx context.Context, db DBTX, category string) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `
 		SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.status = 'published' AND `+listingPublicSQL+` AND ($1 = '' OR p.category = $1)
 		AND (EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = p.owner_id AND e.subject_id = p.id
 		             AND `+featuredEntitlementSQL+` AND `+activeEntitlementSQL+`)
-		     OR ($1 = '' AND l.homepage_until > now() AND `+effectivePlanSQL+` <> 'basic'))
+		     OR ($1 = '' AND l.homepage_until > now() AND `+effectivePlanSQL+` <> 'basic')
+		     OR `+activeListingPromotionSQL+`)
 		ORDER BY l.id`, category)
 	if err != nil {
 		return nil, err

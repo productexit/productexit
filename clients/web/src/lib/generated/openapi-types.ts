@@ -6485,8 +6485,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Connect Paddle or Lemon Squeezy with a read-only API key
-         * @description kind is paddle or lemon_squeezy. The key is checked against the provider, sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one). Rate limited (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a Paddle sandbox key), 409 SOURCE_ALREADY_LINKED when that account backs another product, 503 when the provider can't be reached.
+         * Connect Paddle, Lemon Squeezy or Dodo Payments with a read-only API key
+         * @description kind is paddle, lemon_squeezy or dodo_payments. The key is checked against the provider, sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one). Rate limited (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a Paddle sandbox or Dodo Payments test-mode key), 409 SOURCE_ALREADY_LINKED when that account backs another product, 503 when the provider can't be reached.
          */
         post: {
             parameters: {
@@ -6494,7 +6494,7 @@ export interface paths {
                 header?: never;
                 path: {
                     productId: components["parameters"]["ProductId"];
-                    kind: "paddle" | "lemon_squeezy";
+                    kind: "paddle" | "lemon_squeezy" | "dodo_payments";
                 };
                 cookie?: never;
             };
@@ -6532,7 +6532,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Disconnect Paddle or Lemon Squeezy
+         * Disconnect Paddle, Lemon Squeezy or Dodo Payments
          * @description Wipes the stored key. Past metric months stay, marked with the date the feed stopped; the partial current month is dropped and revenue is no longer verified. Nothing is revoked at the provider, so the seller should also delete the key there.
          */
         delete: {
@@ -6541,7 +6541,7 @@ export interface paths {
                 header?: never;
                 path: {
                     productId: components["parameters"]["ProductId"];
-                    kind: "paddle" | "lemon_squeezy";
+                    kind: "paddle" | "lemon_squeezy" | "dodo_payments";
                 };
                 cookie?: never;
             };
@@ -16429,7 +16429,7 @@ export interface components {
                 verifiedRevenue: boolean;
                 /** @description Set only when the newest month came from a revenue connector */
                 mrrText: string;
-                /** @description Where the newest month came from: stripe, paddle, lemon_squeezy, self_reported or "" */
+                /** @description Where the newest month came from: stripe, paddle, lemon_squeezy, dodo_payments, self_reported or "" */
                 revenueSource: string;
                 showLogo: boolean;
                 path: string;
@@ -16923,7 +16923,7 @@ export interface components {
             /** Format: int64 */
             monthlyCostsCents: number | null;
             /** @enum {string} */
-            revenueSource: "" | "self_reported" | "stripe" | "paddle" | "lemon_squeezy";
+            revenueSource: "" | "self_reported" | "stripe" | "paddle" | "lemon_squeezy" | "dodo_payments";
             /** @description When the connector last synced */
             revenueSyncedAt: components["schemas"]["NullableTime"];
             /** @description Set when the connector was disconnected; the verified figures stop here */
@@ -17131,7 +17131,7 @@ export interface components {
         };
         MRRCaveat: {
             /** @enum {string} */
-            source: "stripe" | "paddle" | "lemon_squeezy";
+            source: "stripe" | "paddle" | "lemon_squeezy" | "dodo_payments";
             codes: ("rebuilt_from_current_subscriptions" | "discounts_not_subtracted" | "current_variant_prices")[];
             /** @description The connector's own sync note (system text); empty when there is none. */
             note: string;
@@ -17547,7 +17547,7 @@ export interface components {
             optional: boolean;
         };
         /** @enum {string} */
-        SourceKind: "github" | "stripe" | "paddle" | "lemon_squeezy" | "plausible" | "domain";
+        SourceKind: "github" | "stripe" | "paddle" | "lemon_squeezy" | "dodo_payments" | "plausible" | "domain";
         Source: {
             kind: components["schemas"]["SourceKind"];
             externalRef: string;

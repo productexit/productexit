@@ -199,8 +199,9 @@ type ReferralSummary struct {
 // ($100,000), so the rates are shown as money as well as percentages.
 const referralExampleSaleCents int64 = 10_000_000
 
-// ReferralTerms is what a referrer earns, read from the same settings that
-// CreateRewardForDeal uses, so the page can't promise a different share.
+// ReferralTerms is what a referrer earns, read from the same values that
+// CreateRewardForDeal uses (the referrer's own rate, else the platform's), so
+// the page can't promise a different share.
 type ReferralTerms struct {
 	// RewardBps is the referrer's share of the success fee (2000 = 20%).
 	RewardBps        int            `json:"rewardBps"`
@@ -230,10 +231,19 @@ func referralRate(plan string, feeBps, rewardBps int) ReferralRate {
 	return ReferralRate{Plan: plan, FeeBps: feeBps, ExampleFeeCents: fee, ExampleRewardCents: reward, ExampleKeptCents: fee - reward}
 }
 
-func referralTerms(ctx context.Context, db repos.DBTX) (ReferralTerms, error) {
+// referralTerms are the terms for one referrer: their negotiated share when
+// an admin set one, else the platform's.
+func referralTerms(ctx context.Context, db repos.DBTX, referrerID uuid.UUID) (ReferralTerms, error) {
 	reward, err := freeLimit(ctx, db, "referral_reward_bps", defaultRewardBps)
 	if err != nil {
 		return ReferralTerms{}, err
+	}
+	own, err := repos.GetReferralRewardBps(ctx, db, referrerID)
+	if err != nil {
+		return ReferralTerms{}, err
+	}
+	if own != nil {
+		reward = *own
 	}
 	hold, err := freeLimit(ctx, db, "referral_hold_days", defaultHoldDays)
 	if err != nil {
@@ -282,7 +292,7 @@ func (s *ReferralService) Summary(ctx context.Context, userID uuid.UUID) (Referr
 	if err != nil {
 		return ReferralSummary{}, err
 	}
-	terms, err := referralTerms(ctx, s.pool)
+	terms, err := referralTerms(ctx, s.pool, userID)
 	if err != nil {
 		return ReferralSummary{}, err
 	}

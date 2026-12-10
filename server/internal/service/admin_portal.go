@@ -72,7 +72,39 @@ func (s *AdminService) UserDetail(ctx context.Context, actorID, targetID uuid.UU
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.AdminUserDetail{}, apierr.NotFound("No account with that id.")
 	}
+	if err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	d.ReferralDefaultBps, err = freeLimit(ctx, s.pool, "referral_reward_bps", defaultRewardBps)
 	return d, err
+}
+
+// SetReferralReward gives one referrer a negotiated share of the success fee
+// (basis points, 0 to 10,000), or with nil puts them back on the platform rate.
+// It applies to rewards earned from now on; earned rewards keep their amount.
+func (s *AdminService) SetReferralReward(ctx context.Context, actorID, targetID uuid.UUID, bps *int) (models.AdminUserDetail, error) {
+	if bps != nil && (*bps < 0 || *bps > 10_000) {
+		return models.AdminUserDetail{}, apierr.Validation("The share must be between 0% and 100% of the success fee.")
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.lockActorAndTarget(ctx, tx, actorID, targetID); err != nil {
+			return err
+		}
+		before, err := repos.GetReferralRewardBps(ctx, tx, targetID)
+		if err != nil {
+			return err
+		}
+		if err := repos.SetReferralRewardBps(ctx, tx, targetID, bps); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, actorID, "referral.reward_rate_set", "user", targetID, map[string]any{
+			"fromBps": before, "toBps": bps,
+		})
+	})
+	if err != nil {
+		return models.AdminUserDetail{}, err
+	}
+	return s.UserDetail(ctx, actorID, targetID)
 }
 
 // ClearEmailSuppression lets mail to the account resume, and clears the same

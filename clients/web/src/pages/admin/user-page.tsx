@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
@@ -7,13 +7,14 @@ import {
   useClearEmailSuppression,
   useReinstateUser,
   useSetPlatformRole,
+  useSetReferralReward,
   useSuspendUser,
   type AdminUserDetail,
   type SuspensionResult,
 } from '../../features/admin/api'
 import { auditLabel, roleLabel } from '../../features/admin/labels'
 import { useAuth } from '../../features/auth/auth-context'
-import { activityTime, longDate } from '../../lib/format'
+import { activityTime, longDate, percentFromBps } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
 
 /** One account: who they are, what they've done, and the controls to suspend or change role. */
@@ -79,6 +80,7 @@ function Detail({ user }: { user: AdminUserDetail }) {
       </section>
 
       <RoleCard user={user} isSelf={isSelf} />
+      <ReferralRewardCard key={user.id} user={user} />
       <SuppressionCard user={user} />
       <SuspendCard user={user} isSelf={isSelf} onResult={setNotice} />
 
@@ -149,12 +151,112 @@ function SuppressionCard({ user }: { user: AdminUserDetail }) {
   )
 }
 
+function shareLabel(bps: unknown): string {
+  return typeof bps === 'number' ? percentFromBps(bps) : 'default'
+}
+
+/** Percent typed by an admin (up to two decimals) as basis points, or null when it isn't one. */
+function bpsFromPercent(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return null
+  const [whole, frac = ''] = text.split('.')
+  const bps = Number(whole) * 100 + Number(frac.padEnd(2, '0'))
+  return bps <= 10_000 ? bps : null
+}
+
+function ReferralRewardCard({ user }: { user: AdminUserDetail }) {
+  const save = useSetReferralReward()
+  const current = user.referralRewardBps
+  const [value, setValue] = useState(current === null ? '' : String(current / 100))
+  const [invalid, setInvalid] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+
+  function submit(rewardBps: number | null) {
+    save.mutate(
+      { userId: user.id, rewardBps },
+      {
+        onSuccess: (updated) => {
+          setValue(updated.referralRewardBps === null ? '' : String(updated.referralRewardBps / 100))
+          // "Use the standard share" goes away once it has worked, so keep focus in the form.
+          input.current?.focus()
+        },
+      },
+    )
+  }
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (save.isPending) return
+    const bps = bpsFromPercent(value)
+    if (bps === null) {
+      setInvalid(true)
+      return
+    }
+    setInvalid(false)
+    submit(bps)
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6" aria-labelledby="referral-heading">
+      <h3 id="referral-heading" className="text-xl font-bold">Referral share</h3>
+      <p className="mt-1 text-slate-600">
+        {current === null
+          ? <>Earns the standard {percentFromBps(user.referralDefaultBps)} of the success fee on sales by sellers they refer.</>
+          : <>Earns a negotiated <strong>{percentFromBps(current)}</strong> of the success fee (standard is {percentFromBps(user.referralDefaultBps)}).</>}
+        {' '}A change applies to rewards earned from now on. Rewards already earned keep their amount.
+      </p>
+      <form onSubmit={onSubmit} className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="block text-sm font-medium text-slate-700">
+          Share of the success fee (%)
+          <input
+            ref={input}
+            type="text"
+            inputMode="decimal"
+            value={value}
+            placeholder={String(user.referralDefaultBps / 100)}
+            onChange={(e) => setValue(e.target.value)}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? 'referral-share-error' : undefined}
+            className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+          />
+        </label>
+        <button
+          type="submit"
+          aria-disabled={save.isPending || undefined}
+          className="press rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft aria-disabled:opacity-60"
+        >
+          {save.isPending ? 'Saving…' : 'Save share'}
+        </button>
+        {current !== null && (
+          <button
+            type="button"
+            aria-disabled={save.isPending || undefined}
+            onClick={() => {
+              if (!save.isPending) submit(null)
+            }}
+            className="rounded-lg px-4 py-2 font-semibold text-slate-700 hover:bg-slate-100 aria-disabled:opacity-60"
+          >
+            Use the standard share
+          </button>
+        )}
+      </form>
+      {invalid && (
+        <p id="referral-share-error" role="alert" className="mt-2 text-sm text-red-700">
+          Enter a percentage from 0 to 100, with up to two decimals.
+        </p>
+      )}
+      <div className="mt-2"><FormError error={save.error} /></div>
+    </section>
+  )
+}
+
 function Detailing({ data }: { data: Record<string, unknown> }) {
   const lines: string[] = []
   if (data.reason === 'hard_bounce') lines.push('Hard bounce')
   else if (data.reason === 'complaint') lines.push('Spam complaint')
   else if (typeof data.reason === 'string') lines.push(data.reason)
   if (typeof data.from === 'string' && typeof data.to === 'string') lines.push(`${data.from} → ${data.to}`)
+  if ('toBps' in data) lines.push(`${shareLabel(data.fromBps)} → ${shareLabel(data.toBps)}`)
   if (data.sent === false && typeof data.error === 'string') lines.push(data.error)
   if (data.sent === true) lines.push('Delivered to the mail server')
   if (lines.length === 0) return null

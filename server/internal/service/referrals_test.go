@@ -348,3 +348,98 @@ func insertTestDeal(t *testing.T, acc *AccountService, seller, buyer uuid.UUID, 
 		_ = productID
 	}
 }
+
+// An admin can give one referrer a negotiated share; rewards earned after the
+// change use it, the referral page shows it, and clearing it restores the default.
+func TestReferralRewardOverride(t *testing.T) {
+	acc, authSvc := newTestAccount(t)
+	ctx := context.Background()
+	const pw = "a-long-password"
+	referrer, err := authSvc.Signup(ctx, "oref-"+uuid.NewString()+"@alpha.example", pw, "Referrer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := authSvc.Signup(ctx, "oadmin-"+uuid.NewString()+"@delta.example", pw, "Admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := repos.EnsureReferralCode(ctx, acc.pool, referrer.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seller, err := authSvc.SignupWith(ctx, SignupInput{
+		Email: "oseller-" + uuid.NewString() + "@beta.example", Password: pw, DisplayName: "Seller",
+		AcceptCurrent: true, Referral: code,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buyer, err := authSvc.Signup(ctx, "obuyer-"+uuid.NewString()+"@gamma.example", pw, "Buyer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, acc.pool, `UPDATE users SET kyc_status = 'verified' WHERE id = $1`, seller.User.ID)
+
+	adminSvc := NewAdminService(acc.pool)
+	rate := 3500
+	// Only admins may set it, and only within 0-100%.
+	if _, err := adminSvc.SetReferralReward(ctx, buyer.User.ID, referrer.User.ID, &rate); err == nil {
+		t.Fatal("a non-admin set a referral rate")
+	}
+	exec(t, acc.pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin.User.ID)
+	tooHigh := 10_001
+	if _, err := adminSvc.SetReferralReward(ctx, admin.User.ID, referrer.User.ID, &tooHigh); err == nil {
+		t.Fatal("accepted a share over 100%")
+	}
+	detail, err := adminSvc.SetReferralReward(ctx, admin.User.ID, referrer.User.ID, &rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.ReferralRewardBps == nil || *detail.ReferralRewardBps != rate || detail.ReferralDefaultBps != 2000 {
+		t.Fatalf("detail = %v / %d", detail.ReferralRewardBps, detail.ReferralDefaultBps)
+	}
+	var audited int
+	if err := acc.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'referral.reward_rate_set' AND entity_id = $1`,
+		referrer.User.ID.String()).Scan(&audited); err != nil || audited != 1 {
+		t.Fatalf("audited = %d, %v", audited, err)
+	}
+
+	// 35% of a $10,000 fee on a $100,000 sale.
+	dealID, cleanup := insertTestDeal(t, acc, seller.User.ID, buyer.User.ID, 100_000, 1000)
+	t.Cleanup(cleanup)
+	if err := pgx.BeginFunc(ctx, acc.pool, func(tx pgx.Tx) error {
+		return repos.CreateRewardForDeal(ctx, tx, dealID, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var amount int64
+	if err := acc.pool.QueryRow(ctx, `SELECT amount_cents FROM referral_rewards WHERE deal_id = $1`, dealID).Scan(&amount); err != nil {
+		t.Fatal(err)
+	}
+	if amount != 3500 {
+		t.Fatalf("reward = %d, want 3500", amount)
+	}
+	svc := NewReferralService(acc.pool, "https://productexit.test")
+	sum, err := svc.Summary(ctx, referrer.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Terms.RewardBps != rate || sum.Terms.Rates[0].ExampleRewardCents != referralRate(models.PlanBasic, sum.Terms.Rates[0].FeeBps, rate).ExampleRewardCents {
+		t.Fatalf("terms = %+v", sum.Terms)
+	}
+
+	// Clearing it puts them back on the platform rate; the earned reward stays.
+	detail, err = adminSvc.SetReferralReward(ctx, admin.User.ID, referrer.User.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.ReferralRewardBps != nil {
+		t.Fatalf("override still set: %d", *detail.ReferralRewardBps)
+	}
+	if sum, err = svc.Summary(ctx, referrer.User.ID); err != nil || sum.Terms.RewardBps != 2000 {
+		t.Fatalf("terms after clearing = %d, %v", sum.Terms.RewardBps, err)
+	}
+	if err := acc.pool.QueryRow(ctx, `SELECT amount_cents FROM referral_rewards WHERE deal_id = $1`, dealID).Scan(&amount); err != nil || amount != 3500 {
+		t.Fatalf("earned reward changed: %d, %v", amount, err)
+	}
+}

@@ -47,6 +47,8 @@ const adminUserDetailSchema = adminUserSchema.extend({
   activity: z.array(auditEntrySchema),
   emailSuppressedAt: dateTime.nullable(),
   emailSuppressedReason: z.enum(['hard_bounce', 'complaint']).nullable(),
+  referralRewardBps: z.number().int().nullable(),
+  referralDefaultBps: z.number().int(),
 })
 export type AdminUserDetail = z.infer<typeof adminUserDetailSchema>
 
@@ -131,6 +133,19 @@ export function useClearEmailSuppression() {
     mutationFn: (userId: string) =>
       apiFetch(`/api/v1/admin/users/${userId}/email-suppression/clear`, adminUserDetailResponseSchema, {
         method: 'POST',
+      }).then((body) => body.user),
+    onSuccess: refresh,
+  })
+}
+
+/** Sets one referrer's negotiated share of the success fee; null returns them to the platform rate. */
+export function useSetReferralReward() {
+  const refresh = useRefreshAdminUsers()
+  return useMutation({
+    mutationFn: ({ userId, rewardBps }: { userId: string; rewardBps: number | null }) =>
+      apiFetch(`/api/v1/admin/users/${userId}/referral-reward`, adminUserDetailResponseSchema, {
+        method: 'PUT',
+        body: { rewardBps },
       }).then((body) => body.user),
     onSuccess: refresh,
   })

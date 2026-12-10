@@ -7120,6 +7120,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{userId}/referral-reward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a referrer's negotiated reward share (admin only)
+         * @description Sets users.referral_reward_bps, this person's share of the success fee when a seller they referred completes a sale, or with null puts them back on platform_settings.referral_reward_bps. Applies to rewards earned from now on; rewards already earned keep their amount. Audited referral.reward_rate_set.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Basis points of the success fee (2500 = 25%). Null uses the platform rate. */
+                        rewardBps: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The account after the change */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            user: components["schemas"]["AdminUserDetail"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/boosts/{boostId}/sync": {
         parameters: {
             query?: never;
@@ -15637,6 +15691,10 @@ export interface components {
              * @enum {string|null}
              */
             emailSuppressedReason: "hard_bounce" | "complaint" | null;
+            /** @description This person's negotiated share of the success fee as a referrer, in basis points. Null uses referralDefaultBps. */
+            referralRewardBps: number | null;
+            /** @description The platform's referral share (platform_settings.referral_reward_bps). */
+            referralDefaultBps: number;
         };
         SuspensionResult: {
             user: components["schemas"]["AdminUser"];

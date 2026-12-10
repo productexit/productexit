@@ -330,6 +330,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/users/{userId}/reinstate", withUser(h.reinstateUser))
 					r.Post("/users/{userId}/email-suppression/clear", withUser(h.clearEmailSuppression))
 					r.Post("/users/{userId}/mfa/reset", withUser(h.resetUserMFA))
+					r.Put("/users/{userId}/referral-reward", withUser(h.setReferralReward))
 					h.adminReferralRoutes(r)
 					h.addOnAdminRoutes(r)
 					h.apiKeyAdminRoutes(r)

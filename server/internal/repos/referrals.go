@@ -275,6 +275,33 @@ func PaidThisYearCents(ctx context.Context, db DBTX, referrerID uuid.UUID, now t
 	return sum, err
 }
 
+// ReferralRewardBpsSQL is the referrer's share of the success fee in basis
+// points: their own negotiated rate (users.referral_reward_bps) or else the
+// platform's. alias names the referrer's users row.
+func ReferralRewardBpsSQL(alias string) string {
+	return `COALESCE(` + alias + `.referral_reward_bps, (SELECT (value)::int FROM platform_settings WHERE key = 'referral_reward_bps'))`
+}
+
+// SetReferralRewardBps sets a referrer's own share, or clears it (nil) so the
+// platform rate applies.
+func SetReferralRewardBps(ctx context.Context, db DBTX, userID uuid.UUID, bps *int) error {
+	tag, err := db.Exec(ctx, `UPDATE users SET referral_reward_bps = $2, updated_at = now() WHERE id = $1`, userID, bps)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GetReferralRewardBps returns a referrer's own share, nil when they use the platform rate.
+func GetReferralRewardBps(ctx context.Context, db DBTX, userID uuid.UUID) (*int, error) {
+	var bps *int
+	err := db.QueryRow(ctx, `SELECT referral_reward_bps FROM users WHERE id = $1`, userID).Scan(&bps)
+	return bps, translate(err)
+}
+
 // CreateRewardForDeal earns the referrer's share when a referred seller's
 // deal completes. The seller must be KYC-verified and the referral active.
 // It runs inside the transaction that completes the deal.
@@ -282,13 +309,14 @@ func CreateRewardForDeal(ctx context.Context, db DBTX, dealID uuid.UUID, now tim
 	_, err := db.Exec(ctx, `
 		INSERT INTO referral_rewards (referrer_id, deal_id, amount_cents, currency, available_at)
 		SELECT r.referrer_id, d.id,
-		       ROUND(d.amount_cents::numeric * d.fee_bps * (SELECT (value)::int FROM platform_settings WHERE key = 'referral_reward_bps')
+		       ROUND(d.amount_cents::numeric * d.fee_bps * `+ReferralRewardBpsSQL("ref")+`
 		             / 100000000)::bigint,
 		       d.currency,
 		       $2::timestamptz + make_interval(days => (SELECT (value)::int FROM platform_settings WHERE key = 'referral_hold_days'))
 		  FROM deals d
 		  JOIN users s ON s.id = d.seller_id
 		  JOIN referrals r ON r.referred_user_id = d.seller_id
+		  JOIN users ref ON ref.id = r.referrer_id
 		 WHERE d.id = $1 AND d.status = 'completed' AND r.status = 'active' AND s.kyc_status = 'verified'
 		ON CONFLICT (deal_id) DO NOTHING`, dealID, now)
 	return err

@@ -5309,7 +5309,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/me/referrals:
     get:
-      summary: "Referral page: link, counts, rewards and tax form state"
+      summary: "Referral page: link, counts, rewards, commission rates (terms) and tax form state"
       security: [{ bearerAuth: [] }]
       responses:
         "200":

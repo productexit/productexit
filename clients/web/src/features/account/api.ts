@@ -103,7 +103,22 @@ export const referralSummarySchema = z.object({
   paidCents: z.number().int(),
   taxFormOnFile: z.boolean(),
   w9ThresholdCents: z.number().int(),
+  terms: z.object({
+    rewardBps: z.number().int(),
+    holdDays: z.number().int(),
+    exampleSaleCents: z.number().int(),
+    rates: z.array(
+      z.object({
+        plan: z.enum(['basic', 'plus', 'premium']),
+        feeBps: z.number().int(),
+        exampleFeeCents: z.number().int(),
+        exampleRewardCents: z.number().int(),
+        exampleKeptCents: z.number().int(),
+      }),
+    ),
+  }),
 })
+export type ReferralTerms = ReferralSummary['terms']
 export type ReferralSummary = z.infer<typeof referralSummarySchema>
 
 export const referralKeys = { mine: ['referrals', 'me'] as const, flagged: ['referrals', 'flagged'] as const }

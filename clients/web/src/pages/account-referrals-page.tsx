@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { FormError } from '../components/form'
-import { useReferralSummary, useUploadTaxForm, type Reward } from '../features/account/api'
+import { useReferralSummary, useUploadTaxForm, type ReferralTerms, type Reward } from '../features/account/api'
 import { ApiError } from '../lib/api'
 import { longDate, money } from '../lib/format'
 
@@ -36,7 +36,11 @@ export function AccountReferralsPage() {
       <section aria-labelledby="link-heading" className="space-y-3">
         <h2 id="link-heading" className="text-xl font-bold">Your link</h2>
         <p className="text-sm text-slate-600">
-          Share it with sellers you know. When a seller you referred completes a sale, you earn a share of our success fee. It counts when they create their account after opening your link, in the same browser tab.
+          Share it with sellers you know.{' '}
+          {s.terms.rewardBps > 0
+            ? <>When a seller you referred completes a sale, you earn <strong>{sharePercent(s.terms.rewardBps)} of the success fee</strong> Product Exit charges on it.</>
+            : 'No referral rewards are offered at the moment.'}{' '}
+          It counts when they create their account after opening your link, in the same browser tab.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <code className="break-all rounded-lg bg-slate-100 px-3 py-2 text-sm">{s.link}</code>
@@ -45,6 +49,8 @@ export function AccountReferralsPage() {
           </button>
         </div>
       </section>
+
+      {s.terms.rewardBps > 0 && <Commission terms={s.terms} />}
 
       <dl className="mt-8 grid grid-cols-3 gap-4 text-center">
         <Count label="Signups" value={s.signups} />
@@ -102,6 +108,80 @@ export function AccountReferralsPage() {
         {upload.error instanceof ApiError && upload.error.code !== 'MFA_STEP_UP_REQUIRED' && <FormError error={upload.error} />}
       </section>
     </Shell>
+  )
+}
+
+/** Display only: a share of a percentage, to two decimals ("20%", "0.3%"). */
+function sharePercent(bps: number): string {
+  return new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 }).format(bps / 10_000)
+}
+
+/** Seller's fee, our part and the referrer's part, as a share of the sale price. */
+function Commission({ terms }: { terms: ReferralTerms }) {
+  const single = terms.rates.length === 1
+  const example = money(terms.exampleSaleCents)
+  function rowLabel(plan: ReferralTerms['rates'][number]['plan']): string {
+    switch (plan) {
+      case 'basic':
+        return single ? 'Every listing' : 'Standard rate'
+      case 'plus':
+        return 'Plus plan'
+      case 'premium':
+        return 'Premium plan'
+      default: {
+        const never: never = plan
+        return never
+      }
+    }
+  }
+  return (
+    <section aria-labelledby="commission-heading" className="mt-8 space-y-3">
+      <h2 id="commission-heading" className="text-xl font-bold">What you earn</h2>
+      <p className="text-sm text-slate-600">
+        The seller pays a success fee when the sale completes. You get {sharePercent(terms.rewardBps)} of that fee and Product Exit keeps{' '}
+        {sharePercent(10_000 - terms.rewardBps)}. Your reward comes out of our part: the seller pays the same fee with or without a referral.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Success fee split, as a share of the sale price and on a {example} sale</caption>
+          <thead className="text-left text-slate-500">
+            <tr>
+              <th scope="col" className="py-2 pr-4 font-medium">Listing</th>
+              <th scope="col" className="py-2 pr-4 font-medium">Seller pays</th>
+              <th scope="col" className="py-2 pr-4 font-medium">Product Exit keeps</th>
+              <th scope="col" className="py-2 font-medium">You earn</th>
+            </tr>
+          </thead>
+          <tbody>
+            {terms.rates.map((r) => {
+              const rewardBps = (r.feeBps * terms.rewardBps) / 10_000
+              return (
+                <tr key={r.plan} className="border-t border-slate-200 align-top">
+                  <th scope="row" className="py-2 pr-4 text-left font-medium">{rowLabel(r.plan)}</th>
+                  <td className="py-2 pr-4">
+                    {sharePercent(r.feeBps)} of the sale
+                    <span className="block text-slate-500">{money(r.exampleFeeCents)} on {example}</span>
+                  </td>
+                  <td className="py-2 pr-4">
+                    {sharePercent(r.feeBps - rewardBps)} of the sale
+                    <span className="block text-slate-500">{money(r.exampleKeptCents)} on {example}</span>
+                  </td>
+                  <td className="py-2 font-semibold text-slate-900">
+                    {sharePercent(rewardBps)} of the sale
+                    <span className="block font-normal text-slate-500">{money(r.exampleRewardCents)} on {example}</span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
+        <li>Your share is always {sharePercent(terms.rewardBps)} of the fee actually charged on the deal, which is fixed when the deal opens.</li>
+        <li>It is earned when the deal completes and the seller&apos;s identity is verified. We hold some referrals for review, for example when the two accounts appear connected.</li>
+        <li>Each reward is held for {terms.holdDays} {terms.holdDays === 1 ? 'day' : 'days'} before payout and is cancelled if the deal is refunded.</li>
+      </ul>
+    </section>
   )
 }
 

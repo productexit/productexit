@@ -192,6 +192,68 @@ type ReferralSummary struct {
 	PaidCents        int64                  `json:"paidCents"`
 	TaxFormOnFile    bool                   `json:"taxFormOnFile"`
 	W9ThresholdCents int64                  `json:"w9ThresholdCents"`
+	Terms            ReferralTerms          `json:"terms"`
+}
+
+// referralExampleSaleCents is the sale price the referral page works through
+// ($100,000), so the rates are shown as money as well as percentages.
+const referralExampleSaleCents int64 = 10_000_000
+
+// ReferralTerms is what a referrer earns, read from the same settings that
+// CreateRewardForDeal uses, so the page can't promise a different share.
+type ReferralTerms struct {
+	// RewardBps is the referrer's share of the success fee (2000 = 20%).
+	RewardBps        int            `json:"rewardBps"`
+	HoldDays         int            `json:"holdDays"`
+	ExampleSaleCents int64          `json:"exampleSaleCents"`
+	Rates            []ReferralRate `json:"rates"`
+}
+
+// ReferralRate is one success-fee rate a referred seller can pay: the
+// standard one, then each listing plan that sets its own.
+type ReferralRate struct {
+	Plan   string `json:"plan"`
+	FeeBps int    `json:"feeBps"`
+	// On a sale at ExampleSaleCents: the seller's fee, the referrer's share of
+	// it (rounded as CreateRewardForDeal rounds) and what Product Exit keeps.
+	ExampleFeeCents    int64 `json:"exampleFeeCents"`
+	ExampleRewardCents int64 `json:"exampleRewardCents"`
+	ExampleKeptCents   int64 `json:"exampleKeptCents"`
+}
+
+// roundDiv divides non-negative integers, rounding half up like SQL ROUND.
+func roundDiv(n, d int64) int64 { return (n + d/2) / d }
+
+func referralRate(plan string, feeBps, rewardBps int) ReferralRate {
+	fee := roundDiv(referralExampleSaleCents*int64(feeBps), 10_000)
+	reward := roundDiv(referralExampleSaleCents*int64(feeBps)*int64(rewardBps), 100_000_000)
+	return ReferralRate{Plan: plan, FeeBps: feeBps, ExampleFeeCents: fee, ExampleRewardCents: reward, ExampleKeptCents: fee - reward}
+}
+
+func referralTerms(ctx context.Context, db repos.DBTX) (ReferralTerms, error) {
+	reward, err := freeLimit(ctx, db, "referral_reward_bps", defaultRewardBps)
+	if err != nil {
+		return ReferralTerms{}, err
+	}
+	hold, err := freeLimit(ctx, db, "referral_hold_days", defaultHoldDays)
+	if err != nil {
+		return ReferralTerms{}, err
+	}
+	var base int
+	if err := repos.GetSetting(ctx, db, "success_fee_bps", &base); err != nil {
+		return ReferralTerms{}, fmt.Errorf("success_fee_bps: %w", err)
+	}
+	plans, err := loadPlans(ctx, db)
+	if err != nil {
+		return ReferralTerms{}, err
+	}
+	rates := []ReferralRate{referralRate(models.PlanBasic, base, reward)}
+	for _, plan := range models.PaidPlans {
+		if cfg, ok := plans[plan]; ok && cfg.FeeBps != nil && *cfg.FeeBps != base {
+			rates = append(rates, referralRate(plan, *cfg.FeeBps, reward))
+		}
+	}
+	return ReferralTerms{RewardBps: reward, HoldDays: hold, ExampleSaleCents: referralExampleSaleCents, Rates: rates}, nil
 }
 
 // Summary builds the referral page for one user.
@@ -220,11 +282,16 @@ func (s *ReferralService) Summary(ctx context.Context, userID uuid.UUID) (Referr
 	if err != nil {
 		return ReferralSummary{}, err
 	}
+	terms, err := referralTerms(ctx, s.pool)
+	if err != nil {
+		return ReferralSummary{}, err
+	}
 	if rewards == nil {
 		rewards = []repos.ReferralReward{}
 	}
 	return ReferralSummary{
-		Code: code, Link: s.webOrigin + "/r/" + code,
+		Terms: terms,
+		Code:  code, Link: s.webOrigin + "/r/" + code,
 		Signups: stats.Signups, ListingsReferred: stats.ListingsReferred, ClosedDeals: stats.ClosedDeals,
 		Rewards: rewards, PendingCents: totals["pending"], ApprovedCents: totals["approved"], PaidCents: totals["paid"],
 		TaxFormOnFile: onFile, W9ThresholdCents: threshold,

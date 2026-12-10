@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -38,6 +39,20 @@ func TestReferralFlagsRules(t *testing.T) {
 	ref.CreatedAt = now.Add(-time.Hour)
 	if got := referralFlags(ref, newcomer, ""); len(got) != 0 {
 		t.Fatalf("blank signals matched: %v", got)
+	}
+}
+
+func TestReferralRateExample(t *testing.T) {
+	// 1.5% of $100,000 is $1,500; a 20% share of it is $300.
+	r := referralRate(models.PlanBasic, 150, 2000)
+	if r.ExampleFeeCents != 150_000 || r.ExampleRewardCents != 30_000 || r.ExampleKeptCents != 120_000 {
+		t.Fatalf("rate = %+v", r)
+	}
+	// Shares that don't divide evenly round as CreateRewardForDeal does, and
+	// the two parts always add up to the fee.
+	r = referralRate(models.PlanPlus, 333, 3333)
+	if r.ExampleFeeCents != 333_000 || r.ExampleRewardCents != 110_989 || r.ExampleRewardCents+r.ExampleKeptCents != r.ExampleFeeCents {
+		t.Fatalf("rate = %+v", r)
 	}
 }
 
@@ -187,6 +202,9 @@ func TestReferralRewardLifecycle(t *testing.T) {
 	}
 	if sum.PaidCents != 2000 || sum.Signups != 1 || sum.ClosedDeals != 1 || sum.Code != code {
 		t.Fatalf("summary = %+v", sum)
+	}
+	if len(sum.Terms.Rates) == 0 || sum.Terms.Rates[0].Plan != models.PlanBasic || sum.Terms.ExampleSaleCents != referralExampleSaleCents {
+		t.Fatalf("terms = %+v", sum.Terms)
 	}
 }
 

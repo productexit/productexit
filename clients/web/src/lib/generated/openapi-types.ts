@@ -12737,7 +12737,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Referral page: link, counts, rewards and tax form state */
+        /** Referral page: link, counts, rewards, commission rates (terms) and tax form state */
         get: {
             parameters: {
                 query?: never;

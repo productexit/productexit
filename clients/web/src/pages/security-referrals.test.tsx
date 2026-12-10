@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -84,6 +84,14 @@ describe('referrals', () => {
           paidCents: 0,
           taxFormOnFile: false,
           w9ThresholdCents: 60_000,
+          terms: {
+            rewardBps: 2000,
+            holdDays: 14,
+            exampleSaleCents: 10_000_000,
+            rates: [
+              { plan: 'basic', feeBps: 150, exampleFeeCents: 150_000, exampleRewardCents: 30_000, exampleKeptCents: 120_000 },
+            ],
+          },
         }),
       ),
     )
@@ -92,6 +100,12 @@ describe('referrals', () => {
     expect(screen.getByText('Approved, awaiting payout')).toBeInTheDocument()
     expect(screen.getByText('SLB-2042')).toBeInTheDocument()
     expect(screen.getByText('No W-9 on file yet.')).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: /success fee split/i })
+    expect(within(table).getByRole('rowheader', { name: 'Every listing' })).toBeInTheDocument()
+    expect(within(table).getByText('1.5% of the sale')).toBeInTheDocument()
+    expect(within(table).getByText('1.2% of the sale')).toBeInTheDocument()
+    expect(within(table).getByText('0.3% of the sale')).toBeInTheDocument()
+    expect(within(table).getByText('$300 on $100,000')).toBeInTheDocument()
   })
 })
 

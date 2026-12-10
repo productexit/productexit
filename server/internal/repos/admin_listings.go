@@ -126,11 +126,11 @@ func AdminListingDetail(ctx context.Context, db DBTX, id uuid.UUID) (models.Admi
 	}
 	err := db.QueryRow(ctx, `
 		SELECT p.tagline, p.description, p.category, COALESCE(p.website_url, ''), l.sale_reason,
-		       l.removed_at, l.removal_reason, l.review_note, u.created_at,
+		       l.removed_at, l.removal_reason, l.review_note, u.created_at, l.public_at,
 		       (SELECT mrr_cents FROM product_metrics pm WHERE pm.product_id = p.id ORDER BY period DESC, (source = 'self_reported') LIMIT 1)
 		FROM listings l JOIN products p ON p.id = l.product_id JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1`, id).Scan(&d.Tagline, &d.Description, &d.Category, &d.WebsiteURL, &d.SaleReason,
-		&d.RemovedAt, &d.RemovalReason, &d.ReviewNote, &d.SellerCreatedAt, &d.MRRCents)
+		&d.RemovedAt, &d.RemovalReason, &d.ReviewNote, &d.SellerCreatedAt, &d.PublicAt, &d.MRRCents)
 	if err != nil {
 		return d, err
 	}
@@ -267,6 +267,13 @@ func LockListingModeration(ctx context.Context, db DBTX, id uuid.UUID) (ListingM
 		FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingCents)
 	return l, translate(err)
+}
+
+// ListingInEarlyAccess reports whether a listing's public date is still ahead.
+func ListingInEarlyAccess(ctx context.Context, db DBTX, id uuid.UUID) (bool, error) {
+	var early bool
+	err := db.QueryRow(ctx, `SELECT COALESCE(public_at > now(), false) FROM listings WHERE id = $1`, id).Scan(&early)
+	return early, translate(err)
 }
 
 // MarkListingRemoved takes a listing off the marketplace.

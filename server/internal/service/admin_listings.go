@@ -70,7 +70,11 @@ func (s *AdminService) ListingDetail(ctx context.Context, actorID, listingID uui
 	if errors.Is(err, repos.ErrNotFound) {
 		return d, errAdminListingNotFound
 	}
+	if err != nil {
+		return d, err
+	}
 	d.CanAct = role == models.RoleAdmin
+	d.Promotion, err = repos.GetListingPromotion(ctx, s.pool, listingID)
 	return d, err
 }
 
@@ -237,6 +241,10 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 	}
 	// Take down the listing's posts on Product Exit's social pages (32.A2).
 	if err := repos.RequestSocialDeletion(ctx, tx, listingID, "listing removed"); err != nil {
+		return err
+	}
+	// An admin promotion ends with the listing (it never comes back on restore).
+	if _, err := repos.EndListingPromotion(ctx, tx, listingID, nil, "removed"); err != nil {
 		return err
 	}
 	// End its boost: no refund for a moderation removal or a suspension (32.B7).

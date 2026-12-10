@@ -137,6 +137,7 @@ export const handlers = [
       featuredFrom: null,
       featuredUntil: null,
       homepageUntil: null,
+      adminFeature: null,
     }),
   ),
   http.get('*/api/v1/studio/products/:id/boost', () =>

@@ -10,6 +10,7 @@ import {
   type AdminListingDetail,
   type ListingFlag,
 } from '../../features/admin/listings-api'
+import { PromotionSection } from './listing-promotion'
 import { listingStatusLabel, listingStatusTone } from '../../features/studio/labels'
 import { activityTime, longDate, money } from '../../lib/format'
 
@@ -75,6 +76,7 @@ function Detail({ l }: { l: AdminListingDetail }) {
       )}
 
       <Actions l={l} />
+      <PromotionSection l={l} />
 
       <Section title={`Flags (${l.flags.filter((f) => f.status === 'open').length} open)`}>
         {l.flags.length === 0 ? <p className="text-slate-600">No reports or automated flags.</p> : (

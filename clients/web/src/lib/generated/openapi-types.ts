@@ -8067,6 +8067,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/listings/{listingId}/promotion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Feature a listing for free and waive its success fee (admin only) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetListingPromotionInput"];
+                };
+            };
+            responses: {
+                /** @description Promotion set */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** End a listing's promotion now (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Promotion ended */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listings/{listingId}/show-to-everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a listing's early-access window (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    listingId: components["parameters"]["ListingId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Listing is open to everyone */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/listings/{listingId}/approve": {
         parameters: {
             query?: never;
@@ -16269,6 +16377,19 @@ export interface components {
             featuredUntil: string | null;
             /** Format: date-time */
             homepageUntil: string | null;
+            /** @description Set while an admin's promotion features this listing for free */
+            adminFeature: {
+                /**
+                 * Format: date-time
+                 * @description Null means until the listing is sold or removed
+                 */
+                endsAt: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the listing reaches the featured strip; set only while that is still in the future (early access)
+                 */
+                publicAt: string | null;
+            } | null;
         };
         /** @enum {string} */
         StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected" | "boost_review";
@@ -18324,7 +18445,31 @@ export interface components {
             resolvedAt: components["schemas"]["NullableTime"];
             resolutionNote: string;
         };
+        ListingPromotion: {
+            /** @enum {string} */
+            endRule: "days" | "date" | "until_sold" | "until_removed";
+            endsAt: components["schemas"]["NullableTime"];
+            note: string;
+            createdByName: string;
+            /** Format: date-time */
+            createdAt: string;
+            endedAt: components["schemas"]["NullableTime"];
+            /** @enum {string} */
+            endReason: "" | "admin" | "sold" | "removed" | "relisted";
+            active: boolean;
+        };
+        SetListingPromotionInput: {
+            /** @enum {string} */
+            endRule: "days" | "date" | "until_sold" | "until_removed";
+            days?: number;
+            /** @description YYYY-MM-DD, UTC */
+            endsOn?: string;
+            note?: string;
+            endEarlyAccess?: boolean;
+        };
         AdminListingDetail: components["schemas"]["AdminListingRow"] & {
+            publicAt: components["schemas"]["NullableTime"];
+            promotion: components["schemas"]["ListingPromotion"] | null;
             tagline: string;
             description: string;
             category: string;

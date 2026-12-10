@@ -42,9 +42,9 @@ type ListingForOffer struct {
 
 // listingFeeSQL is the success fee a deal on listing l records, or NULL for
 // the platform's success_fee_bps: 0 while an admin has waived the seller's fee
-// (users.success_fee_waived), else the managed-sale fee, else a paid plan's.
+// (users.success_fee_waived) or promotes the listing, else the managed-sale fee, else a paid plan's.
 const listingFeeSQL = `(CASE WHEN (SELECT u.success_fee_waived FROM products fp JOIN users u ON u.id = fp.owner_id
-	WHERE fp.id = l.product_id) THEN 0
+	WHERE fp.id = l.product_id) OR ` + activeListingPromotionSQL + ` THEN 0
 	ELSE COALESCE(l.managed_fee_bps, CASE WHEN ` + effectivePlanSQL + ` <> 'basic' THEN l.plan_fee_bps END) END)`
 
 // LockListing loads a listing with a row lock (use inside a tx).

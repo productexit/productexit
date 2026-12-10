@@ -89,6 +89,17 @@ type StudioPromotion struct {
 	FeaturedFrom  *time.Time `json:"featuredFrom"`
 	FeaturedUntil *time.Time `json:"featuredUntil"`
 	HomepageUntil *time.Time `json:"homepageUntil"`
+	// AdminFeature is set while an admin's promotion features the current listing.
+	AdminFeature *AdminFeature `json:"adminFeature"`
+}
+
+// AdminFeature tells the seller that Product Exit features the listing for free.
+// A nil EndsAt means until the listing is sold or removed.
+type AdminFeature struct {
+	EndsAt *time.Time `json:"endsAt"`
+	// PublicAt is when the listing reaches the strip; set only while that is
+	// still in the future (early access), else nil.
+	PublicAt *time.Time `json:"publicAt"`
 }
 
 // ProductRevenue is what one catalog entry has earned, in one currency.

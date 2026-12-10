@@ -742,6 +742,10 @@ func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID
 		if err := repos.SetListingStatus(ctx, tx, old.ID, models.ListingWithdrawn); err != nil {
 			return err
 		}
+		// The promotion is not carried over: an admin promotes the new listing.
+		if _, err := repos.EndListingPromotion(ctx, tx, old.ID, nil, "relisted"); err != nil {
+			return err
+		}
 		id, err := repos.CreateDraftListing(ctx, tx, productID, prev.AskingPriceCents)
 		if err != nil {
 			return err

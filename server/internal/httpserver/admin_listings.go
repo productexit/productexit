@@ -95,6 +95,46 @@ func (h *handlers) adminRestoreListing(w http.ResponseWriter, r *http.Request, a
 	return nil
 }
 
+func (h *handlers) adminSetListingPromotion(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := uuidParam(r, "listingId")
+	if err != nil {
+		return err
+	}
+	var req service.SetListingPromotionInput
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	if err := h.deps.Admin.SetListingPromotion(r.Context(), actor, id, req); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (h *handlers) adminEndListingPromotion(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := uuidParam(r, "listingId")
+	if err != nil {
+		return err
+	}
+	if err := h.deps.Admin.EndListingPromotion(r.Context(), actor, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (h *handlers) adminShowListingToEveryone(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
+	id, err := uuidParam(r, "listingId")
+	if err != nil {
+		return err
+	}
+	if err := h.deps.Admin.ShowListingToEveryone(r.Context(), actor, id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (h *handlers) adminApproveListing(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
 	id, err := uuidParam(r, "listingId")
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
@@ -171,5 +172,105 @@ func TestListingPromotionFeaturesAndWaivesFee(t *testing.T) {
 		t.Fatal("a sold listing was promoted")
 	} else if ae := (*apierr.Error)(nil); !errors.As(err, &ae) || ae.Status != 409 {
 		t.Fatalf("sold promotion error = %v; want 409", err)
+	}
+}
+
+// A promotion ends for good when its listing is removed or sold: restoring and
+// republishing the listing does not bring the feature or the fee waiver back.
+func TestListingPromotionEndsOnRemovalAndSale(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seller, buyer, admin := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer"), newUser(t, pool, "Admin")
+	cleanupUsers(t, pool, seller, buyer, admin)
+	exec(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, admin)
+	productID, listingID := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	endEarlyAccess(t, pool, listingID)
+	_, soldListing := insertPricedListing(t, pool, seller, 4_000_000, false, false)
+	endEarlyAccess(t, pool, soldListing)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_log WHERE entity_id = ANY($1)`,
+			[]string{listingID.String(), soldListing.String()})
+	})
+
+	var baseFee int
+	if err := repos.GetSetting(ctx, pool, "success_fee_bps", &baseFee); err != nil {
+		t.Fatal(err)
+	}
+	if baseFee == 0 {
+		t.Skip("the platform success fee is 0, so a waiver can't be told apart")
+	}
+	adminSvc := NewAdminService(pool)
+	inStrip := func(id uuid.UUID) bool {
+		t.Helper()
+		ids, err := repos.FeaturedListingIDs(ctx, pool, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range ids {
+			if x == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Removal.
+	if err := adminSvc.SetListingPromotion(ctx, admin, listingID, SetListingPromotionInput{EndRule: models.PromotionUntilSold}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adminSvc.RemoveListing(ctx, admin, listingID, RemoveListingInput{Reason: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	promo, err := repos.GetListingPromotion(ctx, pool, listingID)
+	if err != nil || promo == nil || promo.EndReason != "removed" || promo.EndedAt == nil || promo.Active {
+		t.Fatalf("after removal = %+v, %v", promo, err)
+	}
+	if err := adminSvc.RestoreListing(ctx, admin, listingID); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE listings SET status = 'published' WHERE id = $1`, listingID)
+	endEarlyAccess(t, pool, listingID)
+	cur, err := repos.CurrentListing(ctx, pool, productID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inStrip(listingID) || cur.FeeBps != baseFee {
+		t.Fatalf("after restore: in strip %v, fee %d; want out, %d", inStrip(listingID), cur.FeeBps, baseFee)
+	}
+
+	// Sale.
+	if err := adminSvc.SetListingPromotion(ctx, admin, soldListing, SetListingPromotionInput{EndRule: models.PromotionUntilSold}); err != nil {
+		t.Fatal(err)
+	}
+	var offerID uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO offers (listing_id, buyer_id, amount_cents, currency, status)
+		VALUES ($1, $2, 4000000, 'USD', 'accepted') RETURNING id`, soldListing, buyer).Scan(&offerID); err != nil {
+		t.Fatal(err)
+	}
+	dealID, err := repos.CreateDeal(ctx, pool, repos.NewDeal{
+		ListingID: soldListing, OfferID: &offerID, BuyerID: buyer, SellerID: seller,
+		AmountCents: 4_000_000, AskingPriceCents: 4_000_000, Currency: "USD", FeeBps: 0, InspectionDays: 7,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE listings SET status = 'under_offer' WHERE id = $1`, soldListing)
+	exec(t, pool, `UPDATE deals SET status = 'handover_in_progress', funded_at = now() WHERE id = $1`, dealID)
+	d, err := repos.GetDeal(ctx, pool, dealID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	escrow := NewEscrowService(pool, nil, NewDealService(pool), EscrowOptions{})
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return escrow.markReleased(ctx, tx, d, repos.EscrowTx{})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	promo, err = repos.GetListingPromotion(ctx, pool, soldListing)
+	if err != nil || promo == nil || promo.EndReason != "sold" || promo.EndedAt == nil || promo.Active {
+		t.Fatalf("after sale = %+v, %v", promo, err)
+	}
+	if d.FeeBps != 0 {
+		t.Fatalf("deal fee = %d; want 0", d.FeeBps)
 	}
 }

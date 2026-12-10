@@ -239,6 +239,10 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 	if err := repos.RequestSocialDeletion(ctx, tx, listingID, "listing removed"); err != nil {
 		return err
 	}
+	// An admin promotion ends with the listing (it never comes back on restore).
+	if _, err := repos.EndListingPromotion(ctx, tx, listingID, nil, "removed"); err != nil {
+		return err
+	}
 	// End its boost: no refund for a moderation removal or a suspension (32.B7).
 	boostCause := boostCauseRemoved
 	if bySuspension {

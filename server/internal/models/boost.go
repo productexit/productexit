@@ -100,7 +100,7 @@ type BoostCreativeInputs struct {
 	VerifiedRevenue bool   `json:"verifiedRevenue"`
 	MRRText         string `json:"mrrText"`
 	// RevenueSource is where the newest month's figures came from (stripe,
-	// paddle, lemon_squeezy, self_reported or ""). MRRText needs a connector.
+	// paddle, lemon_squeezy, dodo_payments, self_reported or ""). MRRText needs a connector.
 	RevenueSource string `json:"revenueSource"`
 	ShowLogo      bool   `json:"showLogo"`
 	// Path is the listing's canonical path (the generic slug while identity is hidden).

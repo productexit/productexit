@@ -29,7 +29,7 @@ type MRRPoint struct {
 // Caveat codes explain how a connector's MRR history is built. The client maps
 // each to plain text.
 const (
-	MRRCaveatCurrentSubscriptions = "rebuilt_from_current_subscriptions" // Stripe
+	MRRCaveatCurrentSubscriptions = "rebuilt_from_current_subscriptions" // Stripe, Dodo Payments
 	MRRCaveatDiscountsNotApplied  = "discounts_not_subtracted"           // Paddle
 	MRRCaveatCurrentVariantPrices = "current_variant_prices"             // Lemon Squeezy
 )
@@ -37,7 +37,7 @@ const (
 // MRRCaveat lists the known limits of one connector's figures on a listing.
 // Note is the connector's own sync note (system text), when it has one.
 type MRRCaveat struct {
-	Source string   `json:"source"` // stripe | paddle | lemon_squeezy
+	Source string   `json:"source"` // stripe | paddle | lemon_squeezy | dodo_payments
 	Codes  []string `json:"codes"`
 	Note   string   `json:"note"`
 }
@@ -45,7 +45,7 @@ type MRRCaveat struct {
 // MRRCaveatCodes returns the codes that apply to a connector kind.
 func MRRCaveatCodes(source string) []string {
 	switch source {
-	case "stripe":
+	case "stripe", "dodo_payments":
 		return []string{MRRCaveatCurrentSubscriptions}
 	case "paddle":
 		return []string{MRRCaveatDiscountsNotApplied}
@@ -75,7 +75,7 @@ type ListingMetrics struct {
 	ChurnBps             *int       `json:"churnBps"`
 	NRRBps               *int       `json:"nrrBps"`
 	MonthlyCostsCents    *int64     `json:"monthlyCostsCents"`
-	RevenueSource        string     `json:"revenueSource"` // self_reported | stripe | paddle | lemon_squeezy | ""
+	RevenueSource        string     `json:"revenueSource"` // self_reported | stripe | paddle | lemon_squeezy | dodo_payments | ""
 	RevenueSyncedAt      *time.Time `json:"revenueSyncedAt"`
 	// RevenueVerifiedUntil is set when the connector was disconnected: the
 	// verified figures stop at that date.

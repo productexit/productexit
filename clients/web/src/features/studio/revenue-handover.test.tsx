@@ -34,11 +34,12 @@ describe('revenue connector after a sale (F-19)', () => {
     renderApp(`/studio/listings/${productId}`)
     const card = (await screen.findByRole('heading', { name: 'Revenue after the sale' })).closest('section')!
     const scope = within(card)
-    expect(scope.getByText(/Connect your own Stripe, Paddle or Lemon Squeezy account/)).toBeInTheDocument()
+    expect(scope.getByText(/Connect your own Stripe, Paddle, Lemon Squeezy or Dodo Payments account/)).toBeInTheDocument()
     expect(scope.getByText(/seller’s Stripe connection still imports for the earnout/)).toBeInTheDocument()
     expect(scope.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument()
     expect(scope.getByRole('button', { name: 'Connect Paddle' })).toBeInTheDocument()
     expect(scope.getByRole('button', { name: 'Connect Lemon Squeezy' })).toBeInTheDocument()
+    expect(scope.getByRole('button', { name: 'Connect Dodo Payments' })).toBeInTheDocument()
   })
 
   it('shows the seller which link is held for the earnout and which was retired', async () => {

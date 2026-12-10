@@ -98,6 +98,8 @@ func revokeHint(kind string) string {
 		return "We can't delete a Paddle API key for you: in Paddle, open Developer tools > Authentication and revoke the key you gave us."
 	case "lemon_squeezy":
 		return "We can't delete a Lemon Squeezy API key for you: in Lemon Squeezy, open Settings > API and delete the key you gave us."
+	case "dodo_payments":
+		return "We can't delete a Dodo Payments API key for you: in Dodo Payments, open Developer > API Keys and delete the key you gave us."
 	default:
 		return "We asked Stripe to remove our access. To be sure, open Settings > Connected apps in Stripe and remove Product Exit if it is still listed."
 	}
@@ -118,7 +120,7 @@ func sourcesForViewer(in []models.Source, archive bool) []models.Source {
 	out := make([]models.Source, 0, len(in))
 	for _, src := range in {
 		switch src.Kind {
-		case "stripe", "paddle", "lemon_squeezy":
+		case "stripe", "paddle", "lemon_squeezy", "dodo_payments":
 			if src.SellerHeld == archive {
 				out = append(out, src)
 			}

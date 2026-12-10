@@ -34,7 +34,7 @@ export const readinessKeySchema = z.enum([
 export type ReadinessKey = z.infer<typeof readinessKeySchema>
 export const noDomainKindSchema = z.enum(['browser_extension', 'mobile_app', 'api_only', 'other'])
 export type NoDomainKind = z.infer<typeof noDomainKindSchema>
-export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain'])
+export const sourceKindSchema = z.enum(['github', 'stripe', 'paddle', 'lemon_squeezy', 'dodo_payments', 'plausible', 'domain'])
 export type SourceKind = z.infer<typeof sourceKindSchema>
 
 export const offerStepSchema = z.object({

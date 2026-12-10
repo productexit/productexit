@@ -21,6 +21,8 @@ function sourceLabel(kind: SourceKind): string {
       return 'Paddle'
     case 'lemon_squeezy':
       return 'Lemon Squeezy'
+    case 'dodo_payments':
+      return 'Dodo Payments'
     case 'plausible':
       return 'Plausible'
     case 'domain':
@@ -37,6 +39,7 @@ function isRevenueKind(kind: SourceKind): kind is ApiKeySourceKind | 'stripe' {
     case 'stripe':
     case 'paddle':
     case 'lemon_squeezy':
+    case 'dodo_payments':
       return true
     case 'github':
     case 'plausible':
@@ -111,9 +114,10 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
   const stripe = useArchiveDisconnectStripe(product.id)
   const paddle = useArchiveDisconnectApiKey(product.id, 'paddle')
   const lemon = useArchiveDisconnectApiKey(product.id, 'lemon_squeezy')
+  const dodo = useArchiveDisconnectApiKey(product.id, 'dodo_payments')
   const plausible = useArchiveDisconnectPlausible(product.id)
-  const pending = stripe.isPending || paddle.isPending || lemon.isPending || plausible.isPending
-  const error = stripe.error ?? paddle.error ?? lemon.error ?? plausible.error
+  const pending = stripe.isPending || paddle.isPending || lemon.isPending || dodo.isPending || plausible.isPending
+  const error = stripe.error ?? paddle.error ?? lemon.error ?? dodo.error ?? plausible.error
   const disconnect = () => {
     const name = sourceLabel(source.kind)
     if (!window.confirm(`Disconnect ${name}? The buyer never receives this access. Past months stay, marked as no longer verified.`)) return
@@ -126,6 +130,9 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
         return
       case 'lemon_squeezy':
         lemon.mutate()
+        return
+      case 'dodo_payments':
+        dodo.mutate()
         return
       case 'plausible':
         plausible.mutate()

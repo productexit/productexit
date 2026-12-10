@@ -52,7 +52,7 @@ export const verifiedTrafficSchema = z.object({
 })
 export type VerifiedTraffic = z.infer<typeof verifiedTrafficSchema>
 
-export const revenueSourceSchema = z.enum(['', 'self_reported', 'stripe', 'paddle', 'lemon_squeezy'])
+export const revenueSourceSchema = z.enum(['', 'self_reported', 'stripe', 'paddle', 'lemon_squeezy', 'dodo_payments'])
 export type RevenueSource = z.infer<typeof revenueSourceSchema>
 
 export const saasMetricKeySchema = z.enum([
@@ -93,7 +93,7 @@ export const mrrPointSchema = z.object({
 export type MrrPoint = z.infer<typeof mrrPointSchema>
 
 export const mrrCaveatSchema = z.object({
-  source: z.enum(['stripe', 'paddle', 'lemon_squeezy']),
+  source: z.enum(['stripe', 'paddle', 'lemon_squeezy', 'dodo_payments']),
   codes: z.array(z.enum(['rebuilt_from_current_subscriptions', 'discounts_not_subtracted', 'current_variant_prices'])),
   note: z.string().default(''),
 })

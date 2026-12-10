@@ -53,7 +53,7 @@ func revenueClaimAllowed(d models.ListingDetail) bool {
 // connector rather than from the seller.
 func connectorRevenueSource(source string) bool {
 	switch source {
-	case "stripe", "paddle", "lemon_squeezy":
+	case "stripe", "paddle", "lemon_squeezy", "dodo_payments":
 		return true
 	}
 	return false

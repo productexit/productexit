@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/dodopayments"
 	"github.com/productexit/productexit/server/internal/fx"
 	"github.com/productexit/productexit/server/internal/lemonsqueezy"
 	"github.com/productexit/productexit/server/internal/metrics"
@@ -56,6 +57,7 @@ type RevenueService struct {
 	client   *stripeconnect.Client
 	paddle   *paddle.Client
 	lemon    *lemonsqueezy.Client
+	dodo     *dodopayments.Client
 	settings Settings
 	sealer   Sealer
 	key      []byte // signs OAuth state
@@ -84,6 +86,7 @@ func NewRevenueService(pool *pgxpool.Pool, settings Settings, sealer Sealer, log
 		key: []byte("productexit/oauth-state/v1:" + opt.StateKey), allowUnsignedWebhooks: opt.AllowUnsignedWebhooks}
 	s.paddle = paddle.New("")
 	s.lemon = lemonsqueezy.New("")
+	s.dodo = dodopayments.New("")
 	s.client = stripeconnect.New(func() stripeconnect.Config {
 		return stripeconnect.Config{
 			ClientID:    s.settings.Get("STRIPE_CONNECT_CLIENT_ID"),
@@ -101,10 +104,10 @@ func (s *RevenueService) WithClient(c *stripeconnect.Client) *RevenueService {
 	return s
 }
 
-// WithAPIKeyProviders points the Paddle and Lemon Squeezy clients at other
-// base URLs (tests).
-func (s *RevenueService) WithAPIKeyProviders(paddleBase, lemonBase string) *RevenueService {
-	s.paddle, s.lemon = paddle.New(paddleBase), lemonsqueezy.New(lemonBase)
+// WithAPIKeyProviders points the Paddle, Lemon Squeezy and Dodo Payments
+// clients at other base URLs (tests).
+func (s *RevenueService) WithAPIKeyProviders(paddleBase, lemonBase, dodoBase string) *RevenueService {
+	s.paddle, s.lemon, s.dodo = paddle.New(paddleBase), lemonsqueezy.New(lemonBase), dodopayments.New(dodoBase)
 	return s
 }
 
@@ -115,17 +118,24 @@ func providerName(kind string) string {
 		return "Paddle"
 	case "lemon_squeezy":
 		return "Lemon Squeezy"
+	case dodopayments.Kind:
+		return "Dodo Payments"
 	default:
 		return "Stripe"
 	}
 }
 
-// ConnectAPIKey links a Paddle or Lemon Squeezy account with the seller's
+// apiKeyKind reports whether a revenue source links with a pasted API key.
+func apiKeyKind(kind string) bool {
+	return kind == "paddle" || kind == "lemon_squeezy" || kind == dodopayments.Kind
+}
+
+// ConnectAPIKey links a Paddle, Lemon Squeezy or Dodo Payments account with the seller's
 // read-only API key. The key is checked against the provider first, sealed
 // before it is stored, and never returned or logged.
 func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID uuid.UUID, kind, apiKey string) error {
 	name := providerName(kind)
-	if kind != "paddle" && kind != "lemon_squeezy" {
+	if !apiKeyKind(kind) {
 		return apierr.BadRequest("That source doesn't use an API key.")
 	}
 	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
@@ -140,14 +150,19 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	}
 	var ref string
 	var err error
-	if kind == "paddle" {
+	switch kind {
+	case "paddle":
 		ref, err = s.paddle.Validate(ctx, apiKey)
-	} else {
+	case "lemon_squeezy":
 		ref, err = s.lemon.Validate(ctx, apiKey)
+	default:
+		ref, err = s.dodo.Validate(ctx, apiKey)
 	}
 	switch {
 	case errors.Is(err, paddle.ErrSandboxKey):
 		return apierr.New(400, "INVALID_API_KEY", "That is a Paddle sandbox key. Create a live read-only key.")
+	case errors.Is(err, dodopayments.ErrTestKey):
+		return apierr.New(400, "INVALID_API_KEY", "That is a Dodo Payments test-mode key. Create a live key with Read access to Subscriptions, Payments, Refunds and Discounts.")
 	case errors.Is(err, revenue.ErrInvalidKey):
 		return apierr.New(400, "INVALID_API_KEY", name+" didn't accept that key. Check it and its read permissions.")
 	case err != nil:
@@ -169,10 +184,10 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	})
 }
 
-// DisconnectAPIKey ends a Paddle or Lemon Squeezy link and wipes the key.
+// DisconnectAPIKey ends a Paddle, Lemon Squeezy or Dodo Payments link and wipes the key.
 // Nothing is revoked on the provider's side: the seller deletes the key there.
 func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productID uuid.UUID, kind string) error {
-	if kind != "paddle" && kind != "lemon_squeezy" {
+	if !apiKeyKind(kind) {
 		return apierr.NotFound("That source can't be disconnected here.")
 	}
 	if err := s.revenueDisconnectAllowed(ctx, ownerID, productID, kind); err != nil {
@@ -479,6 +494,8 @@ func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 		conn = paddle.NewConnector(s.paddle, token, currency, fx)
 	case "lemon_squeezy":
 		conn = lemonsqueezy.NewConnector(s.lemon, token, currency, fx)
+	case dodopayments.Kind:
+		conn = dodopayments.NewConnector(s.dodo, token, currency, fx)
 	default:
 		fail("This source isn't supported yet.", fmt.Errorf("no connector for %s", src.Kind))
 		return

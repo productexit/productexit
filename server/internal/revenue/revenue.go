@@ -18,7 +18,7 @@ var ErrInvalidKey = errors.New("the provider rejected the API key")
 
 // Connector is a read-only link to a seller's payment processor.
 type Connector interface {
-	// Kind is the product_sources kind: stripe, paddle or lemon_squeezy.
+	// Kind is the product_sources kind: stripe, paddle, lemon_squeezy or dodo_payments.
 	Kind() string
 	// AuthorizeURL is where the seller grants read-only access. Connectors
 	// that use API keys return "".

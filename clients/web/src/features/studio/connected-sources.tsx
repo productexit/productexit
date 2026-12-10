@@ -3,7 +3,7 @@ import { PlausibleSourceRow } from './traffic-source'
 import type { SourceKind, StudioProduct } from './schemas'
 
 /** Sources shown in Studio. Google Analytics is not built, so it has no kind yet. */
-const kinds: SourceKind[] = ['github', 'stripe', 'paddle', 'lemon_squeezy', 'plausible', 'domain']
+const kinds: SourceKind[] = ['github', 'stripe', 'paddle', 'lemon_squeezy', 'dodo_payments', 'plausible', 'domain']
 
 function sourceLabel(kind: SourceKind): { name: string; code: string } {
   switch (kind) {
@@ -15,6 +15,8 @@ function sourceLabel(kind: SourceKind): { name: string; code: string } {
       return { name: 'Paddle', code: 'PD' }
     case 'lemon_squeezy':
       return { name: 'Lemon Squeezy', code: 'LS' }
+    case 'dodo_payments':
+      return { name: 'Dodo Payments', code: 'DP' }
     case 'plausible':
       return { name: 'Plausible', code: 'PL' }
     case 'domain':
@@ -33,7 +35,7 @@ export function ConnectedSources({ product }: { product: StudioProduct }) {
       <ul className="space-y-4">
         {kinds.map((kind) => {
           if (kind === 'stripe') return <StripeSourceRow key={kind} product={product} />
-          if (kind === 'paddle' || kind === 'lemon_squeezy') return <ApiKeySourceRow key={kind} product={product} kind={kind} />
+          if (kind === 'paddle' || kind === 'lemon_squeezy' || kind === 'dodo_payments') return <ApiKeySourceRow key={kind} product={product} kind={kind} />
           if (kind === 'plausible') return <PlausibleSourceRow key={kind} product={product} />
           const s = product.sources.find((x) => x.kind === kind)
           const label = sourceLabel(kind)

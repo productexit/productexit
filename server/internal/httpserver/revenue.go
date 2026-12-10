@@ -33,7 +33,7 @@ func (h *handlers) connectStripe(w http.ResponseWriter, r *http.Request, userID 
 // sourceKind maps the {kind} path segment to a source kind.
 func sourceKind(r *http.Request) (string, error) {
 	switch k := chi.URLParam(r, "kind"); k {
-	case "paddle", "lemon_squeezy":
+	case "paddle", "lemon_squeezy", "dodo_payments":
 		return k, nil
 	default:
 		return "", apierr.NotFound("Unknown source.")
@@ -41,7 +41,7 @@ func sourceKind(r *http.Request) (string, error) {
 }
 
 // connectAPIKeySource serves POST /studio/products/{productId}/sources/{kind}/api-key
-// for paddle and lemon_squeezy. The key is never echoed back.
+// for paddle, lemon_squeezy and dodo_payments. The key is never echoed back.
 func (h *handlers) connectAPIKeySource(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	productID, err := uuidParam(r, "productId")
 	if err != nil {

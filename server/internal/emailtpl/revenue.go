@@ -13,7 +13,7 @@ func init() {
 	defs = append(defs,
 		Def{
 			Key: RevenueSourceRetired, Name: "Revenue connection ended after a sale", Always: true,
-			Description: "Sent to the seller when their Stripe, Paddle or Lemon Squeezy connection on a sold product is disconnected " +
+			Description: "Sent to the seller when their Stripe, Paddle, Lemon Squeezy or Dodo Payments connection on a sold product is disconnected " +
 				"automatically, once no earnout measurement needs it. Always sent: it is about their own credential.",
 			Variables: []Variable{
 				{"Name", "The recipient's display name", "Alex Rivera"},
@@ -36,7 +36,7 @@ The Product Exit team
 		},
 		Def{
 			Key: RevenueConnectPrompt, Name: "Connect your revenue account (new owner)", Category: CategoryDeals,
-			Description: "Sent to the buyer of a product when the seller's revenue connection ends, asking them to connect their own Stripe, Paddle or Lemon Squeezy account.",
+			Description: "Sent to the buyer of a product when the seller's revenue connection ends, asking them to connect their own Stripe, Paddle, Lemon Squeezy or Dodo Payments account.",
 			Variables: []Variable{
 				{"Name", "The recipient's display name", "Alex Rivera"},
 				{"Product", "The product's name", "Acme Analytics"},
@@ -46,7 +46,7 @@ The Product Exit team
 			Subject: "Connect your own revenue account for {{.Product}}",
 			Body: `Hi {{.Name}},
 
-The seller's {{.Provider}} connection on {{.Product}} has ended. Their access was never shared with you. Connect your own Stripe, Paddle or Lemon Squeezy account (read-only) to keep the product's revenue up to date. The months before the sale keep the seller's figures.
+The seller's {{.Provider}} connection on {{.Product}} has ended. Their access was never shared with you. Connect your own Stripe, Paddle, Lemon Squeezy or Dodo Payments account (read-only) to keep the product's revenue up to date. The months before the sale keep the seller's figures.
 
 {{.URL}}
 

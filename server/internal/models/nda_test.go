@@ -97,7 +97,7 @@ func TestMaskSummary(t *testing.T) {
 }
 
 func TestMRRCaveatCodes(t *testing.T) {
-	want := map[string]string{"stripe": MRRCaveatCurrentSubscriptions, "paddle": MRRCaveatDiscountsNotApplied, "lemon_squeezy": MRRCaveatCurrentVariantPrices}
+	want := map[string]string{"stripe": MRRCaveatCurrentSubscriptions, "paddle": MRRCaveatDiscountsNotApplied, "lemon_squeezy": MRRCaveatCurrentVariantPrices, "dodo_payments": MRRCaveatCurrentSubscriptions}
 	for src, code := range want {
 		if got := MRRCaveatCodes(src); len(got) != 1 || got[0] != code {
 			t.Fatalf("%s codes = %v, want [%s]", src, got, code)

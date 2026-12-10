@@ -400,9 +400,9 @@ func MRRCaveatsFor(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.
 	rows, err := db.Query(ctx, `
 		SELECT m.source, COALESCE(s.sync_note, '')
 		FROM (SELECT DISTINCT source FROM product_metrics WHERE product_id = $1
-		       AND source IN ('stripe', 'paddle', 'lemon_squeezy')) m
+		       AND source IN ('stripe', 'paddle', 'lemon_squeezy', 'dodo_payments')) m
 		LEFT JOIN product_sources s ON s.product_id = $1 AND s.kind = m.source AND s.disconnected_at IS NULL
-		ORDER BY array_position(ARRAY['stripe', 'paddle', 'lemon_squeezy'], m.source)`, productID)
+		ORDER BY array_position(ARRAY['stripe', 'paddle', 'lemon_squeezy', 'dodo_payments'], m.source)`, productID)
 	if err != nil {
 		return nil, err
 	}

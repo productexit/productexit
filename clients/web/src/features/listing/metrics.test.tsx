@@ -83,11 +83,14 @@ describe('MRR caveats', () => {
       { source: 'stripe', codes: ['rebuilt_from_current_subscriptions'], note: 'Skipped EUR: no rate.' },
       { source: 'paddle', codes: ['discounts_not_subtracted'], note: '' },
       { source: 'lemon_squeezy', codes: ['current_variant_prices'], note: '' },
+      { source: 'dodo_payments', codes: [], note: 'Tax estimated for older payments.' },
     ]
     render(<MrrCaveats caveats={caveats} />)
     expect(screen.getByText(/rebuilt from subscriptions as they are now/)).toBeInTheDocument()
     expect(screen.getByText(/Skipped EUR: no rate\./)).toBeInTheDocument()
     expect(screen.getByText(/Discounts are not subtracted/)).toBeInTheDocument()
     expect(screen.getByText(/current price/)).toBeInTheDocument()
+    expect(screen.getByText('Dodo Payments:')).toBeInTheDocument()
+    expect(screen.getByText(/Tax estimated for older payments\./)).toBeInTheDocument()
   })
 })

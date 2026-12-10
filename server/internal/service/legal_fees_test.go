@@ -207,6 +207,38 @@ func TestLegalDraftsMigration(t *testing.T) {
 	}
 }
 
+// TestDodoLegalDraftsMigration checks that migration 094's replacements each
+// match the 076 drafts, so every list of revenue providers names Dodo Payments.
+func TestDodoLegalDraftsMigration(t *testing.T) {
+	drafts, err := migrations.FS.ReadFile(legalDraftsMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := migrations.FS.ReadFile("094_dodo_payments_source.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs := regexp.MustCompile(`'([^']*Lemon Squeezy[^']*)',\s*'([^']*Dodo Payments[^']*)'\)`).FindAllStringSubmatch(string(raw), -1)
+	if len(pairs) != 5 {
+		t.Fatalf("found %d replacements, want 5", len(pairs))
+	}
+	body := string(drafts)
+	for _, p := range pairs {
+		if n := strings.Count(body, p[1]); n != 1 {
+			t.Errorf("%q appears %d times in the 076 drafts, want 1", p[1], n)
+		}
+		body = strings.Replace(body, p[1], p[2], 1)
+	}
+	for _, b := range regexp.MustCompile(`(?s)\('([a-z_]+)', \$md\$(.*?)\$md\$`).FindAllStringSubmatch(body, -1) {
+		if b[1] != "acceptable_use" && strings.Contains(b[2], "Lemon Squeezy") && !strings.Contains(b[2], "Dodo Payments") {
+			t.Errorf("%s draft names Lemon Squeezy but not Dodo Payments", b[1])
+		}
+		if b[1] == "privacy" && strings.Count(b[2], "Dodo Payments") != 2 {
+			t.Errorf("privacy draft names Dodo Payments %d times, want 2", strings.Count(b[2], "Dodo Payments"))
+		}
+	}
+}
+
 // addCatalog inserts catalog rows and removes them afterwards. priceID is empty
 // for an entry that was never synced to Stripe.
 func addCatalog(t *testing.T, pool *pgxpool.Pool, key, name, kind, currency, interval, priceID, metadata string, cents int64, active bool) {

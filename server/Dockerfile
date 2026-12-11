@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Keep in step with the toolchain line in go.mod.
-FROM golang:1.27.4-alpine AS base
+FROM golang:1.27.5-alpine AS base
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

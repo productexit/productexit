@@ -2061,8 +2061,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a DNS TXT check that proves you control a domain
-         * @description Returns a TXT record to publish at _productexit.<domain>. It stays valid for 7 days. Starting again replaces it. The domain stays unverified until the check finds that record.
+         * Start a check that proves you control a domain
+         * @description Returns a TXT record to publish at _productexit.<domain> and a meta tag to publish on the domain's home page; either one is enough. They stay valid for 7 days. Starting again replaces them. The domain stays unverified until the check finds one.
          */
         post: {
             parameters: {
@@ -2145,7 +2145,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look up the TXT record and mark the domain verified when it matches */
+        /**
+         * Look for the TXT record or meta tag and mark the domain verified when it matches
+         * @description The meta tag must be in the head of the HTML served at https://<domain>/ (redirects only to or from its www. host).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2155,7 +2158,18 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Where the check was published
+                         * @default dns
+                         * @enum {string}
+                         */
+                        method?: "dns" | "meta";
+                    };
+                };
+            };
             responses: {
                 200: components["responses"]["StudioProduct"];
                 400: components["responses"]["Error"];
@@ -17572,7 +17586,7 @@ export interface components {
              */
             retiredAt: string | null;
         };
-        /** @description TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
+        /** @description The TXT record or meta tag (either one) the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
         DomainChallenge: {
             domain: string;
             /** @example _productexit.example.com */
@@ -17581,6 +17595,8 @@ export interface components {
             recordType: "TXT";
             /** @example productexit-verify=0123456789abcdef0123456789abcdef */
             recordValue: string;
+            /** @example <meta name="productexit-verify" content="0123456789abcdef0123456789abcdef"> */
+            metaTag: string;
             /** Format: date-time */
             expiresAt: string;
         };

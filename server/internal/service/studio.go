@@ -15,6 +15,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/siteinfo"
 	"github.com/productexit/productexit/server/internal/storage"
 )
 
@@ -32,6 +33,7 @@ var errProductNotFound = apierr.NotFound("Product not found.")
 type StudioService struct {
 	pool      *pgxpool.Pool
 	lookupTXT TXTLookup // nil uses the system resolver
+	fetchPage PageFetch // reads a home page for the meta-tag domain check
 	images    *storage.Images
 	blobs     storage.Store
 	valuation *ValuationService // suggested price ranges; nil builds one per call
@@ -50,7 +52,7 @@ func (s *StudioService) WithSocial(social *SocialService) *StudioService {
 
 // NewStudioService creates a StudioService.
 func NewStudioService(pool *pgxpool.Pool) *StudioService {
-	return &StudioService{pool: pool, images: storage.NewImages("", nil)}
+	return &StudioService{pool: pool, images: storage.NewImages("", nil), fetchPage: siteinfo.New(siteinfo.Options{}).Fetch}
 }
 
 // WithLogoDir stores logos and gallery images on local disk in dir. An empty

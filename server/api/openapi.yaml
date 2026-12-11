@@ -876,11 +876,12 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/domain:
     post:
-      summary: Start a DNS TXT check that proves you control a domain
+      summary: Start a check that proves you control a domain
       description: >
-        Returns a TXT record to publish at _productexit.<domain>. It stays valid
-        for 7 days. Starting again replaces it. The domain stays unverified
-        until the check finds that record.
+        Returns a TXT record to publish at _productexit.<domain> and a meta tag
+        to publish on the domain's home page; either one is enough. They stay
+        valid for 7 days. Starting again replaces them. The domain stays
+        unverified until the check finds one.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
       requestBody:
@@ -926,9 +927,24 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/domain/check:
     post:
-      summary: Look up the TXT record and mark the domain verified when it matches
+      summary: Look for the TXT record or meta tag and mark the domain verified when it matches
+      description: >
+        The meta tag must be in the head of the HTML served at
+        https://<domain>/ (redirects only to or from its www. host).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method:
+                  type: string
+                  enum: [dns, meta]
+                  default: dns
+                  description: Where the check was published
       responses:
         "429": { $ref: "#/components/responses/RateLimited" }
         "200": { $ref: "#/components/responses/StudioProduct" }
@@ -8453,13 +8469,14 @@ components:
         retiredAt: { type: [string, "null"], format: date-time, description: When the connector was disconnected automatically after the sale }
     DomainChallenge:
       type: object
-      description: TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts.
-      required: [domain, recordHost, recordType, recordValue, expiresAt]
+      description: The TXT record or meta tag (either one) the seller publishes to prove they control the domain. Null once the check passes, or before it starts.
+      required: [domain, recordHost, recordType, recordValue, metaTag, expiresAt]
       properties:
         domain: { type: string }
         recordHost: { type: string, examples: ["_productexit.example.com"] }
         recordType: { type: string, enum: [TXT] }
         recordValue: { type: string, examples: ["productexit-verify=0123456789abcdef0123456789abcdef"] }
+        metaTag: { type: string, examples: ['<meta name="productexit-verify" content="0123456789abcdef0123456789abcdef">'] }
         expiresAt: { type: string, format: date-time }
     StudioListing:
       type: object

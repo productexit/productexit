@@ -142,9 +142,13 @@ export const domainChallengeSchema = z.object({
   recordHost: z.string(),
   recordType: z.literal('TXT'),
   recordValue: z.string(),
+  metaTag: z.string(),
   expiresAt: time,
 })
 export type DomainChallenge = z.infer<typeof domainChallengeSchema>
+
+/** How a seller proves they control a domain. */
+export type DomainMethod = 'dns' | 'meta'
 
 export const revenueDiscrepancySchema = z.object({
   selfReportedMrrCents: cents,

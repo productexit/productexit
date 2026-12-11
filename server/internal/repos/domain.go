@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// DomainChallengeRow is a stored TXT check. Token is the secret half of the
-// TXT value and must not be sent to the client on its own.
+// DomainChallengeRow is a stored domain check. Token is what the seller
+// publishes in a TXT record or a meta tag; only the owner may see it.
 type DomainChallengeRow struct {
 	Domain    string
 	Token     string

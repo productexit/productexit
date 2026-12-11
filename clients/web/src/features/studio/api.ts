@@ -12,6 +12,7 @@ import {
   productResponseSchema,
   productsResponseSchema,
   receivedOffersResponseSchema,
+  type DomainMethod,
   type NoDomainKind,
   type ProductStage,
   type ProductStats,
@@ -254,7 +255,7 @@ export function usePublish(productId: string) {
   )
 }
 
-/** Issue a DNS TXT value the seller publishes to prove they control domain. */
+/** Issue the TXT record and meta tag (either will do) that prove the seller controls domain. */
 export function useStartDomainCheck(productId: string) {
   return useProductMutation(productId, (domain: string) =>
     apiFetch(`/api/v1/studio/products/${productId}/domain`, productResponseSchema, { method: 'POST', body: { domain } }),
@@ -268,10 +269,10 @@ export function useSetNoDomain(productId: string) {
   )
 }
 
-/** Look up the TXT record and mark the domain verified when it matches. */
+/** Look for the TXT record or meta tag and mark the domain verified when it matches. */
 export function useCheckDomain(productId: string) {
-  return useProductMutation(productId, () =>
-    apiFetch(`/api/v1/studio/products/${productId}/domain/check`, productResponseSchema, { method: 'POST' }),
+  return useProductMutation(productId, (method: DomainMethod) =>
+    apiFetch(`/api/v1/studio/products/${productId}/domain/check`, productResponseSchema, { method: 'POST', body: { method } }),
   )
 }
 

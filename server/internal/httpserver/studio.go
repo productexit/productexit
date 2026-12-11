@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/dnsverify"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/service"
 )
@@ -213,8 +214,17 @@ func (h *handlers) studioRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.SetNoDomain(r.Context(), u, p, in.Kind)
 	}))
-	r.With(h.limitUser("domain_check_user")).Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
-		return h.deps.Studio.CheckDomain(r.Context(), u, p)
+	r.With(h.limitUser("domain_check_user")).Post("/studio/products/{productId}/domain/check", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		var in struct {
+			Method dnsverify.Method `json:"method"`
+		}
+		// A tab opened before the method existed sends no body: that is DNS.
+		if r.ContentLength != 0 {
+			if err := decodeJSON(w, r, &in); err != nil {
+				return models.StudioProduct{}, err
+			}
+		}
+		return h.deps.Studio.CheckDomain(r.Context(), u, p, in.Method)
 	}))
 	r.Put("/studio/products/{productId}/services", h.productAction(func(r *http.Request, w http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		var in struct {

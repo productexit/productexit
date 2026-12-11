@@ -78,13 +78,14 @@ type StudioProductCard struct {
 	DeleteBlockedReason string `json:"deleteBlockedReason"`
 }
 
-// DomainChallenge is the TXT record a seller publishes to prove they control
-// a domain. It is cleared once the check passes.
+// DomainChallenge is what a seller publishes to prove they control a domain:
+// either the TXT record or the meta tag. It is cleared once the check passes.
 type DomainChallenge struct {
 	Domain      string    `json:"domain"`
 	RecordHost  string    `json:"recordHost"`
 	RecordType  string    `json:"recordType"`
 	RecordValue string    `json:"recordValue"`
+	MetaTag     string    `json:"metaTag"`
 	ExpiresAt   time.Time `json:"expiresAt"`
 }
 

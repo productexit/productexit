@@ -170,6 +170,7 @@ describe('studio', () => {
       recordHost: '_productexit.snapcron.dev',
       recordType: 'TXT' as const,
       recordValue: 'productexit-verify=abc123',
+      metaTag: '<meta name="productexit-verify" content="abc123">',
       expiresAt: '2026-11-30T15:00:00Z',
     }
     const started = captureBody('post', '*/api/v1/studio/products/:id/domain', () =>
@@ -190,7 +191,7 @@ describe('studio', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Verify' }))
     expect(screen.getByLabelText('Domain')).toHaveValue('snapcron.dev')
-    await user.click(screen.getByRole('button', { name: 'Get TXT record' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(started).toEqual([{ domain: 'snapcron.dev' }]))
     expect(screen.getByLabelText('Host')).toHaveValue('_productexit.snapcron.dev')
     expect(screen.getByLabelText('Value')).toHaveValue('productexit-verify=abc123')
@@ -198,7 +199,7 @@ describe('studio', () => {
     expect(screen.getByText('Pending')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check DNS' }))
-    await waitFor(() => expect(checked).toEqual([null]))
+    await waitFor(() => expect(checked).toEqual([{ method: 'dns' }]))
     const result = screen.getByRole('status')
     expect(result).toHaveTextContent('DNS lookup finished')
     expect(result).toHaveTextContent('_productexit.snapcron.dev')
@@ -208,6 +209,47 @@ describe('studio', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('verifies a domain with a meta tag, dropping the DNS result when switching', async () => {
+    const pending = studioProduct({
+      readiness: readiness([]),
+      sources: [],
+      domainChallenge: {
+        domain: 'snapcron.dev',
+        recordHost: '_productexit.snapcron.dev',
+        recordType: 'TXT',
+        recordValue: 'productexit-verify=abc123',
+        metaTag: '<meta name="productexit-verify" content="abc123">',
+        expiresAt: '2026-11-30T15:00:00Z',
+      },
+    })
+    const methods: unknown[] = []
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: pending })),
+      http.post('*/api/v1/studio/products/:id/domain/check', async ({ request }) => {
+        const body = (await request.json()) as { method: string }
+        methods.push(body.method)
+        if (body.method === 'dns') {
+          return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'No TXT record yet.' } }, { status: 400 })
+        }
+        return HttpResponse.json({ product: studioProduct({ readiness: readiness(['verify_domain']), domainChallenge: null }) })
+      }),
+    )
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Check DNS' }))
+    expect(await screen.findByText(/No TXT record yet/)).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /Meta tag/ }))
+    expect(screen.queryByText(/No TXT record yet/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Host')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Tag')).toHaveValue('<meta name="productexit-verify" content="abc123">')
+    await user.click(screen.getByRole('button', { name: 'Check site' }))
+    expect(await screen.findByText(/snapcron.dev is verified/)).toBeInTheDocument()
+    expect(screen.getByText('Site check finished')).toBeInTheDocument()
+    expect(methods).toEqual(['dns', 'meta'])
   })
 
   it('marks the account inventory as having no third-party accounts', async () => {

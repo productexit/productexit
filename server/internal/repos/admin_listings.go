@@ -276,9 +276,11 @@ func ListingInEarlyAccess(ctx context.Context, db DBTX, id uuid.UUID) (bool, err
 	return early, translate(err)
 }
 
-// MarkListingRemoved takes a listing off the marketplace.
+// MarkListingRemoved takes a listing off the marketplace. A zero staffID means
+// the platform did it by itself.
 func MarkListingRemoved(ctx context.Context, db DBTX, id, staffID uuid.UUID, reason string) error {
-	_, err := db.Exec(ctx, `UPDATE listings SET status = 'removed', removed_at = now(), removal_reason = $3, removed_by = $2, updated_at = now()
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'removed', removed_at = now(), removal_reason = $3,
+		    removed_by = NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid), updated_at = now()
 		WHERE id = $1`, id, staffID, reason)
 	return err
 }
@@ -317,9 +319,10 @@ func RequestListingChanges(ctx context.Context, db DBTX, id uuid.UUID, note stri
 	return err
 }
 
-// DeclinePendingOffers declines every pending offer on a listing and returns them.
+// DeclinePendingOffers declines every pending offer on a listing, paused ones
+// included, and returns them.
 func DeclinePendingOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]OfferRow, error) {
-	rows, err := db.Query(ctx, `UPDATE offers SET status = 'declined', decided_at = now()
+	rows, err := db.Query(ctx, `UPDATE offers SET status = 'declined', decided_at = now(), paused_at = NULL
 		WHERE listing_id = $1 AND status = 'pending' RETURNING id, listing_id, buyer_id, amount_cents, currency, status`, listingID)
 	if err != nil {
 		return nil, err

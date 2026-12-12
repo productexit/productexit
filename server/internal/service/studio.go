@@ -817,6 +817,12 @@ func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.
 	if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
 		return none, err
 	}
+	// A plan paid for before a suspension publishes from the webhook, with no signed-in seller to refuse.
+	if suspended, deleted, err := repos.AccountStanding(ctx, tx, ownerID); err != nil {
+		return none, err
+	} else if suspended || deleted {
+		return none, apierr.Conflict("This account is suspended or closed, so its listings can't be published.")
+	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingDraft) {
 		return none, apierr.Conflict("Set an asking price before listing.")

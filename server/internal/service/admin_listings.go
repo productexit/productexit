@@ -166,8 +166,9 @@ func dealCancellableOnRemoval(status string) bool {
 }
 
 // removeListingTx is RemoveListing inside the caller's transaction, with the
-// listing locked. bySuspension marks a removal made by suspending the seller,
-// so reinstatement can restore it.
+// listing locked (and its deal before it, when one is open). bySuspension marks
+// a removal made by suspending the seller, so reinstatement can restore it. A
+// zero actorID is the platform itself (removeIfSellerGone).
 func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.ListingModeration, in RemoveListingInput, bySuspension bool) error {
 	reason, listingID := in.Reason, l.ID
 	cancelledDeal := uuid.Nil
@@ -264,7 +265,13 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 			return err
 		}
 	}
-	if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
+	audit := func(data map[string]any) error {
+		if actorID == uuid.Nil {
+			return repos.AddSystemAudit(ctx, tx, "listing.removed", "listing", listingID, data)
+		}
+		return repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, data)
+	}
+	if err := audit(map[string]any{
 		"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
 		"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
 		"platformFault": in.PlatformFault, "planRefundDue": refundDue, "voidedBidders": voidedBidders,

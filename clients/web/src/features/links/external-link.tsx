@@ -12,8 +12,24 @@ function hostOf(url: string): string {
   }
 }
 
+/**
+ * Opens the site in a new tab and reports whether a tab opened. window.open with
+ * noopener always returns null, so a blocked tab would look the same as an open
+ * one. Instead this opens an empty tab, cuts its opener, and follows a
+ * noreferrer link inside it (setting its location would send our address).
+ */
 function openTab(url: string): boolean {
-  return window.open(url, '_blank', 'noopener,noreferrer') !== null
+  // The empty tab has our origin until it navigates, so only follow web addresses.
+  if (!/^https?:/i.test(url)) return false
+  const tab = window.open('about:blank', '_blank')
+  if (!tab || tab.closed) return false
+  tab.opener = null
+  const link = tab.document.createElement('a')
+  link.href = url
+  link.rel = 'noopener noreferrer'
+  tab.document.body.append(link)
+  link.click()
+  return true
 }
 
 function LeavingDialog({ url, onClose }: { url: string; onClose: () => void }) {
@@ -28,7 +44,7 @@ function LeavingDialog({ url, onClose }: { url: string; onClose: () => void }) {
       } else if (openTab(url)) {
         onClose()
       } else {
-        // Browsers may block a tab opened from a timer; the button below is the fallback.
+        // Browsers may block a tab opened from a timer; the link below is the fallback.
         setSeconds(0)
         setBlocked(true)
       }
@@ -55,16 +71,15 @@ function LeavingDialog({ url, onClose }: { url: string; onClose: () => void }) {
         >
           Stay here
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            openTab(url)
-            onClose()
-          }}
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer nofollow ugc"
+          onClick={onClose}
           className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft"
         >
           Open {hostOf(url)}
-        </button>
+        </a>
       </div>
     </Dialog>
   )

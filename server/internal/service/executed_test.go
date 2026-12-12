@@ -123,18 +123,18 @@ func TestExecutedDealDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A signature that an edit voids must not appear on the executed copy.
-	if _, err := deals.SignLOI(ctx, buyer, dealID, signedFrom("Voided Name", "192.0.2.66")); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, dealID, shownLOI(t, pool, buyer, dealID, signedFrom("Voided Name", "192.0.2.66"))); err != nil {
 		t.Fatal(err)
 	}
 	draft.Conditions = "Board approval"
 	if _, err := deals.EditLOI(ctx, seller, dealID, draft); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deals.SignLOI(ctx, buyer, dealID, signedFrom("Buyer Name", "203.0.113.1")); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, dealID, shownLOI(t, pool, buyer, dealID, signedFrom("Buyer Name", "203.0.113.1"))); err != nil {
 		t.Fatal(err)
 	}
 	generate(t, executed, 0, buyer, seller) // one signature is not enough
-	if _, err := deals.SignLOI(ctx, seller, dealID, signedFrom("Seller Name", "198.51.100.2")); err != nil {
+	if _, err := deals.SignLOI(ctx, seller, dealID, shownLOI(t, pool, seller, dealID, signedFrom("Seller Name", "198.51.100.2"))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -256,7 +256,7 @@ func TestExecutedDealDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	generate(t, executed, 0, buyer, seller)
-	if _, err := deals.SignExclusivity(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if _, err := deals.SignExclusivity(ctx, seller, dealID, shownAmendment(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	generate(t, executed, 1, buyer, seller)
@@ -273,14 +273,14 @@ func TestExecutedDealDocuments(t *testing.T) {
 	if err := structures.ProposeEarnout(ctx, buyer, dealID, EarnoutInput{Kind: "revenue_share", PercentBps: &percent, Months: 6, IntervalMonths: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := structures.AcceptSellerNote(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if err := structures.AcceptSellerNote(ctx, seller, dealID, shownNote(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	generate(t, executed, 0, buyer, seller) // the note needs the countersignature
-	if err := structures.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
+	if err := structures.CountersignSellerNote(ctx, buyer, dealID, shownNote(t, pool, buyer, dealID, esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := structures.AcceptEarnout(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if err := structures.AcceptEarnout(ctx, seller, dealID, shownEarnout(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	generate(t, executed, 2, buyer, seller)
@@ -291,7 +291,7 @@ func TestExecutedDealDocuments(t *testing.T) {
 			if party == seller {
 				name = "Seller Name"
 			}
-			if _, err := deals.SignAgreement(ctx, party, dealID, kind, esigned(name)); err != nil {
+			if _, err := deals.SignAgreement(ctx, party, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned(name))); err != nil {
 				t.Fatalf("sign %s: %v", kind, err)
 			}
 		}
@@ -419,13 +419,13 @@ func TestExecutedNDA(t *testing.T) {
 	if _, err := studio.SetNDA(ctx, seller, productID, models.NDACustom, []string{"identity"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ndas.Sign(ctx, listing, first, esigned("First Buyer")); err != nil {
+	if err := ndas.Sign(ctx, listing, first, shownNDA(t, ndas, listing, esigned("First Buyer"))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := studio.SetNDA(ctx, seller, productID, models.NDABuiltin, []string{"identity"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ndas.Sign(ctx, listing, second, esigned("Second Buyer")); err != nil {
+	if err := ndas.Sign(ctx, listing, second, shownNDA(t, ndas, listing, esigned("Second Buyer"))); err != nil {
 		t.Fatal(err)
 	}
 	generate(t, executed, 2, seller)

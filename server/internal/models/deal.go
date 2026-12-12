@@ -239,6 +239,8 @@ type Agreement struct {
 	SellerSignedAt   *time.Time `json:"sellerSignedAt"`
 	BuyerSignedName  string     `json:"buyerSignedName"`
 	SellerSignedName string     `json:"sellerSignedName"`
+	// DocumentHash identifies Body. A signature sends it back.
+	DocumentHash string `json:"documentHash"`
 	// Blanks are the [BRACKETED] blanks still in Body (L-3).
 	Blanks []AgreementBlank `json:"blanks"`
 }
@@ -366,6 +368,9 @@ type LOI struct {
 	SellerSignedName string     `json:"sellerSignedName"`
 	Text             string     `json:"text"`
 	TextVersion      int        `json:"textVersion"`
+	// DocumentHash identifies the terms in Text, without its signature lines. A
+	// signature sends it back.
+	DocumentHash string `json:"documentHash"`
 }
 
 // LOIAmendment is an unsigned proposal to extend exclusivity. It leaves the
@@ -379,4 +384,6 @@ type LOIAmendment struct {
 	SellerSignedAt    *time.Time `json:"sellerSignedAt"`
 	BuyerSignedName   string     `json:"buyerSignedName"`
 	SellerSignedName  string     `json:"sellerSignedName"`
+	// DocumentHash identifies Body. A signature sends it back.
+	DocumentHash string `json:"documentHash"`
 }

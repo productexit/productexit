@@ -167,7 +167,7 @@ func TestAgreementFieldsFillAndLock(t *testing.T) {
 	}
 
 	// The block says what is left and who can fill it; nothing is signed.
-	_, err = blocking.SignAgreement(ctx, buyer, dealID, "asset_purchase", esigned("Buyer Name"))
+	_, err = blocking.SignAgreement(ctx, buyer, dealID, "asset_purchase", shownAgreement(t, pool, dealID, "asset_purchase", esigned("Buyer Name")))
 	var refused *apierr.Error
 	if !errors.As(err, &refused) || refused.Code != CodeDocumentHasPlaceholders ||
 		!strings.Contains(refused.Message, "seller's legal name and address") ||
@@ -178,7 +178,7 @@ func TestAgreementFieldsFillAndLock(t *testing.T) {
 	}
 
 	// Signing one agreement freezes it and locks the blanks it has.
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, "ip_assignment", esigned("Buyer Name")); err != nil {
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, "ip_assignment", shownAgreement(t, pool, dealID, "ip_assignment", esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
 	signed := agreementBody(t, d, "ip_assignment").Body
@@ -218,17 +218,17 @@ func TestFilledAgreementsSignWithPlaceholderBlock(t *testing.T) {
 			if err := structures.ProposeSellerNote(ctx, buyer, dealID, SellerNoteInput{PrincipalCents: 100_000, RateBps: 500, TermMonths: 6, Frequency: "monthly"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := structures.AcceptSellerNote(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+			if err := structures.AcceptSellerNote(ctx, seller, dealID, shownNote(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 				t.Fatal(err)
 			}
-			if err := structures.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
+			if err := structures.CountersignSellerNote(ctx, buyer, dealID, shownNote(t, pool, buyer, dealID, esigned("Buyer Name"))); err != nil {
 				t.Fatal(err)
 			}
 			percent := 500
 			if err := structures.ProposeEarnout(ctx, buyer, dealID, EarnoutInput{Kind: "revenue_share", PercentBps: &percent, Months: 6, IntervalMonths: 3}); err != nil {
 				t.Fatal(err)
 			}
-			if err := structures.AcceptEarnout(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+			if err := structures.AcceptEarnout(ctx, seller, dealID, shownEarnout(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 				t.Fatal(err)
 			}
 			// The agreements are rewritten with the note and earnout described.
@@ -266,10 +266,10 @@ func TestFilledAgreementsSignWithPlaceholderBlock(t *testing.T) {
 			}
 		}
 		for _, kind := range models.AgreementKindsFor(c.saleType) {
-			if _, err := blocking.SignAgreement(ctx, buyer, dealID, kind, esigned("Buyer Name")); err != nil {
+			if _, err := blocking.SignAgreement(ctx, buyer, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned("Buyer Name"))); err != nil {
 				t.Fatalf("%s buyer signing %s: %v", c.saleType, kind, err)
 			}
-			if _, err := blocking.SignAgreement(ctx, seller, dealID, kind, esigned("Seller Name")); err != nil {
+			if _, err := blocking.SignAgreement(ctx, seller, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned("Seller Name"))); err != nil {
 				t.Fatalf("%s seller signing %s: %v", c.saleType, kind, err)
 			}
 		}
@@ -293,7 +293,7 @@ func TestAdminReissueAgreements(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := agreementBody(t, d, "asset_purchase").Body
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, "ip_assignment", esigned("Buyer Name")); err != nil {
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, "ip_assignment", shownAgreement(t, pool, dealID, "ip_assignment", esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
 	// Text written by older templates: one unsigned, one signed by the buyer.

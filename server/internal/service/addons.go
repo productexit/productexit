@@ -497,6 +497,15 @@ func (s *AddOnService) ManagedSaleMinCents(ctx context.Context) (int64, error) {
 	return v, err
 }
 
+// ManagedSaleMinimums is ManagedSaleMinCents in each listing currency.
+func (s *AddOnService) ManagedSaleMinimums(ctx context.Context, minCents int64) (map[string]int64, error) {
+	rates, err := repos.LoadFXRates(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	return limitByCurrency(rates, minCents), nil
+}
+
 // CreateManagedLead records a seller's managed-sale enquiry on their listing.
 func (s *AddOnService) CreateManagedLead(ctx context.Context, sellerID, productID uuid.UUID, message string) error {
 	if err := requireVerifiedEmail(ctx, s.pool, sellerID); err != nil {
@@ -524,7 +533,11 @@ func (s *AddOnService) CreateManagedLead(ctx context.Context, sellerID, productI
 	if err != nil {
 		return err
 	}
-	if listing.AskingPriceCents < min {
+	// The minimum is in US dollars. With no exchange rate the enquiry goes
+	// through: staff read it before anything happens.
+	if ok, err := reachesUSD(ctx, s.pool, moneyIn(listing.AskingPriceCents, listing.Currency), min); err != nil {
+		return err
+	} else if !ok {
 		return apierr.Conflict(fmt.Sprintf("Managed sales are for listings from $%d.", min/100))
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

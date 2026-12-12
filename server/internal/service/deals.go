@@ -119,6 +119,7 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 	}
 	for i := range d.Agreements {
 		d.Agreements[i].Blanks = findBlanks(d.Agreements[i].Body)
+		d.Agreements[i].DocumentHash = documentHash(d.Agreements[i].Body)
 	}
 	if d.AgreementFields, err = agreementFields(ctx, s.pool, d, d.Agreements); err != nil {
 		return d, err
@@ -181,7 +182,13 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 		if !models.Valid(kind, models.AgreementKindsFor(d.SaleType)) {
 			return apierr.NotFound("Agreement not found.")
 		}
-		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+		// The letter of intent can have raised the price since the buyer's offer was checked.
+		if role == "buyer" {
+			if err := requireIdentityForAmount(ctx, tx, userID, d.AmountCents, d.Currency); err != nil {
+				return err
+			}
+		}
+		if err := requireStepUp(ctx, tx, userID, moneyIn(d.AmountCents, d.Currency)); err != nil {
 			return err
 		}
 		agreements, err := repos.Agreements(ctx, tx, dealID)
@@ -499,7 +506,9 @@ func feeCents(amountCents int64, bps int) int64 {
 // deal. resume returns it to where it was; cancel ends a deal that was never
 // funded and relists the listing; refer_to_escrow leaves a funded deal
 // disputed until Escrow.com releases or refunds the money, which the escrow
-// syncer mirrors. Staff never move escrow money from here.
+// syncer mirrors. Staff never move escrow money from here. A dispute left open
+// on a deal that has already ended is closed without touching the deal, whatever
+// outcome was asked for.
 func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uuid.UUID, outcome, note string) error {
 	note = strings.TrimSpace(note)
 	if err := checkLen("Note", note, 1, 4000); err != nil {
@@ -511,19 +520,31 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 		return apierr.Validation("Outcome must be resume, cancel, or refer_to_escrow.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		di, err := repos.LockDispute(ctx, tx, disputeID)
+		// The deal first, then its dispute: the escrow syncer closes a dispute
+		// while it holds the deal.
+		dealID, err := repos.DisputeDealID(ctx, tx, disputeID)
 		if errors.Is(err, repos.ErrNotFound) {
-			return apierr.NotFound("Dispute not found.")
+			return errDisputeNotFound
 		}
+		if err != nil {
+			return err
+		}
+		d, err := repos.LockDeal(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		di, err := repos.LockDispute(ctx, tx, disputeID)
 		if err != nil {
 			return err
 		}
 		if di.Status != "open" {
 			return apierr.Conflict("This dispute is already resolved.")
 		}
-		d, err := repos.LockDeal(ctx, tx, di.DealID)
-		if err != nil {
-			return err
+		switch d.Status {
+		case models.DealCompleted, models.DealRefunded:
+			return closeEndedDispute(ctx, tx, staffID, d, disputeID, models.OutcomeReferToEscrow, note)
+		case models.DealCancelled:
+			return closeEndedDispute(ctx, tx, staffID, d, disputeID, models.OutcomeCancel, note)
 		}
 		if d.Status != models.DealDisputed || d.StatusBeforeDispute == nil {
 			return apierr.Conflict("This deal is no longer disputed.")
@@ -534,6 +555,7 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 		} else if !errors.Is(err, repos.ErrNotFound) {
 			return err
 		}
+		listing := "" // where a cancelled deal leaves the listing
 		switch outcome {
 		case models.OutcomeResume:
 			if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: *d.StatusBeforeDispute}); err != nil {
@@ -546,26 +568,8 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 			if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCancelled}); err != nil {
 				return err
 			}
-			// An auction that already ran can't go back on the block: it ends again for the seller to relist.
-			next := models.ListingPublished
-			if l, err := repos.LockListing(ctx, tx, d.ListingID); err != nil {
+			if listing, err = returnListing(ctx, tx, d); err != nil {
 				return err
-			} else if l.ListingType == models.ListingTypeAuction {
-				next = models.ListingEnded
-			}
-			if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
-				return err
-			}
-			if err := boostsFollowListing(ctx, tx, d.ListingID, next); err != nil {
-				return err
-			}
-			if err := repos.ResumePausedOffers(ctx, tx, d.ListingID); err != nil {
-				return err
-			}
-			if next == models.ListingPublished {
-				if err := notifyWatchers(ctx, tx, d.ListingID, WatchPublished, "", "published:"+d.ID.String()); err != nil {
-					return err
-				}
 			}
 		case models.OutcomeReferToEscrow:
 			if !funded {
@@ -584,17 +588,44 @@ func (s *DealService) ResolveDispute(ctx context.Context, staffID, disputeID uui
 		}
 		return notifyDeal(ctx, tx, d.ID, dealNote{
 			key: emailtpl.DealDisputeResolved, to: []string{"buyer", "seller"}, suffix: ":" + disputeID.String(),
-			title: "The issue on {Listing} was resolved", body: disputeOutcomeText(outcome),
-			extra: map[string]string{"Outcome": disputeOutcomeText(outcome), "Note": note},
+			title: "The issue on {Listing} was resolved", body: disputeOutcomeText(outcome, listing),
+			extra: map[string]string{"Outcome": disputeOutcomeText(outcome, listing), "Note": note},
 		})
 	})
 }
 
-func disputeOutcomeText(outcome string) string {
+// closeEndedDispute resolves a dispute whose deal has already ended, so it
+// leaves the staff queue. Nothing about the deal or its listing changes.
+func closeEndedDispute(ctx context.Context, tx pgx.Tx, staffID uuid.UUID, d models.Deal, disputeID uuid.UUID, outcome, note string) error {
+	if err := repos.ResolveDispute(ctx, tx, disputeID, staffID, outcome, note); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, d.ID, &staffID, "dispute_resolved",
+		map[string]any{"outcome": outcome, "note": note, "dealEnded": d.Status}); err != nil {
+		return err
+	}
+	if err := repos.AddAudit(ctx, tx, staffID, "deal.dispute_resolved", "deal", d.ID,
+		map[string]any{"disputeId": disputeID, "outcome": outcome, "dealEnded": d.Status}); err != nil {
+		return err
+	}
+	const text = "The deal had already ended, so the issue is closed. Nothing about the deal changes."
+	return notifyDeal(ctx, tx, d.ID, dealNote{
+		key: emailtpl.DealDisputeResolved, to: []string{"buyer", "seller"}, suffix: ":" + disputeID.String(),
+		title: "The issue on {Listing} was closed", body: text,
+		extra: map[string]string{"Outcome": text, "Note": note},
+	})
+}
+
+// disputeOutcomeText tells the parties what an outcome means. listing is where
+// a cancelled deal left the listing.
+func disputeOutcomeText(outcome, listing string) string {
 	switch outcome {
 	case models.OutcomeResume:
 		return "The deal is back on track."
 	case models.OutcomeCancel:
+		if listing != models.ListingPublished {
+			return "The deal was cancelled."
+		}
 		return "The deal was cancelled and the listing is available again."
 	default:
 		return "The payment is with Escrow.com, so its dispute process decides the money. The deal stays paused until Escrow.com releases or refunds it."

@@ -162,7 +162,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if role != "buyer" {
 			return apierr.Forbidden("Only the buyer can fund escrow.")
 		}
-		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, userID, moneyIn(d.AmountCents, d.Currency)); err != nil {
 			return err
 		}
 		switch d.Status {
@@ -545,6 +545,9 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCompleted, CompletedAt: &now}); err != nil {
 		return err
 	}
+	if err := closeDisputeAtEscrow(ctx, tx, d.ID, "Closed automatically: Escrow.com released the payment to the seller."); err != nil {
+		return err
+	}
 	// The referrer's share is earned now and held until the refund window passes.
 	if err := repos.CreateRewardForDeal(ctx, tx, d.ID, now); err != nil {
 		return err
@@ -603,12 +606,19 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 }
 
 // markRefunded closes the deal: Escrow.com returned the buyer's money. The
-// listing is left as it is for the seller or an admin to relist.
+// listing is left as it is for the seller or an admin to relist, unless the
+// seller was suspended meanwhile: then it is removed, as the suspension would have.
 func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealRefunded}); err != nil {
 		return err
 	}
+	if err := closeDisputeAtEscrow(ctx, tx, d.ID, "Closed automatically: Escrow.com refunded the buyer."); err != nil {
+		return err
+	}
 	if err := repos.VoidRewardsForDeal(ctx, tx, d.ID, "deal refunded"); err != nil {
+		return err
+	}
+	if _, err := removeIfSellerGone(ctx, tx, d.ListingID); err != nil {
 		return err
 	}
 	// The listing stays under offer for the seller to relist: a boost paused
@@ -629,6 +639,19 @@ func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.De
 		key: emailtpl.DealRefunded, to: []string{"buyer", "seller"},
 		title: "The payment for {Listing} was refunded", body: "Escrow returned the money to the buyer.",
 	})
+}
+
+// closeDisputeAtEscrow resolves a dispute still open when Escrow.com releases or
+// refunds the money: its process decided the deal. The timeline already says so
+// (escrow_released, escrow_refunded) and both parties are emailed the deal's
+// end, so only the dispute row and the audit log change.
+func closeDisputeAtEscrow(ctx context.Context, tx pgx.Tx, dealID uuid.UUID, note string) error {
+	id, err := repos.CloseOpenDispute(ctx, tx, dealID, models.OutcomeReferToEscrow, note)
+	if err != nil || id == uuid.Nil {
+		return err
+	}
+	return repos.AddSystemAudit(ctx, tx, "deal.dispute_resolved", "deal", dealID,
+		map[string]any{"disputeId": id, "outcome": models.OutcomeReferToEscrow, "bySystem": true})
 }
 
 // itemDescription lists the assets on the handover checklist.

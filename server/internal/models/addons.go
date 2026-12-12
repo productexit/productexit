@@ -61,6 +61,7 @@ type ManagedLead struct {
 	SellerName       string    `json:"sellerName"`
 	SellerEmail      string    `json:"sellerEmail"`
 	AskingPriceCents int64     `json:"askingPriceCents"`
+	Currency         string    `json:"currency"` // the listing's; empty once the listing is gone
 	Message          string    `json:"message"`
 	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"createdAt"`

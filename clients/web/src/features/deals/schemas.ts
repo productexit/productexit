@@ -140,6 +140,7 @@ export const loiSchema = z.object({
   sellerSignedName: z.string(),
   text: z.string(),
   textVersion: z.number().int(),
+  documentHash: z.string(),
 })
 export type LOI = z.infer<typeof loiSchema>
 
@@ -152,6 +153,7 @@ export const loiAmendmentSchema = z.object({
   sellerSignedAt: time.nullable(),
   buyerSignedName: z.string(),
   sellerSignedName: z.string(),
+  documentHash: z.string(),
 })
 export type LOIAmendment = z.infer<typeof loiAmendmentSchema>
 
@@ -225,6 +227,8 @@ export const dealSchema = z.object({
       sellerSignedAt: time.nullable(),
       buyerSignedName: z.string(),
       sellerSignedName: z.string(),
+      /** Names the version of body; a signature sends it back. */
+      documentHash: z.string(),
       /** [BRACKETED] blanks still in the text. */
       blanks: z.array(agreementBlankSchema),
     }),

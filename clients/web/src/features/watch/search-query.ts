@@ -2,6 +2,7 @@ import { billingModelSchema, listingTypeSchema, stageSchema } from '../marketpla
 import { categoryLabel } from '../marketplace/labels'
 import { emptyFilters, type MarketplaceFilters } from '../marketplace/filters'
 import type { SavedQuery } from './api'
+import { currencySymbol } from '../../lib/format'
 
 /** Marketplace filters in the shape the saved-search API stores (the listings API's own names). */
 export function toSavedQuery(f: MarketplaceFilters): SavedQuery {
@@ -49,17 +50,18 @@ export function fromSavedQuery(q: SavedQuery): MarketplaceFilters {
   }
 }
 
-const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}k` : `$${n}`)
 
 /** A readable default name: "Developer tools · $10k–$50k · Verified revenue". */
 export function defaultSearchName(f: MarketplaceFilters): string {
+  const symbol = currencySymbol(f.currency || 'USD')
+  const short = (n: number) => symbol + (n >= 1000 ? `${Math.round(n / 1000)}k` : n)
   const parts: string[] = []
   if (f.q) parts.push(`“${f.q}”`)
   if (f.categories.length) parts.push(f.categories.map(categoryLabel).join(', '))
   if (f.stage) parts.push(f.stage === 'pre_revenue' ? 'Pre-revenue' : 'Post-revenue')
-  if (f.minPrice && f.maxPrice) parts.push(`${dollars(f.minPrice)}–${dollars(f.maxPrice)}`)
-  else if (f.minPrice) parts.push(`over ${dollars(f.minPrice)}`)
-  else if (f.maxPrice) parts.push(`under ${dollars(f.maxPrice)}`)
+  if (f.minPrice && f.maxPrice) parts.push(`${short(f.minPrice)}–${short(f.maxPrice)}`)
+  else if (f.minPrice) parts.push(`over ${short(f.minPrice)}`)
+  else if (f.maxPrice) parts.push(`under ${short(f.maxPrice)}`)
   if (f.revenueVerified) parts.push('Verified revenue')
   if (f.techStack.length) parts.push(f.techStack.join(', '))
   const name = parts.join(' · ')

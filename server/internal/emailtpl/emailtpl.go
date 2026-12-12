@@ -443,8 +443,8 @@ The Product Exit team
 		Variables: []Variable{
 			{"Name", "The outbid bidder's display name", "Alex Rivera"},
 			{"Listing", "The name of the listing", "Acme Analytics"},
-			{"NewBid", "The new highest bid, formatted as dollars", "$12,500"},
-			{"YourBid", "The bidder's own previous bid, formatted as dollars", "$12,000"},
+			{"NewBid", "The new highest bid, in the listing's currency", "$12,500"},
+			{"YourBid", "The bidder's own previous bid, in the listing's currency", "$12,000"},
 			{"URL", "Link to the listing", "https://productexit.example/listings/123"},
 		},
 		Subject: "You've been outbid on {{.Listing}}",

@@ -8,7 +8,7 @@ import { DataRoomManage } from '../features/dataroom/manage'
 import { CheckIcon } from '../components/icons'
 import { money, timeLeft } from '../lib/format'
 import { useNow } from '../lib/use-now'
-import { useConfirmPrice, useEndedAuctionActions, useStudioProduct } from '../features/studio/api'
+import { useConfirmPrice, useEndedAuctionActions, useStudioProduct, useWithdrawFromReview } from '../features/studio/api'
 import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
 import { NoDomainControl } from '../features/studio/no-domain'
@@ -294,6 +294,35 @@ function OffersCard({ product }: { product: StudioProduct }) {
   )
 }
 
+/** What can change while a reviewer has the listing, and the way to take it back. */
+function InReview({ productId }: { productId: string }) {
+  const withdraw = useWithdrawFromReview(productId)
+  return (
+    <>
+      <p className="mt-3 text-[15px] text-slate-600">
+        A reviewer will look at your listing before buyers can see it. You can still edit its details while you wait, and we'll email you when it goes live.
+        Its price, format, handover terms and buyer requirements are locked: withdraw it from review to change them, then submit it again.
+      </p>
+      <button
+        type="button"
+        aria-disabled={withdraw.isPending}
+        onClick={() => {
+          if (withdraw.isPending) return
+          // This panel gives way to the checklist, so focus moves to the section that now holds it.
+          withdraw.mutateAsync(undefined).then(
+            () => document.getElementById('listing-tabpanel')?.focus(),
+            () => undefined, // shown below
+          )
+        }}
+        className="mt-4 rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50 aria-disabled:opacity-60"
+      >
+        {withdraw.isPending ? 'Withdrawing…' : 'Withdraw from review'}
+      </button>
+      {withdraw.error && <p role="alert" className="mt-3 text-sm text-red-700">{withdraw.error.message}</p>}
+    </>
+  )
+}
+
 function ListedPanel({ product }: { product: StudioProduct }) {
   const navigate = useNavigate()
   const { acceptHighBid, relist } = useEndedAuctionActions(product.id)
@@ -304,7 +333,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   const settings = usePublicSettings()
   const now = useNow(30_000)
   const l = product.listing
-  const threshold = settings.data?.loiThresholdCents
+  const currency = l?.currency ?? 'USD'
+  const threshold = settings.data?.loiThresholds[currency]
   const loi = Boolean(l?.useLoi || (threshold !== undefined && (l?.currentBidCents ?? 0) >= threshold))
   const status = l?.status
   const auction = l?.listingType === 'auction'
@@ -327,7 +357,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
         <dl className="mt-5 grid gap-4 rounded-xl bg-slate-50 p-5 sm:grid-cols-3">
           <div>
             <dt className="text-sm text-slate-500">{l.currentBidCents === null ? 'Starting bid' : 'High bid'}</dt>
-            <dd className="font-mono text-2xl">{money(l.currentBidCents ?? l.askingPriceCents)}</dd>
+            <dd className="font-mono text-2xl">{money(l.currentBidCents ?? l.askingPriceCents, currency)}</dd>
           </div>
           <div>
             <dt className="text-sm text-slate-500">Bids</dt>
@@ -336,11 +366,11 @@ function ListedPanel({ product }: { product: StudioProduct }) {
           <div>
             <dt className="text-sm text-slate-500">{status === 'published' ? 'Time left' : 'Minimum price'}</dt>
             <dd className="font-mono text-2xl">
-              {status === 'published' && l.endsAt ? timeLeft(l.endsAt, now) : money(l.reservePriceCents ?? 0)}
+              {status === 'published' && l.endsAt ? timeLeft(l.endsAt, now) : money(l.reservePriceCents ?? 0, currency)}
             </dd>
           </div>
           <p className="text-sm text-slate-600 sm:col-span-3">
-            {reserveMet ? 'Your minimum price has been met.' : `Minimum price ${money(l.reservePriceCents ?? 0)} not met yet.`}
+            {reserveMet ? 'Your minimum price has been met.' : `Minimum price ${money(l.reservePriceCents ?? 0, currency)} not met yet.`}
           </p>
         </dl>
       )}
@@ -349,14 +379,14 @@ function ListedPanel({ product }: { product: StudioProduct }) {
         <>
           <p className="mt-4 text-[15px] text-slate-700">
             {l && l.bidCount > 0
-              ? `Bidding ended at ${money(l.currentBidCents ?? 0)}, below your minimum price. You can sell to the highest bidder anyway, or relist.`
+              ? `Bidding ended at ${money(l.currentBidCents ?? 0, currency)}, below your minimum price. You can sell to the highest bidder anyway, or relist.`
               : 'The auction ended without any bids. Relist it, perhaps with a lower starting bid or as a fixed price.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             {l && l.bidCount > 0 && !signingBid && (
               <button type="button" onClick={() => setSigningBid(true)}
                 className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700">
-                {`Accept ${money(l.currentBidCents ?? 0)}`}
+                {`Accept ${money(l.currentBidCents ?? 0, currency)}`}
               </button>
             )}
             {l && l.bidCount > 0 && signingBid && (
@@ -411,7 +441,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
         <p className="mt-3 text-[15px] text-slate-600">
           This product was sold, so it can't be edited or relisted.
         </p>
-      ) : (
+      ) : (status === 'published' || status === 'under_offer') && (
         <p className="mt-3 text-[15px] text-slate-600">
           {status === 'published'
             ? 'Your listing is live. You can edit its details, stats and logo below; you can lower the price but not raise it, and the handover terms are locked while it is listed.'
@@ -421,11 +451,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
       {status === 'published' && !auction && l && (
         <LowerPriceCard productId={product.id} askingPriceCents={l.askingPriceCents} currency={l.currency} />
       )}
-      {status === 'pending_review' && (
-        <p className="mt-3 text-[15px] text-slate-600">
-          A reviewer will look at your listing before buyers can see it. You can still edit its details while you wait, and we'll email you when it goes live.
-        </p>
-      )}
+      {status === 'pending_review' && <InReview productId={product.id} />}
       {status === 'removed' && (
         <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-4 text-[15px] text-red-900">
           <p className="font-semibold">Removed by Product Exit: {l?.removalReason}</p>
@@ -498,7 +524,7 @@ function ProductDetail({ id }: { id: string }) {
           </button>
         ))}
       </div>
-      <div role="tabpanel" id="listing-tabpanel" aria-labelledby={`listing-tab-${tab}`}>
+      <div role="tabpanel" id="listing-tabpanel" tabIndex={-1} className="outline-none" aria-labelledby={`listing-tab-${tab}`}>
       {tab === 'analytics' ? <ListingAnalyticsPanel productId={id} /> : tab === 'data' ? <DataRoomManage productId={id} /> : (
     <div className="grid gap-6 xl:grid-cols-[1fr_26rem]">
       <div className="min-w-0 space-y-6">
@@ -524,7 +550,7 @@ function ProductDetail({ id }: { id: string }) {
         {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}
         <ValuationReportCard productId={p.id} />
         {listed && <ReviewerActivityCard productId={p.id} />}
-        {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} />}
+        {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} currency={p.listing.currency} />}
         <EarlyAccessCard product={p} />
         <SocialPostsCard product={p} />
         <BuyerRequirementsCard product={p} />

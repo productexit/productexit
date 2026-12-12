@@ -102,7 +102,7 @@ func notifyDeal(ctx context.Context, tx repos.DBTX, dealID uuid.UUID, n dealNote
 		if err != nil {
 			return err
 		}
-		data := map[string]string{"Listing": name, "Amount": formatUSD(p.AmountCents), "Other": other}
+		data := map[string]string{"Listing": name, "Amount": moneyIn(p.AmountCents, p.Currency).String(), "Other": other}
 		maps.Copy(data, n.extra)
 		maps.Copy(data, n.byRole[role])
 		err = enqueue(ctx, tx, notice{

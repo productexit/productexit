@@ -292,7 +292,7 @@ func (s *AnalyticsService) Analytics(ctx context.Context, ownerID, productID uui
 			return out, err
 		}
 	}
-	out.Tips, err = s.tips(ctx, productID, facts, currency)
+	out.Tips, err = s.tips(ctx, productID, facts)
 	return out, err
 }
 
@@ -312,8 +312,9 @@ func (s *AnalyticsService) emptySeries(out models.ListingAnalytics, days int) mo
 	return out
 }
 
-// PriceBand returns the half-open price range (cents) a price falls in, and its label.
-func PriceBand(cents int64) (low, high int64, label string) {
+// PriceBand returns the half-open price range (cents) a price falls in, and its
+// label, in the price's own currency.
+func PriceBand(cents int64, currency string) (low, high int64, label string) {
 	bands := []struct {
 		high  int64
 		label string
@@ -321,14 +322,20 @@ func PriceBand(cents int64) (low, high int64, label string) {
 		{10_000_00, "under $10k"}, {50_000_00, "$10k to $50k"}, {250_000_00, "$50k to $250k"},
 		{1_000_000_00, "$250k to $1M"}, {math.MaxInt64, "over $1M"},
 	}
+	inCurrency := func(label string) string {
+		if currency == "USD" {
+			return label
+		}
+		return strings.ReplaceAll(label, "$", currency+" ")
+	}
 	low = 0
 	for _, b := range bands {
 		if cents < b.high {
-			return low, b.high, b.label
+			return low, b.high, inCurrency(b.label)
 		}
 		low = b.high
 	}
-	return low, math.MaxInt64, bands[len(bands)-1].label
+	return low, math.MaxInt64, inCurrency(bands[len(bands)-1].label)
 }
 
 func median(xs []float64) float64 {
@@ -357,8 +364,8 @@ func daysLive(publishedAt *time.Time, days int, now time.Time) float64 {
 // in its category and price band, or returns nil with fewer than ten. Views
 // are people only on both sides.
 func (s *AnalyticsService) benchmark(ctx context.Context, listingID uuid.UUID, f repos.TipFacts, publishedAt *time.Time, days int, since time.Time, views, visitors int) (*models.AnalyticsBenchmark, error) {
-	low, high, label := PriceBand(f.AskingPriceCents)
-	peers, err := repos.ComparableListings(ctx, s.pool, listingID, f.Category, low, high, since)
+	low, high, label := PriceBand(f.AskingPriceCents, f.Currency)
+	peers, err := repos.ComparableListings(ctx, s.pool, listingID, f.Category, f.Currency, low, high, since)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +400,7 @@ func (s *AnalyticsService) benchmark(ctx context.Context, listingID uuid.UUID, f
 
 // tips are the rule-based suggestions for a listing, most useful first. Each
 // links to the page where it is fixed.
-func (s *AnalyticsService) tips(ctx context.Context, productID uuid.UUID, f repos.TipFacts, currency string) ([]models.AnalyticsTip, error) {
+func (s *AnalyticsService) tips(ctx context.Context, productID uuid.UUID, f repos.TipFacts) ([]models.AnalyticsTip, error) {
 	edit := "/studio/listings/" + productID.String()
 	tips := []models.AnalyticsTip{}
 	if f.Unanswered > 0 {
@@ -418,7 +425,7 @@ func (s *AnalyticsService) tips(ctx context.Context, productID uuid.UUID, f repo
 			suggested := suggestedPrice(&mrr)
 			if high := suggested / 10 * 13; f.AskingPriceCents > high {
 				tips = append(tips, models.AnalyticsTip{Key: "price_above_valuation", Title: "Your price is above the usual range",
-					Detail: fmt.Sprintf("Listings with your revenue usually ask up to about %s. Consider a lower price or an auction.", moneyText(high, currency)),
+					Detail: fmt.Sprintf("Listings with your revenue usually ask up to about %s. Consider a lower price or an auction.", moneyText(high, f.Currency)),
 					Href:   edit})
 			}
 		}
@@ -546,7 +553,7 @@ func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.R
 	if err != nil {
 		return err
 	}
-	tips, err := s.tips(ctx, l.ProductID, facts, "USD")
+	tips, err := s.tips(ctx, l.ProductID, facts)
 	if err != nil {
 		return err
 	}

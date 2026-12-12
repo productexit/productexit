@@ -9,7 +9,7 @@ export function apiBaseUrl(): string {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
-  /** Seconds to wait before retrying, from the Retry-After header of a 429. */
+  /** Seconds to wait before retrying, from the Retry-After header. */
   readonly retryAfter?: number
   /** Requirement codes on BUYER_REQUIREMENTS_NOT_MET: identity, proof_of_funds. */
   readonly missing?: string[]
@@ -28,6 +28,8 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let currentSession: Session | null = null
 let refreshInFlight: Promise<Session | null> | null = null
+/** The API asked for a pause (Retry-After): refreshes fail with this error until then. */
+let refreshPause: { until: number; error: ApiError } | null = null
 const sessionListeners = new Set<(session: Session | null) => void>()
 
 // Every tab shares the one refresh cookie, which changes on each refresh. Tabs
@@ -42,6 +44,8 @@ const AUTH_EPOCH_KEY = 'pe-auth-epoch'
 const REFRESH_TIMEOUT_MS = 10_000
 const REFRESH_RETRY_DELAY_MS = 500
 const COOKIE_WRITE_TIMEOUT_MS = 30_000
+/** Longest a Retry-After can keep this tab from refreshing. */
+const MAX_REFRESH_PAUSE_MS = 60_000
 
 /** Requests besides refresh that read or replace the refresh cookie. */
 const cookiePaths = new Set([
@@ -102,6 +106,7 @@ function broadcast(message: AuthMessage): void {
 function adopt(session: Session): void {
   currentSession = session
   accessToken = session.accessToken
+  refreshPause = null
   sessionEpoch = currentEpoch()
 }
 
@@ -110,6 +115,7 @@ export function setAccessToken(token: string | null): void {
   if (!token) {
     currentSession = null
     shared = null
+    refreshPause = null
   }
 }
 
@@ -206,6 +212,10 @@ export function onRateLimited(listener: (error: ApiError) => void): () => void {
   return () => rateLimitedListeners.delete(listener)
 }
 
+function emitRateLimited(error: ApiError): void {
+  for (const listener of rateLimitedListeners) listener(error)
+}
+
 function emitSession(session: Session | null): void {
   for (const listener of sessionListeners) listener(session)
 }
@@ -213,17 +223,18 @@ function emitSession(session: Session | null): void {
 async function toApiError(res: Response): Promise<ApiError> {
   const body: unknown = await res.json().catch(() => null)
   const parsed = apiErrorSchema.safeParse(body)
+  const wait = Number(res.headers.get('Retry-After'))
+  const retryAfter = Number.isFinite(wait) && wait > 0 ? wait : undefined
   if (parsed.success) {
-    const wait = Number(res.headers.get('Retry-After'))
     return new ApiError(
       res.status,
       parsed.data.error.code,
       parsed.data.error.message,
-      Number.isFinite(wait) && wait > 0 ? wait : undefined,
+      retryAfter,
       parsed.data.error.missing,
     )
   }
-  return new ApiError(res.status, 'UNKNOWN', `Request failed with status ${res.status}.`)
+  return new ApiError(res.status, 'UNKNOWN', `Request failed with status ${res.status}.`, retryAfter)
 }
 
 /** Runs task while no other tab is writing the refresh cookie, where the browser can tell. */
@@ -276,6 +287,31 @@ async function postRefresh(): Promise<Response> {
   return send()
 }
 
+/**
+ * The new session, or null when the API says there is none. Only a 401 or 403
+ * says that (the server drops the cookie on no other answer). Anything else is a
+ * passing failure and throws a retryable ApiError: the cookie is still good.
+ */
+async function requestSession(): Promise<Session | null> {
+  let res: Response
+  try {
+    res = await postRefresh()
+  } catch {
+    throw new ApiError(
+      503,
+      'SESSION_REFRESH_FAILED',
+      'We couldn’t reach Product Exit. Check your connection and try again.',
+    )
+  }
+  if (res.status === 401 || res.status === 403) return null
+  if (!res.ok) throw await toApiError(res)
+  const parsed = sessionSchema.safeParse(await res.json().catch(() => null))
+  if (!parsed.success) {
+    throw new ApiError(502, 'SESSION_REFRESH_FAILED', 'Product Exit sent an answer we couldn’t read. Try again in a moment.')
+  }
+  return parsed.data
+}
+
 /** Holds the lock. seqAtStart is sharedSeq from before this tab started waiting. */
 async function exchangeCookie(seqAtStart: number): Promise<Session | null> {
   const epoch = currentEpoch()
@@ -289,10 +325,24 @@ async function exchangeCookie(seqAtStart: number): Promise<Session | null> {
     adopt(shared.session)
     return shared.session
   }
-  const res = await postRefresh()
-  const session = res.ok ? sessionSchema.parse(await res.json()) : null
+  let session: Session | null = null
+  let failure: unknown = null
+  try {
+    session = await requestSession()
+  } catch (error) {
+    failure = error
+  }
   // Someone signed in or out while the request was in flight: its answer is stale.
   if (currentEpoch() !== epoch) return sessionEpoch === currentEpoch() ? currentSession : null
+  if (failure) {
+    if (failure instanceof ApiError && failure.retryAfter) {
+      refreshPause = {
+        until: Date.now() + Math.min(failure.retryAfter * 1000, MAX_REFRESH_PAUSE_MS),
+        error: failure,
+      }
+    }
+    throw failure
+  }
   if (!session) {
     setAccessToken(null)
     return null
@@ -304,9 +354,17 @@ async function exchangeCookie(seqAtStart: number): Promise<Session | null> {
 
 /**
  * Exchange the refresh cookie for a new session. Concurrent calls share one
- * request, and tabs take turns.
+ * request, and tabs take turns. Resolves null when there is no session. Throws
+ * an ApiError when the API couldn't answer: the person is still signed in, so
+ * keep what they have and try again later.
  */
 export function refreshSession(): Promise<Session | null> {
+  if (refreshPause) {
+    const { until, error } = refreshPause
+    const seconds = Math.ceil((until - Date.now()) / 1000)
+    if (seconds > 0) return Promise.reject(new ApiError(error.status, error.code, error.message, seconds))
+    refreshPause = null
+  }
   if (!refreshInFlight) {
     const seqAtStart = sharedSeq
     refreshInFlight = withAuthLock(() => exchangeCookie(seqAtStart)).finally(() => {
@@ -357,7 +415,13 @@ async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp =
       // Another tab already supplied a newer token.
       session = currentSession
     } else {
-      session = await refreshSession()
+      try {
+        session = await refreshSession()
+      } catch (error) {
+        // Not a sign-out: this request fails and a later one refreshes again.
+        if (error instanceof ApiError && error.code === 'RATE_LIMITED') emitRateLimited(error)
+        throw error
+      }
       emitSession(session)
     }
     // Never resend a request as a different account from the one that made it.
@@ -379,9 +443,7 @@ async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp =
     if (error.code === 'TERMS_REACCEPTANCE_REQUIRED') {
       for (const listener of termsReacceptanceListeners) listener()
     }
-    if (error.code === 'RATE_LIMITED') {
-      for (const listener of rateLimitedListeners) listener(error)
-    }
+    if (error.code === 'RATE_LIMITED') emitRateLimited(error)
     // Two-factor is on and this action needs a fresh code: ask once, then retry.
     if (error.code === 'MFA_STEP_UP_REQUIRED' && allowStepUp && stepUpHandler) {
       if (await stepUpHandler()) return authedFetch(path, options, false)

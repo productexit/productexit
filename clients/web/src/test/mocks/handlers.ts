@@ -119,9 +119,9 @@ export const handlers = [
   http.get('*/api/v1/esign-consent', () => HttpResponse.json(testConsent)),
   http.get('*/api/v1/legal', () => HttpResponse.json({ documents: legalDocuments })),
   http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),
-  http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true })),
+  http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true })),
   http.get('*/api/v1/listings/featured', () => HttpResponse.json({ listings: [] })),
-  http.get('*/api/v1/managed-sale/threshold', () => HttpResponse.json({ minCents: 25_000_000 })),
+  http.get('*/api/v1/managed-sale/threshold', () => HttpResponse.json({ minCents: 25_000_000, minByCurrency: { USD: 25_000_000, EUR: 23_148_148, AUD: 0, CAD: 0, GBP: 0 } })),
   http.get('*/api/v1/deals/:id/structure', () =>
     HttpResponse.json({
       saleType: 'asset', disclosure: null, sellerNote: null, installments: [], earnout: null, measurements: [],

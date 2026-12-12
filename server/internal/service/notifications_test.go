@@ -115,7 +115,7 @@ func TestOfferNotifications(t *testing.T) {
 	// The same event never queues twice, and doesn't add a second bell entry.
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		return notifyOffer(ctx, tx, offerEvent{key: emailtpl.OfferReceived, offerID: ref.ID, listingID: listing,
-			buyerID: buyer, sellerID: seller, amountCents: 500_000})
+			buyerID: buyer, sellerID: seller, amount: moneyIn(500_000, "USD")})
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -19,6 +19,10 @@ type PublicSettings struct {
 	AuctionDurationsDays []int `json:"auctionDurationsDays"`
 	// LOIThresholdCents is the offer size at which a letter of intent is required.
 	LOIThresholdCents int64 `json:"loiThresholdCents"`
+	// LOIThresholds is the same limit in each listing currency at today's rates:
+	// an offer of that many cents or more opens a letter of intent. It is 0
+	// (every offer does) for a currency with no exchange rate.
+	LOIThresholds map[string]int64 `json:"loiThresholds"`
 	// EarlyAccessHours is how long new listings are shown to Pro buyers only.
 	EarlyAccessHours int `json:"earlyAccessHours"`
 	// The free plan's limits.
@@ -115,6 +119,7 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 	if err != nil {
 		return out, err
 	}
+	out.LOIThresholds = limitByCurrency(rates, out.LOIThresholdCents)
 	if !rates.AsOf.IsZero() {
 		out.FXRatesAsOf = rates.AsOf.Format("2006-01-02")
 	}

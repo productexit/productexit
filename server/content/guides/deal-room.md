@@ -30,9 +30,11 @@ Deals without a letter of intent start at **Awaiting signatures**.
 ## Letter of intent and due diligence
 
 1. Read the draft letter. Either of you can edit it while it is a draft. Any change clears both signatures, and the other party is emailed.
-2. Sign it with **Sign letter of intent**. When both of you have signed, the deal moves to **Due diligence** and you both get a signed copy.
+2. Sign it with **Sign letter of intent**. When both of you have signed, the deal moves to **Due diligence** and you both get a signed copy. At the identity check amount (normally $10,000) or more, the buyer needs a verified identity to sign.
 3. During due diligence, the buyer uses the data room and asks questions. Either of you can **Propose an extension** to exclusivity; it applies when the other signs the amendment.
 4. When the buyer is ready, the buyer clicks **Proceed to purchase agreement** and the seller clicks **Confirm and open agreements**. The agreements are rewritten with the letter's final terms and the deal moves to **Awaiting signatures**.
+
+Once you have both agreed to a seller note, the price can't change, because the note and the upfront part add up to it. You can still edit the other terms. To agree a different price, walk away and start again with a new offer.
 
 Either of you can **Walk away** during the letter of intent or due diligence. The deal is cancelled. A fixed-price listing goes back on the marketplace; an auction listing ends and the seller can relist it. The letter is non-binding except for exclusivity and confidentiality.
 
@@ -48,6 +50,7 @@ Good to know:
 
 - You need a verified email address to sign.
 - On larger deals you may be asked for a code from your authenticator app before you sign. If two-factor authentication is not on yet, turn it on under **Account → Security** first.
+- If a document changes after you open it, your signature is refused, the new text is shown and you are asked to review it and agree again. This applies to every document you sign in the deal room, and to NDAs.
 - A detail locks as soon as anyone signs an agreement that uses it. Check the details before you sign.
 - Signed text never changes. If an agreement still has a blank that only a lawyer can fill, the card says so and it can't be signed yet. Contact support.
 - When both of you have signed every agreement, the deal moves to **Awaiting funding**.

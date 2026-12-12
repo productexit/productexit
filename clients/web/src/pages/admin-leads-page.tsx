@@ -33,7 +33,7 @@ export function AdminLeadsPage() {
           {leads.data?.items.map((l) => (
             <li key={l.id} className="rounded-xl border border-slate-200 p-4 text-sm">
               <p className="font-semibold">
-                {l.productName || 'Listing'} · asking {money(l.askingPriceCents)}
+                {l.productName || 'Listing'} · asking {l.currency ? money(l.askingPriceCents, l.currency) : `${(l.askingPriceCents / 100).toLocaleString('en-US')} (currency unknown)`}
               </p>
               <p className="text-slate-600">
                 {l.sellerName} ({l.sellerEmail}) · {longDate(l.createdAt)}

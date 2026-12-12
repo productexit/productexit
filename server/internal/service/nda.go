@@ -55,8 +55,8 @@ func (s *NDAService) WithOrigin(webOrigin string) *NDAService {
 func (s *NDAService) listingURL(id uuid.UUID) string { return s.webOrigin + "/listings/" + id.String() }
 
 // gate loads a listing that requires an NDA.
-func (s *NDAService) gate(ctx context.Context, listingID uuid.UUID) (repos.NDAGate, error) {
-	g, err := repos.GetNDAGate(ctx, s.pool, listingID)
+func (s *NDAService) gate(ctx context.Context, db repos.DBTX, listingID uuid.UUID) (repos.NDAGate, error) {
+	g, err := repos.GetNDAGate(ctx, db, listingID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return g, errListingAbsent
 	}
@@ -71,7 +71,7 @@ func (s *NDAService) gate(ctx context.Context, listingID uuid.UUID) (repos.NDAGa
 
 // Agreement returns the NDA a visitor is asked to sign, before they sign it.
 func (s *NDAService) Agreement(ctx context.Context, listingID uuid.UUID) (models.NDAAgreement, error) {
-	g, err := s.gate(ctx, listingID)
+	g, err := s.gate(ctx, s.pool, listingID)
 	if err != nil {
 		return models.NDAAgreement{}, err
 	}
@@ -84,19 +84,29 @@ func (s *NDAService) Agreement(ctx context.Context, listingID uuid.UUID) (models
 		if a.DocumentName, err = repos.NDADocumentName(ctx, s.pool, *g.Settings.DocumentID); err != nil {
 			return a, err
 		}
+		if a.DocumentHash, err = repos.NDADocumentHash(ctx, s.pool, *g.Settings.DocumentID); err != nil {
+			return a, err
+		}
 		a.Text = "This seller uses their own NDA. Read the attached document before you sign. " +
 			"Signing records your typed name, the date and the exact document, and emails you a copy."
 	default:
-		a.Text = BuiltinNDAText(NDAParties{
-			Discloser: g.SellerName, ListingID: listingID.String(), ListingURL: s.listingURL(listingID),
-		})
+		a.Text = s.builtinToSign(g)
+		a.DocumentHash = documentHash(a.Text)
 	}
 	return a, nil
 }
 
+// builtinToSign is the built-in NDA as a visitor reads it: the recipient's name
+// and the date are still blank, and signing fills them in.
+func (s *NDAService) builtinToSign(g repos.NDAGate) string {
+	return BuiltinNDAText(NDAParties{
+		Discloser: g.SellerName, ListingID: g.ListingID.String(), ListingURL: s.listingURL(g.ListingID),
+	})
+}
+
 // Document returns a listing's custom NDA so a buyer can read it before signing.
 func (s *NDAService) Document(ctx context.Context, listingID uuid.UUID) (repos.NDADocument, error) {
-	g, err := s.gate(ctx, listingID)
+	g, err := s.gate(ctx, s.pool, listingID)
 	if err != nil {
 		return repos.NDADocument{}, err
 	}
@@ -120,14 +130,14 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 	if n := utf8.RuneCountInString(signedName); n < 2 || n > maxSignedNameRunes {
 		return apierr.Validation("Type your full legal name to sign.")
 	}
-	g, err := s.gate(ctx, listingID)
+	g, err := s.gate(ctx, s.pool, listingID)
 	if err != nil {
 		return err
 	}
 	if g.SellerID == signerID {
 		return apierr.Validation("This is your own listing.")
 	}
-	if err := enforceBuyerRequirements(ctx, s.pool, signerID, g.AskingPriceCents, g.RequireVerifiedIdentity, g.RequireProofOfFunds); err != nil {
+	if err := enforceBuyerRequirements(ctx, s.pool, signerID, moneyIn(g.AskingPriceCents, g.Currency), g.RequireVerifiedIdentity, g.RequireProofOfFunds); err != nil {
 		return err
 	}
 	if g.ListingStatus == models.ListingEnded {
@@ -139,52 +149,56 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 	}
 
 	now := time.Now().UTC()
-	parties := NDAParties{
-		Discloser: g.SellerName, Recipient: signedName, ListingID: listingID.String(),
-		ListingURL: s.listingURL(listingID), Date: now.Format("January 2, 2006"),
-	}
-	sig := repos.NewNDASignature{
-		ProductID: g.ProductID, ListingID: listingID, SignerID: signerID, Kind: g.Settings.Mode, SignedName: signedName,
-	}
-	var doc *repos.NDADocument
-	if g.Settings.Mode == models.NDACustom {
-		if g.Settings.DocumentID == nil {
-			return apierr.Conflict("The seller hasn't uploaded their NDA yet.")
+	// The signature and both emails commit together.
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The seller can change the NDA at any time, so read again what is being
+		// signed with their changes held off; signed.shownHash then ties it to
+		// what the buyer read.
+		if err := repos.LockProductNDA(ctx, tx, g.ProductID); err != nil {
+			return err
 		}
-		d, err := repos.GetNDADocument(ctx, s.pool, *g.Settings.DocumentID)
+		g, err := s.gate(ctx, tx, listingID)
 		if err != nil {
 			return err
 		}
-		doc = &d
-		sig.DocumentID = &d.ID
-		sig.AgreementText = customNDARecord(parties, d.Filename, d.SHA256)
-	} else {
-		sig.AgreementText = BuiltinNDAText(parties)
-	}
-
-	publicName := g.ProductName
-	if g.Settings.Hides(models.NDASectionIdentity) {
-		publicName = models.ConfidentialName
-	}
-	copyData := map[string]string{
-		"Listing": publicName, "Seller": g.SellerName, "SignedName": signedName,
-		"SignedAt": now.Format("Jan 2, 2006 at 15:04 UTC"), "Agreement": sig.AgreementText,
-	}
-	if doc != nil {
-		copyData[attachNDAKey] = doc.ID.String() // the sender attaches the PDF
-	}
-	// The signature and both emails commit together.
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		parties := NDAParties{
+			Discloser: g.SellerName, Recipient: signedName, ListingID: listingID.String(),
+			ListingURL: s.listingURL(listingID), Date: now.Format("January 2, 2006"),
+		}
+		sig := repos.NewNDASignature{
+			ProductID: g.ProductID, ListingID: listingID, SignerID: signerID, Kind: g.Settings.Mode, SignedName: signedName,
+		}
+		signed := signedDocument{subject: models.SignatureNDA, role: "buyer"}
+		publicName := g.ProductName
+		if g.Settings.Hides(models.NDASectionIdentity) {
+			publicName = models.ConfidentialName
+		}
+		copyData := map[string]string{
+			"Listing": publicName, "Seller": g.SellerName, "SignedName": signedName,
+			"SignedAt": now.Format("Jan 2, 2006 at 15:04 UTC"),
+		}
+		if g.Settings.Mode == models.NDACustom {
+			if g.Settings.DocumentID == nil {
+				return apierr.Conflict("The seller hasn't uploaded their NDA yet.")
+			}
+			doc, err := repos.GetNDADocument(ctx, tx, *g.Settings.DocumentID)
+			if err != nil {
+				return err
+			}
+			sig.DocumentID = &doc.ID
+			sig.AgreementText = customNDARecord(parties, doc.Filename, doc.SHA256)
+			signed.file, signed.fileID, signed.shownHash = doc.Data, &doc.ID, doc.SHA256
+			copyData[attachNDAKey] = doc.ID.String() // the sender attaches the PDF
+		} else {
+			sig.AgreementText = BuiltinNDAText(parties)
+			signed.shownHash = documentHash(s.builtinToSign(g))
+		}
+		copyData["Agreement"] = sig.AgreementText
 		sigID, _, err := repos.CreateNDASignature(ctx, tx, sig)
 		if err != nil {
 			return err
 		}
-		signed := signedDocument{
-			subject: models.SignatureNDA, ndaSignatureID: &sigID, role: "buyer", text: sig.AgreementText,
-		}
-		if doc != nil {
-			signed.file, signed.fileID = doc.Data, &doc.ID
-		}
+		signed.ndaSignatureID, signed.text = &sigID, sig.AgreementText
 		if err := recordSignature(ctx, tx, s.blockPlaceholders, signerID, signedName, signing, signed); err != nil {
 			return err
 		}

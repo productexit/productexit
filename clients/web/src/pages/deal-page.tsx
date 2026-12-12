@@ -16,7 +16,8 @@ import { DealStructurePanel } from '../features/deal-structure/panel'
 import { DealSignedDocuments } from '../features/signed-documents/list'
 import { ReviewPanel } from '../features/reviews/review-panel'
 import { SignatureFields } from '../features/deals/signature-field'
-import { useSigning, type SigningBody } from '../features/deals/signing'
+import { signingError, useDocumentSigning, type DocumentSigningBody } from '../features/deals/signing'
+import { RequirementFailure } from '../features/buyers/requirements'
 import { RepoTransferCheck } from '../features/github/repo-transfer'
 import { AgreementFieldsPanel, BlanksNote } from '../features/deals/agreement-fields'
 import type { AgreementBlank, AgreementKind, Deal, DealStatus, HandoverItem } from '../features/deals/schemas'
@@ -376,32 +377,33 @@ function AgreementsCard({ deal }: { deal: Deal }) {
       <AgreementFieldsPanel deal={deal} />
       <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
         {deal.agreements.filter((a) => a.kind !== 'loi').map((a) => (
-          <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} blanks={a.blanks} buyerSignedAt={a.buyerSignedAt}
+          <AgreementRow key={a.kind} deal={deal} kind={a.kind} body={a.body} documentHash={a.documentHash} blanks={a.blanks} buyerSignedAt={a.buyerSignedAt}
             sellerSignedAt={a.sellerSignedAt} buyerSignedName={a.buyerSignedName} sellerSignedName={a.sellerSignedName}
             pending={action.isPending}
-            onSign={(signing) => action.mutate({ type: 'sign', kind: a.kind, signing })} />
+            onSign={(signing, onError) => action.mutate({ type: 'sign', kind: a.kind, signing }, { onError })} />
         ))}
       </ul>
-      {action.error && <p role="alert" className="mt-2 text-sm text-red-700">{action.error.message}</p>}
+      <div className="mt-2 empty:hidden"><RequirementFailure error={signingError(action.error)} /></div>
     </Card>
   )
 }
 
 function AgreementRow({
-  deal, kind, body, blanks, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, pending, onSign,
+  deal, kind, body, documentHash, blanks, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, pending, onSign,
 }: {
   deal: Deal
   kind: AgreementKind
   body: string
+  documentHash: string
   blanks: AgreementBlank[]
   buyerSignedAt: string | null
   sellerSignedAt: string | null
   buyerSignedName: string
   sellerSignedName: string
   pending: boolean
-  onSign: (signing: SigningBody) => void
+  onSign: (signing: DocumentSigningBody, onError: (error: Error) => void) => void
 }) {
-  const signing = useSigning()
+  const signing = useDocumentSigning(documentHash)
   const buyer = deal.viewerRole === 'buyer'
   const other = buyer ? deal.seller.displayName : deal.buyer.displayName
   const mine = buyer ? buyerSignedAt : sellerSignedAt
@@ -467,7 +469,7 @@ function AgreementRow({
               e.preventDefault()
               if (pending || !signing.ready) return
               signedHere.current = true
-              onSign(signing.body)
+              onSign(signing.body, signing.onError)
             }}>
             <BlanksNote blanks={blanks} blocking={false} />
             <SignatureFields signing={signing} />
@@ -610,7 +612,8 @@ function DealRoom({ deal }: { deal: Deal }) {
           {!letter && <Checklist deal={deal} />}
           {deal.status === 'completed' && <ReviewPanel dealId={deal.id} />}
           <SoldPanel deal={deal} />
-          <DealStructurePanel currency={deal.currency} dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
+          <DealStructurePanel currency={deal.currency} dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status}
+            escrowOpen={deal.escrow !== null && deal.escrow.status !== 'cancelled'} />
           <DDReviewPanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DealSignedDocuments dealId={deal.id} role={deal.viewerRole} />
           <DealDataRoom dealId={deal.id} role={deal.viewerRole} />

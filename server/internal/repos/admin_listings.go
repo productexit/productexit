@@ -257,15 +257,16 @@ type ListingModeration struct {
 	Status      string
 	ListingType string
 	AskingCents int64
+	Currency    string // of AskingCents, and of the bids
 }
 
 // LockListingModeration loads a listing with a row lock.
 func LockListingModeration(ctx context.Context, db DBTX, id uuid.UUID) (ListingModeration, error) {
 	var l ListingModeration
 	err := db.QueryRow(ctx, `
-		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents
+		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents, l.currency
 		FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1 FOR UPDATE OF l`, id).
-		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingCents)
+		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingCents, &l.Currency)
 	return l, translate(err)
 }
 
@@ -276,9 +277,25 @@ func ListingInEarlyAccess(ctx context.Context, db DBTX, id uuid.UUID) (bool, err
 	return early, translate(err)
 }
 
-// MarkListingRemoved takes a listing off the marketplace.
+// SellerStanding is whether a listing's owner can have it on the market.
+type SellerStanding struct {
+	Deleted, DeletionScheduled, Suspended bool
+}
+
+// ListingSellerStanding loads the owner's state for a listing.
+func ListingSellerStanding(ctx context.Context, db DBTX, id uuid.UUID) (SellerStanding, error) {
+	var s SellerStanding
+	err := db.QueryRow(ctx, `SELECT u.deleted_at IS NOT NULL, u.deletion_scheduled_for IS NOT NULL, u.suspended_at IS NOT NULL
+		FROM listings l JOIN products p ON p.id = l.product_id JOIN users u ON u.id = p.owner_id WHERE l.id = $1`, id).
+		Scan(&s.Deleted, &s.DeletionScheduled, &s.Suspended)
+	return s, translate(err)
+}
+
+// MarkListingRemoved takes a listing off the marketplace. A zero staffID means
+// the platform did it by itself.
 func MarkListingRemoved(ctx context.Context, db DBTX, id, staffID uuid.UUID, reason string) error {
-	_, err := db.Exec(ctx, `UPDATE listings SET status = 'removed', removed_at = now(), removal_reason = $3, removed_by = $2, updated_at = now()
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'removed', removed_at = now(), removal_reason = $3,
+		    removed_by = NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid), updated_at = now()
 		WHERE id = $1`, id, staffID, reason)
 	return err
 }
@@ -310,6 +327,30 @@ func ApproveListing(ctx context.Context, db DBTX, id uuid.UUID) error {
 	return err
 }
 
+// TouchListingReview records an edit to a listing waiting for review, so an
+// approval of the version before it is refused (ReviewedSubmission).
+func TouchListingReview(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET submitted_at = clock_timestamp(), updated_at = now()
+		WHERE id = $1 AND status = 'pending_review'`, id)
+	return err
+}
+
+// ReviewedSubmission reports whether a listing in review is still as it was
+// submitted (or last edited) at the given time.
+func ReviewedSubmission(ctx context.Context, db DBTX, id uuid.UUID, submittedAt time.Time) (bool, error) {
+	var same bool
+	err := db.QueryRow(ctx, `SELECT submitted_at = $2 FROM listings WHERE id = $1 AND submitted_at IS NOT NULL`, id, submittedAt).Scan(&same)
+	return same, translate(err)
+}
+
+// WithdrawListingFromReview returns a listing in review to draft at its
+// seller's request.
+func WithdrawListingFromReview(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', updated_at = now()
+		WHERE id = $1 AND status = 'pending_review'`, id)
+	return err
+}
+
 // RequestListingChanges sends a listing in review back to draft with a note.
 func RequestListingChanges(ctx context.Context, db DBTX, id uuid.UUID, note string) error {
 	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', review_note = $2, updated_at = now()
@@ -317,9 +358,10 @@ func RequestListingChanges(ctx context.Context, db DBTX, id uuid.UUID, note stri
 	return err
 }
 
-// DeclinePendingOffers declines every pending offer on a listing and returns them.
+// DeclinePendingOffers declines every pending offer on a listing, paused ones
+// included, and returns them.
 func DeclinePendingOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]OfferRow, error) {
-	rows, err := db.Query(ctx, `UPDATE offers SET status = 'declined', decided_at = now()
+	rows, err := db.Query(ctx, `UPDATE offers SET status = 'declined', decided_at = now(), paused_at = NULL
 		WHERE listing_id = $1 AND status = 'pending' RETURNING id, listing_id, buyer_id, amount_cents, currency, status`, listingID)
 	if err != nil {
 		return nil, err

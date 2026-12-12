@@ -343,6 +343,13 @@ export function useOfferDecision(productId?: string) {
   return { accept, decline }
 }
 
+/** Take a listing out of the review queue, back to a draft whose price and terms can change. */
+export function useWithdrawFromReview(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/withdraw-review`, productResponseSchema, { method: 'POST' }),
+  )
+}
+
 /** Ended auctions: sell to the highest bidder, or relist with the same settings. */
 export function useEndedAuctionActions(productId: string) {
   const qc = useQueryClient()

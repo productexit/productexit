@@ -229,6 +229,8 @@ function ResolveDialog({ d, onClose }: { d: AdminDisputeDetail; onClose: () => v
   const { resolve } = useDisputeActions(d.id)
   const [outcome, setOutcome] = useState<'resume' | 'cancel' | 'refer_to_escrow'>(d.funded ? 'refer_to_escrow' : 'resume')
   const [note, setNote] = useState('')
+  // The deal finished with the dispute still open: closing it changes nothing else, so there is no outcome to pick.
+  const ended = ['completed', 'refunded', 'cancelled'].includes(d.dealStatus)
   return (
     <Dialog title="Resolve dispute" onClose={onClose}>
       <form
@@ -238,6 +240,9 @@ function ResolveDialog({ d, onClose }: { d: AdminDisputeDetail; onClose: () => v
         }}
         className="space-y-4"
       >
+        {ended ? (
+          <p className="text-[15px] text-slate-700">This deal has already ended ({d.dealStatus}). This closes the dispute and leaves the deal and its listing as they are.</p>
+        ) : (
         <fieldset className="space-y-2 text-[15px]">
           <legend className="text-sm font-medium text-slate-700">Outcome</legend>
           <label className="flex items-start gap-2">
@@ -246,13 +251,14 @@ function ResolveDialog({ d, onClose }: { d: AdminDisputeDetail; onClose: () => v
           </label>
           <label className="flex items-start gap-2">
             <input type="radio" name="outcome" className="mt-1" disabled={d.funded} checked={outcome === 'cancel'} onChange={() => setOutcome('cancel')} />
-            <span><strong>Cancel the deal</strong> and put the listing back on the market. {d.funded ? 'Not available: money is, or may be, held by Escrow.com.' : 'Only before funding.'}</span>
+            <span><strong>Cancel the deal</strong> and put the listing back on the market (unless the seller is suspended). {d.funded ? 'Not available: money is, or may be, held by Escrow.com.' : 'Only before funding.'}</span>
           </label>
           <label className="flex items-start gap-2">
             <input type="radio" name="outcome" className="mt-1" disabled={!d.funded} checked={outcome === 'refer_to_escrow'} onChange={() => setOutcome('refer_to_escrow')} />
             <span><strong>Refer to Escrow.com.</strong> The deal stays paused until Escrow.com releases or refunds the payment. {d.funded ? '' : 'Nothing is held yet.'}</span>
           </label>
         </fieldset>
+        )}
         <label className="block text-sm font-medium text-slate-700">
           Note (sent to both parties)
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={4000} required className={textareaClass} />

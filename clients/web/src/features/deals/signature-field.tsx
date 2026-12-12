@@ -1,13 +1,26 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import type { SigningState } from './signing'
 
 /** The consent to electronic records, then the typed name recorded as a signature. */
 export function SignatureFields({ signing, label = 'Type your full name to sign' }: { signing: SigningState; label?: string }) {
   const nameId = useId()
   const consentId = useId()
-  const { consent } = signing
+  const { consent, changed = false, refused = false } = signing
+  // The change clears the consent, which disables the sign button. Move focus
+  // here after a refused signature, or when that button had it; someone typing
+  // or reading elsewhere keeps their place.
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    const focused = document.activeElement
+    if (refused || (changed && focused instanceof HTMLButtonElement && focused.disabled)) noticeRef.current?.focus()
+  }, [changed, refused])
   return (
     <div className="space-y-3">
+      {changed && (
+        <p ref={noticeRef} tabIndex={-1} role={refused ? 'alert' : 'status'} className="rounded-lg bg-orange-50 p-3 text-sm text-orange-900">
+          This document changed since you opened it. Review it again before you sign.
+        </p>
+      )}
       {consent.isError ? (
         <p role="alert" className="text-sm text-red-700">
           Couldn’t load the electronic signature consent, so you can’t sign yet.{' '}

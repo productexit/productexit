@@ -32,7 +32,12 @@ func (h *handlers) managedSaleThreshold(w http.ResponseWriter, r *http.Request) 
 		apierr.Write(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"minCents": min})
+	byCurrency, err := h.deps.AddOns.ManagedSaleMinimums(r.Context(), min)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"minCents": min, "minByCurrency": byCurrency})
 }
 
 func (h *handlers) createManagedLead(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

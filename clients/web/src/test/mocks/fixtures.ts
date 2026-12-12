@@ -124,17 +124,17 @@ export const studioCards = [
   {
     id: '10000000-0000-4000-8000-000000000011', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
     column: 'building', readyCount: 0, readyTotal: 6, commitCount: 212, mrrCents: null, payingCustomers: null, traction: null,
-    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, currency: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
-    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
-    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
+    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
 ]
 
@@ -160,7 +160,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: 'under_50k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     suggestedPriceCents: 950_000,
     offers: [],
@@ -179,7 +179,7 @@ export function listedProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: '50k_250k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     offers: [{
       id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
@@ -211,10 +211,10 @@ export function deal(overrides: Record<string, unknown> = {}) {
       item(3, 'Domain: shiplog.app', 'DNS', false, false),
     ],
     agreements: [
-      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
+      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
     ],
     activity: [
       { id: 'm-1', type: 'message', kind: 'message', actorName: 'Priya N.', body: 'Started the domain transfer.', data: {}, createdAt: '2026-11-23T09:12:00Z' },
@@ -259,7 +259,7 @@ export function endedAuctionProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: 'under_50k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
   })
 }

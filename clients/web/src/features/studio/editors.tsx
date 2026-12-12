@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { dollarsToCents } from '../../lib/format'
+import { currencySymbol, dollarsToCents } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
 import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
@@ -97,6 +97,7 @@ const toDraft = (s: ProductService): ServiceDraft => ({
 const emptyService: ServiceDraft = { layer: '', service: '', transfersAs: '', cost: '', costNote: '' }
 
 export function ServicesEditor({ product, onDone }: EditorProps) {
+  const currency = product.listing?.currency ?? 'USD'
   const replace = useReplaceServices(product.id)
   const [rows, setRows] = useState<ServiceDraft[]>(
     product.services.length > 0 ? product.services.map(toDraft) : [{ ...emptyService }],
@@ -151,7 +152,7 @@ export function ServicesEditor({ product, onDone }: EditorProps) {
               onChange={(e) => set(i, { service: e.target.value })} className={inputClass} />
             <input aria-label={`Service ${i + 1} transfers as`} placeholder="Transfers as" value={r.transfersAs} maxLength={120}
               onChange={(e) => set(i, { transfersAs: e.target.value })} className={inputClass} />
-            <input aria-label={`Service ${i + 1} monthly cost in dollars`} placeholder="$/mo" inputMode="numeric" value={r.cost}
+            <input aria-label={`Service ${i + 1} monthly cost in ${currency}`} placeholder={`${currencySymbol(currency)}/mo`} inputMode="numeric" value={r.cost}
               onChange={(e) => set(i, { cost: e.target.value.replace(/[^\d]/g, '') })} className={inputClass} />
             <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))}
               className="px-2 text-sm text-slate-500 hover:text-red-700" aria-label={`Remove service ${i + 1}`}>

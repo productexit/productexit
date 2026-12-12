@@ -4,12 +4,12 @@ import { money } from '../../lib/format'
 import { useManagedLead, useManagedThreshold } from './api'
 
 /** Studio: "Talk to us about a managed sale", shown for listings at or above the threshold. */
-export function ManagedSaleForm({ productId, askingPriceCents }: { productId: string; askingPriceCents: number }) {
+export function ManagedSaleForm({ productId, askingPriceCents, currency }: { productId: string; askingPriceCents: number; currency: string }) {
   const threshold = useManagedThreshold()
   const lead = useManagedLead(productId)
   const [sent, setSent] = useState(false)
 
-  if (!threshold.data || askingPriceCents < threshold.data.minCents) return null
+  if (!threshold.data || askingPriceCents < (threshold.data.minByCurrency[currency] ?? 0)) return null
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -21,7 +21,7 @@ export function ManagedSaleForm({ productId, askingPriceCents }: { productId: st
     <section aria-labelledby="managed-heading" className="space-y-3 rounded-xl border border-slate-200 p-5">
       <h2 id="managed-heading" className="text-lg font-bold">Talk to us about a managed sale</h2>
       <p className="text-sm text-slate-600">
-        For listings from {money(threshold.data.minCents)}, a Product Exit broker can run the sale for you. There's no checkout. We agree
+        For listings worth {money(threshold.data.minCents, 'USD')} or more, a Product Exit broker can run the sale for you. There's no checkout. We agree
         the success fee with you first.
       </p>
       {sent ? (

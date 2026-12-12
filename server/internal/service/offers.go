@@ -15,6 +15,7 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/fx"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
@@ -89,7 +90,7 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if err != nil {
 			return err
 		}
-		if err := enforceBuyerRequirements(ctx, tx, buyerID, listing.AskingPriceCents, listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
+		if err := enforceBuyerRequirements(ctx, tx, buyerID, moneyIn(listing.AskingPriceCents, listing.Currency), listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
 			return err
 		}
 		if err := requireIdentityForAmount(ctx, tx, buyerID, in.AmountCents, listing.Currency); err != nil {
@@ -121,7 +122,7 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferReceived, offerID: id, listingID: listingID, buyerID: buyerID, sellerID: listing.SellerID,
-			amountCents: in.AmountCents, message: message,
+			amount: moneyIn(in.AmountCents, listing.Currency), message: message,
 		})
 	})
 	return ref, err
@@ -155,12 +156,12 @@ func (s *OfferService) ReceivedOffers(ctx context.Context, sellerID uuid.UUID) (
 // Withdraw cancels the buyer's own pending offer.
 func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		offer, err := repos.LockOffer(ctx, tx, offerID)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && offer.BuyerID != buyerID) {
-			return errOfferNotFound
-		}
+		listing, offer, err := lockListingAndOffer(ctx, tx, offerID)
 		if err != nil {
 			return err
+		}
+		if offer.BuyerID != buyerID {
+			return errOfferNotFound
 		}
 		if offer.Status != models.OfferPending {
 			return apierr.Conflict("Only open offers can be withdrawn.")
@@ -171,13 +172,9 @@ func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID)
 		if err := repos.AddAudit(ctx, tx, buyerID, "offer.withdrawn", "offer", offerID, nil); err != nil {
 			return err
 		}
-		listing, err := repos.LockListing(ctx, tx, offer.ListingID)
-		if err != nil {
-			return err
-		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferWithdrawn, offerID: offerID, listingID: offer.ListingID, buyerID: buyerID,
-			sellerID: listing.SellerID, amountCents: offer.AmountCents,
+			sellerID: listing.SellerID, amount: moneyIn(offer.AmountCents, offer.Currency),
 		})
 	})
 }
@@ -199,12 +196,12 @@ func (s *OfferService) Decline(ctx context.Context, actorID, offerID uuid.UUID) 
 		if role == "buyer" {
 			return notifyCounter(ctx, tx, counterEvent{
 				key: emailtpl.CounterDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
-				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents,
+				sellerID: listing.SellerID, to: "seller", amount: moneyIn(offer.AmountCents, offer.Currency),
 			})
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
-			sellerID: actorID, amountCents: offer.AmountCents,
+			sellerID: actorID, amount: moneyIn(offer.AmountCents, offer.Currency),
 		})
 	})
 }
@@ -235,7 +232,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		if err != nil {
 			return err
 		}
-		if err := requireStepUp(ctx, tx, actorID, offer.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, actorID, moneyIn(offer.AmountCents, offer.Currency)); err != nil {
 			return err
 		}
 		var sellerSigning *Signing
@@ -284,7 +281,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 			}
 			return notifyCounter(ctx, tx, counterEvent{
 				key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
-				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents, dealID: dealID,
+				sellerID: listing.SellerID, to: "seller", amount: moneyIn(offer.AmountCents, offer.Currency), dealID: dealID,
 			})
 		}
 		key := emailtpl.OfferAccepted
@@ -293,7 +290,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
-			sellerID: actorID, amountCents: offer.AmountCents, dealID: dealID,
+			sellerID: actorID, amount: moneyIn(offer.AmountCents, offer.Currency), dealID: dealID,
 		})
 	})
 	return dealID, err
@@ -302,7 +299,8 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 // dealTerms are the platform settings snapshotted onto every new deal.
 type dealTerms struct {
 	feeBps, inspectionDays int
-	loiThresholdCents      int64
+	loiThresholdCents      int64    // US cents
+	rates                  fx.Rates // to compare other currencies with it
 }
 
 func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
@@ -315,6 +313,10 @@ func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
 	}
 	if err := repos.GetSetting(ctx, db, "loi_threshold_cents", &t.loiThresholdCents); err != nil {
 		return t, fmt.Errorf("loi_threshold_cents: %w", err)
+	}
+	var err error
+	if t.rates, err = repos.LoadFXRates(ctx, db); err != nil {
+		return t, fmt.Errorf("exchange rates: %w", err)
 	}
 	return t, nil
 }
@@ -414,7 +416,7 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		for _, declinedOffer := range declined {
 			if err := notifyOffer(ctx, tx, offerEvent{
 				key: emailtpl.OfferDeclined, offerID: declinedOffer.ID, listingID: listing.ID, buyerID: declinedOffer.BuyerID,
-				sellerID: listing.SellerID, amountCents: declinedOffer.AmountCents,
+				sellerID: listing.SellerID, amount: moneyIn(declinedOffer.AmountCents, declinedOffer.Currency),
 			}); err != nil {
 				return uuid.Nil, err
 			}
@@ -468,6 +470,9 @@ func signAtAcceptance(ctx context.Context, tx pgx.Tx, dealID, sellerID uuid.UUID
 	}
 	return recordSignature(ctx, tx, blockPlaceholders, sellerID, signing.SignedName, signing, signedDocument{
 		subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: kind, role: "seller", text: agreements[i].Body,
+		// The seller's own handover terms, and a support term fixed on the offer
+		// (or bid) they accept: a counter-offer is a new row.
+		termsFixed: true,
 	})
 }
 
@@ -506,14 +511,24 @@ func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]re
 	if ref, ok := refs["domain"]; ok {
 		items = append(items, repos.NewHandoverItem{Kind: "domain", Code: "DNS", Title: truncate("Domain: "+ref, 120), Detail: "Registrar transfer"})
 	}
-	for _, kind := range []string{"stripe", "paddle"} {
-		if _, ok := refs[kind]; ok {
-			name := sourceName(kind)
-			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: strings.ToUpper(kind[:1]),
-				Title: name + " account", Detail: "Ownership transfer keeps existing subscriptions"})
+	for _, p := range processorHandover {
+		if _, ok := refs[p.source]; ok {
+			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: p.code,
+				Title: sourceName(p.source) + " account", Detail: p.detail})
 		}
 	}
 	return items, nil
+}
+
+// processorHandover is the checklist entry for each payment processor a seller
+// can connect (every revenue connector needs one: TestHandoverListsEveryProcessor).
+// Lemon Squeezy and Dodo Payments are merchants of record that hold the
+// subscriptions themselves, so the parties check with them how the account moves.
+var processorHandover = []struct{ source, code, detail string }{
+	{"stripe", "S", "Ownership transfer keeps existing subscriptions"},
+	{"paddle", "P", "Ownership transfer keeps existing subscriptions"},
+	{"lemon_squeezy", "LS", "Ask Lemon Squeezy support to move the store to the buyer; check that subscriptions carry over"},
+	{"dodo_payments", "DP", "Ask Dodo Payments support to move the business to the buyer; check that subscriptions carry over"},
 }
 
 func serviceKind(layer string) string {
@@ -572,7 +587,7 @@ type offerEvent struct {
 	key                string
 	offerID, listingID uuid.UUID
 	buyerID, sellerID  uuid.UUID
-	amountCents        int64
+	amount             amount
 	message            string
 	dealID             uuid.UUID // set when the offer became a deal
 }
@@ -588,7 +603,7 @@ func notifyOffer(ctx context.Context, tx repos.DBTX, e offerEvent) error {
 	if err != nil {
 		return err
 	}
-	amount := formatUSD(e.amountCents)
+	amount := e.amount.String()
 	n := notice{key: e.key, dedupe: e.offerID.String()}
 	data := map[string]string{"Amount": amount}
 	switch e.key {

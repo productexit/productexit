@@ -117,16 +117,8 @@ func TestLastAdminCannotScheduleDeletion(t *testing.T) {
 
 	// The other admin is demoted during the grace period. Purging must keep the last one.
 	exec(t, acc.pool, `UPDATE users SET platform_role = 'user' WHERE id = $1`, other.User.ID)
-	// Due, and earlier than any other scheduled account, so one purge claims this row.
-	exec(t, acc.pool, `UPDATE users SET deletion_scheduled_for = LEAST(
-		now() - interval '1 minute',
-		COALESCE((SELECT MIN(deletion_scheduled_for) FROM users
-		           WHERE deletion_scheduled_for IS NOT NULL AND deleted_at IS NULL AND id <> $1),
-		         now()) - interval '1 second')
-		WHERE id = $1`, keeper.User.ID)
-	if _, err := acc.purgeOne(ctx); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, acc.pool, `UPDATE users SET deletion_scheduled_for = now() - interval '1 minute' WHERE id = $1`, keeper.User.ID)
+	acc.purgeDue(ctx)
 	var role string
 	var deletedAt *time.Time
 	if err := acc.pool.QueryRow(ctx, `SELECT platform_role, deleted_at, deletion_scheduled_for FROM users WHERE id = $1`, keeper.User.ID).
@@ -199,17 +191,7 @@ func TestDeletionGraceCancelledByLoginThenAnonymised(t *testing.T) {
 	if _, err := acc.pool.Exec(ctx, `UPDATE users SET deletion_scheduled_for = now() - interval '1 minute' WHERE id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
-	// Drain the due queue: the shared dev database can hold other due accounts,
-	// and purgeOne handles one at a time.
-	for range 500 {
-		found, err := acc.purgeOne(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !found {
-			break
-		}
-	}
+	acc.purgeDue(ctx)
 	u, _ = loadAccountRow(ctx, acc, userID)
 	if u.DeletedAt == nil || u.DisplayName != "Deleted user" || u.Email != "deleted+"+userID.String()+"@productexit.invalid" {
 		t.Fatalf("account not anonymised: %+v", u)

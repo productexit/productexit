@@ -131,7 +131,16 @@ func scanOfferRow(row interface{ Scan(...any) error }) (OfferRow, error) {
 	return o, err
 }
 
-// LockOffer loads an offer with a row lock (use inside a tx).
+// OfferListingID returns the listing an offer is on, without locking anything.
+// An offer never moves to another listing, so it can be read before the locks.
+func OfferListingID(ctx context.Context, db DBTX, id uuid.UUID) (uuid.UUID, error) {
+	var listingID uuid.UUID
+	err := db.QueryRow(ctx, `SELECT listing_id FROM offers WHERE id = $1`, id).Scan(&listingID)
+	return listingID, translate(err)
+}
+
+// LockOffer loads an offer with a row lock (use inside a tx). The caller
+// already holds the listing's lock: the order is always listing, then offers.
 func LockOffer(ctx context.Context, db DBTX, id uuid.UUID) (OfferRow, error) {
 	o, err := scanOfferRow(db.QueryRow(ctx, `SELECT `+offerRowCols+` FROM offers WHERE id = $1 FOR UPDATE`, id))
 	return o, translate(err)
@@ -144,26 +153,31 @@ func ThreadRounds(ctx context.Context, db DBTX, threadID uuid.UUID) (int, error)
 	return n, err
 }
 
-// ExpireDueOffers marks pending offers past their expiry as expired and returns them.
-func ExpireDueOffers(ctx context.Context, db DBTX, limit int) ([]OfferRow, error) {
-	rows, err := db.Query(ctx, `
+// dueOfferSQL is an open offer past its expiry. A paused one is frozen.
+const dueOfferSQL = `status = 'pending' AND paused_at IS NULL AND expires_at < now()`
+
+// DueOffer returns one offer past its expiry whose listing nobody else holds,
+// with that listing locked; ErrNotFound when there is none. It skips the ids in
+// exclude. The offer itself is not locked yet: ExpireOffer re-checks it.
+func DueOffer(ctx context.Context, db DBTX, exclude []uuid.UUID) (id, listingID uuid.UUID, err error) {
+	if exclude == nil {
+		exclude = []uuid.UUID{}
+	}
+	err = db.QueryRow(ctx, `
+		SELECT o.id, l.id FROM listings l
+		JOIN (SELECT id, listing_id, expires_at FROM offers WHERE `+dueOfferSQL+` AND id <> ALL($1)) o ON o.listing_id = l.id
+		ORDER BY o.expires_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED`, exclude).Scan(&id, &listingID)
+	return id, listingID, translate(err)
+}
+
+// ExpireOffer marks an offer expired if it is still due. ErrNotFound when it
+// was decided meanwhile or someone else has it. The caller holds the listing's lock.
+func ExpireOffer(ctx context.Context, db DBTX, id uuid.UUID) (OfferRow, error) {
+	o, err := scanOfferRow(db.QueryRow(ctx, `
 		UPDATE offers SET status = 'expired', decided_at = now()
-		WHERE id IN (SELECT id FROM offers WHERE status = 'pending' AND paused_at IS NULL AND expires_at < now()
-		             ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)
-		RETURNING `+offerRowCols, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []OfferRow
-	for rows.Next() {
-		o, err := scanOfferRow(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
+		WHERE id = (SELECT id FROM offers WHERE id = $1 AND `+dueOfferSQL+` FOR UPDATE SKIP LOCKED)
+		RETURNING `+offerRowCols, id))
+	return o, translate(err)
 }
 
 // SetOfferStatus records a decision on a pending offer.

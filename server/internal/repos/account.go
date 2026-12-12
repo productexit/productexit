@@ -33,16 +33,18 @@ func CancelDeletion(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	return err
 }
 
-// ClaimDueDeletion locks one account whose grace period has passed. found is
-// false when none is due. Other instances skip locked rows.
-func ClaimDueDeletion(ctx context.Context, db DBTX) (uuid.UUID, bool, error) {
+// ClaimDueDeletion locks one account whose grace period has passed, leaving
+// out the ones in skip (they failed in this pass). found is false when none is
+// due. Other instances skip locked rows.
+func ClaimDueDeletion(ctx context.Context, db DBTX, skip []uuid.UUID) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `
 		SELECT id FROM users
 		 WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND deleted_at IS NULL
+		   AND NOT id = ANY(COALESCE($1, '{}'::uuid[]))
 		 ORDER BY deletion_scheduled_for
 		 LIMIT 1
-		 FOR UPDATE SKIP LOCKED`).Scan(&id)
+		 FOR UPDATE SKIP LOCKED`, skip).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false, nil
 	}
@@ -98,16 +100,27 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 	return RevokeAllRefreshTokens(ctx, db, userID)
 }
 
+// draftOnRecordSQL is true for a draft listing l that is part of someone
+// else's record and stays: a boost is a payment, and a listing restored after a
+// removal can have buyers' offers, bids and cancelled deals.
+const draftOnRecordSQL = `(EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM offers o WHERE o.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM bids b WHERE b.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id))`
+
+// productOnRecordSQL is the same for a product p with no listing left: a boost
+// or a paid valuation report keeps it.
+const productOnRecordSQL = `(EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)
+	OR EXISTS (SELECT 1 FROM valuation_reports v WHERE v.product_id = p.id))`
+
 // DeleteDrafts removes the owner's draft listings and any product that has
 // never been listed. A product with a live or past listing stays.
 func DeleteDrafts(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
-		// A boost is a payment record: its listing and product stay (they
-		// may be drafts again after a removal was restored).
 		`DELETE FROM listings l WHERE l.status = 'draft' AND l.product_id IN (SELECT id FROM products WHERE owner_id = $1)
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)`,
+		   AND NOT ` + draftOnRecordSQL,
 		`DELETE FROM products p WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id)
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`,
+		   AND NOT ` + productOnRecordSQL,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {
@@ -151,8 +164,17 @@ func DeletionBlockers(ctx context.Context, db DBTX, userID uuid.UUID) ([]string,
 	return out, nil
 }
 
+// listedBySQL is who put listing l of product p on the market. A sale moves
+// the product to the buyer, but its earlier listings stay the seller's: their
+// reserve price and the other buyers' offers are never the new owner's to see.
+const listedBySQL = `(CASE WHEN p.former_owner_id IS NOT NULL AND l.created_at <= COALESCE(p.ownership_transferred_at, 'infinity')
+	THEN p.former_owner_id ELSE p.owner_id END)`
+
 // ExportSections returns the account's data as JSON arrays, keyed by file name.
 // Counterparties appear by id and display name only, never by email address.
+// A row both parties can see leaves out what the app doesn't show this one
+// (who hid a review, who leads an auction, when the other person last read a
+// thread), so a new column on these tables needs the same thought.
 func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string][]byte, error) {
 	secret := ""
 	for _, c := range userSecretColumns {
@@ -161,15 +183,23 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 	sections := map[string]string{
 		"profile.json":  `SELECT to_jsonb(u)` + secret + ` AS doc FROM users u WHERE u.id = $1`,
 		"products.json": `SELECT to_jsonb(p) AS doc FROM products p WHERE p.owner_id = $1 ORDER BY p.created_at`,
-		"listings.json": `SELECT to_jsonb(l) AS doc FROM listings l JOIN products p ON p.id = l.product_id
-		                    WHERE p.owner_id = $1 ORDER BY l.created_at`,
+		// A seller sees bidders only as "Bidder 1", and never which staff member acted.
+		"listings.json": `SELECT to_jsonb(l) - 'high_bidder_id' - 'removed_by' - 'broker_id' AS doc
+		                    FROM listings l JOIN products p ON p.id = l.product_id
+		                    WHERE ` + listedBySQL + ` = $1 ORDER BY l.created_at`,
 		"offers.json": `SELECT to_jsonb(o) AS doc FROM offers o WHERE o.buyer_id = $1
-		                    OR o.listing_id IN (SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id WHERE p.owner_id = $1)
+		                    OR o.listing_id IN (SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id WHERE ` + listedBySQL + ` = $1)
 		                  ORDER BY o.created_at`,
-		"bids.json":  `SELECT to_jsonb(b) AS doc FROM bids b WHERE b.bidder_id = $1 ORDER BY b.created_at`,
-		"deals.json": `SELECT to_jsonb(d) AS doc FROM deals d WHERE d.buyer_id = $1 OR d.seller_id = $1 ORDER BY d.created_at`,
-		"conversations.json": `SELECT to_jsonb(c) || jsonb_build_object('messages', COALESCE((
-		                         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'senderId', m.sender_id, 'body', m.body, 'createdAt', m.created_at) ORDER BY m.created_at)
+		"bids.json": `SELECT to_jsonb(b) AS doc FROM bids b WHERE b.bidder_id = $1 ORDER BY b.created_at`,
+		// broker_fee_invoice_id is Stripe's id for the seller's invoice.
+		"deals.json": `SELECT to_jsonb(d) - 'broker_fee_invoice_id' AS doc FROM deals d WHERE d.buyer_id = $1 OR d.seller_id = $1 ORDER BY d.created_at`,
+		// A message staff removed reads as it does in the app, for its sender too:
+		// what was removed may be unlawful or someone else's personal data.
+		"conversations.json": `SELECT to_jsonb(c) - 'buyer_last_read_at' - 'seller_last_read_at' || jsonb_build_object(
+		                         'my_last_read_at', CASE WHEN c.buyer_id = $1 THEN c.buyer_last_read_at ELSE c.seller_last_read_at END,
+		                         'messages', COALESCE((
+		                         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'senderId', m.sender_id, 'body', ` + chatBodySQL("m") + `,
+		                                  'removed', m.removed_at IS NOT NULL, 'createdAt', m.created_at) ORDER BY m.created_at)
 		                           FROM conversation_messages m WHERE m.conversation_id = c.id), '[]'::jsonb)) AS doc
 		                       FROM conversations c WHERE c.buyer_id = $1 OR c.seller_id = $1 ORDER BY c.created_at`,
 		"nda_signatures.json": `SELECT to_jsonb(n) AS doc FROM nda_signatures n WHERE n.signer_id = $1 ORDER BY n.signed_at`,
@@ -184,7 +214,10 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 		                            'sha256', c.sha256, 'textSha256', d.document_sha256) AS doc
 		                          FROM executed_copies c JOIN executed_documents d ON d.id = c.document_id
 		                          WHERE c.user_id = $1 ORDER BY d.signed_at, d.id`,
-		"reviews.json": `SELECT to_jsonb(r) AS doc FROM deal_reviews r WHERE r.reviewer_id = $1 OR r.reviewee_id = $1 ORDER BY r.created_at`,
+		// Reviews are double-blind: one about the owner appears only once it is
+		// public. Their own are always included. Staff's reason never is.
+		"reviews.json": `SELECT to_jsonb(r) - 'hidden_by' - 'hidden_reason' AS doc FROM deal_reviews r
+		                   WHERE r.reviewer_id = $1 OR (r.reviewee_id = $1 AND ` + visibleReviewSQL + `) ORDER BY r.created_at`,
 		"newsletter.json": `SELECT to_jsonb(s) - 'confirm_token_hash' AS doc FROM newsletter_subscribers s
 		                      WHERE s.email = (SELECT lower(email) FROM users WHERE id = $1)`,
 		"invitations.json":   `SELECT to_jsonb(i) AS doc FROM listing_invitations i WHERE i.buyer_id = $1 ORDER BY i.created_at`,
@@ -218,12 +251,13 @@ func ProofDocumentsForExport(ctx context.Context, db DBTX, userID uuid.UUID) ([]
 		`SELECT id, filename, content_type, data FROM proof_documents WHERE user_id = $1 ORDER BY created_at`, userID)
 }
 
-// SentAttachmentsForExport returns the attachments the owner sent in messages.
+// SentAttachmentsForExport returns the attachments the owner sent in messages,
+// except on messages staff removed.
 func SentAttachmentsForExport(ctx context.Context, db DBTX, userID uuid.UUID) ([]ExportAttachment, error) {
 	return queryAttachments(ctx, db, `
 		SELECT a.id, a.filename, a.content_type, a.data FROM message_attachments a
 		  JOIN conversation_messages m ON m.id = a.message_id
-		 WHERE m.sender_id = $1 ORDER BY a.created_at`, userID)
+		 WHERE m.sender_id = $1 AND m.removed_at IS NULL ORDER BY a.created_at`, userID)
 }
 
 func queryAttachments(ctx context.Context, db DBTX, sql string, args ...any) ([]ExportAttachment, error) {
@@ -276,13 +310,31 @@ func LastExportRequest(ctx context.Context, db DBTX, userID uuid.UUID) (time.Tim
 	return at, err == nil, err
 }
 
-// ClaimQueuedExport takes the oldest queued export for the worker (SKIP LOCKED).
+// A claimed export is leased for an hour: while one is running, expires_at is
+// when its lease runs out (rows claimed before leases existed have none, and
+// use the time of the request). exportAbandonedSQL is a build whose process
+// stopped. One asked for more than six hours ago is given up, so an export that
+// takes the process down with it is not tried forever.
+const (
+	exportAbandonedSQL = `status = 'running' AND COALESCE(expires_at, requested_at + interval '1 hour') <= now()`
+	exportRetryable    = `requested_at > now() - interval '6 hours'`
+)
+
+// FailAbandonedExports gives up on interrupted builds that are too old to retry.
+func FailAbandonedExports(ctx context.Context, db DBTX) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE data_exports SET status = 'failed', error = 'build interrupted', expires_at = NULL
+		WHERE `+exportAbandonedSQL+` AND NOT `+exportRetryable)
+	return tag.RowsAffected(), err
+}
+
+// ClaimQueuedExport takes the oldest export that is queued, or whose build was
+// interrupted, for the worker (SKIP LOCKED).
 func ClaimQueuedExport(ctx context.Context, db DBTX) (ExportRow, bool, error) {
 	var e ExportRow
 	err := db.QueryRow(ctx, `
-		UPDATE data_exports SET status = 'running'
-		 WHERE id = (SELECT id FROM data_exports WHERE status = 'queued' ORDER BY requested_at
-		             LIMIT 1 FOR UPDATE SKIP LOCKED)
+		UPDATE data_exports SET status = 'running', expires_at = now() + interval '1 hour'
+		 WHERE id = (SELECT id FROM data_exports WHERE status = 'queued' OR (`+exportAbandonedSQL+` AND `+exportRetryable+`)
+		             ORDER BY requested_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING id, user_id, status, file_key, expires_at`).
 		Scan(&e.ID, &e.UserID, &e.Status, &e.FileKey, &e.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -291,12 +343,14 @@ func ClaimQueuedExport(ctx context.Context, db DBTX) (ExportRow, bool, error) {
 	return e, err == nil, err
 }
 
-// MarkExportReady records a finished ZIP.
-func MarkExportReady(ctx context.Context, db DBTX, id uuid.UUID, fileKey string, size int64, expiresAt time.Time) error {
-	_, err := db.Exec(ctx,
-		`UPDATE data_exports SET status = 'ready', file_key = $2, size_bytes = $3, ready_at = now(), expires_at = $4 WHERE id = $1`,
+// MarkExportReady records a finished ZIP. It reports false when another worker
+// already finished this export.
+func MarkExportReady(ctx context.Context, db DBTX, id uuid.UUID, fileKey string, size int64, expiresAt time.Time) (bool, error) {
+	tag, err := db.Exec(ctx,
+		`UPDATE data_exports SET status = 'ready', file_key = $2, size_bytes = $3, ready_at = now(), expires_at = $4
+		  WHERE id = $1 AND status = 'running'`,
 		id, fileKey, size, expiresAt)
-	return err
+	return tag.RowsAffected() == 1, err
 }
 
 // MarkExportFailed records why an export could not be built. The message is
@@ -305,7 +359,7 @@ func MarkExportFailed(ctx context.Context, db DBTX, id uuid.UUID, reason string)
 	if len(reason) > 500 {
 		reason = reason[:500]
 	}
-	_, err := db.Exec(ctx, `UPDATE data_exports SET status = 'failed', error = $2 WHERE id = $1`, id, reason)
+	_, err := db.Exec(ctx, `UPDATE data_exports SET status = 'failed', error = $2, expires_at = NULL WHERE id = $1 AND status = 'running'`, id, reason)
 	return err
 }
 
@@ -379,8 +433,9 @@ func OwnedDataRoomFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]DataR
 func DraftImageFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]string, error) {
 	rows, err := db.Query(ctx, `
 		SELECT pi.file FROM product_images pi JOIN products p ON p.id = pi.product_id
-		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND l.status <> 'draft')
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`, userID)
+		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id
+		                                             AND (l.status <> 'draft' OR `+draftOnRecordSQL+`))
+		   AND NOT `+productOnRecordSQL, userID)
 	if err != nil {
 		return nil, err
 	}

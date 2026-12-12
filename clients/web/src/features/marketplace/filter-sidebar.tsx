@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { currencySymbol, symbolPadding } from '../../lib/format'
 import { usePublicSettings } from '../platform/api'
 import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
 import { billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
@@ -38,11 +39,13 @@ function Checkbox({ label, checked, onChange }: { label: string; checked: boolea
 function PriceInput({
   label,
   placeholder,
+  currency,
   value,
   onCommit,
 }: {
   label: string
   placeholder: string
+  currency: string
   value: number | null
   onCommit: (value: number | null) => void
 }) {
@@ -60,7 +63,7 @@ function PriceInput({
         {label}
       </label>
       <div className="relative mt-1">
-        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
         <input
           id={id}
           inputMode="numeric"
@@ -72,7 +75,7 @@ function PriceInput({
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
           }}
-          className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+          className={`w-full rounded-lg border border-slate-300 py-2.5 pr-3 ${symbolPadding(currency)} text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none`}
         />
       </div>
     </div>
@@ -116,6 +119,7 @@ function PercentInput({ label, value, onCommit }: { label: string; value: number
 export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }: Props) {
   const set = (patch: Partial<MarketplaceFilters>) => onChange({ ...filters, ...patch })
   const [categoryQuery, setCategoryQuery] = useState('')
+  const boundsCurrency = filters.currency || displayCurrency || 'USD'
 
   // Keep selected stacks visible even if they fall out of the facet list.
   const stackOptions = [...new Set([...techStacks, ...filters.techStack])]
@@ -175,6 +179,7 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
             key={`min-${filters.minPrice}`}
             label="Min"
             placeholder="0"
+            currency={boundsCurrency}
             value={filters.minPrice}
             onCommit={(minPrice) => set({ minPrice })}
           />
@@ -182,6 +187,7 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
             key={`max-${filters.maxPrice}`}
             label="Max"
             placeholder="Any"
+            currency={boundsCurrency}
             value={filters.maxPrice}
             onCommit={(maxPrice) => set({ maxPrice })}
           />

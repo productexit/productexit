@@ -13,7 +13,7 @@ Product Exit is the broker for your deal. Escrow.com, a licensed escrow service,
 ## Before you start
 
 - Every agreement in the deal room must be signed by both of you, so the deal shows **Awaiting funding**.
-- If the deal includes a seller note, the buyer must countersign it first.
+- If the deal includes a seller note, the buyer must countersign it first. Agree any seller note before the transaction is opened: its amount is fixed from then on, so a note can't be added or accepted afterwards unless the transaction is cancelled before payment.
 - Only the buyer opens the transaction.
 - Both of you need an eligible country of residence on your profile. Product Exit checks it again when the transaction is opened, and can't open one for anyone who lives in a country under comprehensive sanctions.
 

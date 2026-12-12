@@ -154,7 +154,8 @@ export function useListingModeration(listingId: string) {
       onSuccess: refresh,
     }),
     restore: useMutation({ mutationFn: () => post('restore'), onSuccess: refresh }),
-    approve: useMutation({ mutationFn: () => post('approve'), onSuccess: refresh }),
+    // submittedAt is the version on screen: the server refuses it if the seller has changed the listing since.
+    approve: useMutation({ mutationFn: (submittedAt: string | null) => post('approve', { submittedAt }), onSuccess: refresh }),
     requestChanges: useMutation({ mutationFn: (note: string) => post('request-changes', { note }), onSuccess: refresh }),
   }
 }

@@ -35,6 +35,16 @@ func SaveLOIDraft(ctx context.Context, db DBTX, dealID uuid.UUID, d LOIDraft) er
 	return err
 }
 
+// ClearLOISignatures removes both signatures from a draft whose terms changed
+// other than through SaveLOIDraft.
+func ClearLOISignatures(ctx context.Context, db DBTX, dealID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE deals SET loi_buyer_signed_at = NULL, loi_seller_signed_at = NULL,
+		    loi_buyer_signed_name = '', loi_seller_signed_name = '', updated_at = now()
+		WHERE id = $1 AND status = 'loi'`, dealID)
+	return err
+}
+
 // SignLOI records one party's signature on the draft. False if they already signed.
 func SignLOI(ctx context.Context, db DBTX, dealID uuid.UUID, asBuyer bool, signedName string) (bool, error) {
 	at, name := "loi_seller_signed_at", "loi_seller_signed_name"
@@ -82,15 +92,27 @@ type PausedOffer struct {
 	ID          uuid.UUID
 	BuyerID     uuid.UUID
 	AmountCents int64
+	Currency    string
+}
+
+// lockListingForOffers takes the listing's row lock before a change to its
+// offers, so every path locks the listing first and then the offers. It is a
+// no-op for a caller that already holds it.
+func lockListingForOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	_, err := db.Exec(ctx, `SELECT 1 FROM listings WHERE id = $1 FOR UPDATE`, listingID)
+	return err
 }
 
 // PauseOtherOffers freezes every pending offer on the listing. The accepted
 // offer is no longer pending, so it is left alone.
 func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]PausedOffer, error) {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return nil, err
+	}
 	rows, err := db.Query(ctx, `
 		UPDATE offers SET paused_at = now()
 		WHERE listing_id = $1 AND status = 'pending' AND paused_at IS NULL
-		RETURNING id, buyer_id, amount_cents`, listingID)
+		RETURNING id, buyer_id, amount_cents, currency`, listingID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +120,7 @@ func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Paus
 	var out []PausedOffer
 	for rows.Next() {
 		var o PausedOffer
-		if err := rows.Scan(&o.ID, &o.BuyerID, &o.AmountCents); err != nil {
+		if err := rows.Scan(&o.ID, &o.BuyerID, &o.AmountCents, &o.Currency); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -109,6 +131,9 @@ func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Paus
 // ResumePausedOffers puts frozen offers back and extends each expiry by the
 // time it spent paused.
 func ResumePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `
 		UPDATE offers SET
 		    expires_at = CASE WHEN expires_at IS NOT NULL THEN expires_at + (now() - paused_at) ELSE expires_at END,
@@ -120,6 +145,9 @@ func ResumePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error
 // DeclinePausedOffers ends offers that were waiting out exclusivity. Competing
 // offers are not emailed when a deal becomes binding.
 func DeclinePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `
 		UPDATE offers SET status = 'declined', decided_at = now(), paused_at = NULL
 		WHERE listing_id = $1 AND status = 'pending' AND paused_at IS NOT NULL`, listingID)

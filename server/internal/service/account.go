@@ -359,8 +359,15 @@ func (s *AccountService) RunExporter(ctx context.Context, every time.Duration) {
 	}
 }
 
-// ExportPending builds every queued export. Exposed for tests.
+// ExportPending builds every queued export, and those whose build was
+// interrupted. Exposed for tests.
 func (s *AccountService) ExportPending(ctx context.Context) {
+	if n, err := repos.FailAbandonedExports(ctx, s.pool); err != nil {
+		metrics.Fail(ctx, err)
+		slog.ErrorContext(ctx, "fail abandoned exports", "err", err)
+	} else if n > 0 {
+		slog.WarnContext(ctx, "gave up on interrupted data exports", "count", n)
+	}
 	for {
 		e, ok, err := repos.ClaimQueuedExport(ctx, s.pool)
 		if err != nil {
@@ -377,7 +384,7 @@ func (s *AccountService) ExportPending(ctx context.Context) {
 
 func (s *AccountService) buildOne(ctx context.Context, e repos.ExportRow) {
 	var data []byte
-	// A claimed export left "running" is never retried, so a panic must fail it.
+	// A panic fails this export at once, rather than leaving it until its lease runs out.
 	err := safego.Call(ctx, "build data export", func() (err error) {
 		data, err = s.buildZIP(ctx, e.UserID)
 		return err
@@ -386,8 +393,11 @@ func (s *AccountService) buildOne(ctx context.Context, e repos.ExportRow) {
 		key := "exports/" + e.ID.String() + ".zip"
 		if err = s.blobs.Put(ctx, key, data, "application/zip"); err == nil {
 			expires := s.now().Add(exportLifetime)
-			if err = repos.MarkExportReady(ctx, s.pool, e.ID, key, int64(len(data)), expires); err == nil {
-				s.emailExportReady(ctx, e.UserID, e.ID)
+			var first bool
+			if first, err = repos.MarkExportReady(ctx, s.pool, e.ID, key, int64(len(data)), expires); err == nil {
+				if first {
+					s.emailExportReady(ctx, e.UserID, e.ID)
+				}
 				return
 			}
 		}
@@ -539,15 +549,15 @@ This ZIP holds the personal data Product Exit keeps about your account.
 
 profile.json        your account details and settings (no password or third-party identifiers)
 products.json       products you own
-listings.json       listings for those products
+listings.json       listings you made, including for products you have sold
 offers.json         offers you made, and offers on your listings (other people are shown by id)
 bids.json           bids you placed
 deals.json          deals you are a party to
-conversations.json  listing conversations you took part in, with messages
+conversations.json  listing conversations you took part in, with messages (not the text of removed ones)
 nda_signatures.json NDA signatures you made
 signatures.json     the audit record of each document you signed: time, IP address, browser and text
 signed_documents.json  your executed copies of signed documents; the PDFs are in files/signed-documents/
-reviews.json        reviews you wrote or received
+reviews.json        reviews you wrote, and published reviews of you
 notifications.json  notifications sent to you
 entitlements.json   purchases and memberships you hold
 files/              files you uploaded or sent: avatar, proof of funds, message attachments

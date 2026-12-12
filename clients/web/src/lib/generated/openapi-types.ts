@@ -3519,6 +3519,8 @@ export interface paths {
          *     one. Fails with `409 EMAIL_TAKEN` when another account has the address,
          *     and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
          *     `awaiting_funding` or later (Escrow.com already has the address).
+         *     Ten wrong passwords an hour, shared with changing the password and
+         *     deleting the account, then `429 RATE_LIMITED`.
          */
         patch: {
             parameters: {
@@ -3544,6 +3546,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         trace?: never;
@@ -3990,7 +3993,7 @@ export interface paths {
         put?: never;
         /**
          * Change the current user's password
-         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`.
+         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`.
          */
         post: {
             parameters: {
@@ -4014,6 +4017,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12635,6 +12639,7 @@ export interface paths {
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12678,6 +12683,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12723,6 +12729,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12740,7 +12747,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm a fresh second factor for sensitive actions (valid ten minutes) */
+        /**
+         * Confirm a fresh second factor for sensitive actions (valid ten minutes)
+         * @description Wrong codes here, and when confirming setup, turning two-factor off or replacing recovery codes, share one limit: ten an hour and thirty a day per user, then `429 RATE_LIMITED`. Right codes don't count.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -12766,6 +12776,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12824,7 +12835,7 @@ export interface paths {
         put?: never;
         /**
          * Schedule account deletion after a 14-day grace period
-         * @description Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. Revokes every session; logging in again cancels it.
+         * @description Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. A listing in review returns to draft and open counter-offers on ended auctions are declined. Revokes every session; logging in again cancels it.
          */
         post: {
             parameters: {

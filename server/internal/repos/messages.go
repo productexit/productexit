@@ -266,7 +266,8 @@ type AttachmentFile struct {
 	Data        []byte
 }
 
-// GetAttachment loads a file if the user is a party to its conversation.
+// GetAttachment loads a file if the user is a party to its conversation and
+// staff haven't removed the message it came with.
 func GetAttachment(ctx context.Context, db DBTX, id, userID uuid.UUID) (AttachmentFile, error) {
 	var f AttachmentFile
 	err := db.QueryRow(ctx, `
@@ -274,7 +275,7 @@ func GetAttachment(ctx context.Context, db DBTX, id, userID uuid.UUID) (Attachme
 		FROM message_attachments a
 		JOIN conversation_messages m ON m.id = a.message_id
 		JOIN conversations c ON c.id = m.conversation_id
-		WHERE a.id = $1 AND (c.buyer_id = $2 OR c.seller_id = $2)`, id, userID).
+		WHERE a.id = $1 AND m.removed_at IS NULL AND (c.buyer_id = $2 OR c.seller_id = $2)`, id, userID).
 		Scan(&f.Filename, &f.ContentType, &f.Data)
 	return f, translate(err)
 }

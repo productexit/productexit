@@ -235,6 +235,8 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		return err
 	}
 	limiter := ratelimit.NewPostgres(pool)
+	rateLimits := ratelimit.NewPolicy(limiter, pool)
+	authSvc.WithAttemptLimits(rateLimits)
 	go limiter.RunJanitor(closerCtx, 10*time.Minute)
 
 	listingSvc := service.NewListingService(pool).WithShareSecret(purposekey.Derive(cfg.JWTSecret, purposekey.ShareLinks))
@@ -377,7 +379,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Promotions:        promotions,
 			Social:            socialSvc,
 			Admin:             adminSvc,
-			RateLimits:        ratelimit.NewPolicy(limiter, pool),
+			RateLimits:        rateLimits,
 			TrustedProxies:    trustedProxies,
 			ProxySecret:       cfg.ProxySecret,
 			Signer:            signer,

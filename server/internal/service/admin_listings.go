@@ -325,6 +325,25 @@ func (s *AdminService) RestoreListing(ctx context.Context, actorID, listingID uu
 	})
 }
 
+// requireSellerCanList refuses to put a listing on the market when its owner is
+// deleted, waiting to be deleted, or suspended. listingWentLive calls it, so
+// every path that publishes one is covered.
+func requireSellerCanList(ctx context.Context, db repos.DBTX, listingID uuid.UUID) error {
+	s, err := repos.ListingSellerStanding(ctx, db, listingID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case s.Deleted:
+		return apierr.Conflict("This listing can't go live: the seller's account was deleted.")
+	case s.Suspended:
+		return apierr.Conflict("This listing can't go live: the seller's account is suspended.")
+	case s.DeletionScheduled:
+		return apierr.Conflict("This listing can't go live: the seller's account is scheduled for deletion. Logging in again cancels that.")
+	}
+	return nil
+}
+
 // ApproveListing publishes a listing waiting in the review queue.
 func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uuid.UUID) error {
 	if err := s.Authorize(ctx, actorID); err != nil {
@@ -340,6 +359,9 @@ func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uu
 		}
 		if l.Status != models.ListingPendingReview {
 			return apierr.Conflict("This listing isn't waiting for review.")
+		}
+		if err := requireSellerCanList(ctx, tx, listingID); err != nil {
+			return err
 		}
 		if err := repos.ApproveListing(ctx, tx, listingID); err != nil {
 			return err

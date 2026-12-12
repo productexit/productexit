@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
-	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
@@ -79,22 +78,21 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
 		return time.Time{}, err
 	}
-	ok, err := auth.VerifyPassword(password, user.PasswordHash)
-	if err != nil {
+	if err := s.auth.checkCurrentPassword(ctx, userID, password, user.PasswordHash, "Password is incorrect."); err != nil {
 		return time.Time{}, err
-	}
-	if !ok {
-		return time.Time{}, apierr.Validation("Password is incorrect.")
-	}
-	blockers, err := repos.DeletionBlockers(ctx, s.pool, userID)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if len(blockers) > 0 {
-		return time.Time{}, apierr.New(http.StatusConflict, CodeDeleteBlock, strings.Join(blockers, " "))
 	}
 	when := s.now().Add(deletionGrace)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := withdrawFromMarket(ctx, tx, userID); err != nil {
+			return err
+		}
+		blockers, err := repos.DeletionBlockers(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if len(blockers) > 0 {
+			return apierr.New(http.StatusConflict, CodeDeleteBlock, strings.Join(blockers, " "))
+		}
 		locked, err := repos.LockUser(ctx, tx, userID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return apierr.Unauthorized("Account not found.")
@@ -128,6 +126,45 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 	return when, nil
 }
 
+// withdrawFromMarket takes back what could still put a leaving seller's
+// listing on the market or into a deal, and that they have no button to take
+// back themselves: a listing in review returns to draft, and open offers on
+// listings no longer for sale (a counter-offer after an auction) are declined.
+// Live listings and deals are left for DeletionBlockers to report. It locks the
+// listings, so check the blockers after it, in the same transaction.
+func withdrawFromMarket(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	listings, err := repos.SellerMarketListings(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	for _, l := range listings {
+		switch l.Status {
+		case models.ListingPendingReview:
+			if err := repos.RequestListingChanges(ctx, tx, l.ID, ""); err != nil {
+				return err
+			}
+			if err := repos.AddAudit(ctx, tx, userID, "listing.review_withdrawn", "listing", l.ID, map[string]any{"reason": "account deletion"}); err != nil {
+				return err
+			}
+		case models.ListingEnded:
+		default:
+			continue
+		}
+		declined, err := repos.DeclinePendingOffers(ctx, tx, l.ID)
+		if err != nil {
+			return err
+		}
+		for _, o := range declined {
+			if err := notifyOffer(ctx, tx, offerEvent{
+				key: emailtpl.OfferDeclined, offerID: o.ID, listingID: l.ID, buyerID: o.BuyerID, sellerID: userID, amountCents: o.AmountCents,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // RunDeleter anonymises accounts whose grace period has passed. Every instance
 // runs it, and the claim skips rows another instance has locked.
 func (s *AccountService) RunDeleter(ctx context.Context, every time.Duration) {
@@ -140,40 +177,52 @@ func (s *AccountService) RunDeleter(ctx context.Context, every time.Duration) {
 			return
 		case <-ticker.C:
 			loop.Run(ctx, func(ctx context.Context) {
-				safego.Run(ctx, "account deleter", func() {
-					for {
-						found, err := s.purgeOne(ctx)
-						if err != nil {
-							metrics.Fail(ctx, err)
-							slog.ErrorContext(ctx, "account deletion failed", "err", err)
-							break
-						}
-						if !found {
-							break
-						}
-					}
-				})
+				safego.Run(ctx, "account deleter", func() { s.purgeDue(ctx) })
 			})
 		}
 	}
 }
 
-// purgeOne deletes one due account. It reports whether one was due.
-func (s *AccountService) purgeOne(ctx context.Context) (bool, error) {
+// purgeDue deletes every due account. One that fails is logged and left for the
+// next pass, and the ones behind it still run.
+func (s *AccountService) purgeDue(ctx context.Context) {
+	var failed []uuid.UUID
+	for {
+		var id uuid.UUID
+		err := safego.Call(ctx, "delete account", func() error { return s.purgeOne(ctx, failed, &id) })
+		if err != nil {
+			metrics.Fail(ctx, err)
+			slog.ErrorContext(ctx, "account deletion failed", "user_id", id, "err", err)
+			failed = append(failed, id)
+		}
+		if id == uuid.Nil {
+			return // none left, or the claim itself failed
+		}
+	}
+}
+
+// purgeOne deletes one due account that isn't in skip. It sets claimed before
+// doing anything to the account, so the caller knows which one failed. claimed
+// stays unset when none is due.
+func (s *AccountService) purgeOne(ctx context.Context, skip []uuid.UUID, claimed *uuid.UUID) error {
 	var (
-		found       bool
 		snapshot    models.User
 		blocked     []string
 		removeFiles []string
 	)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		id, ok, err := repos.ClaimDueDeletion(ctx, tx)
+		id, ok, err := repos.ClaimDueDeletion(ctx, tx, skip)
 		if err != nil || !ok {
 			return err
 		}
-		found = true
+		*claimed = id
 		user, err := repos.LockUser(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		// Normally done when the deletion was requested. A late payment can have
+		// put a listing in review since.
+		if err := withdrawFromMarket(ctx, tx, id); err != nil {
 			return err
 		}
 		// Re-checked at the end: a deal or listing that appeared during the
@@ -218,11 +267,8 @@ func (s *AccountService) purgeOne(ctx context.Context) (bool, error) {
 		snapshot = user
 		return repos.AddAudit(ctx, tx, id, "account.deleted", "user", id, map[string]any{})
 	})
-	if err != nil || !found {
-		return found, err
-	}
-	if len(blocked) > 0 {
-		return true, nil
+	if err != nil || *claimed == uuid.Nil || len(blocked) > 0 {
+		return err
 	}
 	// The file and the notice go out after the change is committed.
 	if snapshot.AvatarFile != "" {
@@ -232,7 +278,7 @@ func (s *AccountService) purgeOne(ctx context.Context) (bool, error) {
 		deleteImage(ctx, s.images, storage.PrefixProductImages, imageFileBase(name))
 	}
 	s.auth.sendAsync(ctx, snapshot, emailtpl.AccountDeleted, nil)
-	return true, nil
+	return nil
 }
 
 // RequestExport queues a data export. One is allowed per 24 hours.
@@ -313,8 +359,15 @@ func (s *AccountService) RunExporter(ctx context.Context, every time.Duration) {
 	}
 }
 
-// ExportPending builds every queued export. Exposed for tests.
+// ExportPending builds every queued export, and those whose build was
+// interrupted. Exposed for tests.
 func (s *AccountService) ExportPending(ctx context.Context) {
+	if n, err := repos.FailAbandonedExports(ctx, s.pool); err != nil {
+		metrics.Fail(ctx, err)
+		slog.ErrorContext(ctx, "fail abandoned exports", "err", err)
+	} else if n > 0 {
+		slog.WarnContext(ctx, "gave up on interrupted data exports", "count", n)
+	}
 	for {
 		e, ok, err := repos.ClaimQueuedExport(ctx, s.pool)
 		if err != nil {
@@ -331,7 +384,7 @@ func (s *AccountService) ExportPending(ctx context.Context) {
 
 func (s *AccountService) buildOne(ctx context.Context, e repos.ExportRow) {
 	var data []byte
-	// A claimed export left "running" is never retried, so a panic must fail it.
+	// A panic fails this export at once, rather than leaving it until its lease runs out.
 	err := safego.Call(ctx, "build data export", func() (err error) {
 		data, err = s.buildZIP(ctx, e.UserID)
 		return err
@@ -340,8 +393,11 @@ func (s *AccountService) buildOne(ctx context.Context, e repos.ExportRow) {
 		key := "exports/" + e.ID.String() + ".zip"
 		if err = s.blobs.Put(ctx, key, data, "application/zip"); err == nil {
 			expires := s.now().Add(exportLifetime)
-			if err = repos.MarkExportReady(ctx, s.pool, e.ID, key, int64(len(data)), expires); err == nil {
-				s.emailExportReady(ctx, e.UserID, e.ID)
+			var first bool
+			if first, err = repos.MarkExportReady(ctx, s.pool, e.ID, key, int64(len(data)), expires); err == nil {
+				if first {
+					s.emailExportReady(ctx, e.UserID, e.ID)
+				}
 				return
 			}
 		}
@@ -493,15 +549,15 @@ This ZIP holds the personal data Product Exit keeps about your account.
 
 profile.json        your account details and settings (no password or third-party identifiers)
 products.json       products you own
-listings.json       listings for those products
+listings.json       listings you made, including for products you have sold
 offers.json         offers you made, and offers on your listings (other people are shown by id)
 bids.json           bids you placed
 deals.json          deals you are a party to
-conversations.json  listing conversations you took part in, with messages
+conversations.json  listing conversations you took part in, with messages (not the text of removed ones)
 nda_signatures.json NDA signatures you made
 signatures.json     the audit record of each document you signed: time, IP address, browser and text
 signed_documents.json  your executed copies of signed documents; the PDFs are in files/signed-documents/
-reviews.json        reviews you wrote or received
+reviews.json        reviews you wrote, and published reviews of you
 notifications.json  notifications sent to you
 entitlements.json   purchases and memberships you hold
 files/              files you uploaded or sent: avatar, proof of funds, message attachments

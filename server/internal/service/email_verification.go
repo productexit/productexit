@@ -216,9 +216,24 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
 		return models.User{}, err
 	}
+	// Checked before the transaction, and only when the address changes, so an
+	// ordinary profile save never counts as a password attempt.
+	current, err := repos.GetUserByID(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.User{}, apierr.Unauthorized("Account not found.")
+	}
+	if err != nil {
+		return models.User{}, err
+	}
+	if strings.EqualFold(current.Email, newEmail) {
+		return current, nil
+	}
+	if err := s.checkCurrentPassword(ctx, userID, currentPassword, current.PasswordHash, "Current password is incorrect."); err != nil {
+		return models.User{}, err
+	}
 	var old, updated models.User
 	var raw string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
 		old, err = repos.LockUser(ctx, tx, userID)
 		if errors.Is(err, repos.ErrNotFound) {
@@ -231,13 +246,8 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 			updated = old
 			return nil
 		}
-		ok, err := auth.VerifyPassword(currentPassword, old.PasswordHash)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			// A form error, not an expired session, so the client does not refresh and retry.
-			return apierr.Validation("Current password is incorrect.")
+		if old.PasswordHash != current.PasswordHash {
+			return apierr.Conflict("Your password was just changed. Try again with the new one.")
 		}
 		locked, err := repos.UserInEscrowDeal(ctx, tx, userID)
 		if err != nil {

@@ -77,8 +77,9 @@ type cspViolation struct {
 }
 
 func parseCSPReports(body []byte) []cspViolation {
+	// Values are any: line-number, column-number and status-code are numbers.
 	var legacy struct {
-		Report map[string]string `json:"csp-report"`
+		Report map[string]any `json:"csp-report"`
 	}
 	var modern []struct {
 		Type string         `json:"type"`
@@ -87,11 +88,17 @@ func parseCSPReports(body []byte) []cspViolation {
 	}
 	var out []cspViolation
 	if json.Unmarshal(body, &legacy) == nil && legacy.Report != nil {
+		directive := asString(legacy.Report["effective-directive"])
+		if directive == "" {
+			// Older browsers send only this one, followed by the whole source
+			// list. Keep the name: the sources can hold URLs.
+			directive, _, _ = strings.Cut(strings.TrimSpace(asString(legacy.Report["violated-directive"])), " ")
+		}
 		out = append(out, cspViolation{
-			directive:   legacy.Report["effective-directive"],
-			blocked:     scrubURL(legacy.Report["blocked-url"]),
-			document:    scrubURL(legacy.Report["document-uri"]),
-			disposition: legacy.Report["disposition"],
+			directive:   directive,
+			blocked:     scrubURL(asString(legacy.Report["blocked-uri"])),
+			document:    scrubURL(asString(legacy.Report["document-uri"])),
+			disposition: asString(legacy.Report["disposition"]),
 		})
 		return out
 	}

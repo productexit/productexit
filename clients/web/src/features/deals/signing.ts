@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
-import { apiFetch } from '../../lib/api'
+import { ApiError, apiFetch } from '../../lib/api'
 import type { components } from '../../lib/generated/openapi-types'
 import { signatureReady } from './signature'
 
@@ -12,8 +12,21 @@ export const consentContractMatches = {
   consent: true satisfies Same<z.infer<typeof consentSchema>, components['schemas']['ESignConsent']>,
 }
 
-/** What every signature sends. */
-export type SigningBody = components['schemas']['SignRequest']
+/** A signature on the signer's own terms, such as the Studio handover contract. */
+export type SigningBody = Omit<components['schemas']['SignRequest'], 'documentHash'>
+
+/** A signature on a document the API returned, naming the version that was shown. */
+export type DocumentSigningBody = components['schemas']['SignRequest']
+
+/** The server refused a signature because the document is no longer the one that was shown. */
+export function isDocumentChanged(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'DOCUMENT_CHANGED'
+}
+
+/** A signing error for the form to show. A changed document has its own notice in SignatureFields. */
+export function signingError(error: Error | null): Error | null {
+  return isDocumentChanged(error) ? null : error
+}
 
 /**
  * The state of one signing form: the typed name and the consent to sign
@@ -49,4 +62,39 @@ export function useSigning(initialName = '') {
   }
 }
 
-export type SigningState = ReturnType<typeof useSigning>
+/**
+ * useSigning for a document someone else can change. Pass the documentHash that
+ * came with the text on screen. The consent counts only for that version: when
+ * a refetch brings another one, or the server refuses the signature (give the
+ * mutation `onError`), the tick is cleared and SignatureFields says why.
+ */
+export function useDocumentSigning(documentHash: string | undefined) {
+  const signing = useSigning()
+  const [read, setRead] = useState(documentHash)
+  const [refused, setRefused] = useState(false)
+  // The document can load after the form.
+  if (read === undefined && documentHash !== undefined) setRead(documentHash)
+  const changed = refused || (read !== undefined && read !== documentHash)
+  const body: DocumentSigningBody = { ...signing.body, documentHash: documentHash ?? '' }
+  return {
+    ...signing,
+    body,
+    changed,
+    refused,
+    consented: signing.consented && !changed,
+    setConsented: (agreed: boolean) => {
+      signing.setConsented(agreed)
+      if (!agreed) return
+      setRead(documentHash)
+      setRefused(false)
+    },
+    ready: signing.ready && !changed && documentHash !== undefined,
+    onError: (error: Error) => {
+      if (!isDocumentChanged(error)) return
+      signing.setConsented(false)
+      setRefused(true)
+    },
+  }
+}
+
+export type SigningState = ReturnType<typeof useSigning> & Partial<Pick<ReturnType<typeof useDocumentSigning>, 'changed' | 'refused'>>

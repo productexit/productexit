@@ -3,8 +3,9 @@ import { dollarsToCents, longDate, money } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
 import { SignatureFields } from './signature-field'
-import { useSigning, type SigningBody } from './signing'
+import { signingError, useDocumentSigning, useSigning, type DocumentSigningBody } from './signing'
 import type { Deal } from './schemas'
+import { RequirementFailure } from '../buyers/requirements'
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -78,8 +79,9 @@ export function LOIPanel({ deal }: { deal: Deal }) {
             ) : (
               <SignButton
                 label="Sign letter of intent"
+                documentHash={loi.documentHash}
                 pending={action.isPending}
-                onSign={(signing) => action.mutate({ type: 'loiSign', signing })}
+                onSign={(signing, onError) => action.mutate({ type: 'loiSign', signing }, { onError })}
               />
             )}
           </div>
@@ -116,7 +118,7 @@ export function LOIPanel({ deal }: { deal: Deal }) {
       )}
 
       {(draft || diligence) && !staff && <WalkAway dealId={deal.id} label={walkLabel} />}
-      {action.error && (draft || diligence) && <p role="alert" className="mt-3 text-sm text-red-700">{action.error.message}</p>}
+      {(draft || diligence) && <div className="mt-3 empty:hidden"><RequirementFailure error={signingError(action.error)} /></div>}
     </section>
   )
 }
@@ -133,10 +135,12 @@ function LOIEditor({ deal }: { deal: Deal }) {
   const [conditions, setConditions] = useState(loi.conditions)
   const [governingLaw, setGoverningLaw] = useState(loi.governingLaw)
   const id = useId()
+  // An agreed seller note plus the upfront part is the price, and the note is signed.
+  const priceFixed = deal.upfrontCents !== null
 
   function save(e: FormEvent) {
     e.preventDefault()
-    const amountCents = dollarsToCents(price)
+    const amountCents = priceFixed ? loi.amountCents : dollarsToCents(price)
     const dd = Number(ddDays)
     const exclusivity = Number(exclusivityDays)
     const support = Number(supportDays)
@@ -159,7 +163,13 @@ function LOIEditor({ deal }: { deal: Deal }) {
       <h3 className="sm:col-span-2 text-xl font-semibold">Edit the draft</h3>
       <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Seller financing and earnouts are not available yet.</p>
       <label className="text-sm font-medium">Price (USD)
-        <input className={fieldClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required />
+        <input className={`${fieldClass} read-only:bg-slate-50`} inputMode="decimal" value={priceFixed ? String(loi.amountCents / 100) : price}
+          onChange={(e) => setPrice(e.target.value)} readOnly={priceFixed} aria-describedby={priceFixed ? `${id}-price` : undefined} required />
+        {priceFixed && (
+          <span id={`${id}-price`} className="mt-1 block text-sm font-normal text-slate-600">
+            The seller note you agreed fixes the price. To change it, walk away and start again with a new offer.
+          </span>
+        )}
       </label>
       <label className="text-sm font-medium">Target close
         <input className={fieldClass} type="date" value={targetClose} onChange={(e) => setTargetClose(e.target.value)} required />
@@ -182,7 +192,7 @@ function LOIEditor({ deal }: { deal: Deal }) {
       <label className="sm:col-span-2 text-sm font-medium">Conditions
         <textarea className={fieldClass} rows={3} maxLength={2000} value={conditions} onChange={(e) => setConditions(e.target.value)} />
       </label>
-      {action.error && <p role="alert" className="sm:col-span-2 text-sm text-red-700">{action.error.message}</p>}
+      <div className="sm:col-span-2 empty:hidden"><RequirementFailure error={action.error} /></div>
       <div>
         <button type="submit" disabled={action.isPending} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
           Save draft
@@ -192,13 +202,20 @@ function LOIEditor({ deal }: { deal: Deal }) {
   )
 }
 
-function SignButton({ label, pending, onSign }: { label: string; pending: boolean; onSign: (signing: SigningBody) => void }) {
-  const signing = useSigning()
+function SignButton({ label, documentHash, pending, onSign }: {
+  label: string
+  /** Names the version of the text shown above. */
+  documentHash: string
+  pending: boolean
+  onSign: (signing: DocumentSigningBody, onError: (error: Error) => void) => void
+}) {
+  const signing = useDocumentSigning(documentHash)
   return (
     <div className="space-y-3">
       <SignatureFields signing={signing} />
-      <button type="button" disabled={pending || !signing.ready} onClick={() => onSign(signing.body)}
-        className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+      <button type="button" disabled={!signing.ready} aria-disabled={pending || undefined}
+        onClick={() => { if (!pending) onSign(signing.body, signing.onError) }}
+        className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60 aria-disabled:opacity-60">
         {label}
       </button>
     </div>
@@ -224,8 +241,8 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{open.body}</pre>
           {!mine && (
             <div className="mt-3">
-              <SignButton label="Sign amendment" pending={action.isPending}
-                onSign={(body) => action.mutate({ type: 'exclusivitySign', signing: body })} />
+              <SignButton label="Sign amendment" documentHash={open.documentHash} pending={action.isPending}
+                onSign={(body, onError) => action.mutate({ type: 'exclusivitySign', signing: body }, { onError })} />
             </div>
           )}
         </div>
@@ -242,7 +259,7 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           <input className={fieldClass} type="date" required value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
         </label>
         <SignatureFields signing={signing} />
-        {action.error && <p role="alert" className="text-sm text-red-700">{action.error.message}</p>}
+        {signingError(action.error) && <p role="alert" className="text-sm text-red-700">{signingError(action.error)?.message}</p>}
         <button type="submit" disabled={action.isPending || !signing.ready}
           className="rounded-xl border border-slate-300 px-5 py-3 font-semibold hover:bg-slate-50 disabled:opacity-60">
           {open && mine ? 'Replace proposal' : 'Propose an extension'}

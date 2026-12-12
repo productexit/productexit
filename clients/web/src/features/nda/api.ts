@@ -11,7 +11,7 @@ import {
   ndaSignaturesResponseSchema,
   ndaTemplateResponseSchema,
 } from './schemas'
-import type { SigningBody } from '../deals/signing'
+import { isDocumentChanged, type DocumentSigningBody } from '../deals/signing'
 
 export const ndaKeys = {
   template: ['nda', 'template'] as const,
@@ -47,7 +47,7 @@ export function useSignNda(listingId: string) {
   const displayCurrency = useDisplayCurrency() ?? ''
   const query = displayCurrency ? `?currency=${encodeURIComponent(displayCurrency)}` : ''
   return useMutation({
-    mutationFn: async (signing: SigningBody) =>
+    mutationFn: async (signing: DocumentSigningBody) =>
       (
         await apiFetch(`/api/v1/listings/${listingId}/nda/sign${query}`, listingResponseSchema, {
           method: 'POST',
@@ -56,6 +56,10 @@ export function useSignNda(listingId: string) {
       ).listing,
     onSuccess: (listing) => {
       qc.setQueryData(listingKeys.detail(listingId, status === 'authenticated', displayCurrency), listing)
+    },
+    // Show the buyer the NDA as it is now.
+    onError: (error) => {
+      if (isDocumentChanged(error)) void qc.invalidateQueries({ queryKey: ndaKeys.agreement(listingId) })
     },
   })
 }

@@ -23,7 +23,7 @@ function signingDeal(overrides: Record<string, unknown> = {}) {
     status: 'awaiting_signatures', agreementsSignedAt: null, fundedAt: null, escrowHeldCents: 0,
     agreements: [{
       kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT [BUYER LEGAL NAME AND ADDRESS]', buyerSignedAt: null, sellerSignedAt: null,
-      buyerSignedName: '', sellerSignedName: '', blanks: [buyerBlank, counselBlank],
+      buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [buyerBlank, counselBlank],
     }],
     agreementFields: [field()],
     ...overrides,

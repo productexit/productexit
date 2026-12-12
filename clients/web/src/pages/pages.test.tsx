@@ -828,9 +828,9 @@ describe('deal room', () => {
         fundedAt: null,
         escrowHeldCents: 0,
         agreements: [
-          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.', blanks: [] },
-          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[GOVERNING LAW: to be agreed by the parties]', class: 'party', fieldKey: 'governing_law' }] },
-          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [] },
+          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [{ text: '[GOVERNING LAW: to be agreed by the parties]', class: 'party', fieldKey: 'governing_law' }] },
+          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [] },
         ],
       }),
     })))
@@ -849,7 +849,7 @@ describe('deal room', () => {
     expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
     await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(form.getByRole('button', { name: 'Sign agreement' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version, documentHash: 'hash-1' }))
   })
 
   it('shows why a document with unfilled blanks cannot be signed', async () => {
@@ -859,7 +859,7 @@ describe('deal room', () => {
       http.get('*/api/v1/deals/:id', () => HttpResponse.json({
         deal: deal({
           status: 'awaiting_signatures', agreementsSignedAt: null, fundedAt: null, escrowHeldCents: 0,
-          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[PRICE]', class: 'system' }] }],
+          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [{ text: '[PRICE]', class: 'system' }] }],
         }),
       })),
       http.post('*/api/v1/deals/:id/agreements/:kind/sign', () =>
@@ -899,6 +899,7 @@ describe('deal room', () => {
         sellerSignedName: '',
         text,
         textVersion: 1,
+        documentHash: 'letter-1',
       },
     })
     const signs = captureBody('post', '*/api/v1/deals/:id/loi/sign', () => HttpResponse.json({ deal: loiDeal }))
@@ -911,7 +912,7 @@ describe('deal room', () => {
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
     await user.click(await screen.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(screen.getByRole('button', { name: 'Sign letter of intent' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version, documentHash: 'letter-1' }))
   })
 
   it('hides deals from non-parties', async () => {

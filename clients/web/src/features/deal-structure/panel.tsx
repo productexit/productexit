@@ -2,7 +2,7 @@ import type { FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
 import { longDate, money as formatDealMoney } from '../../lib/format'
 import { SignatureFields } from '../deals/signature-field'
-import { useSigning } from '../deals/signing'
+import { signingError, useDocumentSigning } from '../deals/signing'
 import { useDealStructure, useStructureMutation, type DealStructure } from './api'
 
 type Role = 'buyer' | 'seller'
@@ -11,7 +11,14 @@ const cents = (dollars: FormDataEntryValue | null) => Math.round(Number(dollars 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
 /** The deal's shape beyond the price: share sale, seller note, earnout and support. */
-export function DealStructurePanel({ dealId, role, status, currency }: { dealId: string; role: Role; status: string; currency?: string }) {
+export function DealStructurePanel({ dealId, role, status, currency, escrowOpen = false }: {
+  dealId: string
+  role: Role
+  status: string
+  currency?: string
+  /** Escrow.com has a transaction for this deal, so a note can't be agreed any more. */
+  escrowOpen?: boolean
+}) {
   const q = useDealStructure(dealId)
   if (q.isPending) return null
   if (q.error) return <FormError error={q.error} />
@@ -29,7 +36,7 @@ export function DealStructurePanel({ dealId, role, status, currency }: { dealId:
       {s.saleType === 'share' && (
         <DisclosureBlock dealId={dealId} role={role} current={s.disclosure} editable={open && role === 'seller'} />
       )}
-      {open && <SellerNoteBlock currency={currency} dealId={dealId} role={role} structure={s} />}
+      {open && (!escrowOpen || s.sellerNote?.status === 'accepted') && <SellerNoteBlock currency={currency} dealId={dealId} role={role} structure={s} />}
       {s.sellerNote?.status === 'accepted' && <Schedule currency={currency} dealId={dealId} role={role} structure={s} />}
       {!closed && <EarnoutBlock currency={currency} dealId={dealId} role={role} structure={s} locked={completed} />}
       {!closed && <TransitionBlock dealId={dealId} role={role} structure={s} completed={completed} />}
@@ -94,7 +101,8 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
     },
   }))
   // Only one party's signing form shows at a time.
-  const signing = useSigning()
+  const note = structure.sellerNote
+  const signing = useDocumentSigning(note?.documentHash)
   const accept = useStructureMutation<void>(dealId, () => ({
     path: `/api/v1/deals/${dealId}/seller-note/accept`,
     method: 'POST',
@@ -105,7 +113,6 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
     method: 'POST',
     body: signing.body,
   }))
-  const note = structure.sellerNote
 
   if (note && note.status === 'accepted') {
     return (
@@ -122,11 +129,11 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
         {note.buyerSignedAt ? (
           <p className="text-slate-600">Countersigned by {note.buyerSignedName}. Escrow can open.</p>
         ) : role === 'buyer' ? (
-          <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) countersign.mutate() }} className="space-y-3">
+          <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) countersign.mutate(undefined, { onError: signing.onError }) }} className="space-y-3">
             <p>Escrow opens once you countersign the note.</p>
             <DocumentToSign label="Seller note" text={note.documentText} />
             <SignatureFields signing={signing} label="Type your full name to countersign" />
-            <FormError error={countersign.error} />
+            <FormError error={signingError(countersign.error)} />
             <SubmitButton pending={countersign.isPending}>Countersign the note</SubmitButton>
           </form>
         ) : (
@@ -138,7 +145,7 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
 
   if (note && note.status === 'proposed' && role === 'seller') {
     return (
-      <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) accept.mutate() }} className="space-y-3 rounded-xl border border-slate-200 p-5">
+      <form onSubmit={(e) => { e.preventDefault(); if (signing.ready) accept.mutate(undefined, { onError: signing.onError }) }} className="space-y-3 rounded-xl border border-slate-200 p-5">
         <h3 className="font-semibold">Seller note offered</h3>
         <p className="text-sm">
           The buyer proposes {money(note.principalCents)} over {note.termMonths} months ({note.frequency}) at {(note.rateBps / 100).toFixed(2)}% a year.
@@ -146,7 +153,7 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
         </p>
         <DocumentToSign label="Seller note" text={note.documentText} />
         <SignatureFields signing={signing} label="Type your full name to accept" />
-        <FormError error={accept.error} />
+        <FormError error={signingError(accept.error)} />
         <SubmitButton pending={accept.isPending}>Accept the note</SubmitButton>
       </form>
     )
@@ -220,10 +227,10 @@ function EarnoutBlock({ currency, dealId, role, structure, locked }: { currency?
       },
     }
   })
-  const signing = useSigning()
+  const e = structure.earnout
+  const signing = useDocumentSigning(e?.documentHash)
   const accept = useStructureMutation<void>(dealId, () => ({ path: `/api/v1/deals/${dealId}/earnout/accept`, method: 'POST', body: signing.body }))
   const confirm = useStructureMutation<string>(dealId, (id) => ({ path: `/api/v1/deals/${dealId}/earnout-measurements/${id}/confirm`, method: 'POST' }))
-  const e = structure.earnout
 
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 p-5">
@@ -239,11 +246,11 @@ function EarnoutBlock({ currency, dealId, role, structure, locked }: { currency?
         <p className="text-sm text-slate-600">An earnout pays part of the price on the business's results after close.</p>
       )}
       {e && e.status === 'proposed' && role === 'seller' && !locked && (
-        <form onSubmit={(ev) => { ev.preventDefault(); if (signing.ready) accept.mutate() }} className="space-y-3">
+        <form onSubmit={(ev) => { ev.preventDefault(); if (signing.ready && !accept.isPending) accept.mutate(undefined, { onError: signing.onError }) }} className="space-y-3">
           <DocumentToSign label="Earnout" text={e.documentText} />
           <SignatureFields signing={signing} label="Type your full name to accept" />
-          <button type="submit" disabled={accept.isPending || !signing.ready}
-            className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+          <button type="submit" disabled={!signing.ready} aria-disabled={accept.isPending || undefined}
+            className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60 aria-disabled:opacity-60">
             Accept the earnout
           </button>
         </form>
@@ -282,7 +289,7 @@ function EarnoutBlock({ currency, dealId, role, structure, locked }: { currency?
           </tbody>
         </table>
       )}
-      <FormError error={accept.error} />
+      <FormError error={signingError(accept.error)} />
       <FormError error={confirm.error} />
     </div>
   )

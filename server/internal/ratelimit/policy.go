@@ -59,6 +59,15 @@ var Defaults = map[string]Rule{
 	"team_invite_user":     {20, 24 * time.Hour},
 	"team_accept_user":     {20, time.Hour},
 	"boost_survey_ip":      {30, time.Hour},
+
+	// Wrong second-factor codes and wrong current passwords from a signed-in
+	// session (Policy.Reserve: only failures use these up). Every endpoint that
+	// takes a code shares the first two, and every one that takes the password
+	// shares the third. Three TOTP codes in a million are right at any moment, so
+	// 10 an hour and 30 a day gives a stolen session about 1 in 11,000 a day.
+	"second_factor_user":     {10, time.Hour},
+	"second_factor_user_day": {30, 24 * time.Hour},
+	"password_check_user":    {10, time.Hour},
 }
 
 type override struct {
@@ -137,4 +146,35 @@ func (p *Policy) Check(ctx context.Context, name, key string) (ok bool, retryAft
 		return true, 0
 	}
 	return p.limiter.Allow(ctx, name+":"+key, r.Limit, r.Window)
+}
+
+// Reserve records a hit for key under each named rule, for an attempt about to
+// be made. Call refund when the attempt turns out not to be a failure, so only
+// failures count. A limiter that can't refund counts every attempt.
+func (p *Policy) Reserve(ctx context.Context, key string, names ...string) (ok bool, retryAfter time.Duration, refund func()) {
+	var refunds []func()
+	refund = func() {
+		for _, f := range refunds {
+			f()
+		}
+	}
+	for _, name := range names {
+		if p == nil || p.limiter == nil {
+			break
+		}
+		rv, can := p.limiter.(Reserver)
+		r, found := p.rule(ctx, name)
+		if !can || !found {
+			if ok, retryAfter = p.Check(ctx, name, key); !ok {
+				return false, retryAfter, refund
+			}
+			continue
+		}
+		ok, retryAfter, f := rv.Reserve(ctx, name+":"+key, r.Limit, r.Window)
+		if !ok {
+			return false, retryAfter, refund
+		}
+		refunds = append(refunds, f)
+	}
+	return true, 0, refund
 }

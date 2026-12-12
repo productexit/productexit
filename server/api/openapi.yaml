@@ -1503,6 +1503,8 @@ paths:
         one. Fails with `409 EMAIL_TAKEN` when another account has the address,
         and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
         `awaiting_funding` or later (Escrow.com already has the address).
+        Ten wrong passwords an hour, shared with changing the password and
+        deleting the account, then `429 RATE_LIMITED`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1510,6 +1512,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/ProfileUpdate" }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Updated user
           content:
@@ -1680,6 +1683,8 @@ paths:
         Checks the current password, stores the new one, and revokes every
         other session. The refresh cookie on this request stays valid. A new
         password found in a known breach fails with 400 `PASSWORD_BREACHED`.
+        Ten wrong passwords an hour, shared with changing the email and
+        deleting the account, then `429 RATE_LIMITED`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1687,6 +1692,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/PasswordChange" }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204":
           description: Password updated. Other sessions are signed out.
         "400": { $ref: "#/components/responses/Error" }
@@ -5314,6 +5320,7 @@ paths:
           application/json:
             schema: { type: object, required: [code], properties: { code: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Recovery codes (shown once)
           content:
@@ -5333,6 +5340,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Done }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
@@ -5346,6 +5354,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: New recovery codes
           content:
@@ -5356,6 +5365,9 @@ paths:
   /api/v1/me/mfa/step-up:
     post:
       summary: Confirm a fresh second factor for sensitive actions (valid ten minutes)
+      description: >
+        Wrong codes here, and when confirming setup, turning two-factor off or replacing recovery codes, share one
+        limit: ten an hour and thirty a day per user, then `429 RATE_LIMITED`. Right codes don't count.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -5363,6 +5375,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Done }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
@@ -5381,7 +5394,7 @@ paths:
     post:
       summary: Schedule account deletion after a 14-day grace period
       description: >
-        Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. Revokes every session; logging in again cancels it.
+        Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. A listing in review returns to draft and open counter-offers on ended auctions are declined. Revokes every session; logging in again cancels it.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true

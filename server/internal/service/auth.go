@@ -22,6 +22,7 @@ import (
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/ratelimit"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -102,6 +103,38 @@ type AuthService struct {
 	skipVerification bool // dev only: addresses count as confirmed
 
 	signalKey []byte // HMAC key for signup IP hashes; nil stores none
+
+	attempts *ratelimit.Policy // limits wrong codes and passwords while signed in; nil allows all
+}
+
+// WithAttemptLimits limits wrong second-factor codes and wrong current
+// passwords from a signed-in session (MFAService and AccountService use it too).
+func (s *AuthService) WithAttemptLimits(p *ratelimit.Policy) *AuthService {
+	s.attempts = p
+	return s
+}
+
+// checkCurrentPassword verifies the signed-in user's password before a
+// sensitive change. Every caller shares one per-user limit, and only wrong
+// passwords count. Call it outside a transaction: the limiter needs its own
+// connection.
+func (s *AuthService) checkCurrentPassword(ctx context.Context, userID uuid.UUID, password, hash, wrong string) error {
+	allowed, retry, refund := s.attempts.Reserve(ctx, userID.String(), "password_check_user")
+	if !allowed {
+		return apierr.RateLimited(retry)
+	}
+	ok, err := auth.VerifyPassword(password, hash)
+	if ok || err != nil {
+		refund()
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		// A form error, not an expired session, so the client does not refresh and retry.
+		return apierr.Validation(wrong)
+	}
+	return nil
 }
 
 // WithSignupSignalKey sets the key that signup IP hashes are HMACed with
@@ -562,13 +595,8 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if err != nil {
 		return err
 	}
-	ok, err := auth.VerifyPassword(current, user.PasswordHash)
-	if err != nil {
+	if err := s.checkCurrentPassword(ctx, userID, current, user.PasswordHash, "Current password is incorrect."); err != nil {
 		return err
-	}
-	if !ok {
-		// A form error, not an expired session, so the client does not refresh and retry.
-		return apierr.Validation("Current password is incorrect.")
 	}
 	hash, err := auth.HashPassword(next)
 	if err != nil {

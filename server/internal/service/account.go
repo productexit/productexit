@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
-	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
@@ -79,12 +78,8 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
 		return time.Time{}, err
 	}
-	ok, err := auth.VerifyPassword(password, user.PasswordHash)
-	if err != nil {
+	if err := s.auth.checkCurrentPassword(ctx, userID, password, user.PasswordHash, "Password is incorrect."); err != nil {
 		return time.Time{}, err
-	}
-	if !ok {
-		return time.Time{}, apierr.Validation("Password is incorrect.")
 	}
 	blockers, err := repos.DeletionBlockers(ctx, s.pool, userID)
 	if err != nil {

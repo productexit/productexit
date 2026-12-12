@@ -18,7 +18,7 @@ instead:
 |---|---|---|
 | Outside uptime checks | A free uptime service, every minute, on the three checks under [Uptime checks](#uptime-checks) | The site or API down, the database unreachable, the certificate expiring |
 | DigitalOcean alerts | Monitoring agent on; CPU, memory and disk alert policies ([Host](#host-droplet)) | Memory pressure (time to resize), a filling disk |
-| Backup alert | A heartbeat check whose URL is `BACKUP_PING_URL`, pinged by `scripts/backup/cron.sh` after each successful backup (`runbooks/backup-restore.md`) | Backups that stopped |
+| Backup alert | A heartbeat check whose URL is `BACKUP_PING_URL`, pinged by `scripts/backup/cron.sh` after each full nightly backup that succeeded, not after pre-deploy dumps (`runbooks/backup-restore.md`) | Backups that stopped |
 | Daily log check | `docker compose logs --since 24h server \| grep '"level":"ERROR"'` on the droplet | Unexpected 500s, failing background loops (auctions, emails, Escrow.com sync), webhook failures |
 | Weekly admin check | Admin → Emails (failed rows), the moderation queues, and any deal in `awaiting_funding` or later whose Escrow.com state looks stale | A stuck email outbox, a stalled escrow sync |
 

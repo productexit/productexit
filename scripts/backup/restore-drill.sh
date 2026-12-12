@@ -28,7 +28,7 @@ if [ "${APP_ENV:-}" = "production" ]; then
 fi
 hostpart="${RESTORE_ADMIN_URL#*@}"; hostpart="${hostpart%%[/?]*}"
 case "$RESTORE_ADMIN_URL" in
-  *prod*|*production*) echo "target URL mentions prod: refusing" >&2; exit 1 ;;
+  *prod*) echo "target URL mentions prod: refusing" >&2; exit 1 ;;
 esac
 case "$hostpart" in
   localhost*|127.0.0.1*|\[::1\]*|db*|postgres*) ;;
@@ -39,6 +39,7 @@ case "$hostpart" in
 esac
 
 dir="${BACKUP_DIR:-./backups}"
+# shellcheck disable=SC2012  # our own file names; ls sorts by time
 dump="$(ls -1t "$dir"/productexit-*.dump 2>/dev/null | head -n1 || true)"
 [ -n "$dump" ] || { echo "no dump found in $dir" >&2; exit 1; }
 echo "restoring $dump"

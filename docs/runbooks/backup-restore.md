@@ -8,10 +8,12 @@ Status: tooling exists; **the restore drill has not been run yet and must be run
 - Not in object storage: proof-of-funds and message attachments live in Postgres, so the dump covers them.
 
 ## Run a backup
-On the droplet (`docs/DEPLOYMENT.md`), `scripts/backup/cron.sh` does it all: it loads `/srv/productexit/.env`, dumps the Postgres container through `127.0.0.1:5432`, uploads the dump to `BACKUP_DEST`, mirrors the uploads bucket and prunes local dumps older than 3 days. It runs from cron daily, and `scripts/deploy/deploy.sh` runs it before every deploy:
+On the droplet (`docs/DEPLOYMENT.md`), `scripts/backup/cron.sh` does it all: it loads `/srv/productexit/.env`, dumps the Postgres container through `127.0.0.1:5432`, uploads the dump to `BACKUP_DEST` and mirrors the uploads bucket. It first prunes local dumps older than 3 days, so failed nights can't pile them up, but always keeps the newest. It runs from cron daily:
 ```
 sudo /srv/productexit/scripts/backup/cron.sh
 ```
+`scripts/deploy/deploy.sh` runs it with `--dump-only` before every deploy: dump and upload, no mirror and no heartbeat ping. A failed dump or upload stops the deploy; a problem with the uploads bucket doesn't.
+
 Anywhere else, call `backup.sh` directly:
 ```
 DATABASE_URL=... BACKUP_DIR=/var/backups/pe \
@@ -20,12 +22,14 @@ BACKUP_AWS_ACCESS_KEY_ID=... BACKUP_AWS_SECRET_ACCESS_KEY=... \
 S3_BUCKET=... S3_ENDPOINT=... S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... \
 scripts/backup/backup.sh
 ```
-Without `BACKUP_DEST` it only writes the local dump. The mirror uses `aws s3 sync` without `--delete`, so remote objects are never removed. Keep the backup bucket in another region with its own key that the API never sees, so a compromised app key cannot erase it. DigitalOcean droplet backups are an extra, not a substitute: they are crash-consistent disk images.
+Without `BACKUP_DEST` it only writes the local dump. The mirror is copy-only: it never deletes a remote object. It lists both buckets and copies objects that are missing, differ in size, or were modified since they were copied (compared by the hour, so an object uploaded within the hour of a backup is copied once more the next night). Each goes through one temporary file that is removed straight away, and a copy that would leave less than 512 MB of disk free (`MIRROR_MIN_FREE_MB`) is refused. One failed copy doesn't stop the others, but the backup then exits non-zero.
+
+Keep the backup bucket in another region with its own key that the API never sees, so a compromised app key cannot erase it. DigitalOcean droplet backups are an extra, not a substitute: they are crash-consistent disk images.
 
 ## Schedule to set
 - Database dump: daily, plus before every migration deploy. Keep 14 daily and 8 weekly (lifecycle rule on the backup bucket).
 - Bucket mirror: daily.
-- Alert if no new dump appears in 26 hours: create a heartbeat check (any dead-man's-switch monitor, daily, 2 h grace) and put its URL in `BACKUP_PING_URL` in `.env`; `cron.sh` fetches it only after a successful backup.
+- Alert if no new dump appears in 26 hours: create a heartbeat check (any dead-man's-switch monitor, daily, 2 h grace) and put its URL in `BACKUP_PING_URL` in `.env`; `cron.sh` fetches it only after a full backup succeeded: dump, upload and mirror. A pre-deploy dump never pings, nor does a run with no `BACKUP_DEST` or no bucket to mirror.
 - Recovery point with a daily dump is up to 24 hours; move to every 6 hours once deals are funded, or to managed Postgres with point-in-time recovery.
 - Take the backup from a role with read-only access to the database.
 

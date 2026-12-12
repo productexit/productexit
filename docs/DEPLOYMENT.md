@@ -420,9 +420,11 @@ cron job on the droplet:
 15 3 * * * root /srv/productexit/scripts/backup/cron.sh >> /var/log/pe-backup.log 2>&1
 ```
 
-`scripts/backup/cron.sh` loads `.env`, runs `backup.sh` against the database on
-`127.0.0.1:5432`, uploads the dump, mirrors the uploads bucket, and keeps 3 days
-of dumps locally. Add the backup bucket's settings to `.env`:
+`scripts/backup/cron.sh` loads `.env`, deletes local dumps older than 3 days
+(never the newest), runs `backup.sh` against the database on `127.0.0.1:5432`,
+uploads the dump and copies new and changed objects of the uploads bucket, one
+at a time, so it needs disk space for the largest file rather than the bucket.
+Deploys run it with `--dump-only`. Add the backup bucket's settings to `.env`:
 
 ```bash
 BACKUP_DEST=s3://<name>-backups/prod

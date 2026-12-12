@@ -506,14 +506,24 @@ func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]re
 	if ref, ok := refs["domain"]; ok {
 		items = append(items, repos.NewHandoverItem{Kind: "domain", Code: "DNS", Title: truncate("Domain: "+ref, 120), Detail: "Registrar transfer"})
 	}
-	for _, kind := range []string{"stripe", "paddle"} {
-		if _, ok := refs[kind]; ok {
-			name := sourceName(kind)
-			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: strings.ToUpper(kind[:1]),
-				Title: name + " account", Detail: "Ownership transfer keeps existing subscriptions"})
+	for _, p := range processorHandover {
+		if _, ok := refs[p.source]; ok {
+			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: p.code,
+				Title: sourceName(p.source) + " account", Detail: p.detail})
 		}
 	}
 	return items, nil
+}
+
+// processorHandover is the checklist entry for each payment processor a seller
+// can connect (every revenue connector needs one: TestHandoverListsEveryProcessor).
+// Lemon Squeezy and Dodo Payments are merchants of record that hold the
+// subscriptions themselves, so the parties check with them how the account moves.
+var processorHandover = []struct{ source, code, detail string }{
+	{"stripe", "S", "Ownership transfer keeps existing subscriptions"},
+	{"paddle", "P", "Ownership transfer keeps existing subscriptions"},
+	{"lemon_squeezy", "LS", "Ask Lemon Squeezy support to move the store to the buyer; check that subscriptions carry over"},
+	{"dodo_payments", "DP", "Ask Dodo Payments support to move the business to the buyer; check that subscriptions carry over"},
 }
 
 func serviceKind(layer string) string {

@@ -143,6 +143,10 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The deal before its listing, the order the deal room uses.
+		if _, _, err := repos.ActiveDealOnListing(ctx, tx, listingID); err != nil && !errors.Is(err, repos.ErrNotFound) {
+			return err
+		}
 		l, err := repos.LockListingModeration(ctx, tx, listingID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return errAdminListingNotFound

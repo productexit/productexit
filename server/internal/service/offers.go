@@ -155,12 +155,12 @@ func (s *OfferService) ReceivedOffers(ctx context.Context, sellerID uuid.UUID) (
 // Withdraw cancels the buyer's own pending offer.
 func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		offer, err := repos.LockOffer(ctx, tx, offerID)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && offer.BuyerID != buyerID) {
-			return errOfferNotFound
-		}
+		listing, offer, err := lockListingAndOffer(ctx, tx, offerID)
 		if err != nil {
 			return err
+		}
+		if offer.BuyerID != buyerID {
+			return errOfferNotFound
 		}
 		if offer.Status != models.OfferPending {
 			return apierr.Conflict("Only open offers can be withdrawn.")
@@ -169,10 +169,6 @@ func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID)
 			return err
 		}
 		if err := repos.AddAudit(ctx, tx, buyerID, "offer.withdrawn", "offer", offerID, nil); err != nil {
-			return err
-		}
-		listing, err := repos.LockListing(ctx, tx, offer.ListingID)
-		if err != nil {
 			return err
 		}
 		return notifyOffer(ctx, tx, offerEvent{

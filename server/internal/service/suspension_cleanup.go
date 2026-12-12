@@ -37,7 +37,7 @@ func (c suspensionCleanup) audit() map[string]any {
 }
 
 // suspendMarketActivity takes a suspended account out of the market, inside
-// the suspension's transaction:
+// the suspension's transaction, after repos.LockMarketActivity:
 //
 //   - As seller: every published, in-review, ended or under-offer listing is
 //     removed through the RemoveListing rules (offers declined, bids voided and
@@ -83,9 +83,12 @@ func suspendMarketActivity(ctx context.Context, tx pgx.Tx, actorID, userID uuid.
 		return c, err
 	}
 	for _, o := range offers {
-		listing, err := repos.LockListing(ctx, tx, o.ListingID)
+		listing, locked, err := lockListingAndOffer(ctx, tx, o.ID)
 		if err != nil {
 			return c, err
+		}
+		if locked.Status != models.OfferPending {
+			continue // decided before the listing was locked
 		}
 		if err := repos.SetOfferStatus(ctx, tx, o.ID, models.OfferWithdrawn); err != nil {
 			return c, err

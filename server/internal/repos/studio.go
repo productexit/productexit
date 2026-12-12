@@ -341,6 +341,42 @@ func CreateDraftListing(ctx context.Context, db DBTX, productID uuid.UUID, price
 	return id, translate(err)
 }
 
+// relistCarriedColumns are the seller's choices on a listing, copied to the new
+// draft when they relist an ended auction. relistResetColumns is every other
+// column: state, staff decisions, purchases and consents that belong to the old
+// listing. A new listings column must be added to one of them
+// (TestRelistCoversEveryListingColumn).
+var (
+	relistCarriedColumns = []string{
+		"product_id", "asking_price_cents", "currency", "listing_type", "reserve_price_cents", "auction_days",
+		"sale_reason", "support_days", "non_compete_months",
+		"require_verified_identity", "require_proof_of_funds", "use_loi", "sale_types_accepted",
+		"early_access_opt_out", "social_autopost_opt_out",
+	}
+	relistResetColumns = []string{
+		"id", "status", "created_at", "updated_at", "published_at",
+		// The seller confirms the price and signs the handover contract again for the new listing.
+		"price_confirmed_at", "handover_signed_at", "handover_signed_name",
+		"ends_at", "current_bid_cents", "bid_count", "high_bidder_id",
+		"removed_at", "removal_reason", "removed_by", "suspension_removed_at", "review_note", "submitted_at",
+		"public_at", "public_matched_at", "matches_computed_at",
+		// One plan entitlement pays for one listing.
+		"plan", "plan_entitlement_id", "plan_fee_bps", "plan_homepage_days", "homepage_until", "requested_plan", "plan_refund_due_at",
+		// Staff agree managed-sale terms per listing.
+		"managed_fee_bps", "broker_id", "broker_set_at",
+	}
+)
+
+// CreateRelistedDraft starts a draft with the same seller choices as an earlier
+// listing. The inclusions are separate rows: copy them with ReplaceInclusions.
+func CreateRelistedDraft(ctx context.Context, db DBTX, fromID uuid.UUID) (uuid.UUID, error) {
+	cols := strings.Join(relistCarriedColumns, ", ")
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `INSERT INTO listings (status, `+cols+`)
+		SELECT 'draft', `+cols+` FROM listings WHERE id = $1 RETURNING id`, fromID).Scan(&id)
+	return id, translate(err)
+}
+
 // ListingPatch updates draft listing fields (nil = unchanged).
 type ListingPatch struct {
 	ListingType        *string

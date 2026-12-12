@@ -748,15 +748,8 @@ func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID
 		if _, err := repos.EndListingPromotion(ctx, tx, old.ID, nil, "relisted"); err != nil {
 			return err
 		}
-		id, err := repos.CreateDraftListing(ctx, tx, productID, prev.AskingPriceCents)
+		id, err := repos.CreateRelistedDraft(ctx, tx, old.ID)
 		if err != nil {
-			return err
-		}
-		if err := repos.UpdateListing(ctx, tx, id, repos.ListingPatch{
-			ListingType: &prev.ListingType, ReservePriceCents: prev.ReservePriceCents, AuctionDays: prev.AuctionDays,
-			SaleReason: &prev.SaleReason, SupportDays: prev.SupportDays, NonCompeteMonths: prev.NonCompeteMonths,
-			RequireVerifiedIdentity: &prev.RequireVerifiedIdentity, RequireProofOfFunds: &prev.RequireProofOfFunds,
-		}); err != nil {
 			return err
 		}
 		return repos.ReplaceInclusions(ctx, tx, id, prev.Inclusions)

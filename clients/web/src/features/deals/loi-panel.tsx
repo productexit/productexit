@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { dollarsToCents, longDate, money } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
@@ -10,15 +10,54 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Opens a print dialog for the draft or signed letter. The signed PDF is under Signed documents. */
-function printLOI(title: string, text: string) {
-  const popup = window.open('', '_blank', 'noopener,noreferrer')
-  if (!popup) return
+/** The letter as a page of its own. There is no script in it, so the site's CSP allows it. */
+function letterPage(title: string, text: string) {
   const safeTitle = escapeHtml(title)
-  popup.document.write(`<!DOCTYPE html><html><head><title>${safeTitle}</title><style>body{font:16px/1.5 Georgia,serif;max-width:40rem;margin:2rem auto;white-space:pre-wrap}</style></head><body><h1>${safeTitle}</h1><pre>${escapeHtml(text)}</pre></body></html>`)
-  popup.document.close()
-  popup.focus()
-  popup.print()
+  return `<!DOCTYPE html><html><head><title>${safeTitle}</title><style>body{font:16px/1.5 Georgia,serif;max-width:40rem;margin:2rem auto}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><h1>${safeTitle}</h1><pre>${escapeHtml(text)}</pre></body></html>`
+}
+
+/**
+ * Opens a print dialog for the draft or signed letter. The signed PDF is under Signed documents.
+ * It prints from a hidden frame, which popup blockers leave alone. The frame stays until the next
+ * print or until the panel goes away, because some browsers return from print() before they finish.
+ */
+function PrintLOI({ title, text }: { title: string; text: string }) {
+  const frame = useRef<HTMLIFrameElement | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => () => frame.current?.remove(), [])
+
+  function print() {
+    setFailed(false)
+    frame.current?.remove()
+    const el = document.createElement('iframe')
+    frame.current = el
+    el.title = 'Letter of intent to print'
+    el.tabIndex = -1
+    el.setAttribute('aria-hidden', 'true')
+    // Not display:none: some browsers won't print a frame that has no layout.
+    el.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    el.srcdoc = letterPage(title, text)
+    el.onload = () => {
+      try {
+        el.contentWindow!.print()
+      } catch {
+        setFailed(true)
+      }
+    }
+    document.body.append(el)
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={print}
+        className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
+        Print
+      </button>
+      {failed && (
+        <p role="alert" className="mt-2 text-sm text-red-700">Your browser couldn’t open the print dialog. Try another browser.</p>
+      )}
+    </div>
+  )
 }
 
 const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -51,10 +90,7 @@ export function LOIPanel({ deal }: { deal: Deal }) {
               : 'Payment is cash at close.'}
           </p>
         </div>
-        <button type="button" onClick={() => printLOI(`Letter of intent · ${deal.reference}`, loi.text)}
-          className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
-          Print
-        </button>
+        <PrintLOI title={`Letter of intent · ${deal.reference}`} text={loi.text} />
       </div>
 
       <dl className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">

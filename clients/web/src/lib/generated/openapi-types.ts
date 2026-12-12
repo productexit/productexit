@@ -2193,7 +2193,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Edit the draft listing (created on first edit). Changing the price clears its confirmation. */
+        /**
+         * Edit the draft listing (created on first edit). Changing the price clears its confirmation.
+         * @description On a listing in review or live, only saleReason, inclusions, useLoi and socialAutopostOptOut can change, on that same listing; anything else is 409 CONFLICT. An edit in review moves the listing's submittedAt on. To change the price or terms of a listing in review, withdraw it first (listing/withdraw-review).
+         */
         put: {
             parameters: {
                 query?: never;
@@ -2654,6 +2657,41 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/listing/withdraw-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a listing out of the review queue and back to draft
+         * @description Owner only (404 otherwise). 409 CONFLICT unless the listing is in review. Publishing submits it again; a paid plan stays on it.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -8208,7 +8246,17 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description The listing's submittedAt as the reviewer read it. 409 CONFLICT when the seller has edited or resubmitted the listing since; omitted, the listing is approved as it is now.
+                         */
+                        submittedAt?: string | null;
+                    };
+                };
+            };
             responses: {
                 /** @description Published */
                 204: {
@@ -8217,6 +8265,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
@@ -8574,7 +8623,7 @@ export interface paths {
         put?: never;
         /**
          * Resolve a dispute (admin only)
-         * @description resume returns the deal to where it was. cancel ends a deal that was never funded and puts the listing back on the market. refer_to_escrow leaves a funded deal disputed until Escrow.com releases or refunds the money. Disputes never move escrow money.
+         * @description resume returns the deal to where it was. cancel ends a deal that was never funded and puts the listing back on the market, or removes it when the seller is suspended or deleted. refer_to_escrow leaves a funded deal disputed until Escrow.com releases or refunds the money. On a deal that has already ended, any outcome only closes the dispute: the deal stays as it is, and refer_to_escrow (completed, refunded) or cancel (cancelled) is recorded. Disputes never move escrow money.
          */
         post: {
             parameters: {

@@ -154,7 +154,9 @@ export function PriceCard({ product }: { product: StudioProduct }) {
                 aria-valuetext={money(price, currency)} className="mt-3 w-full accent-brand-600" />
             </>
           ) : (
-            <p className="mt-4 text-sm text-slate-600">{listing?.status === 'sold' ? 'Sold at this price.' : 'Listed at this price.'}</p>
+            <p className="mt-4 text-sm text-slate-600">{listing?.status === 'sold' ? 'Sold at this price.'
+                : listing?.status === 'pending_review' ? 'In review at this price. Withdraw it from review to change it.'
+                : 'Listed at this price.'}</p>
           )}
         </>
       ) : editable && listing ? (

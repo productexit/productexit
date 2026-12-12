@@ -312,6 +312,30 @@ func ApproveListing(ctx context.Context, db DBTX, id uuid.UUID) error {
 	return err
 }
 
+// TouchListingReview records an edit to a listing waiting for review, so an
+// approval of the version before it is refused (ReviewedSubmission).
+func TouchListingReview(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET submitted_at = clock_timestamp(), updated_at = now()
+		WHERE id = $1 AND status = 'pending_review'`, id)
+	return err
+}
+
+// ReviewedSubmission reports whether a listing in review is still as it was
+// submitted (or last edited) at the given time.
+func ReviewedSubmission(ctx context.Context, db DBTX, id uuid.UUID, submittedAt time.Time) (bool, error) {
+	var same bool
+	err := db.QueryRow(ctx, `SELECT submitted_at = $2 FROM listings WHERE id = $1 AND submitted_at IS NOT NULL`, id, submittedAt).Scan(&same)
+	return same, translate(err)
+}
+
+// WithdrawListingFromReview returns a listing in review to draft at its
+// seller's request.
+func WithdrawListingFromReview(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', updated_at = now()
+		WHERE id = $1 AND status = 'pending_review'`, id)
+	return err
+}
+
 // RequestListingChanges sends a listing in review back to draft with a note.
 func RequestListingChanges(ctx context.Context, db DBTX, id uuid.UUID, note string) error {
 	_, err := db.Exec(ctx, `UPDATE listings SET status = 'draft', review_note = $2, updated_at = now()

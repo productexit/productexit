@@ -3,7 +3,7 @@ import { useUpdateListing } from '../studio/api'
 import type { StudioProduct } from '../studio/schemas'
 import { tierForPrice, tierLabel } from './labels'
 
-const editableStatus = new Set(['draft', 'pending_review', 'withdrawn'])
+const editableStatus = new Set(['draft', 'withdrawn'])
 
 /** Seller toggles for who can sign, offer, or bid. The proof tier follows the asking price. */
 export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
@@ -54,7 +54,9 @@ export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
         </label>
       </div>
       {!editable && (
-        <p className="mt-3 text-sm text-slate-500">These stay as they were when the listing went live.</p>
+        <p className="mt-3 text-sm text-slate-500">{listing?.status === 'pending_review'
+            ? 'These are locked while the listing is in review. Withdraw it from review to change them.'
+            : 'These stay as they were when the listing went live.'}</p>
       )}
       {update.isError && <p role="alert" className="mt-3 text-sm text-red-700">{update.error.message}</p>}
     </section>

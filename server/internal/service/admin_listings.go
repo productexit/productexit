@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -338,6 +339,13 @@ func (s *AdminService) RestoreListing(ctx context.Context, actorID, listingID uu
 
 // ApproveListing publishes a listing waiting in the review queue.
 func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uuid.UUID) error {
+	return s.ApproveReviewedListing(ctx, actorID, listingID, nil)
+}
+
+// ApproveReviewedListing is ApproveListing for the submission the reviewer
+// read: submittedAt is that listing's submittedAt, which every seller edit in
+// review moves on, and a different one is refused. Nil approves it as it is now.
+func (s *AdminService) ApproveReviewedListing(ctx context.Context, actorID, listingID uuid.UUID, submittedAt *time.Time) error {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return err
 	}
@@ -351,6 +359,13 @@ func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uu
 		}
 		if l.Status != models.ListingPendingReview {
 			return apierr.Conflict("This listing isn't waiting for review.")
+		}
+		if submittedAt != nil {
+			if same, err := repos.ReviewedSubmission(ctx, tx, listingID, *submittedAt); err != nil {
+				return err
+			} else if !same {
+				return apierr.Conflict("The seller changed this listing since you opened it. Reload it and review the new version.")
+			}
 		}
 		if err := repos.ApproveListing(ctx, tx, listingID); err != nil {
 			return err

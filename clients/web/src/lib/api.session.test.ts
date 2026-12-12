@@ -275,3 +275,109 @@ describe('requests after a 401', () => {
     expect(sent).toBe(2)
   })
 })
+
+describe('when a refresh fails for a passing reason', () => {
+  const badGateway = () => new HttpResponse('<html>502 Bad Gateway</html>', { status: 502 })
+  const rateLimited = () =>
+    HttpResponse.json(
+      { error: { code: 'RATE_LIMITED', message: 'Too many requests.' } },
+      { status: 429, headers: { 'Retry-After': '2' } },
+    )
+  const ok = z.object({ ok: z.boolean() })
+
+  /** /things wants a token newer than the one given. */
+  function expire(token: string) {
+    server.use(
+      http.get('*/api/v1/things', ({ request }) =>
+        request.headers.get('Authorization') === `Bearer ${token}` ? unauthorized() : HttpResponse.json({ ok: true }),
+      ),
+    )
+  }
+
+  async function expiredTabs() {
+    const a = await openTab()
+    const b = await openTab()
+    const start = session('expired')
+    a.startSession(start)
+    await settle()
+    b.seen.length = 0
+    expire(start.accessToken)
+    return { a, b }
+  }
+
+  it('keeps the session through a 502, tells no one, and refreshes on the next request', async () => {
+    const { a, b } = await expiredTabs()
+    const failing = countRefreshes(badGateway)
+    const error = await a.apiFetch('/api/v1/things', ok).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(a.ApiError)
+    expect(error).toMatchObject({ status: 502 })
+    expect(failing.calls).toBe(2)
+    await settle()
+    expect(a.seen).toEqual([])
+    expect(b.seen).toEqual([])
+
+    const working = countRefreshes()
+    await expect(a.apiFetch('/api/v1/things', ok)).resolves.toEqual({ ok: true })
+    expect(working.calls).toBe(1)
+  })
+
+  it('keeps the session through a 429 and leaves the API alone until Retry-After has passed', async () => {
+    const { a, b } = await expiredTabs()
+    const told: number[] = []
+    a.onRateLimited((e) => told.push(e.retryAfter ?? 0))
+    const limited = countRefreshes(rateLimited)
+    await expect(a.apiFetch('/api/v1/things', ok)).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfter: 2,
+    })
+    await expect(a.apiFetch('/api/v1/things', ok)).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED' })
+    expect(limited.calls).toBe(1)
+    expect(told).toHaveLength(2)
+    await settle()
+    expect(a.seen).toEqual([])
+    expect(b.seen).toEqual([])
+
+    const working = countRefreshes()
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    await expect(a.apiFetch('/api/v1/things', ok)).resolves.toEqual({ ok: true })
+    expect(working.calls).toBe(1)
+  })
+
+  it('reports a lost connection as a retryable error, not a sign-out', async () => {
+    const { a } = await expiredTabs()
+    countRefreshes(() => HttpResponse.error())
+    await expect(a.apiFetch('/api/v1/things', ok)).rejects.toMatchObject({ status: 503, code: 'SESSION_REFRESH_FAILED' })
+    expect(a.seen).toEqual([])
+  })
+
+  it.each([
+    ['a page that is not JSON', () => new HttpResponse('<html>maintenance</html>', { status: 200 })],
+    ['JSON of another shape', () => HttpResponse.json({ status: 'ok' })],
+  ])('treats a 200 holding %s as a failure, not a sign-out', async (_, answer) => {
+    const { a } = await expiredTabs()
+    countRefreshes(answer)
+    await expect(a.apiFetch('/api/v1/things', ok)).rejects.toMatchObject({ status: 502, code: 'SESSION_REFRESH_FAILED' })
+    await settle()
+    expect(a.seen).toEqual([])
+  })
+
+  it.each([401, 403])('still ends the session on %i', async (status) => {
+    const { a } = await expiredTabs()
+    const stats = countRefreshes(() =>
+      HttpResponse.json({ error: { code: 'REFUSED', message: 'No.' } }, { status }),
+    )
+    await expect(a.apiFetch('/api/v1/things', ok)).rejects.toMatchObject({ status: 401 })
+    expect(a.seen).toEqual([null])
+    expect(stats.calls).toBe(1)
+  })
+
+  it('ignores a failure that arrives after another tab signed out', async () => {
+    Reflect.deleteProperty(navigator, 'locks')
+    const { a, b } = await expiredTabs()
+    countRefreshes(rateLimited)
+    const pending = a.refreshSession()
+    b.endSession()
+    expect(await pending).toBeNull()
+  })
+})

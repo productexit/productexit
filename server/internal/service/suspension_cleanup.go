@@ -98,7 +98,7 @@ func suspendMarketActivity(ctx context.Context, tx pgx.Tx, actorID, userID uuid.
 		}
 		if err := notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferWithdrawn, offerID: o.ID, listingID: o.ListingID, buyerID: userID,
-			sellerID: listing.SellerID, amountCents: o.AmountCents,
+			sellerID: listing.SellerID, amount: moneyIn(o.AmountCents, o.Currency),
 		}); err != nil {
 			return c, err
 		}
@@ -149,7 +149,7 @@ func notifyBidsVoided(ctx context.Context, tx repos.DBTX, listingID uuid.UUID) e
 	}
 	summary := "There are no bids now."
 	if l.CurrentBidCents != nil && l.BidCount > 0 {
-		summary = "The highest bid is now " + formatUSD(*l.CurrentBidCents) + "."
+		summary = "The highest bid is now " + moneyIn(*l.CurrentBidCents, l.Currency).String() + "."
 	}
 	name, err := shownName(ctx, tx, listingID, l.SellerID)
 	if err != nil {

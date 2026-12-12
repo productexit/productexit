@@ -162,7 +162,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if role != "buyer" {
 			return apierr.Forbidden("Only the buyer can fund escrow.")
 		}
-		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, userID, moneyIn(d.AmountCents, d.Currency)); err != nil {
 			return err
 		}
 		switch d.Status {

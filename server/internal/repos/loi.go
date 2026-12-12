@@ -92,6 +92,7 @@ type PausedOffer struct {
 	ID          uuid.UUID
 	BuyerID     uuid.UUID
 	AmountCents int64
+	Currency    string
 }
 
 // lockListingForOffers takes the listing's row lock before a change to its
@@ -111,7 +112,7 @@ func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Paus
 	rows, err := db.Query(ctx, `
 		UPDATE offers SET paused_at = now()
 		WHERE listing_id = $1 AND status = 'pending' AND paused_at IS NULL
-		RETURNING id, buyer_id, amount_cents`, listingID)
+		RETURNING id, buyer_id, amount_cents, currency`, listingID)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Paus
 	var out []PausedOffer
 	for rows.Next() {
 		var o PausedOffer
-		if err := rows.Scan(&o.ID, &o.BuyerID, &o.AmountCents); err != nil {
+		if err := rows.Scan(&o.ID, &o.BuyerID, &o.AmountCents, &o.Currency); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

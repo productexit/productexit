@@ -266,12 +266,7 @@ func (s *SEOService) listingMeta(ctx context.Context, ref, path string) (pageMet
 	return m, "", nil
 }
 
-func moneyText(cents int64, currency string) string {
-	if currency == "" || currency == "USD" {
-		return formatUSD(cents)
-	}
-	return currency + " " + strings.TrimPrefix(formatUSD(cents), "$")
-}
+func moneyText(cents int64, currency string) string { return formatMoneyIn(cents, currency) }
 
 func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 	category := models.CategoryLabel(d.Category)

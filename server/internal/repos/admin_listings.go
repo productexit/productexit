@@ -257,15 +257,16 @@ type ListingModeration struct {
 	Status      string
 	ListingType string
 	AskingCents int64
+	Currency    string // of AskingCents, and of the bids
 }
 
 // LockListingModeration loads a listing with a row lock.
 func LockListingModeration(ctx context.Context, db DBTX, id uuid.UUID) (ListingModeration, error) {
 	var l ListingModeration
 	err := db.QueryRow(ctx, `
-		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents
+		SELECT l.id, l.product_id, p.name, p.owner_id, l.status, l.listing_type, l.asking_price_cents, l.currency
 		FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1 FOR UPDATE OF l`, id).
-		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingCents)
+		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingCents, &l.Currency)
 	return l, translate(err)
 }
 

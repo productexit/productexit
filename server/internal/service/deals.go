@@ -188,7 +188,7 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 				return err
 			}
 		}
-		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, userID, moneyIn(d.AmountCents, d.Currency)); err != nil {
 			return err
 		}
 		agreements, err := repos.Agreements(ctx, tx, dealID)

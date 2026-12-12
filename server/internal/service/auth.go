@@ -584,7 +584,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if err := s.checkPasswordBreach(ctx, next); err != nil {
 		return err
 	}
-	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
 		return err
 	}
 

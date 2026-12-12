@@ -75,7 +75,7 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 	if err != nil {
 		return time.Time{}, apierr.Unauthorized("Account not found.")
 	}
-	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
 		return time.Time{}, err
 	}
 	if err := s.auth.checkCurrentPassword(ctx, userID, password, user.PasswordHash, "Password is incorrect."); err != nil {
@@ -156,7 +156,7 @@ func withdrawFromMarket(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error 
 		}
 		for _, o := range declined {
 			if err := notifyOffer(ctx, tx, offerEvent{
-				key: emailtpl.OfferDeclined, offerID: o.ID, listingID: l.ID, buyerID: o.BuyerID, sellerID: userID, amountCents: o.AmountCents,
+				key: emailtpl.OfferDeclined, offerID: o.ID, listingID: l.ID, buyerID: o.BuyerID, sellerID: userID, amount: moneyIn(o.AmountCents, o.Currency),
 			}); err != nil {
 				return err
 			}

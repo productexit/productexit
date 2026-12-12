@@ -704,11 +704,17 @@ func notifyPausedOffer(ctx context.Context, tx repos.DBTX, o repos.PausedOffer, 
 		userID: o.BuyerID, key: emailtpl.OfferPaused, dedupe: o.ID.String() + ":" + dealID.String(),
 		path: listingPath(listingID), title: "The seller is in exclusive talks",
 		body: "Your offer is paused until those talks end.",
-		data: map[string]string{"Listing": name, "Amount": formatUSD(o.AmountCents)},
+		data: map[string]string{"Listing": name, "Amount": moneyIn(o.AmountCents, o.Currency).String()},
 	})
 }
 
-// usesLOI reports whether accepting this price on this listing opens a letter of intent.
+// usesLOI reports whether accepting this price on this listing opens a letter
+// of intent: the listing asks for one, or the price is worth the platform's
+// threshold, which is in US dollars. With no exchange rate it opens one.
 func (t dealTerms) usesLOI(listing repos.ListingForOffer, amountCents int64) bool {
-	return listing.UseLOI || amountCents >= t.loiThresholdCents
+	if listing.UseLOI {
+		return true
+	}
+	usd, ok := t.rates.USDCents(amountCents, listing.Currency)
+	return !ok || usd >= t.loiThresholdCents
 }

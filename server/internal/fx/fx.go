@@ -80,6 +80,28 @@ func (r Rates) ConvertCeil(cents int64, from, to string) (int64, bool) {
 	return r.scale(cents, from, to, roundUp)
 }
 
+// USDCents is what an amount is worth in US cents, rounded up, for comparing
+// with a limit written in US dollars. US dollars and zero need no rate.
+func (r Rates) USDCents(cents int64, currency string) (int64, bool) {
+	if currency == "USD" || cents == 0 {
+		return cents, true
+	}
+	return r.ConvertCeil(cents, currency, "USD")
+}
+
+// FromUSDLimit is the smallest amount in currency that USDCents values at
+// limitCents or more. With no rate it is 0: every amount may be over the limit.
+func (r Rates) FromUSDLimit(limitCents int64, currency string) int64 {
+	if currency == "USD" || limitCents <= 0 {
+		return max(limitCents, 0)
+	}
+	below, ok := r.ConvertFloor(limitCents-1, "USD", currency)
+	if !ok {
+		return 0
+	}
+	return below + 1
+}
+
 type rounding int
 
 const (

@@ -184,15 +184,15 @@ func TestMFAStepUpAndThreshold(t *testing.T) {
 	markEmailVerified(t, mfa, userID)
 
 	// Without two-factor, nothing is gated, unless a deal is over the threshold.
-	if err := requireStepUp(ctx, mfa.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, mfa.pool, userID, noAmount); err != nil {
 		t.Fatalf("no two-factor, no amount: %v", err)
 	}
 	setThreshold(t, mfa, 100_000)
 	defer setThreshold(t, mfa, 0)
-	if err := requireStepUp(ctx, mfa.pool, userID, 99_999); err != nil {
+	if err := requireStepUp(ctx, mfa.pool, userID, moneyIn(99_999, "USD")); err != nil {
 		t.Fatalf("below threshold: %v", err)
 	}
-	wantCode(t, requireStepUp(ctx, mfa.pool, userID, 100_000), CodeMFARequired)
+	wantCode(t, requireStepUp(ctx, mfa.pool, userID, moneyIn(100_000, "USD")), CodeMFARequired)
 
 	// With two-factor on, a stale check fails and a fresh one passes.
 	setup, err := mfa.StartSetup(ctx, userID)
@@ -208,17 +208,17 @@ func TestMFAStepUpAndThreshold(t *testing.T) {
 	if _, err := mfa.pool.Exec(ctx, `UPDATE user_mfa SET step_up_at = now() - interval '11 minutes' WHERE user_id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, requireStepUp(ctx, mfa.pool, userID, 0), CodeMFAStepUp)
+	wantCode(t, requireStepUp(ctx, mfa.pool, userID, noAmount), CodeMFAStepUp)
 
 	clock = clock.Add(30 * time.Second)
 	if err := mfa.VerifyStepUp(ctx, userID, codeAt(t, setup.Secret, clock), ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireStepUp(ctx, mfa.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, mfa.pool, userID, noAmount); err != nil {
 		t.Fatalf("fresh step-up refused: %v", err)
 	}
 	// Enabled accounts are checked by the factor, not the threshold, so no MFA_REQUIRED.
-	if err := requireStepUp(ctx, mfa.pool, userID, 500_000); err != nil {
+	if err := requireStepUp(ctx, mfa.pool, userID, moneyIn(500_000, "USD")); err != nil {
 		t.Fatalf("fresh step-up should cover a large deal: %v", err)
 	}
 }

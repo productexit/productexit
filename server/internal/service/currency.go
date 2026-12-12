@@ -38,6 +38,17 @@ func supportedCurrencies(ctx context.Context, db repos.DBTX) ([]string, error) {
 	return out, nil
 }
 
+// limitByCurrency restates a platform limit in US cents in every currency a
+// listing can have, for pages that show or pre-check it. 0 means the currency
+// has no exchange rate, where the server treats every amount as over the limit.
+func limitByCurrency(rates fx.Rates, limitCents int64) map[string]int64 {
+	out := make(map[string]int64, len(defaultCurrencies))
+	for _, c := range defaultCurrencies {
+		out[c] = rates.FromUSDLimit(limitCents, c)
+	}
+	return out
+}
+
 // checkCurrency normalises a currency code and checks that listings may use it.
 func checkCurrency(ctx context.Context, db repos.DBTX, raw string) (string, error) {
 	code := strings.ToUpper(strings.TrimSpace(raw))

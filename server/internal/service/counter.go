@@ -217,7 +217,7 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		}
 		return notifyCounter(ctx, tx, counterEvent{
 			key: emailtpl.OfferCountered, offerID: id, listingID: listing.ID, buyerID: offer.BuyerID, sellerID: listing.SellerID,
-			to: map[string]string{"seller": "buyer", "buyer": "seller"}[role], amountCents: in.AmountCents, message: in.Message, expires: expires,
+			to: map[string]string{"seller": "buyer", "buyer": "seller"}[role], amount: moneyIn(in.AmountCents, offer.Currency), message: in.Message, expires: expires,
 		})
 	})
 	return ref, err
@@ -272,7 +272,7 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}
 		return notifyCounter(ctx, tx, counterEvent{
 			key: emailtpl.OfferCountered, offerID: id, listingID: listing.ID, buyerID: top.BidderID, sellerID: sellerID,
-			to: "buyer", amountCents: in.AmountCents, message: in.Message, expires: expires,
+			to: "buyer", amount: moneyIn(in.AmountCents, listing.Currency), message: in.Message, expires: expires,
 		})
 	})
 	return ref, err
@@ -284,7 +284,7 @@ type counterEvent struct {
 	offerID, listingID uuid.UUID
 	buyerID, sellerID  uuid.UUID
 	to                 string // buyer | seller
-	amountCents        int64
+	amount             amount
 	message            string
 	expires            time.Time
 	dealID             uuid.UUID
@@ -300,7 +300,7 @@ func notifyCounter(ctx context.Context, tx repos.DBTX, e counterEvent) error {
 	if err != nil {
 		return err
 	}
-	amount := formatUSD(e.amountCents)
+	amount := e.amount.String()
 	n := notice{key: e.key, dedupe: e.offerID.String() + ":" + e.to}
 	data := map[string]string{"Amount": amount}
 	if e.to == "seller" {
@@ -418,7 +418,7 @@ func expireOffer(ctx context.Context, tx pgx.Tx, offerID, listingID uuid.UUID) (
 	for _, to := range []string{"buyer", "seller"} {
 		if err := notifyCounter(ctx, tx, counterEvent{
 			key: emailtpl.OfferExpired, offerID: o.ID, listingID: o.ListingID, buyerID: o.BuyerID, sellerID: listing.SellerID,
-			to: to, amountCents: o.AmountCents,
+			to: to, amount: moneyIn(o.AmountCents, o.Currency),
 		}); err != nil {
 			return false, err
 		}

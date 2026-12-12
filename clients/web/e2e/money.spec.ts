@@ -167,9 +167,12 @@ test('offer, counter, accept, sign and fund @money', async ({ seller, buyer }) =
     await expect(buyer.page.getByText(/· Completed/)).toBeVisible({ timeout: 20_000 })
     expect((await loadDeal(buyer, dealId)).status).toBe('completed')
 
+    // The sale moved the product to the buyer. The seller keeps a read-only copy in the archive.
     const studio = await api(seller.page, seller.token, 'GET', `/api/v1/studio/products/${productId}`)
-    requireOk(studio, 'studio after close')
-    expect(record(productOf(studio.body).listing, 'listing').status).toBe('sold')
+    expect(studio.status).toBe(404)
+    const archive = await api(seller.page, seller.token, 'GET', `/api/v1/studio/archive/${productId}`)
+    requireOk(archive, 'archive after close')
+    expect(record(productOf(archive.body).listing, 'listing').status).toBe('sold')
     passed = true
   } finally {
     await cleanup(productId, passed)
@@ -210,7 +213,7 @@ test('place a bid on a fresh auction @money', async ({ seller, buyer }) => {
 })
 
 async function signAll(page: Page, signedName: string) {
-  await expect(page.getByRole('heading', { name: 'Agreements' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agreements', exact: true })).toBeVisible()
   for (let i = 0; i < 8; i++) {
     const buttons = page.getByRole('button', { name: 'Sign agreement' })
     if ((await buttons.count()) === 0) return

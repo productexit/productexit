@@ -429,7 +429,7 @@ func identityRequiredAmount(ctx context.Context, db repos.DBTX) (int64, error) {
 }
 
 // requireIdentityForAmount refuses a buyer commitment (bid, offer, accepting a
-// counter) of amountCents in currency at or above the threshold unless the
+// counter, raising the price in a letter of intent, signing a deal) of amountCents in currency at or above the threshold unless the
 // buyer's identity is verified (403 IDENTITY_REQUIRED). The amount is compared
 // in USD; with no exchange rate it fails closed and asks for identity. Call it
 // before anything is written.
@@ -460,7 +460,7 @@ func requireIdentityForAmount(ctx context.Context, db repos.DBTX, buyerID uuid.U
 	}
 	if kyc != models.KYCVerified {
 		return apierr.New(http.StatusForbidden, "IDENTITY_REQUIRED",
-			"Verify your identity to bid or make an offer of "+formatUSD(threshold)+" or more.")
+			"Verify your identity to bid, make an offer or sign a deal of "+formatUSD(threshold)+" or more.")
 	}
 	return nil
 }

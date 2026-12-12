@@ -98,6 +98,21 @@ func NDADocumentName(ctx context.Context, db DBTX, id uuid.UUID) (string, error)
 	return name, translate(err)
 }
 
+// NDADocumentHash returns the SHA-256 of a custom NDA's file.
+func NDADocumentHash(ctx context.Context, db DBTX, id uuid.UUID) (string, error) {
+	var sum string
+	err := db.QueryRow(ctx, `SELECT sha256 FROM nda_documents WHERE id = $1`, id).Scan(&sum)
+	return sum, translate(err)
+}
+
+// LockProductNDA holds a product's NDA settings until the caller's transaction
+// ends. The seller's changes lock the product row (LockProductOwner), so they
+// wait; other buyers signing at the same time don't.
+func LockProductNDA(ctx context.Context, db DBTX, productID uuid.UUID) error {
+	_, err := db.Exec(ctx, `SELECT 1 FROM products WHERE id = $1 FOR SHARE`, productID)
+	return err
+}
+
 // NDAStatusFor returns the user's signature status on a product, or
 // models.NDAStatusNone when they haven't signed.
 func NDAStatusFor(ctx context.Context, db DBTX, productID, userID uuid.UUID) (string, error) {

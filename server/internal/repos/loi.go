@@ -35,6 +35,16 @@ func SaveLOIDraft(ctx context.Context, db DBTX, dealID uuid.UUID, d LOIDraft) er
 	return err
 }
 
+// ClearLOISignatures removes both signatures from a draft whose terms changed
+// other than through SaveLOIDraft.
+func ClearLOISignatures(ctx context.Context, db DBTX, dealID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE deals SET loi_buyer_signed_at = NULL, loi_seller_signed_at = NULL,
+		    loi_buyer_signed_name = '', loi_seller_signed_name = '', updated_at = now()
+		WHERE id = $1 AND status = 'loi'`, dealID)
+	return err
+}
+
 // SignLOI records one party's signature on the draft. False if they already signed.
 func SignLOI(ctx context.Context, db DBTX, dealID uuid.UUID, asBuyer bool, signedName string) (bool, error) {
 	at, name := "loi_seller_signed_at", "loi_seller_signed_name"

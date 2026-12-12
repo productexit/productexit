@@ -119,6 +119,7 @@ func (s *DealService) assemble(ctx context.Context, d models.Deal, activityLimit
 	}
 	for i := range d.Agreements {
 		d.Agreements[i].Blanks = findBlanks(d.Agreements[i].Body)
+		d.Agreements[i].DocumentHash = documentHash(d.Agreements[i].Body)
 	}
 	if d.AgreementFields, err = agreementFields(ctx, s.pool, d, d.Agreements); err != nil {
 		return d, err
@@ -180,6 +181,12 @@ func (s *DealService) SignAgreement(ctx context.Context, userID, dealID uuid.UUI
 		}
 		if !models.Valid(kind, models.AgreementKindsFor(d.SaleType)) {
 			return apierr.NotFound("Agreement not found.")
+		}
+		// The letter of intent can have raised the price since the buyer's offer was checked.
+		if role == "buyer" {
+			if err := requireIdentityForAmount(ctx, tx, userID, d.AmountCents, d.Currency); err != nil {
+				return err
+			}
 		}
 		if err := requireStepUp(ctx, tx, userID, d.AmountCents); err != nil {
 			return err

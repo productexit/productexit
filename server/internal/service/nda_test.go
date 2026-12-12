@@ -130,16 +130,16 @@ func TestNDAFlow(t *testing.T) {
 	if _, err := ndas.Agreement(ctx, listingID); err != nil {
 		t.Fatal(err)
 	}
-	if err := ndas.Sign(ctx, listingID, seller, esigned("Priya Seller")); err == nil {
+	if err := ndas.Sign(ctx, listingID, seller, shownNDA(t, ndas, listingID, esigned("Priya Seller"))); err == nil {
 		t.Fatal("seller signed their own NDA")
 	}
-	if err := ndas.Sign(ctx, listingID, buyer, esigned(" ")); err == nil {
+	if err := ndas.Sign(ctx, listingID, buyer, shownNDA(t, ndas, listingID, esigned(" "))); err == nil {
 		t.Fatal("blank signature accepted")
 	}
-	if err := ndas.Sign(ctx, listingID, buyer, esigned("Alex  J.  Rivera")); err != nil {
+	if err := ndas.Sign(ctx, listingID, buyer, shownNDA(t, ndas, listingID, esigned("Alex  J.  Rivera"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := ndas.Sign(ctx, listingID, buyer, esigned("Alex J. Rivera")); err == nil {
+	if err := ndas.Sign(ctx, listingID, buyer, shownNDA(t, ndas, listingID, esigned("Alex J. Rivera"))); err == nil {
 		t.Fatal("signed twice")
 	} else {
 		wantCode(t, err, "CONFLICT")
@@ -234,7 +234,7 @@ func TestNDAFlow(t *testing.T) {
 	if err != nil || string(doc.Data) != string(pdf) {
 		t.Fatalf("document = %v", err)
 	}
-	if err := ndas.Sign(ctx, listingID, stranger, esigned("Sam Stranger")); err != nil {
+	if err := ndas.Sign(ctx, listingID, stranger, shownNDA(t, ndas, listingID, esigned("Sam Stranger"))); err != nil {
 		t.Fatal(err)
 	}
 	flush(stranger, seller)

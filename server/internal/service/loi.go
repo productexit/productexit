@@ -59,27 +59,49 @@ func (s *DealService) EditLOI(ctx context.Context, userID, dealID uuid.UUID, in 
 		if len(changes) == 0 {
 			return nil
 		}
+		if draft.AmountCents != d.AmountCents {
+			// The note is signed and never changes, and upfront part plus note
+			// has to equal the price, so an agreed note fixes the price.
+			if n, ok, err := repos.GetSellerNote(ctx, tx, dealID); err != nil {
+				return err
+			} else if ok && n.Status == "accepted" {
+				return apierr.Conflict("The seller note you agreed fixes the price at " + formatMoneyIn(d.AmountCents, d.Currency) +
+					". You can still change the other terms. To agree a different price, walk away from this letter and start again with a new offer.")
+			}
+			// The seller may propose any price; the buyer is checked when they sign.
+			if role == "buyer" {
+				if err := requireIdentityForAmount(ctx, tx, userID, draft.AmountCents, d.Currency); err != nil {
+					return err
+				}
+			}
+		}
 		if err := repos.SaveLOIDraft(ctx, tx, dealID, draft); err != nil {
 			return err
 		}
-		if err := repos.VoidDealSignatures(ctx, tx, dealID, models.AgreementLOI, "letter of intent edited"); err != nil {
-			return err
-		}
-		if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventLOIEdited, map[string]any{"role": role, "changes": changes}); err != nil {
-			return err
-		}
-		other := "seller"
-		if role == "seller" {
-			other = "buyer"
-		}
-		return notifyDeal(ctx, tx, dealID, dealNote{
-			key: emailtpl.LOIUpdated, to: []string{other}, suffix: eventSuffix(),
-			title: "The letter of intent for {Listing} was updated",
-			body:  "Both signatures were cleared. Review the new draft.",
-			byRole: map[string]map[string]string{
-				other: {"Next": "Review the updated letter of intent and sign it again."},
-			},
-		})
+		return loiChanged(ctx, tx, dealID, userID, role, "letter of intent edited", changes)
+	})
+}
+
+// loiChanged records that a draft's terms changed after its signatures were
+// cleared, and asks the other side to read it again.
+func loiChanged(ctx context.Context, tx pgx.Tx, dealID, userID uuid.UUID, role, reason string, changes []map[string]any) error {
+	if err := repos.VoidDealSignatures(ctx, tx, dealID, models.AgreementLOI, reason); err != nil {
+		return err
+	}
+	if err := repos.AddDealEvent(ctx, tx, dealID, &userID, models.EventLOIEdited, map[string]any{"role": role, "changes": changes}); err != nil {
+		return err
+	}
+	other := "seller"
+	if role == "seller" {
+		other = "buyer"
+	}
+	return notifyDeal(ctx, tx, dealID, dealNote{
+		key: emailtpl.LOIUpdated, to: []string{other}, suffix: eventSuffix(),
+		title: "The letter of intent for {Listing} was updated",
+		body:  "Both signatures were cleared. Review the new draft.",
+		byRole: map[string]map[string]string{
+			other: {"Next": "Review the updated letter of intent and sign it again."},
+		},
 	})
 }
 
@@ -103,6 +125,11 @@ func (s *DealService) SignLOI(ctx context.Context, userID, dealID uuid.UUID, sig
 		if err := loiReadyToSign(d); err != nil {
 			return err
 		}
+		if role == "buyer" {
+			if err := requireIdentityForAmount(ctx, tx, userID, d.AmountCents, d.Currency); err != nil {
+				return err
+			}
+		}
 		ok, err := repos.SignLOI(ctx, tx, dealID, role == "buyer", name)
 		if err != nil {
 			return err
@@ -110,10 +137,11 @@ func (s *DealService) SignLOI(ctx context.Context, userID, dealID uuid.UUID, sig
 		if !ok {
 			return apierr.Conflict("You already signed this letter of intent.")
 		}
-		// d was read before this signature, so this is the text the signer was shown.
+		// d was read under the lock, before this signature. shownHash is what ties
+		// it to the letter the signer was looking at.
 		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, name, signing, signedDocument{
 			subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: models.AgreementLOI, role: role,
-			text: loiDocument(d),
+			text: loiDocument(d), shownHash: loiHash(d),
 		}); err != nil {
 			return err
 		}
@@ -360,6 +388,7 @@ func (s *DealService) ProposeExclusivity(ctx context.Context, userID, dealID uui
 		}
 		if err := recordSignature(ctx, tx, s.blockPlaceholders, userID, name, in.Signing, signedDocument{
 			subject: models.SignatureLOIAmendment, dealID: &dealID, amendmentID: &amendmentID, role: role, text: a.Body,
+			termsFixed: true, // the proposer's own terms, from this request
 		}); err != nil {
 			return err
 		}
@@ -611,6 +640,14 @@ func loiDocument(d models.Deal) string {
 	return LOIText(loiTerms(d))
 }
 
+// loiHash identifies a draft's terms (Signing.DocumentHash). It leaves out the
+// signature lines, so the other side signing doesn't make the draft "changed".
+func loiHash(d models.Deal) string {
+	t := loiTerms(d)
+	t.BuyerSignedName, t.SellerSignedName, t.BuyerSignedOn, t.SellerSignedOn = "", "", "", ""
+	return documentHash(LOIText(t))
+}
+
 // loiPayment describes how the price is paid. With a seller note only the
 // upfront part is cash at close; the rest is paid under the note's own terms.
 func loiPayment(d models.Deal) string {
@@ -663,7 +700,7 @@ func fillLOI(ctx context.Context, db repos.DBTX, d *models.Deal) error {
 		SupportDays: d.LOISupportDays, Conditions: d.LOIConditions, GoverningLaw: d.GoverningLaw,
 		BuyerSignedAt: d.LOIBuyerSignedAt, SellerSignedAt: d.LOISellerSignedAt,
 		BuyerSignedName: d.LOIBuyerSignedName, SellerSignedName: d.LOISellerSignedName,
-		Text: text, TextVersion: LOITextVersion,
+		Text: text, TextVersion: LOITextVersion, DocumentHash: loiHash(*d),
 	}
 	a, err := repos.OpenAmendment(ctx, db, d.ID)
 	if errors.Is(err, repos.ErrNotFound) {
@@ -672,6 +709,7 @@ func fillLOI(ctx context.Context, db repos.DBTX, d *models.Deal) error {
 	if err != nil {
 		return err
 	}
+	a.DocumentHash = documentHash(a.Body)
 	d.OpenAmendment = &a
 	return nil
 }

@@ -1387,7 +1387,10 @@ paths:
   /api/v1/deals/{dealId}/loi:
     post:
       summary: Replace the draft letter of intent
-      description: Either party may edit while the deal is in loi. A real change clears both signatures.
+      description: >
+        Either party may edit while the deal is in loi. A real change clears both signatures. Once a seller note is agreed
+        the price is fixed (409); the other terms can still change. A buyer raising the price to the identity threshold
+        needs a verified identity (403 IDENTITY_REQUIRED).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DealId" }]
       requestBody:
@@ -1398,6 +1401,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Deal" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/loi/sign:
     post:
@@ -5865,6 +5869,7 @@ paths:
   /api/v1/deals/{dealId}/seller-note:
     put:
       summary: Buyer proposes a seller note (part of the price paid over time)
+      description: Proposing, accepting and countersigning are refused (409) while an Escrow.com transaction is open, because its amount is fixed.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/DealId"
@@ -6755,8 +6760,9 @@ components:
               type: string
               examples: [UNAUTHORIZED]
               description: >
-                IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers and a buyer accepting
-                a counter when the amount is at or above platform_settings.identity_required_amount_cents
+                IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting
+                a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal
+                agreement when the amount is at or above platform_settings.identity_required_amount_cents
                 (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
             message: { type: string }
             missing:
@@ -8210,12 +8216,13 @@ components:
         pendingCount: { type: integer, description: Signatures waiting for the seller's decision }
     NDAAgreement:
       type: object
-      required: [kind, text, documentName, sellerName]
+      required: [kind, text, documentName, sellerName, documentHash]
       properties:
         kind: { type: string, enum: [builtin, custom] }
         text: { type: string, description: "The built-in agreement with the buyer's name and date left as placeholders, or a note for a custom NDA" }
         documentName: { type: string, description: The custom NDA's file name; empty for the built-in one }
         sellerName: { type: string }
+        documentHash: { type: string, description: "Identifies the built-in text or the custom PDF. Send it back with a signature (SignRequest)." }
     NDASigner:
       type: object
       required: [id, displayName, headline, about, expertise, avatarUrl, memberSince, identityVerified, backgroundClear, productsBought]
@@ -8668,16 +8675,20 @@ components:
       description: >
         One signature. The server records the time, the caller's IP address and browser, the consent version and the exact
         text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED,
-        409 ESIGN_CONSENT_OUTDATED, and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks.
-      required: [signedName, electronicRecordsConsent, consentVersion]
+        409 ESIGN_CONSENT_OUTDATED, 400 DOCUMENT_HASH_REQUIRED, 409 DOCUMENT_CHANGED when the document is no longer the one
+        documentHash names (load it again and show it before signing), and in production 409 DOCUMENT_HAS_PLACEHOLDERS while
+        the document still has template blanks.
+      required: [signedName, electronicRecordsConsent, consentVersion, documentHash]
       properties:
         signedName: { type: string, minLength: 2, maxLength: 120, description: Full name typed as the signature }
         electronicRecordsConsent: { type: boolean, description: Must be true. The signer agreed to the wording from /api/v1/esign-consent. }
         consentVersion: { type: string, description: The version of that wording the signer was shown }
+        documentHash: { type: string, description: "The documentHash returned with the document the signer was shown (Agreement, LOI, LOIAmendment, SellerNote, Earnout or NDAAgreement)" }
     AcceptSignRequest:
       type: object
       description: >
-        The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest. All three are
+        The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest, except that it
+        needs no documentHash: the terms are the seller's own and those fixed on the offer being accepted. All three are
         required when this request signs; send none of them when it opens a letter of intent or a buyer accepts a counter-offer.
       properties:
         signedName: { type: string, maxLength: 120 }
@@ -8702,7 +8713,7 @@ components:
         conditions: { type: string, maxLength: 2000 }
         governingLaw: { type: string, maxLength: 200 }
     ExclusivityRequest:
-      description: The new end date and the proposer's signature (see SignRequest).
+      description: The new end date and the proposer's signature (see SignRequest). It needs no documentHash, since the terms are in the request.
       type: object
       required: [endsOn, signedName, electronicRecordsConsent, consentVersion]
       properties:
@@ -8763,7 +8774,7 @@ components:
       description: A share sale carries share_purchase in place of asset_purchase and ip_assignment.
     Agreement:
       type: object
-      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, blanks]
+      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, documentHash, blanks]
       properties:
         kind: { $ref: "#/components/schemas/AgreementKind" }
         body: { type: string, description: "Frozen agreement text. Empty only on deals older than the templates, which can't be signed until it is written." }
@@ -8771,6 +8782,7 @@ components:
         sellerSignedAt: { $ref: "#/components/schemas/NullableTime" }
         buyerSignedName: { type: string, description: Name the buyer typed. Empty until they sign. }
         sellerSignedName: { type: string, description: Name the seller typed. Empty until they sign. }
+        documentHash: { type: string, description: "Identifies body. Send it back with a signature (SignRequest)." }
         blanks: { type: array, items: { $ref: "#/components/schemas/AgreementBlank" }, description: "[BRACKETED] blanks still in the text" }
     AgreementBlank:
       type: object
@@ -8974,7 +8986,7 @@ components:
     LOI:
       type: object
       required: [amountCents, paymentStructure, assets, ddDays, exclusivityDays, targetClose, supportDays, conditions,
-                 governingLaw, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, text, textVersion]
+                 governingLaw, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, text, textVersion, documentHash]
       properties:
         amountCents: { type: integer, format: int64 }
         paymentStructure: { type: string, enum: [cash_at_close] }
@@ -8991,6 +9003,7 @@ components:
         sellerSignedName: { type: string }
         text: { type: string, description: The draft until both parties sign, then the exact text that was signed }
         textVersion: { type: integer }
+        documentHash: { type: string, description: "Identifies the terms in text, without its signature lines. Send it back with a signature (SignRequest)." }
     DealStructure:
       type: object
       required: [saleType, disclosure, sellerNote, installments, earnout, measurements, transitionPlan, supportSessions]
@@ -9011,7 +9024,7 @@ components:
         confirmedAt: { type: string, format: date-time }
     SellerNote:
       type: object
-      required: [principalCents, rateBps, termMonths, frequency, status, upfrontCents, deferredFeeCents, acceptedName, acceptedAt, buyerSignedName, buyerSignedAt, documentText]
+      required: [principalCents, rateBps, termMonths, frequency, status, upfrontCents, deferredFeeCents, acceptedName, acceptedAt, buyerSignedName, buyerSignedAt, documentText, documentHash]
       properties:
         principalCents: { type: integer, format: int64 }
         rateBps: { type: integer }
@@ -9025,6 +9038,7 @@ components:
         buyerSignedName: { type: string }
         buyerSignedAt: { type: string, description: Empty until the buyer countersigns }
         documentText: { type: string, description: The note the next signer reads and signs }
+        documentHash: { type: string, description: "Identifies the note; the due dates of a proposal, which run from acceptance, don't count. Send it back with a signature (SignRequest)." }
     Installment:
       type: object
       required: [id, seq, dueOn, principalCents, interestCents, amountCents, buyerConfirmedAt, sellerConfirmedAt, paidAt]
@@ -9040,7 +9054,7 @@ components:
         paidAt: { $ref: "#/components/schemas/NullableTime" }
     Earnout:
       type: object
-      required: [kind, percentBps, targetMrrCents, amountCents, months, intervalMonths, status, acceptedAt, acceptedName, documentText]
+      required: [kind, percentBps, targetMrrCents, amountCents, months, intervalMonths, status, acceptedAt, acceptedName, documentText, documentHash]
       properties:
         kind: { type: string, enum: [revenue_share, mrr_target] }
         percentBps: { type: [integer, "null"] }
@@ -9052,6 +9066,7 @@ components:
         acceptedAt: { $ref: "#/components/schemas/NullableTime" }
         acceptedName: { type: string, description: "Name the seller typed. Empty until they accept, and for earnouts accepted before signatures were taken." }
         documentText: { type: string, description: The earnout as the seller reads and signs it }
+        documentHash: { type: string, description: "Identifies the earnout's terms. Send it back with a signature (SignRequest)." }
     EarnoutMeasurement:
       type: object
       required: [id, seq, measureOn, status, mrrCents, trailingRevenueCents, achieved, paymentCents, buyerConfirmedAt, sellerConfirmedAt, paidAt]
@@ -9089,7 +9104,7 @@ components:
         buyerConfirmedAt: { $ref: "#/components/schemas/NullableTime" }
     LOIAmendment:
       type: object
-      required: [id, exclusivityEndsAt, body, proposedBy, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName]
+      required: [id, exclusivityEndsAt, body, proposedBy, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, documentHash]
       properties:
         id: { type: string, format: uuid }
         exclusivityEndsAt: { type: string, format: date-time }
@@ -9099,6 +9114,7 @@ components:
         sellerSignedAt: { $ref: "#/components/schemas/NullableTime" }
         buyerSignedName: { type: string }
         sellerSignedName: { type: string }
+        documentHash: { type: string, description: "Identifies body. Send it back with a signature (SignRequest)." }
     SessionResponse:
       type: object
       required: [user, accessToken, accessTokenExpiresAt]

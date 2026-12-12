@@ -276,6 +276,20 @@ func ListingInEarlyAccess(ctx context.Context, db DBTX, id uuid.UUID) (bool, err
 	return early, translate(err)
 }
 
+// SellerStanding is whether a listing's owner can have it on the market.
+type SellerStanding struct {
+	Deleted, DeletionScheduled, Suspended bool
+}
+
+// ListingSellerStanding loads the owner's state for a listing.
+func ListingSellerStanding(ctx context.Context, db DBTX, id uuid.UUID) (SellerStanding, error) {
+	var s SellerStanding
+	err := db.QueryRow(ctx, `SELECT u.deleted_at IS NOT NULL, u.deletion_scheduled_for IS NOT NULL, u.suspended_at IS NOT NULL
+		FROM listings l JOIN products p ON p.id = l.product_id JOIN users u ON u.id = p.owner_id WHERE l.id = $1`, id).
+		Scan(&s.Deleted, &s.DeletionScheduled, &s.Suspended)
+	return s, translate(err)
+}
+
 // MarkListingRemoved takes a listing off the marketplace.
 func MarkListingRemoved(ctx context.Context, db DBTX, id, staffID uuid.UUID, reason string) error {
 	_, err := db.Exec(ctx, `UPDATE listings SET status = 'removed', removed_at = now(), removal_reason = $3, removed_by = $2, updated_at = now()

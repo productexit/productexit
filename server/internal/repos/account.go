@@ -33,16 +33,18 @@ func CancelDeletion(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	return err
 }
 
-// ClaimDueDeletion locks one account whose grace period has passed. found is
-// false when none is due. Other instances skip locked rows.
-func ClaimDueDeletion(ctx context.Context, db DBTX) (uuid.UUID, bool, error) {
+// ClaimDueDeletion locks one account whose grace period has passed, leaving
+// out the ones in skip (they failed in this pass). found is false when none is
+// due. Other instances skip locked rows.
+func ClaimDueDeletion(ctx context.Context, db DBTX, skip []uuid.UUID) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `
 		SELECT id FROM users
 		 WHERE deletion_scheduled_for IS NOT NULL AND deletion_scheduled_for <= now() AND deleted_at IS NULL
+		   AND NOT id = ANY(COALESCE($1, '{}'::uuid[]))
 		 ORDER BY deletion_scheduled_for
 		 LIMIT 1
-		 FOR UPDATE SKIP LOCKED`).Scan(&id)
+		 FOR UPDATE SKIP LOCKED`, skip).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false, nil
 	}
@@ -98,16 +100,27 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 	return RevokeAllRefreshTokens(ctx, db, userID)
 }
 
+// draftOnRecordSQL is true for a draft listing l that is part of someone
+// else's record and stays: a boost is a payment, and a listing restored after a
+// removal can have buyers' offers, bids and cancelled deals.
+const draftOnRecordSQL = `(EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM offers o WHERE o.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM bids b WHERE b.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id))`
+
+// productOnRecordSQL is the same for a product p with no listing left: a boost
+// or a paid valuation report keeps it.
+const productOnRecordSQL = `(EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)
+	OR EXISTS (SELECT 1 FROM valuation_reports v WHERE v.product_id = p.id))`
+
 // DeleteDrafts removes the owner's draft listings and any product that has
 // never been listed. A product with a live or past listing stays.
 func DeleteDrafts(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
-		// A boost is a payment record: its listing and product stay (they
-		// may be drafts again after a removal was restored).
 		`DELETE FROM listings l WHERE l.status = 'draft' AND l.product_id IN (SELECT id FROM products WHERE owner_id = $1)
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)`,
+		   AND NOT ` + draftOnRecordSQL,
 		`DELETE FROM products p WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id)
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`,
+		   AND NOT ` + productOnRecordSQL,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {
@@ -379,8 +392,9 @@ func OwnedDataRoomFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]DataR
 func DraftImageFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]string, error) {
 	rows, err := db.Query(ctx, `
 		SELECT pi.file FROM product_images pi JOIN products p ON p.id = pi.product_id
-		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND l.status <> 'draft')
-		   AND NOT EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.product_id = p.id)`, userID)
+		 WHERE p.owner_id = $1 AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id
+		                                             AND (l.status <> 'draft' OR `+draftOnRecordSQL+`))
+		   AND NOT `+productOnRecordSQL, userID)
 	if err != nil {
 		return nil, err
 	}

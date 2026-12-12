@@ -13,7 +13,7 @@ async function openLetter() {
   const loi = {
     amountCents: 6_000_000, paymentStructure: 'cash_at_close', assets: '', ddDays: 30, exclusivityDays: 30,
     targetClose: '', supportDays: 0, conditions: '', governingLaw: '', buyerSignedAt: null, sellerSignedAt: null,
-    buyerSignedName: '', sellerSignedName: '', text, textVersion: 2,
+    buyerSignedName: '', sellerSignedName: '', text, textVersion: 2, documentHash: 'letter-v1',
   }
   server.use(
     signedIn,

@@ -98,10 +98,10 @@ func TestLOIAndExclusivity(t *testing.T) {
 		t.Fatalf("identical edit wrote %d events, want 1", edits)
 	}
 
-	if _, err := deals.SignLOI(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, dealID, shownLOI(t, pool, buyer, dealID, esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
-	room, err = deals.SignLOI(ctx, seller, dealID, esigned("Seller Name"))
+	room, err = deals.SignLOI(ctx, seller, dealID, shownLOI(t, pool, seller, dealID, esigned("Seller Name")))
 	if err != nil || room.Status != models.DealDueDiligence || room.ExclusivityEndsAt == nil || room.DDEndsAt == nil {
 		t.Fatalf("signed = %s err %v", room.Status, err)
 	}
@@ -153,7 +153,7 @@ func TestLOIAndExclusivity(t *testing.T) {
 		t.Fatalf("open amendment = %+v err %v", room.OpenAmendment, err)
 	}
 	before := *room.ExclusivityEndsAt
-	room, err = deals.SignExclusivity(ctx, seller, dealID, esigned("Seller Name"))
+	room, err = deals.SignExclusivity(ctx, seller, dealID, shownAmendment(t, pool, seller, dealID, esigned("Seller Name")))
 	if err != nil || room.OpenAmendment != nil || room.ExclusivityEndsAt == nil || !room.ExclusivityEndsAt.After(before) {
 		t.Fatalf("extended exclusivity = %v amendment %v err %v", room.ExclusivityEndsAt, room.OpenAmendment, err)
 	}
@@ -223,10 +223,10 @@ func TestLOIAndExclusivity(t *testing.T) {
 	if _, err := deals.EditLOI(ctx, seller, leftDeal, draft); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deals.SignLOI(ctx, buyer, leftDeal, esigned("Buyer Name")); err != nil {
+	if _, err := deals.SignLOI(ctx, buyer, leftDeal, shownLOI(t, pool, buyer, leftDeal, esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deals.SignLOI(ctx, seller, leftDeal, esigned("Seller Name")); err != nil {
+	if _, err := deals.SignLOI(ctx, seller, leftDeal, shownLOI(t, pool, seller, leftDeal, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, pool, `UPDATE listings SET listing_type = 'auction', reserve_price_cents = 1000000, auction_days = 7, ends_at = now() WHERE id = $1`, again)

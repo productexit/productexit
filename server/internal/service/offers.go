@@ -468,6 +468,9 @@ func signAtAcceptance(ctx context.Context, tx pgx.Tx, dealID, sellerID uuid.UUID
 	}
 	return recordSignature(ctx, tx, blockPlaceholders, sellerID, signing.SignedName, signing, signedDocument{
 		subject: models.SignatureDealAgreement, dealID: &dealID, agreementKind: kind, role: "seller", text: agreements[i].Body,
+		// The seller's own handover terms, and a support term fixed on the offer
+		// (or bid) they accept: a counter-offer is a new row.
+		termsFixed: true,
 	})
 }
 

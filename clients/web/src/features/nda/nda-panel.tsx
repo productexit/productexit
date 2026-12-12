@@ -4,7 +4,7 @@ import { Dialog } from '../../components/dialog'
 import { LockIcon } from '../../components/icons'
 import { useAuth } from '../auth/auth-context'
 import { SignatureFields } from '../deals/signature-field'
-import { useSigning } from '../deals/signing'
+import { isDocumentChanged, signingError, useDocumentSigning } from '../deals/signing'
 import type { ListingDetail } from '../listing/schemas'
 import { MyNdaCopy } from '../signed-documents/list'
 import { useBlobUrl, useNdaAgreement, useSignNda } from './api'
@@ -29,14 +29,24 @@ function CustomDocument({ listingId, name }: { listingId: string; name: string }
 function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: () => void }) {
   const agreement = useNdaAgreement(listing.id, true)
   const sign = useSignNda(listing.id)
-  const signing = useSigning()
-  const [agreed, setAgreed] = useState(false)
+  const documentHash = agreement.data?.documentHash
+  const signing = useDocumentSigning(documentHash)
+  // Agreeing counts for the version on screen, like the consent.
+  const [agreedHash, setAgreedHash] = useState('')
+  const agreed = agreedHash !== '' && agreedHash === documentHash
+  const signError = signingError(sign.error)
   const agreeId = useId()
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!signing.ready || !agreed) return
-    sign.mutate(signing.body, { onSuccess: onClose })
+    if (sign.isPending || !signing.ready || !agreed) return
+    sign.mutate(signing.body, {
+      onSuccess: onClose,
+      onError: (error) => {
+        if (isDocumentChanged(error)) setAgreedHash('')
+        signing.onError(error)
+      },
+    })
   }
 
   return (
@@ -50,7 +60,7 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
           {agreement.data.kind === 'custom' ? (
             <>
               <p className="text-[15px] text-slate-700">{agreement.data.text}</p>
-              <CustomDocument listingId={listing.id} name={agreement.data.documentName} />
+              <CustomDocument key={documentHash} listingId={listing.id} name={agreement.data.documentName} />
             </>
           ) : (
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it
@@ -60,7 +70,7 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
           )}
           <SignatureFields signing={signing} />
           <div className="flex items-start gap-3">
-            <input id={agreeId} type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1 size-4 accent-brand-600" />
+            <input id={agreeId} type="checkbox" checked={agreed} onChange={(e) => setAgreedHash(e.target.checked ? (documentHash ?? '') : '')} className="mt-1 size-4 accent-brand-600" />
             <label htmlFor={agreeId} className="text-[15px] text-slate-700">
               I’ve read this NDA and agree to its terms. Typing my name is my signature.
             </label>
@@ -69,15 +79,16 @@ function SignNdaDialog({ listing, onClose }: { listing: ListingDetail; onClose: 
             We’ll email you a copy. {agreement.data.sellerName} then reviews your profile and decides whether to share the
             confidential details.
           </p>
-          {sign.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{sign.error.message}</p>}
+          {signError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{signError.message}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 px-4 py-2.5 font-semibold hover:bg-slate-50">
               Cancel
             </button>
             <button
               type="submit"
-              disabled={sign.isPending || !signing.ready || !agreed}
-              className="rounded-xl bg-brand-600 px-5 py-2.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+              disabled={!signing.ready || !agreed}
+              aria-disabled={sign.isPending || undefined}
+              className="rounded-xl bg-brand-600 px-5 py-2.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60 aria-disabled:opacity-60"
             >
               {sign.isPending ? 'Signing…' : 'Sign NDA'}
             </button>

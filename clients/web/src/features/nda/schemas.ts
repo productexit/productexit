@@ -38,6 +38,7 @@ export const ndaAgreementSchema = z.object({
   text: z.string(),
   documentName: z.string(),
   sellerName: z.string(),
+  documentHash: z.string(),
 })
 export type NDAAgreement = z.infer<typeof ndaAgreementSchema>
 

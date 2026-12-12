@@ -211,10 +211,10 @@ export function deal(overrides: Record<string, unknown> = {}) {
       item(3, 'Domain: shiplog.app', 'DNS', false, false),
     ],
     agreements: [
-      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
-      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', blanks: [] },
+      { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'ip_assignment', body: 'INTELLECTUAL PROPERTY ASSIGNMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'transition_services', body: 'TRANSITION SERVICES AGREEMENT for ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+      { kind: 'non_compete_support', body: 'Non-compete and post-sale support\n\nFor 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: '2026-11-14T00:00:00Z', sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: 'Marcus R.', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
     ],
     activity: [
       { id: 'm-1', type: 'message', kind: 'message', actorName: 'Priya N.', body: 'Started the domain transfer.', data: {}, createdAt: '2026-11-23T09:12:00Z' },

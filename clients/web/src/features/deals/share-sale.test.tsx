@@ -7,7 +7,7 @@ import { signedIn, testConsent } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
 
-const unsigned = { body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [] }
+const unsigned = { body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [] }
 const at = '2026-11-20T00:00:00Z'
 
 /** A share sale with a seller note, as the server sends it (migration 048). */
@@ -37,14 +37,14 @@ const structure = {
   sellerNote: {
     principalCents: 2_000_000, rateBps: 800, termMonths: 12, frequency: 'quarterly', status: 'accepted', upfrontCents: 4_000_000,
     deferredFeeCents: 100_000, acceptedName: 'Priya Nair', acceptedAt: at, buyerSignedName: '', buyerSignedAt: '',
-    documentText: 'Promissory note (seller financing)',
+    documentText: 'Promissory note (seller financing)', documentHash: 'note-1',
   },
   installments: [{
     id: '60000000-0000-4000-8000-000000000001', seq: 1, dueOn: '2027-02-20', principalCents: 500_000, interestCents: 40_000,
     amountCents: 540_000, buyerConfirmedAt: null, sellerConfirmedAt: null, paidAt: null,
   }],
   earnout: { kind: 'mrr_target', percentBps: null, targetMrrCents: 900_000, amountCents: 500_000, months: 12, intervalMonths: 6, status: 'accepted', acceptedAt: at,
-    acceptedName: 'Priya Nair', documentText: 'Earnout' },
+    acceptedName: 'Priya Nair', documentText: 'Earnout', documentHash: 'earnout-1' },
   measurements: [{
     id: '70000000-0000-4000-8000-000000000001', seq: 1, measureOn: '2027-05-20', status: 'due', mrrCents: null, trailingRevenueCents: null,
     achieved: null, paymentCents: null, buyerConfirmedAt: null, sellerConfirmedAt: null, paidAt: null,
@@ -105,7 +105,7 @@ describe('share-sale deal room', () => {
     expect(button).toBeDisabled()
     await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(button)
-    await waitFor(() => expect(signed).toEqual({ signedName: 'Priya Nair', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+    await waitFor(() => expect(signed).toEqual({ signedName: 'Priya Nair', electronicRecordsConsent: true, consentVersion: testConsent.version, documentHash: 'earnout-1' }))
   })
 
   it('opens a deal that staff cancelled by removing the listing', async () => {

@@ -68,7 +68,7 @@ describe('NDA-gated listing', () => {
       signedIn,
       http.get('*/api/v1/listings/:id', () => HttpResponse.json({ listing: gatedListing('none') })),
       http.get('*/api/v1/listings/:id/nda', () =>
-        HttpResponse.json({ agreement: { kind: 'builtin', text: 'NON-DISCLOSURE AGREEMENT terms', documentName: '', sellerName: 'Priya N.' } }),
+        HttpResponse.json({ agreement: { kind: 'builtin', text: 'NON-DISCLOSURE AGREEMENT terms', documentName: '', sellerName: 'Priya N.', documentHash: 'nda-1' } }),
       ),
       http.post('*/api/v1/listings/:id/nda/sign', async ({ request }) => {
         signedName = ((await request.json()) as { signedName: string }).signedName

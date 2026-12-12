@@ -4,6 +4,7 @@ import { apiFetch } from '../../lib/api'
 import type { components } from '../../lib/generated/openapi-types'
 import { dealKeys } from '../deals/api'
 import { saleTypeSchema } from '../deals/schemas'
+import { isDocumentChanged } from '../deals/signing'
 
 const time = z.iso.datetime({ offset: true }).nullable()
 
@@ -24,6 +25,7 @@ export const structureSchema = z.object({
       buyerSignedName: z.string(),
       buyerSignedAt: z.string(),
       documentText: z.string(),
+      documentHash: z.string(),
     })
     .nullable(),
   installments: z.array(
@@ -51,6 +53,7 @@ export const structureSchema = z.object({
       acceptedAt: time,
       acceptedName: z.string(),
       documentText: z.string(),
+      documentHash: z.string(),
     })
     .nullable(),
   measurements: z.array(
@@ -99,18 +102,22 @@ export function useDealStructure(dealId: string) {
   })
 }
 
-/** A mutation on a deal's shape. Refreshes the structure and the deal on success. */
+/** A mutation on a deal's shape. Refreshes the structure and the deal on success, and when a document to sign has changed. */
 export function useStructureMutation<TInput>(dealId: string, run: (input: TInput) => { path: string; method: 'PUT' | 'POST'; body?: unknown }) {
   const qc = useQueryClient()
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: structureKey(dealId) })
+    void qc.invalidateQueries({ queryKey: dealKeys.detail(dealId) })
+  }
   return useMutation({
     mutationFn: (input: TInput) => {
       const { path, method, body } = run(input)
       // Most answer 204; logging a support session answers 201 with its id.
       return apiFetch(path, z.unknown(), { method, body })
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: structureKey(dealId) })
-      void qc.invalidateQueries({ queryKey: dealKeys.detail(dealId) })
+    onSuccess: refresh,
+    onError: (error) => {
+      if (isDocumentChanged(error)) refresh()
     },
   })
 }

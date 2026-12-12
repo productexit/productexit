@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -51,7 +53,12 @@ func promissoryNoteDocument(c repos.DealLegalContext, n repos.SellerNoteRow, ins
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "Principal: %s\nInterest: %.2f%% a year\nTerm: %d months\nPayments: %s\n\n",
 		formatMoneyIn(n.PrincipalCents, c.Currency), float64(n.RateBps)/100, n.TermMonths, n.Frequency)
-	b.WriteString("Schedule\n")
+	if n.AcceptedName == "" {
+		// The due dates below are the ones an acceptance on this day would set.
+		fmt.Fprintf(&b, "Schedule if accepted on %s (the due dates run from the day the seller accepts)\n", accepted.Format("2 January 2006"))
+	} else {
+		b.WriteString("Schedule\n")
+	}
 	for _, r := range installments {
 		fmt.Fprintf(&b, "%2d. due %s  principal %s  interest %s  total %s\n", r.Seq, r.DueOn.Format("2006-01-02"),
 			formatMoneyIn(r.PrincipalCents, c.Currency), formatMoneyIn(r.InterestCents, c.Currency),
@@ -84,11 +91,30 @@ func earnoutDocument(c repos.DealLegalContext, e repos.EarnoutRow) []byte {
 	return []byte(b.String())
 }
 
-// publishLegal stores a generated document in the product's Legal folder. The owner is the uploader.
-func (s *DealStructuresService) publishLegal(ctx context.Context, ownerID, productID uuid.UUID, filename string, body []byte) error {
+// fileLegalTimeout bounds filing one document after its transaction committed.
+const fileLegalTimeout = 30 * time.Second
+
+// fileLegal puts a copy of a document the platform wrote in the product's Legal
+// folder, on behalf of the deal's seller, whoever's signature completed it. What
+// was signed is already committed (and the parties get their executed copies),
+// so a failure here is reported and logged but never returned: the signer must
+// not be told that a saved signature failed.
+func (s *DealStructuresService) fileLegal(ctx context.Context, c repos.DealLegalContext, filename string, body []byte) {
 	if s.dataRoom == nil {
-		return nil
+		return
 	}
+	// The signer closing the page must not lose the copy.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileLegalTimeout)
+	defer cancel()
+	if err := s.publishLegal(ctx, c.SellerID, c.ProductID, filename, body); err != nil {
+		metrics.Fail(ctx, fmt.Errorf("filing a deal document: %w", err))
+		slog.ErrorContext(ctx, "deal document was not filed in the data room", "deal", c.Reference, "file", filename, "err", err)
+	}
+}
+
+// publishLegal stores a generated document in the product's Legal folder. The
+// owner is the uploader. Use fileLegal.
+func (s *DealStructuresService) publishLegal(ctx context.Context, ownerID, productID uuid.UUID, filename string, body []byte) error {
 	if err := repos.EnsureDataRoomFolders(ctx, s.pool, productID); err != nil {
 		return err
 	}
@@ -106,6 +132,5 @@ func (s *DealStructuresService) publishLegal(ctx context.Context, ownerID, produ
 	if legal == nil {
 		return apierr.Conflict("The data room has no Legal folder yet.")
 	}
-	_, err = s.dataRoom.UploadFile(ctx, ownerID, productID, *legal, filename, body)
-	return err
+	return s.dataRoom.storeFile(ctx, ownerID, productID, *legal, filename, body)
 }

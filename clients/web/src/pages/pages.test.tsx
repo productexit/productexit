@@ -314,6 +314,33 @@ describe('studio', () => {
     })
   })
 
+  it('locks the price and requirements in review and lets the seller withdraw', async () => {
+    const base = listedProduct()
+    const withStatus = (status: string, column: string) => ({ ...base, column, listing: { ...base.listing, status } })
+    let current = withStatus('pending_review', 'listed')
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: current })),
+      http.post('*/api/v1/studio/products/:id/listing/withdraw-review', () => {
+        current = withStatus('draft', 'post_revenue')
+        return HttpResponse.json({ product: current })
+      }),
+    )
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: 'Formwell is in review' })).toBeInTheDocument()
+    expect(screen.queryByText('The listing is frozen while a deal is in progress.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit stats' })).toBeEnabled()
+    expect(screen.queryByRole('radio', { name: 'Auction' })).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Verified identity' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Use a letter of intent/ })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Withdraw from review' }))
+    expect(await screen.findByRole('radio', { name: 'Auction' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Verified identity' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus())
+  })
+
   it('freezes editing while a deal is in progress', async () => {
     server.use(
       signedIn,

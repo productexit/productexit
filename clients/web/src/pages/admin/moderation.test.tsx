@@ -92,8 +92,8 @@ describe('listing moderation', () => {
       asRole('admin'),
       queues,
       http.get('*/api/v1/admin/listings/:id', () => HttpResponse.json({ listing: detail(true) })),
-      http.post('*/api/v1/admin/listings/:id/approve', () => {
-        calls.push('approve')
+      http.post('*/api/v1/admin/listings/:id/approve', async ({ request }) => {
+        calls.push(`approve ${JSON.stringify(await request.json())}`)
         return new HttpResponse(null, { status: 204 })
       }),
       http.post('*/api/v1/admin/listings/:id/remove', async ({ request }) => {
@@ -105,7 +105,7 @@ describe('listing moderation', () => {
     const user = userEvent.setup()
     expect(await screen.findByRole('link', { name: 'Search the audit log' })).toHaveAttribute('href', `/admin/audit?entity=listing&entityId=${listingId}`)
     await user.click(await screen.findByRole('button', { name: 'Approve and publish' }))
-    await waitFor(() => expect(calls).toContain('approve'))
+    await waitFor(() => expect(calls).toContain('approve {"submittedAt":"2026-11-20T00:00:00Z"}'))
 
     await user.click(screen.getByRole('button', { name: /Remove from marketplace/ }))
     const dialog = await screen.findByRole('dialog')
@@ -205,6 +205,41 @@ describe('disputes and message reports', () => {
     await user.type(screen.getByLabelText('Note (sent to both parties)'), 'Seller withdrew.')
     await user.click(screen.getByRole('button', { name: 'Resolve' }))
     await waitFor(() => expect(body).toEqual([{ outcome: 'cancel', note: 'Seller withdrew.' }]))
+  })
+
+  it('closes a dispute left open on a deal that already ended, with no outcome to pick', async () => {
+    const body: unknown[] = []
+    server.use(
+      asRole('admin'),
+      queues,
+      http.get('*/api/v1/admin/disputes/:id', () =>
+        HttpResponse.json({
+          dispute: {
+            ...disputeRow,
+            dealStatus: 'completed',
+            deal: { ...dealFixture(), viewerRole: 'staff' },
+            notes: [],
+            buyerCheck: { id: disputeRow.buyer.id, displayName: 'Bea Buyer', kycStatus: 'verified', backgroundCheckStatus: 'clear' },
+            sellerCheck: { id: disputeRow.seller.id, displayName: 'Sam Seller', kycStatus: 'unverified', backgroundCheckStatus: 'none' },
+            canResolve: true,
+            funded: true,
+            documents: [],
+          },
+        }),
+      ),
+      http.post('*/api/v1/admin/disputes/:id/resolve', async ({ request }) => {
+        body.push(await request.json())
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderApp(`/admin/disputes/${disputeId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Resolve dispute…' }))
+    expect(screen.getByText(/already ended \(completed\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Resume the deal/ })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Note (sent to both parties)'), 'Settled.')
+    await user.click(screen.getByRole('button', { name: 'Resolve' }))
+    await waitFor(() => expect(body).toEqual([{ outcome: 'refer_to_escrow', note: 'Settled.' }]))
   })
 
   it('reviews a reported message and removes it', async () => {

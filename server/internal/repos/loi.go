@@ -94,9 +94,20 @@ type PausedOffer struct {
 	AmountCents int64
 }
 
+// lockListingForOffers takes the listing's row lock before a change to its
+// offers, so every path locks the listing first and then the offers. It is a
+// no-op for a caller that already holds it.
+func lockListingForOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	_, err := db.Exec(ctx, `SELECT 1 FROM listings WHERE id = $1 FOR UPDATE`, listingID)
+	return err
+}
+
 // PauseOtherOffers freezes every pending offer on the listing. The accepted
 // offer is no longer pending, so it is left alone.
 func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]PausedOffer, error) {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return nil, err
+	}
 	rows, err := db.Query(ctx, `
 		UPDATE offers SET paused_at = now()
 		WHERE listing_id = $1 AND status = 'pending' AND paused_at IS NULL
@@ -119,6 +130,9 @@ func PauseOtherOffers(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Paus
 // ResumePausedOffers puts frozen offers back and extends each expiry by the
 // time it spent paused.
 func ResumePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `
 		UPDATE offers SET
 		    expires_at = CASE WHEN expires_at IS NOT NULL THEN expires_at + (now() - paused_at) ELSE expires_at END,
@@ -130,6 +144,9 @@ func ResumePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error
 // DeclinePausedOffers ends offers that were waiting out exclusivity. Competing
 // offers are not emailed when a deal becomes binding.
 func DeclinePausedOffers(ctx context.Context, db DBTX, listingID uuid.UUID) error {
+	if err := lockListingForOffers(ctx, db, listingID); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `
 		UPDATE offers SET status = 'declined', decided_at = now(), paused_at = NULL
 		WHERE listing_id = $1 AND status = 'pending' AND paused_at IS NOT NULL`, listingID)

@@ -368,7 +368,7 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 		}
 		if live {
 			if in.Stage != nil {
-				return apierr.Conflict("The stage can't change while the product is listed.")
+				return apierr.Conflict("The stage can't change while the product is listed or in review.")
 			}
 			if patch.Description != nil && *patch.Description == "" {
 				return apierr.Validation("A listed product needs a description.")
@@ -435,7 +435,7 @@ type UpdateListingInput struct {
 	ListingType       *string `json:"listingType"`
 	ReservePriceCents *int64  `json:"reservePriceCents"`
 	AuctionDays       *int    `json:"auctionDays"`
-	// Currency is the listing currency, one the platform supports. Locked once the listing is live.
+	// Currency is the listing currency, one the platform supports. Locked once the listing is in review or live.
 	Currency         *string   `json:"currency"`
 	AskingPriceCents *int64    `json:"askingPriceCents"`
 	SaleReason       *string   `json:"saleReason"`
@@ -444,7 +444,7 @@ type UpdateListingInput struct {
 	NonCompeteMonths *int      `json:"nonCompeteMonths"`
 	// Signing is needed with SupportDays or NonCompeteMonths: saving them signs the handover contract.
 	Signing
-	// Buyer requirements follow lockOwnedEditable: they cannot change on a live listing.
+	// Buyer requirements lock with the price: they cannot change on a listing in review or live.
 	RequireVerifiedIdentity *bool `json:"requireVerifiedIdentity"`
 	RequireProofOfFunds     *bool `json:"requireProofOfFunds"`
 	// UseLOI opts every accepted offer into a letter of intent, including ones under the platform threshold.
@@ -456,6 +456,10 @@ type UpdateListingInput struct {
 
 // UpdateListing edits (creating if needed) the product's draft listing.
 // Changing the format, price, reserve or duration clears the price confirmation.
+// On a listing in review or live only the copy and the LOI and social choices
+// change, on that same listing: the price and terms are what a reviewer approves
+// and buyers rely on. A seller who wants to change them takes the listing out of
+// review first (WithdrawFromReview).
 func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uuid.UUID, in UpdateListingInput) (models.StudioProduct, error) {
 	rules, err := loadAuctionRules(ctx, s.pool)
 	if err != nil {
@@ -533,20 +537,26 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			return err
 		}
 		if live {
+			current, err := repos.CurrentListing(ctx, tx, productID, true)
+			if err != nil {
+				return err
+			}
+			inReview := current.Status == models.ListingPendingReview
+			priceOrTerms := in.ListingType != nil || in.ReservePriceCents != nil || in.AuctionDays != nil || in.Currency != nil ||
+				in.AskingPriceCents != nil || in.SupportDays != nil || in.NonCompeteMonths != nil
+			requirements := in.RequireVerifiedIdentity != nil || in.RequireProofOfFunds != nil
+			if inReview && (priceOrTerms || requirements) {
+				return errListingInReview
+			}
 			// Buyers may have seen or bid on the price and terms, so only the copy changes.
-			if in.ListingType != nil || in.ReservePriceCents != nil || in.AuctionDays != nil || in.Currency != nil ||
-				in.AskingPriceCents != nil || in.SupportDays != nil || in.NonCompeteMonths != nil {
+			if priceOrTerms {
 				return apierr.Conflict("Price, format and handover terms can't change while the listing is live.")
 			}
-			if in.RequireVerifiedIdentity != nil || in.RequireProofOfFunds != nil {
+			if requirements {
 				return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
 			}
 			if reason != nil && *reason == "" {
 				return apierr.Validation("A listed product needs a reason for selling.")
-			}
-			current, err := repos.CurrentListing(ctx, tx, productID, true)
-			if err != nil {
-				return err
 			}
 			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason, UseLOI: in.UseLOI,
 				SocialAutopostOptOut: in.SocialAutopostOptOut}); err != nil {
@@ -748,15 +758,8 @@ func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID
 		if _, err := repos.EndListingPromotion(ctx, tx, old.ID, nil, "relisted"); err != nil {
 			return err
 		}
-		id, err := repos.CreateDraftListing(ctx, tx, productID, prev.AskingPriceCents)
+		id, err := repos.CreateRelistedDraft(ctx, tx, old.ID)
 		if err != nil {
-			return err
-		}
-		if err := repos.UpdateListing(ctx, tx, id, repos.ListingPatch{
-			ListingType: &prev.ListingType, ReservePriceCents: prev.ReservePriceCents, AuctionDays: prev.AuctionDays,
-			SaleReason: &prev.SaleReason, SupportDays: prev.SupportDays, NonCompeteMonths: prev.NonCompeteMonths,
-			RequireVerifiedIdentity: &prev.RequireVerifiedIdentity, RequireProofOfFunds: &prev.RequireProofOfFunds,
-		}); err != nil {
 			return err
 		}
 		return repos.ReplaceInclusions(ctx, tx, id, prev.Inclusions)
@@ -824,7 +827,16 @@ func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.
 	if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
 		return none, err
 	}
+	// A plan paid for before a suspension publishes from the webhook, with no signed-in seller to refuse.
+	if suspended, deleted, err := repos.AccountStanding(ctx, tx, ownerID); err != nil {
+		return none, err
+	} else if suspended || deleted {
+		return none, apierr.Conflict("This account is suspended or closed, so its listings can't be published.")
+	}
 	listing, err := repos.CurrentListing(ctx, tx, productID, true)
+	if err == nil && listing.Status == models.ListingPendingReview {
+		return none, apierr.Conflict("This listing is already waiting for review.")
+	}
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingDraft) {
 		return none, apierr.Conflict("Set an asking price before listing.")
 	}
@@ -905,7 +917,8 @@ func publishTx(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID, pla
 
 // lockOwnedEditable locks the product and rejects it unless the caller owns it
 // and the listing is still a draft, in review, or withdrawn. A sold product
-// cannot be edited or listed again. Publish goes through this lock.
+// cannot be edited or listed again. Publish goes through this lock. An edit to
+// a listing in review counts as a new submission (TouchListingReview).
 func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) error {
 	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
@@ -928,6 +941,9 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 		listing.Status != models.ListingWithdrawn {
 		return apierr.Conflict("This product is listed for sale, so it can't be edited right now.")
 	}
+	if err == nil && listing.Status == models.ListingPendingReview {
+		return repos.TouchListingReview(ctx, tx, listing.ID)
+	}
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return err
 	}
@@ -935,9 +951,11 @@ func lockOwnedEditable(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.U
 }
 
 // lockOwnedContent locks the product for an edit to its text, stats or logo.
-// Unlike lockOwnedEditable it allows a published listing (live = true), since
-// sellers can fix their copy after posting. It still refuses a sale, a deal in
-// progress, an ended auction, and a removal.
+// Unlike lockOwnedEditable it allows a published listing, since sellers can fix
+// their copy after posting. live is true for one that is published or in review:
+// its required copy can't be blanked, and its stage, price and terms are locked.
+// An edit in review counts as a new submission (TouchListingReview). It still
+// refuses a sale, a deal in progress, an ended auction, and a removal.
 func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UUID) (live bool, err error) {
 	owner, _, err := repos.LockProductOwner(ctx, tx, productID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
@@ -959,6 +977,8 @@ func lockOwnedContent(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.UU
 	switch listing.Status {
 	case models.ListingPublished:
 		return true, nil
+	case models.ListingPendingReview:
+		return true, repos.TouchListingReview(ctx, tx, listing.ID)
 	case models.ListingUnderOffer:
 		return false, apierr.Conflict("A deal is in progress, so this listing can't be edited right now.")
 	case models.ListingEnded:
@@ -1009,6 +1029,35 @@ func listingContentEditable(status *string, sold bool) bool {
 	}
 }
 
+// errListingInReview refuses a change to what a reviewer is deciding on.
+var errListingInReview = apierr.Conflict("This listing is in review, so its price, format, handover terms and buyer requirements can't change. Withdraw it from review to edit them.")
+
+// WithdrawFromReview takes the owner's listing out of the review queue and back
+// to draft, so its price and terms can change. Publishing submits it again; a
+// plan already paid for stays on it.
+func (s *StudioService) WithdrawFromReview(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		listing, err := repos.CurrentListing(ctx, tx, productID, true)
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && listing.Status != models.ListingPendingReview) {
+			return apierr.Conflict("This listing isn't waiting for review.")
+		}
+		if err != nil {
+			return err
+		}
+		if err := repos.WithdrawListingFromReview(ctx, tx, listing.ID); err != nil {
+			return err
+		}
+		return repos.AddAudit(ctx, tx, ownerID, "listing.review_withdrawn", "listing", listing.ID, nil)
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	return s.Product(ctx, ownerID, productID)
+}
+
 // draftListing returns the product's draft, creating one at the suggested price.
 // A sold product never gets another listing. Callers must already have locked
 // the product for its owner.
@@ -1022,6 +1071,9 @@ func draftListing(ctx context.Context, tx pgx.Tx, productID uuid.UUID) (models.S
 	}
 	if err == nil && listing.Status == models.ListingDraft {
 		return listing, nil
+	}
+	if err == nil && listing.Status == models.ListingPendingReview {
+		return listing, errListingInReview // it holds the product's only live slot
 	}
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return listing, err

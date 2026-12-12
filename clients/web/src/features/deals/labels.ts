@@ -112,6 +112,7 @@ function eventText(a: Activity, currency: string, supportDays: number): string {
     case 'dispute_resolved': {
       const outcome = str(a.data.outcome)
       const note = str(a.data.note)
+      if (str(a.data.dealEnded)) return `Product Exit support closed the issue, because the deal had already ended${note ? `: ${note}` : ''}`
       const what =
         outcome === 'resume' ? 'resumed the deal'
           : outcome === 'cancel' ? 'cancelled the deal'

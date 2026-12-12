@@ -186,6 +186,9 @@ func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID,
 
 	var out models.AdminUser
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := repos.LockMarketActivity(ctx, tx, targetID); err != nil {
+			return err
+		}
 		target, err := s.lockActorAndTarget(ctx, tx, actorID, targetID)
 		if err != nil {
 			return err

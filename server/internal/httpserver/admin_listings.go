@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -140,7 +141,16 @@ func (h *handlers) adminApproveListing(w http.ResponseWriter, r *http.Request, a
 	if err != nil {
 		return err
 	}
-	if err := h.deps.Admin.ApproveListing(r.Context(), actor, id); err != nil {
+	// The body is optional: submittedAt names the submission the reviewer read.
+	var req struct {
+		SubmittedAt *time.Time `json:"submittedAt"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil {
+			return err
+		}
+	}
+	if err := h.deps.Admin.ApproveReviewedListing(r.Context(), actor, id, req.SubmittedAt); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

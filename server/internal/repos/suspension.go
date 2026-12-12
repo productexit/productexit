@@ -20,6 +20,37 @@ type SellerListingForSuspension struct {
 	Status string
 }
 
+// LockMarketActivity locks everything a suspension may change that other
+// market actions also lock: the open deals on the user's listings, then those
+// listings and the ones where the user has a pending offer or a standing bid.
+// Everything else takes a deal, a listing and its offers in that order, and
+// rows of one kind by id, so a suspension can't deadlock with them. Call it
+// before locking the user's own row, which inserts in those actions refer to.
+func LockMarketActivity(ctx context.Context, db DBTX, userID uuid.UUID) error {
+	if _, err := db.Exec(ctx, `
+		SELECT id FROM deals WHERE seller_id = $1 AND status NOT IN ('completed', 'cancelled', 'refunded')
+		ORDER BY id FOR UPDATE`, userID); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `
+		SELECT l.id FROM listings l
+		WHERE (l.status IN ('published', 'pending_review', 'ended', 'under_offer')
+		       AND l.product_id IN (SELECT id FROM products WHERE owner_id = $1))
+		   OR l.id IN (SELECT listing_id FROM offers WHERE buyer_id = $1 AND status = 'pending')
+		   OR (l.listing_type = 'auction' AND l.status = 'published'
+		       AND l.id IN (SELECT listing_id FROM bids WHERE bidder_id = $1 AND voided_at IS NULL))
+		ORDER BY l.id FOR UPDATE OF l`, userID)
+	return err
+}
+
+// AccountStanding reports whether an account is suspended or deleted. It holds
+// the row against a suspension until the transaction ends.
+func AccountStanding(ctx context.Context, db DBTX, userID uuid.UUID) (suspended, deleted bool, err error) {
+	err = db.QueryRow(ctx, `SELECT suspended_at IS NOT NULL, deleted_at IS NOT NULL FROM users WHERE id = $1 FOR KEY SHARE`, userID).
+		Scan(&suspended, &deleted)
+	return suspended, deleted, translate(err)
+}
+
 // SellerMarketListings locks the seller's listings that buyers can reach:
 // published, in review, ended (a counter to the high bidder is still
 // possible) and under offer. Drafts and finished listings are left out.
@@ -189,12 +220,13 @@ func OpenDealsOfUser(ctx context.Context, db DBTX, userID uuid.UUID) ([]Suspende
 	return out, rows.Err()
 }
 
-// PendingOffersByBuyer locks the pending row of every negotiation the user is
-// the buyer in (their own offer or a seller's counter to them).
+// PendingOffersByBuyer lists the pending row of every negotiation the user is
+// the buyer in (their own offer or a seller's counter to them). It locks
+// nothing: lock each listing, then the offer, and check it is still pending.
 func PendingOffersByBuyer(ctx context.Context, db DBTX, buyerID uuid.UUID) ([]OfferRow, error) {
 	rows, err := db.Query(ctx, `
 		SELECT id, listing_id, buyer_id, amount_cents, currency, status FROM offers
-		WHERE buyer_id = $1 AND status = 'pending' ORDER BY created_at FOR UPDATE`, buyerID)
+		WHERE buyer_id = $1 AND status = 'pending' ORDER BY created_at`, buyerID)
 	if err != nil {
 		return nil, err
 	}

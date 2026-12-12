@@ -226,27 +226,8 @@ func endLOIDeal(ctx context.Context, tx pgx.Tx, d models.Deal, actorID *uuid.UUI
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealCancelled}); err != nil {
 		return err
 	}
-	next := models.ListingPublished
-	listing, err := repos.LockListing(ctx, tx, d.ListingID)
-	if err != nil {
+	if _, err := returnListing(ctx, tx, d); err != nil {
 		return err
-	}
-	if listing.ListingType == models.ListingTypeAuction {
-		next = models.ListingEnded
-	}
-	if err := repos.SetListingStatus(ctx, tx, d.ListingID, next); err != nil {
-		return err
-	}
-	if err := boostsFollowListing(ctx, tx, d.ListingID, next); err != nil {
-		return err
-	}
-	if err := repos.ResumePausedOffers(ctx, tx, d.ListingID); err != nil {
-		return err
-	}
-	if next == models.ListingPublished {
-		if err := notifyWatchers(ctx, tx, d.ListingID, WatchPublished, "", "published:"+d.ID.String()); err != nil {
-			return err
-		}
 	}
 	if err := repos.AddDealEvent(ctx, tx, d.ID, actorID, models.EventDealWalkedAway, map[string]any{"role": role, "reason": reason}); err != nil {
 		return err

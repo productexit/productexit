@@ -183,7 +183,7 @@ function Actions({ l }: { l: AdminListingDetail }) {
       <div className="flex flex-wrap gap-3">
         {l.status === 'pending_review' && (
           <>
-            <button type="button" disabled={mod.approve.isPending} onClick={() => mod.approve.mutate()} className="press rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">Approve and publish</button>
+            <button type="button" disabled={mod.approve.isPending} onClick={() => mod.approve.mutate(l.submittedAt)} className="press rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">Approve and publish</button>
             <button type="button" onClick={() => setDialog('changes')} className="press rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">Request changes…</button>
           </>
         )}

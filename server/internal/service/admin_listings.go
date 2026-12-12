@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -143,6 +144,10 @@ func (s *AdminService) RemoveListing(ctx context.Context, actorID, listingID uui
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The deal before its listing, the order the deal room uses.
+		if _, _, err := repos.ActiveDealOnListing(ctx, tx, listingID); err != nil && !errors.Is(err, repos.ErrNotFound) {
+			return err
+		}
 		l, err := repos.LockListingModeration(ctx, tx, listingID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return errAdminListingNotFound
@@ -162,8 +167,9 @@ func dealCancellableOnRemoval(status string) bool {
 }
 
 // removeListingTx is RemoveListing inside the caller's transaction, with the
-// listing locked. bySuspension marks a removal made by suspending the seller,
-// so reinstatement can restore it.
+// listing locked (and its deal before it, when one is open). bySuspension marks
+// a removal made by suspending the seller, so reinstatement can restore it. A
+// zero actorID is the platform itself (removeIfSellerGone).
 func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.ListingModeration, in RemoveListingInput, bySuspension bool) error {
 	reason, listingID := in.Reason, l.ID
 	cancelledDeal := uuid.Nil
@@ -260,7 +266,13 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 			return err
 		}
 	}
-	if err := repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, map[string]any{
+	audit := func(data map[string]any) error {
+		if actorID == uuid.Nil {
+			return repos.AddSystemAudit(ctx, tx, "listing.removed", "listing", listingID, data)
+		}
+		return repos.AddAudit(ctx, tx, actorID, "listing.removed", "listing", listingID, data)
+	}
+	if err := audit(map[string]any{
 		"reason": reason, "from": l.Status, "forced": in.Force, "declinedOffers": len(declined),
 		"cancelledDeal": cancelledDeal != uuid.Nil, "notifySeller": in.NotifySeller,
 		"platformFault": in.PlatformFault, "planRefundDue": refundDue, "voidedBidders": voidedBidders,
@@ -346,6 +358,13 @@ func requireSellerCanList(ctx context.Context, db repos.DBTX, listingID uuid.UUI
 
 // ApproveListing publishes a listing waiting in the review queue.
 func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uuid.UUID) error {
+	return s.ApproveReviewedListing(ctx, actorID, listingID, nil)
+}
+
+// ApproveReviewedListing is ApproveListing for the submission the reviewer
+// read: submittedAt is that listing's submittedAt, which every seller edit in
+// review moves on, and a different one is refused. Nil approves it as it is now.
+func (s *AdminService) ApproveReviewedListing(ctx context.Context, actorID, listingID uuid.UUID, submittedAt *time.Time) error {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return err
 	}
@@ -362,6 +381,13 @@ func (s *AdminService) ApproveListing(ctx context.Context, actorID, listingID uu
 		}
 		if err := requireSellerCanList(ctx, tx, listingID); err != nil {
 			return err
+		}
+		if submittedAt != nil {
+			if same, err := repos.ReviewedSubmission(ctx, tx, listingID, *submittedAt); err != nil {
+				return err
+			} else if !same {
+				return apierr.Conflict("The seller changed this listing since you opened it. Reload it and review the new version.")
+			}
 		}
 		if err := repos.ApproveListing(ctx, tx, listingID); err != nil {
 			return err

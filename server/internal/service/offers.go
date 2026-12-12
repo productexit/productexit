@@ -155,12 +155,12 @@ func (s *OfferService) ReceivedOffers(ctx context.Context, sellerID uuid.UUID) (
 // Withdraw cancels the buyer's own pending offer.
 func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		offer, err := repos.LockOffer(ctx, tx, offerID)
-		if errors.Is(err, repos.ErrNotFound) || (err == nil && offer.BuyerID != buyerID) {
-			return errOfferNotFound
-		}
+		listing, offer, err := lockListingAndOffer(ctx, tx, offerID)
 		if err != nil {
 			return err
+		}
+		if offer.BuyerID != buyerID {
+			return errOfferNotFound
 		}
 		if offer.Status != models.OfferPending {
 			return apierr.Conflict("Only open offers can be withdrawn.")
@@ -169,10 +169,6 @@ func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID)
 			return err
 		}
 		if err := repos.AddAudit(ctx, tx, buyerID, "offer.withdrawn", "offer", offerID, nil); err != nil {
-			return err
-		}
-		listing, err := repos.LockListing(ctx, tx, offer.ListingID)
-		if err != nil {
 			return err
 		}
 		return notifyOffer(ctx, tx, offerEvent{
@@ -509,14 +505,24 @@ func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]re
 	if ref, ok := refs["domain"]; ok {
 		items = append(items, repos.NewHandoverItem{Kind: "domain", Code: "DNS", Title: truncate("Domain: "+ref, 120), Detail: "Registrar transfer"})
 	}
-	for _, kind := range []string{"stripe", "paddle"} {
-		if _, ok := refs[kind]; ok {
-			name := sourceName(kind)
-			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: strings.ToUpper(kind[:1]),
-				Title: name + " account", Detail: "Ownership transfer keeps existing subscriptions"})
+	for _, p := range processorHandover {
+		if _, ok := refs[p.source]; ok {
+			items = append(items, repos.NewHandoverItem{Kind: "payment_processor", Code: p.code,
+				Title: sourceName(p.source) + " account", Detail: p.detail})
 		}
 	}
 	return items, nil
+}
+
+// processorHandover is the checklist entry for each payment processor a seller
+// can connect (every revenue connector needs one: TestHandoverListsEveryProcessor).
+// Lemon Squeezy and Dodo Payments are merchants of record that hold the
+// subscriptions themselves, so the parties check with them how the account moves.
+var processorHandover = []struct{ source, code, detail string }{
+	{"stripe", "S", "Ownership transfer keeps existing subscriptions"},
+	{"paddle", "P", "Ownership transfer keeps existing subscriptions"},
+	{"lemon_squeezy", "LS", "Ask Lemon Squeezy support to move the store to the buyer; check that subscriptions carry over"},
+	{"dodo_payments", "DP", "Ask Dodo Payments support to move the business to the buyer; check that subscriptions carry over"},
 }
 
 func serviceKind(layer string) string {

@@ -8,6 +8,8 @@ export const publicSettingsSchema = z.object({
   successFeeBps: z.number().int().nonnegative(),
   auctionDurationsDays: z.array(z.number().int().positive()),
   loiThresholdCents: z.number().int().nonnegative(),
+  /** The letter-of-intent limit in each listing currency; 0 means every offer opens one. */
+  loiThresholds: z.record(z.string(), z.number().int().nonnegative()),
   earlyAccessHours: z.number().int().nonnegative(),
   freeSavedSearchLimit: z.number().int().nonnegative(),
   freeWatchlistLimit: z.number().int().nonnegative(),

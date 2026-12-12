@@ -2,7 +2,7 @@ import { FirstOfferNudge, RequirementFailure } from '../buyers/requirements'
 import { BuyerAcknowledgement } from '../legal/acknowledge'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { dollarsToCents, money, shortDate, timeAgo, timeLeft } from '../../lib/format'
+import { currencySymbol, dollarsToCents, money, shortDate, symbolPadding, timeAgo, timeLeft } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useAuth } from '../auth/auth-context'
 import { useDisplayCurrency } from '../currency/use-display-currency'
@@ -89,7 +89,7 @@ export function AuctionPanel({ listing, auction: a }: Props) {
         <form onSubmit={submit} className="mt-5 space-y-3">
           <label htmlFor={inputId} className="text-sm font-medium">Your bid</label>
           <div className="relative">
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(c)}</span>
             <input
               id={inputId}
               inputMode="numeric"
@@ -97,7 +97,7 @@ export function AuctionPanel({ listing, auction: a }: Props) {
               placeholder={Math.round(a.minNextBidCents / 100).toLocaleString('en-US')}
               value={text}
               onChange={(e) => setDraft({ min: a.minNextBidCents, text: e.target.value.replace(/[^\d,]/g, '') })}
-              className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+              className={`w-full rounded-lg border border-slate-300 py-2.5 pr-3 ${symbolPadding(c)} font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none`}
               aria-describedby={`${inputId}-hint`}
             />
           </div>

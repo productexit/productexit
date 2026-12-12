@@ -5,7 +5,7 @@ import { ProductLogo } from '../components/product-logo'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { ApiError } from '../lib/api'
 import { CodeCard } from '../features/github/code-card'
-import { dollarsToCents, formatCount, initials, longDate, money, percentFromBps, timeAgo } from '../lib/format'
+import { currencySymbol, dollarsToCents, formatCount, initials, longDate, money, percentFromBps, symbolPadding, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
 import { RatingSummary } from '../features/reviews/rating'
@@ -313,7 +313,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
           <div>
             <label htmlFor={amountId} className="text-sm font-medium">Your offer</label>
             <div className="relative mt-1">
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(listing.currency)}</span>
               <input
                 id={amountId}
                 name="amount"
@@ -321,7 +321,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
                 required
                 autoComplete="off"
                 defaultValue={Math.round(listing.askingPriceCents / 100).toLocaleString('en-US')}
-                className="w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+                className={`w-full rounded-lg border border-slate-300 py-2.5 pr-3 ${symbolPadding(listing.currency)} font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none`}
               />
             </div>
           </div>

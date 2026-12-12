@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { money } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
 import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
@@ -9,6 +8,7 @@ import { CounterDialog } from '../offers/counter-dialog'
 import { FeeSummary } from '../deals/fee-summary'
 import { usePublicSettings } from '../platform/api'
 import { useOfferDecision } from './api'
+import { loiRule } from './loi-rule'
 
 /** Accept or decline one pending offer. A letter of intent skips the handover-contract signature. */
 export function OfferDecision({
@@ -42,7 +42,7 @@ export function OfferDecision({
   const signing = useSigning()
   const error = accept.error ?? decline.error
   const busy = accept.isPending || decline.isPending
-  const threshold = settings.data?.loiThresholdCents
+  const threshold = settings.data?.loiThresholds[currency]
   const loi = useLoi || (threshold !== undefined && amountCents >= threshold)
   const ready = loi || signing.ready
   // Accept and "Accept and open deal" are the same button, which is disabled
@@ -113,7 +113,7 @@ export function OfferDecision({
             <p className="text-sm text-slate-600">
               {useLoi
                 ? 'This listing uses a letter of intent. Accepting opens one for both of you to sign. It is non-binding except for exclusivity and confidentiality. Other offers stay open until you both sign.'
-                : `Offers of ${threshold === undefined ? 'the platform threshold' : money(threshold, currency)} or more open a letter of intent. It is non-binding except for exclusivity and confidentiality. Other offers stay open until you both sign.`}
+                : `${loiRule(threshold, currency)} It is non-binding except for exclusivity and confidentiality. Other offers stay open until you both sign.`}
             </p>
           ) : (
             <>

@@ -67,7 +67,7 @@ function ArchiveRow({ product }: { product: StudioProductCard }) {
         </div>
         <div className="w-36">
           <p className="text-sm text-slate-500">{product.listingStatus ? listingStatusLabel(product.listingStatus) : 'Sold'}</p>
-          <p className="font-mono text-lg">{price != null ? money(price) : '—'}</p>
+          <p className="font-mono text-lg">{price != null ? money(price, product.currency ?? 'USD') : '—'}</p>
         </div>
         <span className="text-[15px] font-semibold text-brand-600">View archive</span>
       </Link>

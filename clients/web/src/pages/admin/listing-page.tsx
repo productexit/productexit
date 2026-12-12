@@ -58,7 +58,7 @@ function Detail({ l }: { l: AdminListingDetail }) {
         <p className="mt-1 text-sm text-slate-500">
           Seller <Link to={`/admin/users/${l.sellerId}`} className="font-semibold text-brand-700">{l.sellerName}</Link> · joined {longDate(l.sellerCreatedAt)} ·{' '}
           {money(l.askingPriceCents, l.currency)} {l.listingType === 'auction' ? 'starting bid' : 'asking'}
-          {l.mrrCents !== null && ` · ${money(l.mrrCents)} MRR`}
+          {l.mrrCents !== null && ` · ${money(l.mrrCents, l.currency)} MRR`}
         </p>
       </header>
 
@@ -101,7 +101,7 @@ function Detail({ l }: { l: AdminListingDetail }) {
           {l.offers.length === 0 ? <p className="text-slate-600">None.</p> : (
             <ul className="space-y-1 text-[15px]">
               {l.offers.map((o) => (
-                <li key={o.id}>{o.buyerName}: <span className="font-mono">{money(o.amountCents)}</span> · {o.status} · {activityTime(o.createdAt)}</li>
+                <li key={o.id}>{o.buyerName}: <span className="font-mono">{money(o.amountCents, l.currency)}</span> · {o.status} · {activityTime(o.createdAt)}</li>
               ))}
             </ul>
           )}
@@ -110,7 +110,7 @@ function Detail({ l }: { l: AdminListingDetail }) {
           {l.deals.length === 0 ? <p className="text-slate-600">None.</p> : (
             <ul className="space-y-1 text-[15px]">
               {l.deals.map((d) => (
-                <li key={d.id}>#{d.reference} · {d.buyerName} · <span className="font-mono">{money(d.amountCents)}</span> · {d.status}</li>
+                <li key={d.id}>#{d.reference} · {d.buyerName} · <span className="font-mono">{money(d.amountCents, l.currency)}</span> · {d.status}</li>
               ))}
             </ul>
           )}

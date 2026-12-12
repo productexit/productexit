@@ -1,7 +1,7 @@
 import { useParams } from 'react-router'
 import { FormError } from '../components/form'
 import { useBrokerView } from '../features/addons/api'
-import { longDateTime } from '../lib/format'
+import { longDateTime, money } from '../lib/format'
 
 /** The broker's view of a managed listing: the seller's Studio and the buyer inquiries. Every view is logged. */
 export function AdminManagedPage() {
@@ -25,10 +25,10 @@ export function AdminManagedPage() {
           <dd>{view.data.studio.stage}</dd>
           <dt className="text-slate-500">Listing status</dt>
           <dd>{view.data.listing.status}</dd>
-          <dt className="text-slate-500">Asking price (cents)</dt>
-          <dd>{view.data.listing.askingPriceCents}</dd>
-          <dt className="text-slate-500">MRR (cents)</dt>
-          <dd>{view.data.studio.mrrCents ?? 'Not stated'}</dd>
+          <dt className="text-slate-500">Asking price</dt>
+          <dd>{money(view.data.listing.askingPriceCents, view.data.listing.currency)}</dd>
+          <dt className="text-slate-500">MRR</dt>
+          <dd>{view.data.studio.mrrCents === null ? 'Not stated' : money(view.data.studio.mrrCents, view.data.listing.currency)}</dd>
           <dt className="text-slate-500">Readiness</dt>
           <dd>
             {view.data.studio.readiness.filter((r) => r.done && !r.optional).length} of{' '}

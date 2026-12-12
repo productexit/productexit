@@ -5639,10 +5639,15 @@ paths:
       summary: The asking price from which managed sales are offered
       responses:
         "200":
-          description: Threshold in cents
+          description: Threshold in US cents, and the same limit in each listing currency at today's exchange rates (0 when the currency has no rate)
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [minCents, minByCurrency]
+                properties:
+                  minCents: { type: integer, format: int64 }
+                  minByCurrency: { type: object, additionalProperties: { type: integer, format: int64 } }
   /api/v1/deals/{dealId}/dd-review:
     post:
       summary: Request an assisted due-diligence review (uses one purchase)
@@ -7278,7 +7283,7 @@ components:
       properties:
         requireIdentity: { type: boolean }
         requireProofOfFunds: { type: boolean }
-        proofTier: { $ref: "#/components/schemas/ProofTier", description: Lowest tier that covers the asking price, when proof is required. Empty otherwise. }
+        proofTier: { $ref: "#/components/schemas/ProofTier", description: "Lowest tier that covers the asking price, converted to US dollars, when proof is required. Empty otherwise." }
     AdminProof:
       type: object
       required: [id, userId, displayName, email, method, status, tier, rejectionReason, filename, hasDocument, createdAt, reviewedAt, expiresAt]
@@ -7379,7 +7384,7 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
       properties:
         publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
         listingReviewMode: { type: string, enum: ["off", first_listing, all], description: "Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing" }
@@ -7394,7 +7399,11 @@ components:
         freeWatchlistLimit: { type: integer }
         successFeeBps: { type: integer, description: "Success fee in basis points (500 = 5%)" }
         auctionDurationsDays: { type: array, items: { type: integer } }
-        loiThresholdCents: { type: integer, format: int64, description: Offers at or above this amount open a letter of intent. Default $50,000. }
+        loiThresholdCents: { type: integer, format: int64, description: "Offers worth this many US cents or more open a letter of intent. Default $50,000." }
+        loiThresholds:
+          type: object
+          description: The same limit in each listing currency at today's exchange rates, by currency code. 0 means every offer opens a letter of intent, because the currency has no rate.
+          additionalProperties: { type: integer, format: int64 }
     ListingType:
       type: string
       enum: [fixed_price, auction]
@@ -8378,7 +8387,7 @@ components:
     StudioProductCard:
       type: object
       required: [id, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
-                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
+                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, currency, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -8395,6 +8404,7 @@ components:
         listingType: { oneOf: [{ $ref: "#/components/schemas/ListingType" }, { type: "null" }] }
         askingPriceCents: { type: [integer, "null"], format: int64 }
         currentBidCents: { type: [integer, "null"], format: int64 }
+        currency: { type: [string, "null"], description: "The listing's currency, which every amount here is in. Null until the product has a listing." }
         bidCount: { type: integer }
         endsAt: { $ref: "#/components/schemas/NullableTime" }
         pendingOffers: { type: integer }
@@ -8528,7 +8538,7 @@ components:
       type: object
       required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
-                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, socialPosting, plan, planFeeBps, feeBps]
+                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, proofTier, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, socialPosting, plan, planFeeBps, feeBps]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
@@ -8561,6 +8571,7 @@ components:
         submittedAt: { $ref: "#/components/schemas/NullableTime" }
         requireVerifiedIdentity: { type: boolean, description: Buyers must have a verified identity before they can sign the NDA, offer, or bid. }
         requireProofOfFunds: { type: boolean, description: Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. }
+        proofTier: { $ref: "#/components/schemas/ProofTier", description: "Lowest tier that covers the price, converted to US dollars. The highest tier when the currency has no exchange rate." }
         useLoi: { type: boolean, description: Every accepted offer opens a letter of intent, whatever the price }
         underLoi: { type: boolean, description: True while exclusivity on this listing's deal is still running }
     StudioProduct:
@@ -8902,8 +8913,8 @@ components:
         category: { $ref: "#/components/schemas/Category" }
         categoryLabel: { type: string }
         businessModel: { type: string }
-        mrrBand: { type: string, description: A range such as "$5k–$10k/month", or Pre-revenue }
-        priceBand: { type: string, description: A range such as "$50k–$100k" }
+        mrrBand: { type: string, description: 'A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue' }
+        priceBand: { type: string, description: 'A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k"' }
         multipleX100: { type: [integer, "null"], description: Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. }
         daysToSell: { type: [integer, "null"] }
         completedOn: { type: string, format: date-time }
@@ -9502,7 +9513,7 @@ components:
       properties:
         dealsAsBuyer: { type: integer }
         dealsAsSeller: { type: integer }
-        volumeBand: { type: string, description: 'Range of total completed deal volume, e.g. "$100k–$500k". Empty with no deals.' }
+        volumeBand: { type: string, description: 'Range of total completed deal volume, in US dollars, e.g. "$100k–$500k". Empty with no deals.' }
         ratingAverage: { type: [number, "null"] }
         ratingCount: { type: integer }
         accuracyAverage: { type: [number, "null"] }

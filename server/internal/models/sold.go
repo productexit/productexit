@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,17 +110,17 @@ func CaseStudyEventKinds() []string {
 // the kind is not part of a timeline.
 func CaseStudyEventLabel(kind string) string { return caseStudyEventLabels[kind] }
 
-// MRRBand describes a monthly recurring revenue figure as a range.
-func MRRBand(mrrCents *int64) string {
+// MRRBand describes a monthly recurring revenue figure, in currency, as a range.
+func MRRBand(mrrCents *int64, currency string) string {
 	if mrrCents == nil || *mrrCents <= 0 {
 		return "Pre-revenue"
 	}
-	return bandLabel(*mrrCents, mrrBands, "/month")
+	return bandLabel(*mrrCents, mrrBands, currency, "/month")
 }
 
-// PriceBand describes a sale price as a range.
-func PriceBand(priceCents int64) string {
-	return bandLabel(priceCents, priceBands, "")
+// PriceBand describes a sale price, in currency, as a range.
+func PriceBand(priceCents int64, currency string) string {
+	return bandLabel(priceCents, priceBands, currency, "")
 }
 
 // MultipleX100 is price over annual revenue (MRR x 12), in hundredths. It
@@ -138,7 +139,13 @@ var (
 	priceBands = []int64{5_000_000, 10_000_000, 25_000_000, 50_000_000, 100_000_000}
 )
 
-func bandLabel(v int64, bounds []int64, suffix string) string {
+// bandLabel names the range v falls in: "$50k–$100k", "EUR 50k–EUR 100k".
+func bandLabel(v int64, bounds []int64, currency, suffix string) string {
+	prefix := "$"
+	if currency != "USD" {
+		prefix = currency + " "
+	}
+	money := func(cents int64) string { return prefix + shortMoney(cents) }
 	lo := int64(0)
 	for _, hi := range bounds {
 		if v < hi {
@@ -152,15 +159,15 @@ func bandLabel(v int64, bounds []int64, suffix string) string {
 	return money(lo) + "+" + suffix
 }
 
-// money formats whole cents as a short dollar figure: $50k, $1M.
-func money(cents int64) string {
+// shortMoney formats cents as a short whole figure: 50k, 1M.
+func shortMoney(cents int64) string {
 	d := cents / 100
 	switch {
 	case d >= 1_000_000 && d%1_000_000 == 0:
-		return fmt.Sprintf("$%dM", d/1_000_000)
+		return fmt.Sprintf("%dM", d/1_000_000)
 	case d >= 1_000 && d%1_000 == 0:
-		return fmt.Sprintf("$%dk", d/1_000)
+		return fmt.Sprintf("%dk", d/1_000)
 	default:
-		return fmt.Sprintf("$%d", d)
+		return strconv.FormatInt(d, 10)
 	}
 }

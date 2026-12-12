@@ -45,7 +45,7 @@ export function useValuationReport(productId: string) {
 export function useManagedThreshold() {
   return useQuery({
     queryKey: ['managed-sale', 'threshold'],
-    queryFn: () => apiFetch('/api/v1/managed-sale/threshold', z.object({ minCents: z.number().int() })),
+    queryFn: () => apiFetch('/api/v1/managed-sale/threshold', z.object({ minCents: z.number().int(), minByCurrency: z.record(z.string(), z.number().int()) })),
     staleTime: 60 * 60 * 1000,
   })
 }
@@ -64,6 +64,8 @@ export const managedLeadSchema = z.object({
   sellerName: z.string(),
   sellerEmail: z.string(),
   askingPriceCents: z.number().int(),
+  /** The listing's; empty once the listing is gone. */
+  currency: z.string(),
   message: z.string(),
   status: z.enum(['new', 'contacted', 'won', 'closed']),
   createdAt: time,
@@ -104,6 +106,7 @@ const brokerViewSchema = z.object({
     stage: z.string(),
     status: z.string(),
     askingPriceCents: z.number().int(),
+    currency: z.string(),
     sellerName: z.string(),
     tagline: z.string(),
   }),

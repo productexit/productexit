@@ -79,12 +79,15 @@ func TestClassifySource(t *testing.T) {
 }
 
 func TestPriceBandAndMedian(t *testing.T) {
-	low, high, label := PriceBand(25_000_00)
+	low, high, label := PriceBand(25_000_00, "USD")
 	if low != 10_000_00 || high != 50_000_00 || label != "$10k to $50k" {
 		t.Fatalf("band = %d %d %s", low, high, label)
 	}
-	if low, _, label = PriceBand(5_000_000_00); low != 1_000_000_00 || label != "over $1M" {
+	if low, _, label = PriceBand(5_000_000_00, "USD"); low != 1_000_000_00 || label != "over $1M" {
 		t.Fatalf("top band = %d %s", low, label)
+	}
+	if _, _, label = PriceBand(25_000_00, "AUD"); label != "AUD 10k to AUD 50k" {
+		t.Fatalf("Australian band = %s", label)
 	}
 	if median([]float64{3, 1, 2}) != 2 || median([]float64{1, 2, 3, 4}) != 2.5 || median(nil) != 0 {
 		t.Fatal("median")

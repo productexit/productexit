@@ -281,7 +281,7 @@ func InsertManagedLead(ctx context.Context, db DBTX, listingID, sellerID uuid.UU
 func ManagedLeads(ctx context.Context, db DBTX, status string, limit int) ([]models.ManagedLead, error) {
 	rows, err := db.Query(ctx, `
 		SELECT m.id, COALESCE(m.listing_id::text, ''), COALESCE(p.name, ''), u.display_name, u.email::text,
-		       m.asking_price_cents, m.message, m.status, m.created_at
+		       m.asking_price_cents, COALESCE(l.currency, ''), m.message, m.status, m.created_at
 		  FROM managed_sale_leads m
 		  JOIN users u ON u.id = m.seller_id
 		  LEFT JOIN listings l ON l.id = m.listing_id
@@ -297,7 +297,7 @@ func ManagedLeads(ctx context.Context, db DBTX, status string, limit int) ([]mod
 	for rows.Next() {
 		var l models.ManagedLead
 		if err := rows.Scan(&l.ID, &l.ListingID, &l.ProductName, &l.SellerName, &l.SellerEmail,
-			&l.AskingPriceCents, &l.Message, &l.Status, &l.CreatedAt); err != nil {
+			&l.AskingPriceCents, &l.Currency, &l.Message, &l.Status, &l.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -408,6 +408,7 @@ type BrokerListingSummary struct {
 	Stage            string `json:"stage"`
 	Status           string `json:"status"`
 	AskingPriceCents int64  `json:"askingPriceCents"`
+	Currency         string `json:"currency"`
 	SellerName       string `json:"sellerName"`
 	Tagline          string `json:"tagline"`
 }
@@ -416,10 +417,10 @@ type BrokerListingSummary struct {
 func BrokerSummary(ctx context.Context, db DBTX, listingID uuid.UUID) (BrokerListingSummary, error) {
 	var b BrokerListingSummary
 	err := db.QueryRow(ctx, `
-		SELECT p.name, p.category, p.stage, l.status, l.asking_price_cents, u.display_name, p.tagline
+		SELECT p.name, p.category, p.stage, l.status, l.asking_price_cents, l.currency, u.display_name, p.tagline
 		  FROM listings l JOIN products p ON p.id = l.product_id JOIN users u ON u.id = p.owner_id
 		 WHERE l.id = $1`, listingID).
-		Scan(&b.ProductName, &b.Category, &b.Stage, &b.Status, &b.AskingPriceCents, &b.SellerName, &b.Tagline)
+		Scan(&b.ProductName, &b.Category, &b.Stage, &b.Status, &b.AskingPriceCents, &b.Currency, &b.SellerName, &b.Tagline)
 	return b, translate(err)
 }
 

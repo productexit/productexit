@@ -124,17 +124,17 @@ export const studioCards = [
   {
     id: '10000000-0000-4000-8000-000000000011', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
     column: 'building', readyCount: 0, readyTotal: 6, commitCount: 212, mrrCents: null, payingCustomers: null, traction: null,
-    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, currency: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
-    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
+    listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
   },
   {
     id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
-    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
+    listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
 ]
 
@@ -160,7 +160,7 @@ export function studioProduct(overrides: Record<string, unknown> = {}) {
       priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
       handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: 'under_50k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     suggestedPriceCents: 950_000,
     offers: [],
@@ -179,7 +179,7 @@ export function listedProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Back to clinic.', inclusions: [], supportDays: 14, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: '50k_250k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     offers: [{
       id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
@@ -259,7 +259,7 @@ export function endedAuctionProduct() {
       priceConfirmedAt: '2026-11-10T00:00:00Z', saleReason: 'Moving on.', inclusions: [], supportDays: 30, nonCompeteMonths: 12,
       handoverSignedAt: '2026-11-10T00:00:00Z', handoverSignedName: 'Priya N.', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
       reservePriceCents: 1_200_000, auctionDays: 7, endsAt: '2026-11-20T00:00:00Z', currentBidCents: 950_000, bidCount: 4,
-      requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+      requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: 'under_50k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
   })
 }

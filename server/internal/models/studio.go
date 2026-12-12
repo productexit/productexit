@@ -68,9 +68,11 @@ type StudioProductCard struct {
 	ListingType      *string         `json:"listingType"`
 	AskingPriceCents *int64          `json:"askingPriceCents"`
 	CurrentBidCents  *int64          `json:"currentBidCents"`
-	BidCount         int             `json:"bidCount"`
-	EndsAt           *time.Time      `json:"endsAt"`
-	PendingOffers    int             `json:"pendingOffers"`
+	// Currency is the listing's, which every amount here is in; null until the product has a listing.
+	Currency      *string    `json:"currency"`
+	BidCount      int        `json:"bidCount"`
+	EndsAt        *time.Time `json:"endsAt"`
+	PendingOffers int        `json:"pendingOffers"`
 	// Traffic is the last week of views and watchers; null until the product has a listing.
 	Traffic      *ListingTraffic `json:"traffic"`
 	ActiveDealID *uuid.UUID      `json:"activeDealId"`
@@ -157,6 +159,9 @@ type StudioListing struct {
 	// Buyer requirements. Locked with the price: not editable once the listing is live.
 	RequireVerifiedIdentity bool `json:"requireVerifiedIdentity"`
 	RequireProofOfFunds     bool `json:"requireProofOfFunds"`
+	// ProofTier is the lowest proof-of-funds tier that covers the price,
+	// converted to US dollars. Set on the Studio product page only.
+	ProofTier string `json:"proofTier"`
 	// UseLOI sends every accepted offer through a letter of intent, whatever the price.
 	UseLOI bool `json:"useLoi"`
 	// Plan is the listing's paid plan (basic when none, or after a refund).

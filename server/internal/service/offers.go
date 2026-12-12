@@ -15,6 +15,7 @@ import (
 
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/fx"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
@@ -89,7 +90,7 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		if err != nil {
 			return err
 		}
-		if err := enforceBuyerRequirements(ctx, tx, buyerID, listing.AskingPriceCents, listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
+		if err := enforceBuyerRequirements(ctx, tx, buyerID, moneyIn(listing.AskingPriceCents, listing.Currency), listing.RequireVerifiedIdentity, listing.RequireProofOfFunds); err != nil {
 			return err
 		}
 		if err := requireIdentityForAmount(ctx, tx, buyerID, in.AmountCents, listing.Currency); err != nil {
@@ -121,7 +122,7 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferReceived, offerID: id, listingID: listingID, buyerID: buyerID, sellerID: listing.SellerID,
-			amountCents: in.AmountCents, message: message,
+			amount: moneyIn(in.AmountCents, listing.Currency), message: message,
 		})
 	})
 	return ref, err
@@ -173,7 +174,7 @@ func (s *OfferService) Withdraw(ctx context.Context, buyerID, offerID uuid.UUID)
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferWithdrawn, offerID: offerID, listingID: offer.ListingID, buyerID: buyerID,
-			sellerID: listing.SellerID, amountCents: offer.AmountCents,
+			sellerID: listing.SellerID, amount: moneyIn(offer.AmountCents, offer.Currency),
 		})
 	})
 }
@@ -195,12 +196,12 @@ func (s *OfferService) Decline(ctx context.Context, actorID, offerID uuid.UUID) 
 		if role == "buyer" {
 			return notifyCounter(ctx, tx, counterEvent{
 				key: emailtpl.CounterDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
-				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents,
+				sellerID: listing.SellerID, to: "seller", amount: moneyIn(offer.AmountCents, offer.Currency),
 			})
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferDeclined, offerID: offerID, listingID: listing.ID, buyerID: offer.BuyerID,
-			sellerID: actorID, amountCents: offer.AmountCents,
+			sellerID: actorID, amount: moneyIn(offer.AmountCents, offer.Currency),
 		})
 	})
 }
@@ -231,7 +232,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		if err != nil {
 			return err
 		}
-		if err := requireStepUp(ctx, tx, actorID, offer.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, actorID, moneyIn(offer.AmountCents, offer.Currency)); err != nil {
 			return err
 		}
 		var sellerSigning *Signing
@@ -280,7 +281,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 			}
 			return notifyCounter(ctx, tx, counterEvent{
 				key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
-				sellerID: listing.SellerID, to: "seller", amountCents: offer.AmountCents, dealID: dealID,
+				sellerID: listing.SellerID, to: "seller", amount: moneyIn(offer.AmountCents, offer.Currency), dealID: dealID,
 			})
 		}
 		key := emailtpl.OfferAccepted
@@ -289,7 +290,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		}
 		return notifyOffer(ctx, tx, offerEvent{
 			key: key, offerID: offer.ID, listingID: listing.ID, buyerID: offer.BuyerID,
-			sellerID: actorID, amountCents: offer.AmountCents, dealID: dealID,
+			sellerID: actorID, amount: moneyIn(offer.AmountCents, offer.Currency), dealID: dealID,
 		})
 	})
 	return dealID, err
@@ -298,7 +299,8 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 // dealTerms are the platform settings snapshotted onto every new deal.
 type dealTerms struct {
 	feeBps, inspectionDays int
-	loiThresholdCents      int64
+	loiThresholdCents      int64    // US cents
+	rates                  fx.Rates // to compare other currencies with it
 }
 
 func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
@@ -311,6 +313,10 @@ func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
 	}
 	if err := repos.GetSetting(ctx, db, "loi_threshold_cents", &t.loiThresholdCents); err != nil {
 		return t, fmt.Errorf("loi_threshold_cents: %w", err)
+	}
+	var err error
+	if t.rates, err = repos.LoadFXRates(ctx, db); err != nil {
+		return t, fmt.Errorf("exchange rates: %w", err)
 	}
 	return t, nil
 }
@@ -410,7 +416,7 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		for _, declinedOffer := range declined {
 			if err := notifyOffer(ctx, tx, offerEvent{
 				key: emailtpl.OfferDeclined, offerID: declinedOffer.ID, listingID: listing.ID, buyerID: declinedOffer.BuyerID,
-				sellerID: listing.SellerID, amountCents: declinedOffer.AmountCents,
+				sellerID: listing.SellerID, amount: moneyIn(declinedOffer.AmountCents, declinedOffer.Currency),
 			}); err != nil {
 				return uuid.Nil, err
 			}
@@ -581,7 +587,7 @@ type offerEvent struct {
 	key                string
 	offerID, listingID uuid.UUID
 	buyerID, sellerID  uuid.UUID
-	amountCents        int64
+	amount             amount
 	message            string
 	dealID             uuid.UUID // set when the offer became a deal
 }
@@ -597,7 +603,7 @@ func notifyOffer(ctx context.Context, tx repos.DBTX, e offerEvent) error {
 	if err != nil {
 		return err
 	}
-	amount := formatUSD(e.amountCents)
+	amount := e.amount.String()
 	n := notice{key: e.key, dedupe: e.offerID.String()}
 	data := map[string]string{"Amount": amount}
 	switch e.key {

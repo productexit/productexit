@@ -12,7 +12,7 @@ func init() {
 		{
 			Key: AuctionCancelled, Name: "Auction cancelled (bidder)", Always: true,
 			Description: "Sent to everyone with a bid on a live auction when staff remove the listing. Their bids no longer stand, so it is always sent.",
-			Variables:   marketVars(Variable{"YourBid", "The bidder's highest bid, formatted as dollars", "$12,500"}),
+			Variables:   marketVars(Variable{"YourBid", "The bidder's highest bid, in the listing's currency", "$12,500"}),
 			Subject:     "The auction for {{.Listing}} was cancelled",
 			Body: `Hi {{.Name}},
 

@@ -490,7 +490,7 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 		if err := enqueue(ctx, tx, notice{
 			userID: ss.UserID, key: emailtpl.SavedSearchMatch, dedupe: ss.ID.String() + ":" + listingID.String(), path: c.Path + "?src=email", // counts as email-alert traffic
 			title: "New match for “" + ss.Name + "”: " + c.Name, body: cardSummary(c),
-			data: map[string]string{"Listing": c.Name, "Search": ss.Name, "Tagline": c.Tagline, "Price": formatUSD(c.AskingPriceCents), "Summary": cardSummary(c)},
+			data: map[string]string{"Listing": c.Name, "Search": ss.Name, "Tagline": c.Tagline, "Price": moneyIn(c.AskingPriceCents, c.Currency).String(), "Summary": cardSummary(c)},
 		}); err != nil {
 			return err
 		}
@@ -518,9 +518,9 @@ func (s *WatchService) matchNewlyPublic(ctx context.Context) error {
 }
 
 func cardSummary(c models.ListingSummary) string {
-	parts := []string{formatUSD(c.AskingPriceCents)}
+	parts := []string{moneyIn(c.AskingPriceCents, c.Currency).String()}
 	if c.MRRCents != nil && *c.MRRCents > 0 {
-		parts = append(parts, "MRR "+formatUSD(*c.MRRCents))
+		parts = append(parts, "MRR "+moneyIn(*c.MRRCents, c.Currency).String())
 	}
 	if c.AgeMonths > 0 {
 		parts = append(parts, fmt.Sprintf("%d months old", c.AgeMonths))

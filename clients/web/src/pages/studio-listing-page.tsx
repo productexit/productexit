@@ -333,7 +333,8 @@ function ListedPanel({ product }: { product: StudioProduct }) {
   const settings = usePublicSettings()
   const now = useNow(30_000)
   const l = product.listing
-  const threshold = settings.data?.loiThresholdCents
+  const currency = l?.currency ?? 'USD'
+  const threshold = settings.data?.loiThresholds[currency]
   const loi = Boolean(l?.useLoi || (threshold !== undefined && (l?.currentBidCents ?? 0) >= threshold))
   const status = l?.status
   const auction = l?.listingType === 'auction'
@@ -356,7 +357,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
         <dl className="mt-5 grid gap-4 rounded-xl bg-slate-50 p-5 sm:grid-cols-3">
           <div>
             <dt className="text-sm text-slate-500">{l.currentBidCents === null ? 'Starting bid' : 'High bid'}</dt>
-            <dd className="font-mono text-2xl">{money(l.currentBidCents ?? l.askingPriceCents)}</dd>
+            <dd className="font-mono text-2xl">{money(l.currentBidCents ?? l.askingPriceCents, currency)}</dd>
           </div>
           <div>
             <dt className="text-sm text-slate-500">Bids</dt>
@@ -365,11 +366,11 @@ function ListedPanel({ product }: { product: StudioProduct }) {
           <div>
             <dt className="text-sm text-slate-500">{status === 'published' ? 'Time left' : 'Minimum price'}</dt>
             <dd className="font-mono text-2xl">
-              {status === 'published' && l.endsAt ? timeLeft(l.endsAt, now) : money(l.reservePriceCents ?? 0)}
+              {status === 'published' && l.endsAt ? timeLeft(l.endsAt, now) : money(l.reservePriceCents ?? 0, currency)}
             </dd>
           </div>
           <p className="text-sm text-slate-600 sm:col-span-3">
-            {reserveMet ? 'Your minimum price has been met.' : `Minimum price ${money(l.reservePriceCents ?? 0)} not met yet.`}
+            {reserveMet ? 'Your minimum price has been met.' : `Minimum price ${money(l.reservePriceCents ?? 0, currency)} not met yet.`}
           </p>
         </dl>
       )}
@@ -378,14 +379,14 @@ function ListedPanel({ product }: { product: StudioProduct }) {
         <>
           <p className="mt-4 text-[15px] text-slate-700">
             {l && l.bidCount > 0
-              ? `Bidding ended at ${money(l.currentBidCents ?? 0)}, below your minimum price. You can sell to the highest bidder anyway, or relist.`
+              ? `Bidding ended at ${money(l.currentBidCents ?? 0, currency)}, below your minimum price. You can sell to the highest bidder anyway, or relist.`
               : 'The auction ended without any bids. Relist it, perhaps with a lower starting bid or as a fixed price.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             {l && l.bidCount > 0 && !signingBid && (
               <button type="button" onClick={() => setSigningBid(true)}
                 className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700">
-                {`Accept ${money(l.currentBidCents ?? 0)}`}
+                {`Accept ${money(l.currentBidCents ?? 0, currency)}`}
               </button>
             )}
             {l && l.bidCount > 0 && signingBid && (
@@ -549,7 +550,7 @@ function ProductDetail({ id }: { id: string }) {
         {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}
         <ValuationReportCard productId={p.id} />
         {listed && <ReviewerActivityCard productId={p.id} />}
-        {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} />}
+        {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} currency={p.listing.currency} />}
         <EarlyAccessCard product={p} />
         <SocialPostsCard product={p} />
         <BuyerRequirementsCard product={p} />

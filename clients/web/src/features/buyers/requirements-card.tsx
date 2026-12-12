@@ -13,7 +13,7 @@ export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
   const identity = listing?.requireVerifiedIdentity ?? false
   const proof = listing?.requireProofOfFunds ?? false
   const price = listing?.askingPriceCents ?? product.suggestedPriceCents
-  const tier = tierLabel(tierForPrice(price))
+  const tier = tierLabel(listing?.proofTier || tierForPrice(price))
 
   function save(patch: { requireVerifiedIdentity?: boolean; requireProofOfFunds?: boolean }) {
     update.mutate(patch)
@@ -48,7 +48,7 @@ export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
             Proof of funds at {tier} or above
             <span className="mt-0.5 block text-sm text-slate-500">
               Covers the {money(price, listing?.currency ?? 'USD')} asking price. A higher tier also qualifies.
-              Prices in other currencies are compared by the cent amount until conversion is available.
+              {listing && listing.currency !== 'USD' && ' Tiers are in US dollars, so the price is converted at the current exchange rate.'}
             </span>
           </span>
         </label>

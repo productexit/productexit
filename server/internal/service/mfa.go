@@ -477,15 +477,23 @@ func normalizeRecoveryCode(s string) string {
 // requireStepUp gates a sensitive action (epic 25.3). With two-factor on, the
 // user must have confirmed a second factor in the last ten minutes. With it
 // off, a deal at or above mfa_required_above_cents still needs two-factor.
-// amountCents is 0 for actions that aren't about a deal's price.
-func requireStepUp(ctx context.Context, db repos.DBTX, userID uuid.UUID, amountCents int64) error {
+// The setting is in US dollars; with no exchange rate the price counts as above
+// it. price is noAmount for actions that aren't about a deal's price.
+func requireStepUp(ctx context.Context, db repos.DBTX, userID uuid.UUID, price amount) error {
 	var threshold int64
 	if err := repos.GetSetting(ctx, db, "mfa_required_above_cents", &threshold); err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return err
 	}
 	row, err := repos.GetMFA(ctx, db, userID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && row.EnabledAt == nil) {
-		if threshold > 0 && amountCents >= threshold {
+		if threshold <= 0 {
+			return nil
+		}
+		above, err := reachesUSD(ctx, db, price, threshold)
+		if err != nil {
+			return err
+		}
+		if above {
 			return apierr.New(http.StatusForbidden, CodeMFARequired, mfaRequiredNotice)
 		}
 		return nil

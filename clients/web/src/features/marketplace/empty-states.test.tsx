@@ -13,7 +13,7 @@ const noListings = http.get('*/api/v1/listings', () => HttpResponse.json({ listi
 const settings = (waitlistMode: boolean) =>
   http.get('*/api/v1/settings', () =>
     HttpResponse.json({
-      successFeeBps: 150, auctionDurationsDays: [7], loiThresholdCents: 5_000_000, earlyAccessHours: 48, freeSavedSearchLimit: 3,
+      successFeeBps: 150, auctionDurationsDays: [7], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3,
       freeWatchlistLimit: 25, supportedCurrencies: ['USD'], fxRatesAsOf: '', waitlistMode, turnstileSiteKey: '', escrowFeePayer: 'buyer',
     }),
   )

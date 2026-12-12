@@ -123,7 +123,7 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 		}); err != nil {
 			return err
 		}
-		if err := enforceBuyerRequirements(ctx, tx, bidderID, l.AskingPriceCents, l.RequireVerifiedIdentity, l.RequireProofOfFunds); err != nil {
+		if err := enforceBuyerRequirements(ctx, tx, bidderID, moneyIn(l.AskingPriceCents, l.Currency), l.RequireVerifiedIdentity, l.RequireProofOfFunds); err != nil {
 			return err
 		}
 		if err := requireIdentityForAmount(ctx, tx, bidderID, amountCents, l.Currency); err != nil {
@@ -134,7 +134,7 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 			return apierr.Conflict("This auction has ended.")
 		}
 		if minBid := rules.MinNextBid(l.AskingPriceCents, l.CurrentBidCents, l.BidCount); amountCents < minBid {
-			return apierr.New(400, "BID_TOO_LOW", fmt.Sprintf("Bids must be at least %s.", formatUSD(minBid)))
+			return apierr.New(400, "BID_TOO_LOW", fmt.Sprintf("Bids must be at least %s.", moneyIn(minBid, l.Currency)))
 		}
 		id, err := repos.InsertBid(ctx, tx, listingID, bidderID, amountCents)
 		if err != nil {
@@ -153,7 +153,7 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 			return err
 		}
 		return notifyBid(ctx, tx, bidEvent{
-			bidID: id, listingID: listingID, sellerID: l.SellerID, amountCents: amountCents, bidCount: l.BidCount + 1,
+			bidID: id, listingID: listingID, sellerID: l.SellerID, amount: moneyIn(amountCents, l.Currency), bidCount: l.BidCount + 1,
 			outbidUserID: l.HighBidderID, outbidCents: l.CurrentBidCents, bidderID: bidderID,
 		})
 	})
@@ -162,7 +162,7 @@ func (s *AuctionService) PlaceBidIn(ctx context.Context, bidderID, listingID uui
 // bidEvent is a bid that was just placed, with whoever it outbid.
 type bidEvent struct {
 	bidID, listingID, sellerID, bidderID uuid.UUID
-	amountCents                          int64
+	amount                               amount // its currency is the listing's, and so outbidCents' too
 	bidCount                             int
 	outbidUserID                         *uuid.UUID // the previous leader, if someone else
 	outbidCents                          *int64
@@ -171,7 +171,7 @@ type bidEvent struct {
 // notifyBid tells the seller about a new bid and the previous leader that they
 // were outbid. Both are queued with the bid, so a failed email never fails it.
 func notifyBid(ctx context.Context, tx repos.DBTX, e bidEvent) error {
-	amount := formatUSD(e.amountCents)
+	amount := e.amount.String()
 	sellerName, err := shownName(ctx, tx, e.listingID, e.sellerID)
 	if err != nil {
 		return err
@@ -195,7 +195,7 @@ func notifyBid(ctx context.Context, tx repos.DBTX, e bidEvent) error {
 		userID: *e.outbidUserID, key: emailtpl.Outbid, dedupe: e.bidID.String(), path: listingPath(e.listingID),
 		title: "You've been outbid on " + name, body: "The new highest bid is " + amount + ".",
 		data: map[string]string{
-			"Listing": name, "NewBid": amount, "YourBid": formatUSD(*e.outbidCents),
+			"Listing": name, "NewBid": amount, "YourBid": moneyIn(*e.outbidCents, e.amount.currency).String(),
 		},
 	})
 }
@@ -261,7 +261,7 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		}
 		summary := "No bids were placed."
 		if l.BidCount > 0 && l.CurrentBidCents != nil {
-			summary = "The highest bid was " + formatUSD(*l.CurrentBidCents) + "."
+			summary = "The highest bid was " + moneyIn(*l.CurrentBidCents, l.Currency).String() + "."
 		}
 		name, err := shownName(ctx, tx, listingID, l.SellerID)
 		if err != nil {
@@ -299,7 +299,7 @@ func closeAuction(ctx context.Context, tx pgx.Tx, terms dealTerms, listingID uui
 		map[string]any{"bidId": top.ID, "amountCents": top.AmountCents, "feeBps": terms.forListing(l).feeBps}); err != nil {
 		return err
 	}
-	amount := formatUSD(top.AmountCents)
+	amount := moneyIn(top.AmountCents, l.Currency).String()
 	for _, side := range []struct {
 		userID     uuid.UUID
 		key, title string

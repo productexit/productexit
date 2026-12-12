@@ -206,7 +206,7 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 	for _, o := range declined {
 		if err := notifyOffer(ctx, tx, offerEvent{
 			key: emailtpl.OfferDeclined, offerID: o.ID, listingID: listingID, buyerID: o.BuyerID,
-			sellerID: l.SellerID, amountCents: o.AmountCents,
+			sellerID: l.SellerID, amount: moneyIn(o.AmountCents, o.Currency),
 		}); err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 		// any) is told through the deal, and the rest had already lost.
 		if l.Status == models.ListingPublished {
 			for _, b := range bidders {
-				if err := notifyAuctionCancelled(ctx, tx, listingID, b); err != nil {
+				if err := notifyAuctionCancelled(ctx, tx, listingID, l.Currency, b); err != nil {
 					return err
 				}
 			}
@@ -292,12 +292,12 @@ func removeListingTx(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, l repos.
 
 // notifyAuctionCancelled tells a bidder their bids on a removed auction no
 // longer stand. The listing name follows the bidder's NDA view.
-func notifyAuctionCancelled(ctx context.Context, tx repos.DBTX, listingID uuid.UUID, b repos.BidRow) error {
+func notifyAuctionCancelled(ctx context.Context, tx repos.DBTX, listingID uuid.UUID, currency string, b repos.BidRow) error {
 	name, err := shownName(ctx, tx, listingID, b.BidderID)
 	if err != nil {
 		return err
 	}
-	yours := formatUSD(b.AmountCents)
+	yours := moneyIn(b.AmountCents, currency).String()
 	return enqueue(ctx, tx, notice{
 		userID: b.BidderID, key: emailtpl.AuctionCancelled, dedupe: listingID.String() + ":" + b.BidderID.String() + eventSuffix(),
 		path: "/listings", title: "The auction for " + name + " was cancelled",

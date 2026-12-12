@@ -236,14 +236,28 @@ func ProfileReviewsAfter(ctx context.Context, db DBTX, userID uuid.UUID, limit i
 // UserTrackRecord computes a profile's deal history, ratings and response time.
 func UserTrackRecord(ctx context.Context, db DBTX, userID uuid.UUID) (models.TrackRecord, error) {
 	t := models.TrackRecord{RecentDeals: []models.DealRef{}}
-	var volume int64
+	var volumes map[string]int64 // cents per currency
 	err := db.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE buyer_id = $1)::int, count(*) FILTER (WHERE seller_id = $1)::int,
-		       COALESCE(sum(amount_cents), 0)::bigint
+		       (SELECT COALESCE(jsonb_object_agg(v.currency, v.cents), '{}') FROM (
+		           SELECT currency, sum(amount_cents)::bigint AS cents FROM deals
+		           WHERE status = 'completed' AND (buyer_id = $1 OR seller_id = $1) GROUP BY currency) v)
 		FROM deals WHERE status = 'completed' AND (buyer_id = $1 OR seller_id = $1)`, userID).
-		Scan(&t.DealsAsBuyer, &t.DealsAsSeller, &volume)
+		Scan(&t.DealsAsBuyer, &t.DealsAsSeller, &volumes)
 	if err != nil {
 		return t, err
+	}
+	// The bands are in US dollars. A currency with no exchange rate is left out,
+	// so the band can understate the volume but never overstate it.
+	var volume int64
+	for currency, cents := range volumes {
+		usd, ok, err := USDCents(ctx, db, cents, currency)
+		if err != nil {
+			return t, err
+		}
+		if ok {
+			volume += usd
+		}
 	}
 	t.VolumeBand = models.VolumeBand(volume)
 

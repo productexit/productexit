@@ -383,8 +383,9 @@ func (s *BuyerService) RunMaintainer(ctx context.Context, interval time.Duration
 }
 
 // enforceBuyerRequirements refuses an offer, bid, or NDA when the listing asks
-// for a verified identity or proof of funds the buyer does not have.
-func enforceBuyerRequirements(ctx context.Context, db repos.DBTX, buyerID uuid.UUID, priceCents int64, identity, proof bool) error {
+// for a verified identity or proof of funds the buyer does not have. Proof tiers
+// are in US dollars; with no exchange rate only the highest one covers the price.
+func enforceBuyerRequirements(ctx context.Context, db repos.DBTX, buyerID uuid.UUID, price amount, identity, proof bool) error {
 	if !identity && !proof {
 		return nil
 	}
@@ -403,7 +404,11 @@ func enforceBuyerRequirements(ctx context.Context, db repos.DBTX, buyerID uuid.U
 		if err != nil {
 			return err
 		}
-		if !models.TierCovers(tier, priceCents) {
+		usd, err := repos.ProofPriceCents(ctx, db, price.cents, price.currency)
+		if err != nil {
+			return err
+		}
+		if !models.TierCovers(tier, usd) {
 			missing = append(missing, models.MissingProofOfFunds)
 		}
 	}
@@ -438,21 +443,8 @@ func requireIdentityForAmount(ctx context.Context, db repos.DBTX, buyerID uuid.U
 	if err != nil || threshold == 0 {
 		return err
 	}
-	usd := amountCents
-	if currency != "USD" {
-		rates, err := repos.LoadFXRates(ctx, db)
-		if err != nil {
-			return err
-		}
-		conv, ok := rates.ConvertCeil(amountCents, currency, "USD")
-		if !ok {
-			usd = threshold // no rate: treat as at the threshold
-		} else {
-			usd = conv
-		}
-	}
-	if usd < threshold {
-		return nil
+	if above, err := reachesUSD(ctx, db, moneyIn(amountCents, currency), threshold); err != nil || !above {
+		return err
 	}
 	kyc, err := repos.GetUserKYC(ctx, db, buyerID)
 	if err != nil {

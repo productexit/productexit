@@ -13495,13 +13495,19 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Threshold in cents */
+                /** @description Threshold in US cents, and the same limit in each listing currency at today's exchange rates (0 when the currency has no rate) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: int64 */
+                            minCents: number;
+                            minByCurrency: {
+                                [key: string]: number;
+                            };
+                        };
                     };
                 };
             };
@@ -16242,7 +16248,7 @@ export interface components {
         ListingBuyerRequirements: {
             requireIdentity: boolean;
             requireProofOfFunds: boolean;
-            /** @description Lowest tier that covers the asking price */
+            /** @description Lowest tier that covers the asking price, converted to US dollars, when proof is required. Empty otherwise. */
             proofTier: components["schemas"]["ProofTier"];
         };
         AdminProof: {
@@ -16360,9 +16366,13 @@ export interface components {
             auctionDurationsDays: number[];
             /**
              * Format: int64
-             * @description Offers at or above this amount open a letter of intent. Default $50
+             * @description Offers worth this many US cents or more open a letter of intent. Default $50,000.
              */
             loiThresholdCents: number;
+            /** @description The same limit in each listing currency at today's exchange rates, by currency code. 0 means every offer opens a letter of intent, because the currency has no rate. */
+            loiThresholds: {
+                [key: string]: number;
+            };
         };
         /** @enum {string} */
         ListingType: "fixed_price" | "auction";
@@ -17505,6 +17515,8 @@ export interface components {
             askingPriceCents: number | null;
             /** Format: int64 */
             currentBidCents: number | null;
+            /** @description The listing's currency, which every amount here is in. Null until the product has a listing. */
+            currency: string | null;
             bidCount: number;
             endsAt: components["schemas"]["NullableTime"];
             pendingOffers: number;
@@ -17718,6 +17730,8 @@ export interface components {
             requireVerifiedIdentity: boolean;
             /** @description Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. */
             requireProofOfFunds: boolean;
+            /** @description Lowest tier that covers the price, converted to US dollars. The highest tier when the currency has no exchange rate. */
+            proofTier: components["schemas"]["ProofTier"];
             /** @description Every accepted offer opens a letter of intent */
             useLoi: boolean;
             /** @description True while exclusivity on this listing's deal is still running */
@@ -18135,9 +18149,9 @@ export interface components {
             category: components["schemas"]["Category"];
             categoryLabel: string;
             businessModel: string;
-            /** @description A range such as "$5k–$10k/month" */
+            /** @description A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue */
             mrrBand: string;
-            /** @description A range such as "$50k–$100k" */
+            /** @description A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k" */
             priceBand: string;
             /** @description Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. */
             multipleX100: number | null;
@@ -18799,7 +18813,7 @@ export interface components {
         TrackRecord: {
             dealsAsBuyer: number;
             dealsAsSeller: number;
-            /** @description Range of total completed deal volume, e.g. "$100k–$500k". Empty with no deals. */
+            /** @description Range of total completed deal volume, in US dollars, e.g. "$100k–$500k". Empty with no deals. */
             volumeBand: string;
             ratingAverage: number | null;
             ratingCount: number;

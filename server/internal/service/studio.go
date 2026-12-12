@@ -227,6 +227,11 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 	switch {
 	case err == nil:
 		p.Listing = &listing
+		proofPrice, err := repos.ProofPriceCents(ctx, s.pool, listing.AskingPriceCents, listing.Currency)
+		if err != nil {
+			return p, err
+		}
+		listing.ProofTier = models.TierForPrice(proofPrice)
 		if s.social != nil && !archive {
 			if listing.SocialPosting, err = s.social.Posting(ctx, listing); err != nil {
 				return p, err
@@ -712,7 +717,7 @@ func (s *StudioService) AcceptHighBid(ctx context.Context, ownerID, productID uu
 		if err != nil {
 			return err
 		}
-		if err := requireStepUp(ctx, tx, ownerID, top.AmountCents); err != nil {
+		if err := requireStepUp(ctx, tx, ownerID, moneyIn(top.AmountCents, listing.Currency)); err != nil {
 			return err
 		}
 		// A letter of intent opens unsigned, so consent is asked for when it is signed.

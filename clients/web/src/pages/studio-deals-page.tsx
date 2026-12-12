@@ -36,8 +36,10 @@ export function StudioDealsPage() {
   const past = selling.filter((d) => !isDealActive(d.status))
   const completed = selling.filter((d) => d.status === 'completed')
   const count = (...statuses: DealSummary['status'][]) => active.filter((d) => statuses.includes(d.status)).length
-  // Totals only add up within one currency; demo data and pricing are USD.
-  const soldCents = completed.filter((d) => d.currency === 'USD').reduce((n, d) => n + d.amountCents, 0)
+  // Totals only add up within one currency, so each gets its own.
+  const sold = new Map<string, number>()
+  for (const d of completed) sold.set(d.currency, (sold.get(d.currency) ?? 0) + d.amountCents)
+  const soldText = [...sold].map(([currency, cents]) => money(cents, currency)).join(' + ') || money(0)
 
   return (
     <div>
@@ -64,7 +66,7 @@ export function StudioDealsPage() {
             <Stat label="LOI, agreements & funding" value={count('loi', 'due_diligence', 'awaiting_signatures', 'awaiting_funding')} />
             <Stat label="Handover & inspection" value={count('handover_in_progress', 'inspection', 'disputed')} />
             <Stat label="Completed" value={completed.length} />
-            <Stat label="Sold" value={money(soldCents)} />
+            <Stat label="Sold" value={soldText} />
           </dl>
 
           <section aria-labelledby="active-deals" className="mt-8 rounded-2xl border border-slate-200 bg-white px-7 py-5">

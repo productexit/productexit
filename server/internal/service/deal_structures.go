@@ -1057,7 +1057,7 @@ func (s *DealStructuresService) remindInstallments(ctx context.Context, now time
 			scheduleFailed(ctx, "installment reminders", err)
 			continue
 		}
-		data := map[string]string{"Reference": d.Reference, "Amount": money(r.PrincipalCents + r.InterestCents), "DueOn": r.DueOn.Format("2 January 2006")}
+		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(r.PrincipalCents+r.InterestCents, d.Currency), "DueOn": r.DueOn.Format("2 January 2006")}
 		s.emailParties(ctx, d, emailtpl.DealInstallmentDue, data)
 	}
 }
@@ -1094,7 +1094,7 @@ func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Ti
 			scheduleFailed(ctx, "earnout measurements", err)
 			continue
 		}
-		data := map[string]string{"Reference": d.Reference, "Amount": money(payment), "Date": m.MeasureOn.Format("2 January 2006")}
+		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(payment, d.Currency), "Date": m.MeasureOn.Format("2 January 2006")}
 		s.emailParties(ctx, d, emailtpl.DealEarnoutMeasured, data)
 	}
 }
@@ -1121,5 +1121,12 @@ func scheduleFailed(ctx context.Context, task string, err error) {
 	slog.ErrorContext(ctx, "deal schedule failed", "task", task, "err", err)
 }
 
-// money formats cents for an email.
-func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
+// moneyWithCents formats a payment for an email, always with its cents:
+// "$4210.00" or "EUR 4210.00".
+func moneyWithCents(cents int64, currency string) string {
+	s := fmt.Sprintf("%d.%02d", cents/100, cents%100)
+	if currency == "USD" {
+		return "$" + s
+	}
+	return currency + " " + s
+}

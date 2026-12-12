@@ -137,7 +137,7 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 	if g.SellerID == signerID {
 		return apierr.Validation("This is your own listing.")
 	}
-	if err := enforceBuyerRequirements(ctx, s.pool, signerID, g.AskingPriceCents, g.RequireVerifiedIdentity, g.RequireProofOfFunds); err != nil {
+	if err := enforceBuyerRequirements(ctx, s.pool, signerID, moneyIn(g.AskingPriceCents, g.Currency), g.RequireVerifiedIdentity, g.RequireProofOfFunds); err != nil {
 		return err
 	}
 	if g.ListingStatus == models.ListingEnded {

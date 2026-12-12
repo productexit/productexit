@@ -42,7 +42,7 @@ export function tierLabel(tier: ProofTier): string {
   }
 }
 
-/** Lowest tier whose ceiling covers priceCents. Non-USD prices are compared as if the cents were USD. */
+/** Lowest tier whose ceiling covers priceCents, in US dollars. A listing carries its own converted tier (proofTier). */
 export function tierForPrice(priceCents: number): Exclude<ProofTier, ''> {
   if (priceCents < 5_000_000) return 'under_50k'
   if (priceCents <= 25_000_000) return '50k_250k'

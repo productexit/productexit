@@ -1,25 +1,28 @@
 import { useId, useState, type ReactNode } from 'react'
-import { dollarsToCents, money, shortDate } from '../../lib/format'
+import { currencySymbol, dollarsToCents, money, shortDate, symbolPadding } from '../../lib/format'
 import { listingTypeLabel, listingTypes } from '../marketplace/labels'
 import type { ListingType } from '../marketplace/schemas'
 import { usePublicSettings } from '../platform/api'
 import { useUpdateListing } from './api'
+import { loiRule } from './loi-rule'
 import type { StudioProduct } from './schemas'
 
 const STEP = 50_000 // $500
 const roundDown = (cents: number) => Math.max(STEP, Math.floor(cents / STEP) * STEP)
 
 const inputClass =
-  'w-full rounded-lg border border-slate-300 py-2.5 pr-3 pl-7 font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
+  'w-full rounded-lg border border-slate-300 py-2.5 pr-3 font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
 
-function DollarField({
+function MoneyField({
   label,
   hint,
+  currency,
   cents,
   onCommit,
 }: {
   label: string
   hint?: ReactNode
+  currency: string
   cents: number | null
   onCommit: (cents: number) => void
 }) {
@@ -33,8 +36,8 @@ function DollarField({
     <div>
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <div className="relative mt-1">
-        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
-        <input id={id} inputMode="numeric" autoComplete="off" value={text} className={inputClass}
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
+        <input id={id} inputMode="numeric" autoComplete="off" value={text} className={`${inputClass} ${symbolPadding(currency)}`}
           aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => setText(e.target.value.replace(/[^\d,]/g, ''))}
           onBlur={commit}
@@ -50,15 +53,16 @@ function DollarField({
 /** The valuation model's range for the stored metrics, and a nudge when the price is above it. */
 function SuggestedRangeBlock({ product, price }: { product: StudioProduct; price: number }) {
   const range = product.suggestedRange
+  const currency = product.listing?.currency ?? 'USD'
   if (!range) return null
   const above = price > range.highCents
   return (
     <div className="mt-4 rounded-xl bg-brand-50 p-4 text-[15px]" data-testid="suggested-range">
       <p className="font-semibold text-brand-800">
-        Suggested range: {money(range.lowCents)}–{money(range.highCents)}
+        Suggested range: {money(range.lowCents, currency)}–{money(range.highCents, currency)}
       </p>
       <p className="mt-0.5 text-sm text-slate-600">
-        From your {range.verified ? 'verified' : 'self-reported'} metrics. Around {money(range.midCents)} is the middle.
+        From your {range.verified ? 'verified' : 'self-reported'} metrics. Around {money(range.midCents, currency)} is the middle.
       </p>
       {range.factors.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-sm text-slate-700" aria-label="What moved the range">
@@ -161,9 +165,9 @@ export function PriceCard({ product }: { product: StudioProduct }) {
         </>
       ) : editable && listing ? (
         <div className="mt-5 space-y-4">
-          <DollarField label="Starting bid" cents={listing.askingPriceCents} hint="Bidding opens here."
+          <MoneyField label="Starting bid" currency={currency} cents={listing.askingPriceCents} hint="Bidding opens here."
             onCommit={(c) => update.mutate({ askingPriceCents: c })} />
-          <DollarField label="Minimum price" cents={listing.reservePriceCents}
+          <MoneyField label="Minimum price" currency={currency} cents={listing.reservePriceCents}
             hint="Hidden from buyers. If bidding ends below it, you choose whether to sell."
             onCommit={(c) => update.mutate({ reservePriceCents: c })} />
           <div>
@@ -178,9 +182,9 @@ export function PriceCard({ product }: { product: StudioProduct }) {
         </div>
       ) : listing ? (
         <dl className="mt-5 space-y-2 text-[15px]">
-          <div className="flex justify-between"><dt className="text-slate-500">Starting bid</dt><dd className="font-mono">{money(listing.askingPriceCents)}</dd></div>
+          <div className="flex justify-between"><dt className="text-slate-500">Starting bid</dt><dd className="font-mono">{money(listing.askingPriceCents, currency)}</dd></div>
           {listing.reservePriceCents !== null && (
-            <div className="flex justify-between"><dt className="text-slate-500">Minimum price</dt><dd className="font-mono">{money(listing.reservePriceCents)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Minimum price</dt><dd className="font-mono">{money(listing.reservePriceCents, currency)}</dd></div>
           )}
           {listing.endsAt && (
             <div className="flex justify-between"><dt className="text-slate-500">Ends</dt><dd>{shortDate(listing.endsAt)}</dd></div>
@@ -205,7 +209,7 @@ export function PriceCard({ product }: { product: StudioProduct }) {
           <label htmlFor={loiId}>
             <span className="font-medium">Use a letter of intent</span>
             <span className="mt-1 block text-slate-600">
-              Offers of {settings.data ? money(settings.data.loiThresholdCents) : 'the platform threshold'} or more always open one.
+              {loiRule(settings.data?.loiThresholds[currency], currency)}
               Turn this on to use one for every offer. It is non-binding except for exclusivity and confidentiality.
             </span>
           </label>
@@ -213,7 +217,7 @@ export function PriceCard({ product }: { product: StudioProduct }) {
       )}
       <p className="mt-5 text-[15px] leading-relaxed text-slate-700">
         {annual
-          ? `Based on ${money(product.mrrCents ?? 0)} ${product.revenueVerified ? 'verified ' : ''}MRR (${money(annual)} a year). `
+          ? `Based on ${money(product.mrrCents ?? 0, currency)} ${product.revenueVerified ? 'verified ' : ''}MRR (${money(annual, currency)} a year). `
           : 'No revenue yet, so price on traction and the code. '}
         {type === 'fixed_price' ? 'You set the price; buyers can still make offers.' : 'Buyers bid against each other; the highest bid wins.'}
       </p>

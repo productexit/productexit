@@ -213,7 +213,7 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	if err := validEmail(newEmail); err != nil {
 		return models.User{}, err
 	}
-	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
 		return models.User{}, err
 	}
 	// Checked before the transaction, and only when the address changes, so an

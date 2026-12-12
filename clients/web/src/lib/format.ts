@@ -12,6 +12,17 @@ export function money(cents: number, currency = 'USD'): string {
   return formatMoney(cents, currency, 'en-US', { trimZeroFraction: true })
 }
 
+/** The symbol an amount field shows before its input: "$", "€", "A$", "CA$". */
+export function currencySymbol(currency: string): string {
+  const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(0)
+  return parts.find((p) => p.type === 'currency')?.value ?? currency
+}
+
+/** Left padding that clears currencySymbol(currency) in an amount field. */
+export function symbolPadding(currency: string): string {
+  return currencySymbol(currency).length > 1 ? 'pl-12' : 'pl-7'
+}
+
 /** Compact money for chart labels: $2.1k, $880. */
 export function moneyCompact(cents: number, currency = 'USD'): string {
   return new Intl.NumberFormat('en-US', {

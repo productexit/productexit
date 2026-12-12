@@ -254,6 +254,7 @@ type NDAGate struct {
 	SellerEmail             string
 	Settings                models.NDASettings
 	AskingPriceCents        int64
+	Currency                string
 	RequireVerifiedIdentity bool
 	RequireProofOfFunds     bool
 }
@@ -264,13 +265,13 @@ func GetNDAGate(ctx context.Context, db DBTX, listingID uuid.UUID) (NDAGate, err
 	g := NDAGate{ListingID: listingID}
 	err := db.QueryRow(ctx, `
 		SELECT l.status, p.id, p.name, u.id, u.display_name, u.email, p.nda_mode, p.nda_hidden, p.nda_document_id,
-		       l.asking_price_cents, l.require_verified_identity, l.require_proof_of_funds
+		       l.asking_price_cents, l.currency, l.require_verified_identity, l.require_proof_of_funds
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1 AND l.status IN ('published', 'under_offer', 'ended')`, listingID).
 		Scan(&g.ListingStatus, &g.ProductID, &g.ProductName, &g.SellerID, &g.SellerName, &g.SellerEmail,
 			&g.Settings.Mode, &g.Settings.Hidden, &g.Settings.DocumentID,
-			&g.AskingPriceCents, &g.RequireVerifiedIdentity, &g.RequireProofOfFunds)
+			&g.AskingPriceCents, &g.Currency, &g.RequireVerifiedIdentity, &g.RequireProofOfFunds)
 	return g, translate(err)
 }

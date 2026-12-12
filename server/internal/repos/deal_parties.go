@@ -15,6 +15,7 @@ type DealParties struct {
 	BuyerName      string
 	SellerName     string
 	AmountCents    int64
+	Currency       string // of AmountCents
 	InspectionDays int
 }
 
@@ -22,11 +23,11 @@ type DealParties struct {
 func GetDealParties(ctx context.Context, db DBTX, dealID uuid.UUID) (DealParties, error) {
 	p := DealParties{DealID: dealID}
 	err := db.QueryRow(ctx, `
-		SELECT d.listing_id, d.buyer_id, d.seller_id, b.display_name, s.display_name, d.amount_cents, d.inspection_days
+		SELECT d.listing_id, d.buyer_id, d.seller_id, b.display_name, s.display_name, d.amount_cents, d.currency, d.inspection_days
 		FROM deals d
 		JOIN users b ON b.id = d.buyer_id
 		JOIN users s ON s.id = d.seller_id
 		WHERE d.id = $1`, dealID).
-		Scan(&p.ListingID, &p.BuyerID, &p.SellerID, &p.BuyerName, &p.SellerName, &p.AmountCents, &p.InspectionDays)
+		Scan(&p.ListingID, &p.BuyerID, &p.SellerID, &p.BuyerName, &p.SellerName, &p.AmountCents, &p.Currency, &p.InspectionDays)
 	return p, translate(err)
 }

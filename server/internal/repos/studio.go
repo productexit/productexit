@@ -73,7 +73,7 @@ const studioSelect = `
 	       m.mrr_cents, m.paying_customers,
 	       (SELECT jsonb_build_object('label', t.label, 'value', t.value) FROM traction_signals t
 	         WHERE t.product_id = p.id ORDER BY t.position, t.id LIMIT 1),
-	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, COALESCE(l.bid_count, 0), l.ends_at,
+	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, l.currency, COALESCE(l.bid_count, 0), l.ends_at,
 	       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
 	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1),
 	       (SELECT count(*)::int FROM offers o JOIN listings al ON al.id = o.listing_id WHERE al.product_id = p.id),
@@ -123,7 +123,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 			&in.DomainVerified, &in.DomainRef, &in.NoDomainKind, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
 			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
 			&c.MRRCents, &c.PayingCustomers, &c.Traction,
-			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.BidCount, &c.EndsAt,
+			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.Currency, &c.BidCount, &c.EndsAt,
 			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal); err != nil {
 			return nil, err
 		}

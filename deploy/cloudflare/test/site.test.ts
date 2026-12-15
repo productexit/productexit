@@ -281,6 +281,14 @@ describe('static files', () => {
     expectSecure(page)
   })
 
+  it('answers 404 with the app for an address that does not exist', async () => {
+    const response = await site({ files }).send('/no-such-page')
+    expect(response.status).toBe(404)
+    expect(await response.text()).toBe('<html>shell</html>')
+    expect(response.headers.get('Cache-Control')).toBe('no-cache')
+    expectSecure(response)
+  })
+
   it('refuses to write to a static path', async () => {
     expect((await site({ files }).send('/login', { method: 'POST' })).status).toBe(405)
   })

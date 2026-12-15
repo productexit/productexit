@@ -56,8 +56,10 @@ async function respond(request: Request, options: SiteOptions): Promise<Response
       return asset(request, options.assets)
     case 'token-page':
       return shell(request, url, options.assets, 'no-referrer')
-    case 'spa':
-      return spa(request, url, options.assets)
+    case 'app':
+      return shell(request, url, options.assets, STRICT)
+    case 'file':
+      return file(request, url, options.assets)
     default: {
       const unknown: never = target
       throw new Error(`unknown route ${JSON.stringify(unknown)}`)
@@ -170,12 +172,14 @@ async function shell(
   return withHeaders(response, referrer, { 'Cache-Control': 'no-cache' })
 }
 
-async function spa(request: Request, url: URL, assets: Fetcher): Promise<Response> {
+/** A static file, or the app's "Page not found" with a real 404 status. */
+async function file(request: Request, url: URL, assets: Fetcher): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return notAllowed()
   const response = await assets.fetch(request)
   if (response.status === 404) {
     await response.body?.cancel()
-    return shell(request, url, assets, STRICT)
+    const page = await shell(request, url, assets, STRICT)
+    return new Response(page.body, { status: 404, headers: page.headers })
   }
   return withHeaders(response, STRICT, { 'Cache-Control': 'no-cache' })
 }

@@ -41,10 +41,15 @@ func (h *handlers) robots(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(h.deps.SEO.Robots()))
 }
 
-func (h *handlers) sitemapIndex(w http.ResponseWriter, _ *http.Request) {
+func (h *handlers) sitemapIndex(w http.ResponseWriter, r *http.Request) {
+	body, err := h.deps.SEO.SitemapIndex(r.Context())
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	_, _ = w.Write([]byte(h.deps.SEO.SitemapIndex()))
+	_, _ = w.Write([]byte(body)) //nolint:gosec // XML built and escaped by encoding/xml, served as application/xml
 }
 
 func (h *handlers) sitemap(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/alexedwards/argon2id v1.0.0
-	github.com/getsentry/sentry-go v0.50.0
+	github.com/getsentry/sentry-go v0.50.1
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
 	github.com/golang-jwt/jwt/v5 v5.4.0

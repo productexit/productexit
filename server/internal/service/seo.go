@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -211,10 +213,12 @@ func (s *SEOService) render(ctx context.Context, rawPath string) (SEOPage, error
 }
 
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
-	home := pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell software and SaaS businesses", Description: defaultDescription, Path: "/"}
+	if page, ok := fixedPages[path]; ok {
+		return fixedMeta(path, page), "", nil
+	}
 	switch {
 	case path == "/":
-		return home, "", nil
+		return pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell software and SaaS businesses", Description: defaultDescription, Path: "/"}, "", nil
 	case strings.HasPrefix(path, "/listings/"):
 		return s.listingMeta(ctx, strings.TrimPrefix(path, "/listings/"), path)
 	case strings.HasPrefix(path, "/u/"):
@@ -234,8 +238,42 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	case strings.HasPrefix(path, "/guides/"):
 		return s.guideMeta(strings.TrimPrefix(path, "/guides/"), path)
 	}
-	home.Path = path
-	return home, "", nil
+	return notFoundMeta(path), "", nil
+}
+
+// fixedPage is the copy for a public page that isn't about one record.
+type fixedPage struct{ title, heading, desc string }
+
+// fixedPages are announced in the static sitemap. The web server must send each
+// path here (clients/web/nginx.conf and deploy/cloudflare/src/routes.ts).
+var fixedPages = map[string]fixedPage{
+	"/valuation": {
+		title:   "What is my SaaS worth? Free valuation calculator",
+		heading: "What is my SaaS worth?",
+		desc:    "Estimate what your SaaS or software business could sell for from a few numbers. Free, with no sign-up.",
+	},
+	"/pricing": {
+		title:   "Buyer plans",
+		heading: "Buyer plans",
+		desc:    "Browsing and making offers on software businesses are free. Pro is for buyers who want to move first.",
+	},
+	"/newsletter": {
+		title:   "The weekly digest of software businesses for sale",
+		heading: "The weekly digest",
+		desc:    "Every Monday: the best new software businesses for sale, what recently sold and at what multiple, and one guide.",
+	},
+	"/help": {
+		title:   "Help for buyers and sellers",
+		heading: "Help",
+		desc:    "Answers for buyers and sellers on Product Exit: the deal room, escrow, disputes and how to contact support.",
+	},
+}
+
+func fixedMeta(path string, p fixedPage) pageMeta {
+	return pageMeta{
+		Status: http.StatusOK, Title: p.title + " · Product Exit", Description: p.desc, Path: path,
+		Noscript: "<h1>" + html.EscapeString(p.heading) + "</h1><p>" + html.EscapeString(p.desc) + "</p>",
+	}
 }
 
 func notFoundMeta(path string) pageMeta {
@@ -650,17 +688,42 @@ func renderURLSet(urls []sitemapURL) string {
 	return b.String()
 }
 
-// SitemapIndex points at the three sitemaps.
-func (s *SEOService) SitemapIndex() string {
-	now := time.Now().UTC().Format("2006-01-02")
+// sitemapNames are the sitemaps the index can point at.
+var sitemapNames = []string{"listings", "categories", "static", "sold"}
+
+type sitemapSection struct {
+	name string
+	urls []sitemapURL
+}
+
+// SitemapIndex points at the sitemaps that have something in them.
+func (s *SEOService) SitemapIndex(ctx context.Context) (string, error) {
+	sections := make([]sitemapSection, 0, len(sitemapNames))
+	for _, name := range sitemapNames {
+		urls, err := s.sitemapURLs(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		sections = append(sections, sitemapSection{name: name, urls: urls})
+	}
+	return renderSitemapIndex(s.opts.Origin, sections), nil
+}
+
+// renderSitemapIndex leaves out empty sections, which Search Console reports as
+// errors, and dates a section only when every entry in it is dated: search
+// engines stop trusting a lastmod that isn't a real change.
+func renderSitemapIndex(origin string, sections []sitemapSection) string {
 	var b strings.Builder
 	b.WriteString(xml.Header)
 	b.WriteString(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
-	for _, name := range []string{"listings", "categories", "static", "sold"} {
+	for _, section := range sections {
+		if len(section.urls) == 0 {
+			continue
+		}
 		out, _ := xml.Marshal(struct {
 			XMLName xml.Name `xml:"sitemap"`
 			sitemapURL
-		}{sitemapURL: sitemapURL{Loc: s.opts.Origin + "/sitemaps/" + name + ".xml", LastMod: now}})
+		}{sitemapURL: sitemapURL{Loc: origin + "/sitemaps/" + section.name + ".xml", LastMod: newestLastMod(section.urls)}})
 		b.Write(out)
 		b.WriteByte('\n')
 	}
@@ -668,13 +731,33 @@ func (s *SEOService) SitemapIndex() string {
 	return b.String()
 }
 
-// Sitemap renders one of listings, categories or static.
+// newestLastMod is the latest date (YYYY-MM-DD), or "" if any entry has none.
+func newestLastMod(urls []sitemapURL) string {
+	newest := ""
+	for _, u := range urls {
+		if u.LastMod == "" {
+			return ""
+		}
+		newest = max(newest, u.LastMod)
+	}
+	return newest
+}
+
+// Sitemap renders one of sitemapNames.
 func (s *SEOService) Sitemap(ctx context.Context, name string) (string, error) {
+	urls, err := s.sitemapURLs(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	return renderURLSet(urls), nil
+}
+
+func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL, error) {
 	switch name {
 	case "listings":
 		rows, err := repos.SitemapListings(ctx, s.pool, 50_000)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		urls := make([]sitemapURL, 0, len(rows))
 		for _, r := range rows {
@@ -683,31 +766,34 @@ func (s *SEOService) Sitemap(ctx context.Context, name string) (string, error) {
 				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),
 			})
 		}
-		return renderURLSet(urls), nil
+		return urls, nil
 	case "categories":
 		urls := make([]sitemapURL, 0, len(models.Categories))
 		for _, c := range models.Categories {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/c/" + c})
 		}
-		return renderURLSet(urls), nil
+		return urls, nil
 	case "static":
 		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
 		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
 		}
+		for _, path := range slices.Sorted(maps.Keys(fixedPages)) {
+			urls = append(urls, sitemapURL{Loc: s.opts.Origin + path})
+		}
 		for _, g := range s.guides.List() {
 			d := g.Date.UTC().Format("2006-01-02")
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/guides/" + g.Slug, LastMod: d})
 		}
-		return renderURLSet(urls), nil
+		return urls, nil
 	case "sold":
 		sales, err := repos.PublicSaleIDs(ctx, s.pool, 50_000)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		stories, err := repos.PublicCaseStudies(ctx, s.pool, 50_000)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		urls := make([]sitemapURL, 0, len(sales)+len(stories))
 		for _, sale := range sales {
@@ -723,7 +809,7 @@ func (s *SEOService) Sitemap(ctx context.Context, name string) (string, error) {
 			}
 			urls = append(urls, u)
 		}
-		return renderURLSet(urls), nil
+		return urls, nil
 	}
-	return "", apierr.NotFound("No such sitemap.")
+	return nil, apierr.NotFound("No such sitemap.")
 }

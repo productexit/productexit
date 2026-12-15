@@ -14,8 +14,10 @@ export type Route =
   | { kind: 'asset' }
   /** A page whose URL carries a token: the plain shell, no referrer. */
   | { kind: 'token-page' }
-  /** A static file, or index.html for the SPA to route. */
-  | { kind: 'spa' }
+  /** One of the app's other pages: the plain shell. */
+  | { kind: 'app' }
+  /** A static file, or the shell with a 404 for an address that doesn't exist. */
+  | { kind: 'file' }
   /** A path that isn't valid percent-encoding. */
   | { kind: 'bad-request' }
 
@@ -27,11 +29,13 @@ export const DEFAULT_BODY_LIMIT = MIB
 
 const REFERRAL = /^\/r\/[A-Za-z0-9]{8}$/
 const SEO_PATHS = [
-  /^\/(listings|u|c)\/[A-Za-z0-9._~-]+$/,
+  /^\/(listings|u|c)\/[A-Za-z0-9._~-]+\/?$/,
   /^\/legal\/[A-Za-z0-9._~/-]+$/,
-  /^\/(sold|guides)(\/[A-Za-z0-9._~/-]*)?$/,
+  /^\/((sold|guides)(\/[A-Za-z0-9._~/-]*)?|(valuation|pricing|newsletter|help)\/?)$/,
 ]
-const TOKEN_PAGE = /^\/(reset-password|verify-email|newsletter\/confirm)$/
+const TOKEN_PAGE = /^\/(reset-password|verify-email|newsletter\/confirm)\/?$/
+const APP_PAGE =
+  /^\/((admin|studio|account|deals|messages|billing|github)(\/.*)?|(listings|login|signup|forgot-password|profile|watchlist|dashboard|terms|privacy|team\/join)\/?)$/
 
 /**
  * Decodes a URL path the way nginx builds $uri: percent-decoded, repeated
@@ -84,5 +88,6 @@ export function route(pathname: string): Route {
   if (path === '/' || SEO_PATHS.some((pattern) => pattern.test(path))) return { kind: 'seo', path }
   if (path.startsWith('/assets/')) return { kind: 'asset' }
   if (TOKEN_PAGE.test(path)) return { kind: 'token-page' }
-  return { kind: 'spa' }
+  if (APP_PAGE.test(path)) return { kind: 'app' }
+  return { kind: 'file' }
 }

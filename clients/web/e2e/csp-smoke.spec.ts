@@ -87,3 +87,19 @@ test('marketplace, listing, deal room and Studio load without CSP violations', a
 
   expect(violations, JSON.stringify(violations, null, 2)).toEqual([])
 })
+
+// nginx decides these statuses, so only the production image can be checked.
+test('search engines get a real status and title for each address', async ({ request }) => {
+  const missing = await request.get('/no-such-page')
+  expect(missing.status()).toBe(404)
+  expect(await missing.text()).toContain('<div id="root">')
+  expect(missing.headers()['x-content-type-options']).toBe('nosniff')
+
+  for (const path of ['/login', '/studio/listings/new', '/admin/users', '/team/join']) {
+    expect((await request.get(path)).status(), path).toBe(200)
+  }
+
+  const valuation = await request.get('/valuation')
+  expect(valuation.status()).toBe(200)
+  expect(await valuation.text()).toContain('<title>What is my SaaS worth?')
+})

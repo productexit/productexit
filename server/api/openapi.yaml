@@ -4525,12 +4525,12 @@ paths:
         "200": { description: Plain text, content: { text/plain: { schema: { type: string } } } }
   /sitemap.xml:
     get:
-      summary: Sitemap index (served at the site root)
+      summary: Sitemap index (served at the site root), without the sitemaps that are empty
       responses:
         "200": { description: XML, content: { application/xml: { schema: { type: string } } } }
   /sitemaps/{name}:
     get:
-      summary: One sitemap (listings.xml, categories.xml or static.xml)
+      summary: One sitemap (listings.xml, categories.xml, static.xml or sold.xml)
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       responses:
         "200": { description: XML, content: { application/xml: { schema: { type: string } } } }

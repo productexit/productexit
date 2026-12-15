@@ -10585,7 +10585,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sitemap index (served at the site root) */
+        /** Sitemap index (served at the site root), without the sitemaps that are empty */
         get: {
             parameters: {
                 query?: never;
@@ -10621,7 +10621,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One sitemap (listings.xml, categories.xml or static.xml) */
+        /** One sitemap (listings.xml, categories.xml, static.xml or sold.xml) */
         get: {
             parameters: {
                 query?: never;

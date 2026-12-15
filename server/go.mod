@@ -18,7 +18,7 @@ require (
 	github.com/signintech/gopdf v0.38.7
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.64.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 require (

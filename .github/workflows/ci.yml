@@ -127,7 +127,7 @@ jobs:
           nohup bash -c "$cmd; echo \$? > /tmp/pw-install.status" > /tmp/pw-install.log 2>&1 &
       # Build the prod images with the GitHub Actions layer cache, tagged with
       # the names compose gives them, so `compose up --no-build` uses them.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build the API image
         uses: docker/build-push-action@v7
         with:

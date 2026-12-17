@@ -15,11 +15,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# Cloudflare
-.wrangler/
-.dev.vars
-.dev.vars.*
-!.dev.vars.example
 .secrets*
 
 # Playwright

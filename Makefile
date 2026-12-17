@@ -1,4 +1,4 @@
-.PHONY: help dev down db server seed web test test-server test-web lint lint-server lint-web openapi build clean cf-check deploy-staging deploy-production
+.PHONY: help dev down db server seed web test test-server test-web lint lint-server lint-web openapi build clean
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 DEV_DATABASE_URL ?= postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
@@ -74,16 +74,6 @@ openapi: ## Regenerate web API types from server/api/openapi.yaml
 build: ## Build API binary and web bundle
 	cd server && go build -o bin/server ./cmd/server
 	cd clients/web && npm run build
-
-cf-check: ## Check the Cloudflare Worker: types, tests, shell scripts
-	cd deploy/cloudflare && npm ci && npm run typecheck && npm test
-	shellcheck deploy/cloudflare/scripts/*.sh server/cloudflare/entrypoint.sh
-
-deploy-staging: ## Deploy staging to Cloudflare (needs MIGRATE_DATABASE_URL; docs/DEPLOYMENT-cloudflare.md)
-	deploy/cloudflare/scripts/deploy.sh staging
-
-deploy-production: ## Deploy production (also needs CONFIRM_PRODUCTION=yes)
-	deploy/cloudflare/scripts/deploy.sh production
 
 # Everything a fresh clone wouldn't have: the Docker stack with its volumes
 # (database, Go module cache) and the images it built, plus every git-ignored

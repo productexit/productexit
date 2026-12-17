@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+
+const files = import.meta.glob<string>(['../nginx.conf', '../security-headers.conf', './app.tsx'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+const nginx = files['../nginx.conf']!
+const securityHeaders = files['../security-headers.conf']!
+const app = files['./app.tsx']!
+
+const locations = [...nginx.matchAll(/^\s*location\s+(.+?)\s*\{\s*$/gm)].map((m) => m[1]!)
+
+/** The location nginx picks: exact, then the first matching regex, then the longest prefix. */
+function locationFor(path: string): string | undefined {
+  if (locations.includes(`= ${path}`)) return `= ${path}`
+  const regex = locations.find(
+    (l) => l.startsWith('~ ') && new RegExp(l.slice(2).replace(/^"(.*)"$/, '$1')).test(path),
+  )
+  if (regex) return regex
+  return locations
+    .filter((l) => l.startsWith('/') && path.startsWith(l))
+    .sort((a, b) => b.length - a.length)[0]
+}
+
+/** The directives of one location. */
+function block(location: string): string {
+  const start = nginx.indexOf(`location ${location} {`)
+  return nginx.slice(start, nginx.indexOf('\n    }', start))
+}
+
+describe('nginx.conf', () => {
+  it('uses only the kinds of location this test understands', () => {
+    expect(locations.length).toBeGreaterThan(10)
+    expect(locations.filter((l) => !/^(= \/|~ |\/|@)/.test(l))).toEqual([])
+  })
+
+  // A page that falls through to "location /" still opens, but with a 404
+  // status, so search engines drop it.
+  it('has no app page that would answer 404', () => {
+    // /admin's children are nested deeper and relative; all of /admin/ is the app's.
+    const paths = [...app.matchAll(/^ {10,12}<Route path="([^"*]+)"/gm)].map((m) => `/${m[1]!.replace(/:\w+/g, 'abc')}`)
+    expect(paths.length).toBeGreaterThan(50)
+    expect(paths).toContain('/admin')
+    expect(paths).toContain('/studio/settings')
+    expect(paths.filter((path) => locationFor(path) === '/')).toEqual([])
+  })
+
+  it.each(['/no-such-page', '/login/extra', '/studious', '/soldier', '/listings/abc/extra', '/r/short', '/metrics'])(
+    'answers 404 for %s',
+    (path) => {
+      expect(locationFor(path)).toBe('/')
+    },
+  )
+
+  it.each(['/', '/listings/saas-business-1a2b3c4d', '/u/abc', '/c/saas', '/legal/terms', '/sold', '/guides/how-to-sell', '/pricing'])(
+    'has the API render %s',
+    (path) => {
+      expect(block(locationFor(path)!)).toContain('/api/v1/seo/render')
+    },
+  )
+
+  it.each(['/forgot-password', '/dashboard', '/team/join'])('keeps %s out of search engines', (path) => {
+    expect(block(locationFor(path)!)).toContain('X-Robots-Tag "noindex"')
+  })
+
+  it.each(['/reset-password', '/verify-email', '/newsletter/confirm'])('sends no referrer from %s', (path) => {
+    expect(block(locationFor(path)!)).toContain('Referrer-Policy no-referrer')
+  })
+
+  it('does not proxy the metrics endpoint', () => {
+    expect(nginx).not.toContain('metrics')
+  })
+
+  it('accepts 52 MB uploads on the API', () => {
+    const limits = [...nginx.matchAll(/client_max_body_size\s+(\S+);/g)].map((m) => m[1])
+    expect(limits).toEqual(['52m', '52m'])
+  })
+})
+
+describe('content security policy', () => {
+  it('lets the app send error reports to Sentry', () => {
+    const connect = /; connect-src ([^;]+);/.exec(securityHeaders)![1]!
+    expect(connect.split(' ')).toContain('https://*.ingest.us.sentry.io')
+  })
+})

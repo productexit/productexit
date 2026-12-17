@@ -78,8 +78,7 @@ const (
 
 // ResolveClientIP returns the caller's address. A request that carries the
 // proxy secret takes the address from ProxyClientIPHeader, for proxies whose
-// own address isn't known in advance (the Cloudflare Worker in front of the API
-// container). Anything else, including a wrong secret or an unusable address,
+// own address isn't known in advance. Anything else, including a wrong secret or an unusable address,
 // falls back to ClientIP, so the headers alone never change the result.
 func ResolveClientIP(r *http.Request, proxies []netip.Prefix, secret string) string {
 	if secret != "" && sameSecret(r.Header.Values(ProxySecretHeader), secret) {

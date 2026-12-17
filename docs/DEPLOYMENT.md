@@ -7,8 +7,6 @@ USD 6/month) with Docker Compose: images built by GitHub Actions
 [Everyday deploys](#everyday-deploys)),
 Caddy on the host for TLS, Postgres in a container on the droplet, and uploads
 in a DigitalOcean Spaces bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
-The older Cloudflare plan is parked in
-[`DEPLOYMENT-cloudflare.md`](DEPLOYMENT-cloudflare.md).
 
 Nothing here has been run on a real droplet yet; see
 [What is not verified](#what-is-not-verified).
@@ -544,4 +542,3 @@ In roughly this order, as load or risk grows:
    already in Spaces and loops already elect one leader per loop, so this needs
    no code change: add the load balancer's address range to `TRUSTED_PROXIES`
    and enable its PROXY protocol or `X-Forwarded-For` handling.
-4. Or revisit the Cloudflare plan (`DEPLOYMENT-cloudflare.md`).

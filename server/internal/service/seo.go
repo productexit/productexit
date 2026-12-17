@@ -245,7 +245,7 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 type fixedPage struct{ title, heading, desc string }
 
 // fixedPages are announced in the static sitemap. The web server must send each
-// path here (clients/web/nginx.conf and deploy/cloudflare/src/routes.ts).
+// path here (clients/web/nginx.conf).
 var fixedPages = map[string]fixedPage{
 	"/valuation": {
 		title:   "What is my SaaS worth? Free valuation calculator",

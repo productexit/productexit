@@ -13,7 +13,7 @@ import {
   type AdminUserDetail,
   type SuspensionResult,
 } from '../../features/admin/api'
-import { auditLabel, roleLabel } from '../../features/admin/labels'
+import { auditLabel, identityLabel, roleLabel } from '../../features/admin/labels'
 import { useAuth } from '../../features/auth/auth-context'
 import { activityTime, longDate, percentFromBps } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
@@ -72,7 +72,7 @@ function Detail({ user }: { user: AdminUserDetail }) {
           <Fact label="Account id" value={user.id} mono />
           <Fact label="Joined" value={longDate(user.createdAt)} />
           <Fact label="Last signed in" value={user.lastSignInAt ? activityTime(user.lastSignInAt) : 'Never'} />
-          <Fact label="Identity" value={user.kycStatus === 'verified' ? 'Verified' : user.kycStatus} />
+          <Fact label="Identity" value={identityLabel(user.kycStatus)} />
           <Fact label="Background check" value={user.backgroundCheckStatus} />
           <Fact label="Listings" value={String(user.listingCount)} />
           <Fact label="Offers made" value={String(user.offersMade)} />

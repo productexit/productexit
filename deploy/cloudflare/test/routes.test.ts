@@ -54,7 +54,9 @@ describe('route', () => {
     ['/login/', { kind: 'app' }],
     ['/listings', { kind: 'app' }],
     ['/listings/', { kind: 'app' }],
-    ['/team/join', { kind: 'app' }],
+    ['/forgot-password', { kind: 'unlisted-page' }],
+    ['/dashboard/', { kind: 'unlisted-page' }],
+    ['/team/join', { kind: 'unlisted-page' }],
     ['/admin', { kind: 'app' }],
     ['/studio/listings/1', { kind: 'app' }],
     ['/_edge/ready', { kind: 'ready' }],
@@ -125,7 +127,8 @@ describe('nginx.conf', () => {
       '@spa',
       '/assets/',
       '~ ^/(reset-password|verify-email|newsletter/confirm)/?$',
-      '~ ^/((admin|studio|account|deals|messages|billing|github)(/.*)?|(listings|login|signup|forgot-password|profile|watchlist|dashboard|terms|privacy|team/join)/?)$',
+      '~ ^/(forgot-password|dashboard|team/join)/?$',
+      '~ ^/((admin|studio|account|deals|messages|billing|github)(/.*)?|(listings|login|signup|profile|watchlist|terms|privacy)/?)$',
       '/',
     ])
   })

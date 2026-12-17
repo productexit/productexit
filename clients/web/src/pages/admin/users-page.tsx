@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { useAdminUsers, type AdminUser, type UserFilters } from '../../features/admin/api'
 import { formatCount, shortDate } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
-import { roleLabel } from '../../features/admin/labels'
+import { identityLabel, roleLabel } from '../../features/admin/labels'
 
 const inputClass =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-[15px] focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -90,12 +90,13 @@ function Results({ people, total, filtered, query }: { people: AdminUser[]; tota
         <p className="mt-4 text-slate-600">No accounts match that search.</p>
       ) : (
         <div className="relative mt-3 overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left">
+          <table className="w-full min-w-[42rem] text-left">
             <thead>
               <tr className="border-b border-slate-200 text-sm text-slate-500">
                 <th scope="col" className="py-2 pr-4 font-medium">Name</th>
                 <th scope="col" className="py-2 pr-4 font-medium">Email</th>
                 <th scope="col" className="py-2 pr-4 font-medium">Joined</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Identity</th>
                 <th scope="col" className="py-2 font-medium">Status</th>
               </tr>
             </thead>
@@ -114,6 +115,13 @@ function Results({ people, total, filtered, query }: { people: AdminUser[]; tota
                   </td>
                   <td className="py-3 pr-4 text-slate-600">{p.email}</td>
                   <td className="py-3 pr-4 whitespace-nowrap text-slate-600">{shortDate(p.createdAt)}</td>
+                  <td className="py-3 pr-4 whitespace-nowrap">
+                    {p.kycStatus === 'verified' ? (
+                      <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-semibold text-brand-700">{identityLabel(p.kycStatus)}</span>
+                    ) : (
+                      <span className="text-slate-600">{identityLabel(p.kycStatus)}</span>
+                    )}
+                  </td>
                   <td className="py-3 whitespace-nowrap">
                     {p.suspendedAt ? (
                       <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700">Suspended</span>

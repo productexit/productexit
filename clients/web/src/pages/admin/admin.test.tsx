@@ -85,6 +85,23 @@ describe('admin portal', () => {
     expect(screen.getByRole('link', { name: 'Actions by this person' })).toHaveAttribute('href', `/admin/audit?actorId=${buyerId}`)
   })
 
+  it('shows whether each person verified their identity', async () => {
+    const others = (['pending', 'rejected'] as const).map((kycStatus, i) => ({
+      ...buyer, id: `6f1c1d3e-0000-4000-8000-00000000001${i}`, displayName: `Person ${kycStatus}`, kycStatus,
+    }))
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users', () =>
+        HttpResponse.json({ users: [{ ...admin, kycStatus: 'verified' }, buyer, ...others], total: 4 })),
+    )
+    renderApp('/admin/users')
+    expect(await screen.findByRole('columnheader', { name: 'Identity' })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /^Test Seller.* Verified Active$/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /^Buyer.* Not verified Active$/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /^Person pending.* Pending Active$/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /^Person rejected.* Failed Active$/ })).toBeInTheDocument()
+  })
+
   it('suspends with a reason and warns when the email did not go out', async () => {
     const bodies: unknown[] = []
     let current = buyer

@@ -1,4 +1,4 @@
-import type { PlatformRole } from '../../lib/schemas'
+import type { KYCStatus, PlatformRole } from '../../lib/schemas'
 
 export function roleLabel(role: PlatformRole): string {
   switch (role) {
@@ -10,6 +10,24 @@ export function roleLabel(role: PlatformRole): string {
       return 'Admin'
     default: {
       const exhaustive: never = role
+      return exhaustive
+    }
+  }
+}
+
+/** Where someone's identity check (Stripe Identity) stands. */
+export function identityLabel(status: KYCStatus): string {
+  switch (status) {
+    case 'verified':
+      return 'Verified'
+    case 'pending':
+      return 'Pending'
+    case 'rejected':
+      return 'Failed'
+    case 'unverified':
+      return 'Not verified'
+    default: {
+      const exhaustive: never = status
       return exhaustive
     }
   }

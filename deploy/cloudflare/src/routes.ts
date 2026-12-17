@@ -14,6 +14,8 @@ export type Route =
   | { kind: 'asset' }
   /** A page whose URL carries a token: the plain shell, no referrer. */
   | { kind: 'token-page' }
+  /** An app page search engines shouldn't list: the plain shell, noindex. */
+  | { kind: 'unlisted-page' }
   /** One of the app's other pages: the plain shell. */
   | { kind: 'app' }
   /** A static file, or the shell with a 404 for an address that doesn't exist. */
@@ -34,8 +36,9 @@ const SEO_PATHS = [
   /^\/((sold|guides)(\/[A-Za-z0-9._~/-]*)?|(valuation|pricing|newsletter|help)\/?)$/,
 ]
 const TOKEN_PAGE = /^\/(reset-password|verify-email|newsletter\/confirm)\/?$/
+const UNLISTED_PAGE = /^\/(forgot-password|dashboard|team\/join)\/?$/
 const APP_PAGE =
-  /^\/((admin|studio|account|deals|messages|billing|github)(\/.*)?|(listings|login|signup|forgot-password|profile|watchlist|dashboard|terms|privacy|team\/join)\/?)$/
+  /^\/((admin|studio|account|deals|messages|billing|github)(\/.*)?|(listings|login|signup|profile|watchlist|terms|privacy)\/?)$/
 
 /**
  * Decodes a URL path the way nginx builds $uri: percent-decoded, repeated
@@ -88,6 +91,7 @@ export function route(pathname: string): Route {
   if (path === '/' || SEO_PATHS.some((pattern) => pattern.test(path))) return { kind: 'seo', path }
   if (path.startsWith('/assets/')) return { kind: 'asset' }
   if (TOKEN_PAGE.test(path)) return { kind: 'token-page' }
+  if (UNLISTED_PAGE.test(path)) return { kind: 'unlisted-page' }
   if (APP_PAGE.test(path)) return { kind: 'app' }
   return { kind: 'file' }
 }

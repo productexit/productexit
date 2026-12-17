@@ -56,6 +56,8 @@ async function respond(request: Request, options: SiteOptions): Promise<Response
       return asset(request, options.assets)
     case 'token-page':
       return shell(request, url, options.assets, 'no-referrer')
+    case 'unlisted-page':
+      return shell(request, url, options.assets, STRICT, { 'X-Robots-Tag': 'noindex' })
     case 'app':
       return shell(request, url, options.assets, STRICT)
     case 'file':
@@ -166,10 +168,11 @@ async function shell(
   url: URL,
   assets: Fetcher,
   referrer: ReferrerPolicy,
+  extra: Record<string, string> = {},
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return notAllowed()
   const response = await assets.fetch(new Request(`${url.origin}/index.html`, request))
-  return withHeaders(response, referrer, { 'Cache-Control': 'no-cache' })
+  return withHeaders(response, referrer, { 'Cache-Control': 'no-cache', ...extra })
 }
 
 /** A static file, or the app's "Page not found" with a real 404 status. */

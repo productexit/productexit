@@ -289,6 +289,16 @@ describe('static files', () => {
     expectSecure(response)
   })
 
+  it('keeps pages with nothing to search for out of search engines', async () => {
+    for (const path of ['/forgot-password', '/dashboard', '/team/join']) {
+      const response = await site({ files }).send(path)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('X-Robots-Tag')).toBe('noindex')
+      expectSecure(response)
+    }
+    expect((await site({ files }).send('/login')).headers.has('X-Robots-Tag')).toBe(false)
+  })
+
   it('refuses to write to a static path', async () => {
     expect((await site({ files }).send('/login', { method: 'POST' })).status).toBe(405)
   })

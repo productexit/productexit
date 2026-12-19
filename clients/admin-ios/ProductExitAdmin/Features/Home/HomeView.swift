@@ -13,11 +13,11 @@ struct HomeView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        ZStack {
             LoadableView(loader.state, retry: loader.load) { result in
                 switch result {
                 case .allowed(let queues): QueueList(queues: queues)
-                case .twoFactorRequired: TwoFactorRequiredView(retry: loader.load)
+                case .twoFactorRequired: ScreenScroll { TwoFactorCard(retry: loader.load) }
                 }
             }
             .refreshable {

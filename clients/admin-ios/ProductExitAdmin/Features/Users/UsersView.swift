@@ -4,13 +4,13 @@ import SwiftUI
 
 /// Every account. The server shows it to admins only, and says so to support staff.
 struct UsersView: View {
-    let client: APIClient
+    let env: AdminEnvironment
 
     var body: some View {
         StaffListScreen(
-            title: "Users", prompt: "Name, email, or account id",
+            title: "Accounts", prompt: "Name, email, or account id",
             count: { $0 == 1 ? "1 account" : "\($0.formatted()) accounts" },
-            fetch: { [client] in try await StaffUsersAPI.page(client, text: $0, cursor: $1) },
+            fetch: { [client = env.client] in try await StaffUsersAPI.page(client, text: $0, cursor: $1) },
             row: UserRow.init
         )
     }

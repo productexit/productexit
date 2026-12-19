@@ -1,0 +1,44 @@
+import AdminCore
+import ProductExitKit
+import SwiftUI
+
+extension View {
+    /// Lets a tab's stack open every screen in the app.
+    func adminDestinations(_ env: AdminEnvironment) -> some View {
+        navigationDestination(for: AdminRoute.self) { Destination(route: $0, env: env) }
+    }
+}
+
+private struct Destination: View {
+    let route: AdminRoute
+    let env: AdminEnvironment
+
+    var body: some View {
+        switch route {
+        case .section(let section): SectionScreen(section: section, env: env)
+        case .listings(let filter): ListingsView(env: env, filter: filter)
+        default: Unbuilt(title: "")
+        }
+    }
+}
+
+private struct SectionScreen: View {
+    let section: AdminSection
+    let env: AdminEnvironment
+
+    var body: some View {
+        switch section {
+        case .listings: ListingsView(env: env)
+        case .accounts: UsersView(env: env)
+        default: Unbuilt(title: section.title)
+        }
+    }
+}
+
+/// Stands in for a screen a later step of this redesign adds.
+private struct Unbuilt: View {
+    let title: String
+    var body: some View {
+        ScreenScroll { MessageCard(title: "Coming in this update", message: "", systemImage: "hammer") }.screenTitle(title)
+    }
+}

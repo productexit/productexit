@@ -31,7 +31,8 @@ public final class StaffSearch<Item: Identifiable & Sendable> where Item.ID: Sen
     public private(set) var nextPageError: String?
 
     @ObservationIgnored private let debounce: Duration
-    @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private var fetch: Fetch
+    @ObservationIgnored private var scope = ""
     @ObservationIgnored private var wanted: String?
     /// The search the results on screen answer.
     @ObservationIgnored private var shown: String?
@@ -56,6 +57,20 @@ public final class StaffSearch<Item: Identifiable & Sendable> where Item.ID: Sen
             do { try await Task.sleep(for: debounce) } catch { return }
         }
         await load()
+    }
+
+    /// The same, through a different filter. `scope` names it.
+    public func show(_ text: String, scope: String, fetch: @escaping Fetch) async {
+        self.fetch = fetch
+        if scope != self.scope {
+            self.scope = scope
+            shown = nil
+            next = nil
+            total = nil
+            state = .loading
+            wanted = nil // Not typing, so nothing to wait for.
+        }
+        await show(text)
     }
 
     /// For pull to refresh, and "Try again".

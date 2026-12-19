@@ -28,7 +28,7 @@ private struct Destination: View {
         case .entitlements(let userID, let name): EntitlementsView(env: env, userID: userID, name: name)
         case .boosts(let tab): BoostsView(env: env, tab: tab)
         case .boost(let id): BoostDetailView(env: env, id: id)
-        default: Unbuilt(title: "")
+        case .audit(let filter): AuditView(env: env, filter: filter)
         }
     }
 }
@@ -59,15 +59,10 @@ private struct SectionScreen: View {
         case .successStories: SuccessStoriesView(env: env)
         case .emails: EmailsView(env: env)
         case .legal: LegalView(env: env)
-        default: Unbuilt(title: section.title)
+        case .settings: SettingsView(env: env)
+        case .integrations: IntegrationsView(env: env)
+        case .apiKeys: APIKeysView(env: env)
+        case .audit: AuditView(env: env)
         }
-    }
-}
-
-/// Stands in for a screen a later step of this redesign adds.
-private struct Unbuilt: View {
-    let title: String
-    var body: some View {
-        ScreenScroll { MessageCard(title: "Coming in this update", message: "", systemImage: "hammer") }.screenTitle(title)
     }
 }

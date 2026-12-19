@@ -63,7 +63,7 @@ public enum ReferralsAPI {
         try await client.send(.post, "/api/v1/admin/referrals/\(id)/void")
     }
 
-    /// Records a payment made outside Product Exit. The server asks for a fresh two-factor code.
+    /// Records a payment made outside Product Exit.
     public static func pay(_ client: APIClient, rewardID: String, reference: String) async throws {
         try await client.send(.post, "/api/v1/admin/referral-rewards/\(rewardID)/pay", body: ["reference": reference])
     }

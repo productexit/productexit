@@ -1703,7 +1703,8 @@ paths:
         other session. The refresh cookie on this request stays valid. A new
         password found in a known breach fails with 400 `PASSWORD_BREACHED`.
         Ten wrong passwords an hour, shared with changing the email and
-        deleting the account, then `429 RATE_LIMITED`.
+        deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a
+        reset or another change replaced the password while this one ran.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1716,6 +1717,7 @@ paths:
           description: Password updated. Other sessions are signed out.
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/me/avatar:
     post:
       summary: Upload a profile photo (JPEG, PNG, or WebP, up to 2 MB)
@@ -5559,7 +5561,26 @@ paths:
           description: Flagged referrals
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, referrerId, referredUserId, status, flags, perkGrantedAt, createdAt, referrerName, referredName, referredEmail]
+                      properties:
+                        id: { type: string, format: uuid }
+                        referrerId: { type: string, format: uuid }
+                        referredUserId: { type: string, format: uuid }
+                        status: { type: string }
+                        flags: { type: array, items: { type: string } }
+                        perkGrantedAt: { type: [string, "null"], format: date-time }
+                        createdAt: { type: string, format: date-time }
+                        referrerName: { type: string }
+                        referredName: { type: string }
+                        referredEmail: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/referrals/{referralId}/clear:
@@ -5814,7 +5835,28 @@ paths:
           description: Reviews
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, userId, dealId, status, assigneeId, sellerConsentedAt, deliveredAt, createdAt, notes, buyerName, assigneeName, dealNumber]
+                      properties:
+                        id: { type: string, format: uuid }
+                        userId: { type: string, format: uuid }
+                        dealId: { type: string, format: uuid }
+                        status: { type: string, enum: [requested, in_progress, delivered, cancelled] }
+                        assigneeId: { type: [string, "null"], format: uuid }
+                        sellerConsentedAt: { type: [string, "null"], format: date-time }
+                        deliveredAt: { type: [string, "null"], format: date-time }
+                        createdAt: { type: string, format: date-time }
+                        notes: { type: string }
+                        buyerName: { type: string }
+                        assigneeName: { type: string }
+                        dealNumber: { type: integer, format: int64 }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/service-requests/{requestId}/assign:

@@ -84,4 +84,40 @@ describe('billing', () => {
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect(bodies[0]).toMatchObject({ kind: 'one_time', amountCents: 1999, currency: 'usd', interval: '', active: true })
   })
+
+  async function saveUnchanged(metadata: Record<string, unknown>, kind: 'one_time' | 'subscription', change?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    const bodies: { metadata: Record<string, unknown> }[] = []
+    const product = { key: 'p', name: 'P', description: '', kind, amountCents: 29900, currency: 'usd', interval: kind === 'subscription' ? 'month' : '', active: true, synced: true, metadata }
+    server.use(
+      http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole: 'admin' } })),
+      http.get('*/api/v1/admin/billing/products', () => HttpResponse.json({ products: [product] })),
+      http.put('*/api/v1/admin/billing/products/:key', async ({ request }) => {
+        bodies.push((await request.json()) as { metadata: Record<string, unknown> })
+        return HttpResponse.json(product)
+      }),
+    )
+    renderApp('/admin/billing/catalog')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    await change?.(user)
+    await user.click(screen.getByRole('button', { name: 'Save and sync to Stripe' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    return bodies[0]!.metadata
+  }
+
+  it('keeps what a boost package grants when an admin edits it', async () => {
+    const boost = { subject: 'listing', grants: 'boost', duration_days: 7, media_budget_cents: 20000, min_reach: 8000 }
+    expect(await saveUnchanged(boost, 'one_time')).toEqual(boost)
+  })
+
+  it('keeps an extra team seat a seat', async () => {
+    const seat = { subject: 'user', grants: 'buyer_pro_seat', seats: 1 }
+    expect(await saveUnchanged(seat, 'subscription')).toEqual(seat)
+  })
+
+  it('removes the Pro grant when the box is unticked', async () => {
+    const metadata = await saveUnchanged({ subject: 'user', grants: 'buyer_pro' }, 'subscription', (user) =>
+      user.click(screen.getByRole('checkbox', { name: 'Pro buyer membership plan' })))
+    expect(metadata).toEqual({ subject: 'user' })
+  })
 })

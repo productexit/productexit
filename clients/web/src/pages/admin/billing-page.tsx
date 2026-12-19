@@ -92,8 +92,9 @@ function ProductForm({ product, onDone }: { product: BillingProduct | null; onDo
     e.preventDefault()
     const metadata: Record<string, unknown> = { ...product?.metadata, subject }
     delete metadata.duration_days
-    delete metadata.grants
+    // Only the Pro grant is edited here. A boost package or an extra seat keeps its own.
     if (canBePro && pro) metadata.grants = BUYER_PRO
+    else if (metadata.grants === BUYER_PRO) delete metadata.grants
     if (kind === 'one_time' && days.trim() !== '') metadata.duration_days = Number(days)
     save.mutate(
       {

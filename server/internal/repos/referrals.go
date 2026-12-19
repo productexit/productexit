@@ -98,13 +98,13 @@ func SetReferredBy(ctx context.Context, db DBTX, userID, referrerID uuid.UUID) e
 
 // ReferralRow is one referred account and its state.
 type ReferralRow struct {
-	ID             uuid.UUID
-	ReferrerID     uuid.UUID
-	ReferredUserID uuid.UUID
-	Status         string
-	Flags          []string
-	PerkGrantedAt  *time.Time
-	CreatedAt      time.Time
+	ID             uuid.UUID  `json:"id"`
+	ReferrerID     uuid.UUID  `json:"referrerId"`
+	ReferredUserID uuid.UUID  `json:"referredUserId"`
+	Status         string     `json:"status"`
+	Flags          []string   `json:"flags"`
+	PerkGrantedAt  *time.Time `json:"perkGrantedAt"`
+	CreatedAt      time.Time  `json:"createdAt"`
 }
 
 // InsertReferral records a referral with its status (flagged when a check failed).
@@ -148,9 +148,9 @@ func SetReferralStatus(ctx context.Context, db DBTX, id uuid.UUID, status string
 // ReferralAdminRow is a referral as the admin queue shows it.
 type ReferralAdminRow struct {
 	ReferralRow
-	ReferrerName  string
-	ReferredName  string
-	ReferredEmail string
+	ReferrerName  string `json:"referrerName"`
+	ReferredName  string `json:"referredName"`
+	ReferredEmail string `json:"referredEmail"`
 }
 
 // FlaggedReferrals lists referrals waiting for an admin decision, oldest first.

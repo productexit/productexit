@@ -4032,7 +4032,7 @@ export interface paths {
         put?: never;
         /**
          * Change the current user's password
-         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`.
+         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a reset or another change replaced the password while this one ran.
          */
         post: {
             parameters: {
@@ -4056,6 +4056,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -13237,7 +13238,25 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                referrerId: string;
+                                /** Format: uuid */
+                                referredUserId: string;
+                                status: string;
+                                flags: string[];
+                                /** Format: date-time */
+                                perkGrantedAt: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                referrerName: string;
+                                referredName: string;
+                                referredEmail: string;
+                            }[];
+                        };
                     };
                 };
                 401: components["responses"]["Error"];
@@ -13921,7 +13940,31 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                userId: string;
+                                /** Format: uuid */
+                                dealId: string;
+                                /** @enum {string} */
+                                status: "requested" | "in_progress" | "delivered" | "cancelled";
+                                /** Format: uuid */
+                                assigneeId: string | null;
+                                /** Format: date-time */
+                                sellerConsentedAt: string | null;
+                                /** Format: date-time */
+                                deliveredAt: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                notes: string;
+                                buyerName: string;
+                                assigneeName: string;
+                                /** Format: int64 */
+                                dealNumber: number;
+                            }[];
+                        };
                     };
                 };
                 401: components["responses"]["Error"];

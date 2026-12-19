@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -246,5 +247,9 @@ func TestReviewerActivityIsOwnerOnlyAndBrokerSeesSummary(t *testing.T) {
 	summary, ok := view["listing"].(repos.BrokerListingSummary)
 	if !ok || summary.ProductName != "Test Product" || summary.SellerName != "Seller" {
 		t.Fatalf("broker summary = %#v", view["listing"])
+	}
+	// The page reads a list, also when nobody has written yet.
+	if raw, err := json.Marshal(view["inquiries"]); err != nil || string(raw) != "[]" {
+		t.Fatalf("no inquiries = %s, %v; want []", raw, err)
 	}
 }

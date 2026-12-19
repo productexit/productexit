@@ -11,24 +11,24 @@ import (
 )
 
 func TestCleanProfile(t *testing.T) {
-	got, err := cleanProfile("  Ada ", "Lovelace", "Ada@Example.com", "  Built engines. ", []string{" Math ", "Math", "", "Engines"})
+	got, err := cleanProfile("  Ada ", "Lovelace", "  Built engines. ", []string{" Math ", "Math", "", "Engines"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.first != "Ada" || got.last != "Lovelace" || got.display != "Ada Lovelace" || got.email != "ada@example.com" {
+	if got.first != "Ada" || got.last != "Lovelace" || got.display != "Ada Lovelace" {
 		t.Fatalf("fields: %+v", got)
 	}
 	if len(got.expertise) != 2 || got.expertise[0] != "Math" || got.about != "Built engines." {
 		t.Fatalf("text: %+v", got)
 	}
-	if _, err := cleanProfile("", "Lovelace", "ada@example.com", "", nil); err == nil {
+	if _, err := cleanProfile("", "Lovelace", "", nil); err == nil {
 		t.Fatal("expected a missing first name to fail")
 	}
 	tooMany := make([]string, 13)
 	for i := range tooMany {
 		tooMany[i] = strings.Repeat("a", i+1)
 	}
-	if _, err := cleanProfile("Ada", "Lovelace", "ada@example.com", "", tooMany); err == nil {
+	if _, err := cleanProfile("Ada", "Lovelace", "", tooMany); err == nil {
 		t.Fatal("expected too many qualifications to fail")
 	}
 }

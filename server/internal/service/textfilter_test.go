@@ -251,12 +251,8 @@ func TestObjectionableProfileText(t *testing.T) {
 	profiles, buyers := NewProfileService(pool, nil, ProfileOptions{AvatarDir: t.TempDir()}), NewBuyerService(pool, nil)
 	user := newUser(t, pool, "Ada Lovelace")
 	cleanupUsers(t, pool, user)
-	var email string
-	if err := pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, user).Scan(&email); err != nil {
-		t.Fatal(err)
-	}
 	save := func(first, last, about string, expertise ...string) error {
-		return errOf(profiles.Update(ctx, user, first, last, email, about, expertise))
+		return errOf(profiles.Update(ctx, user, first, last, about, expertise))
 	}
 	buyer := func(in BuyerProfileInput) error {
 		in.BuyerType = models.BuyerCompany

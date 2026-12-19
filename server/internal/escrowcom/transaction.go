@@ -93,6 +93,14 @@ func feeItem(kind string) bool {
 	return false
 }
 
+// sameAddress ignores case but, unlike strings.EqualFold, doesn't take ſ for s:
+// money moves on this answer.
+func sameAddress(a, b string) bool {
+	return normalizeAddress(a) == normalizeAddress(b)
+}
+
+func normalizeAddress(a string) string { return strings.ToLower(strings.TrimSpace(a)) }
+
 // State reads the transaction for the expected buyer and seller.
 func (t Transaction) State(buyerEmail, sellerEmail string) State {
 	s := State{Cancelled: t.IsCancelled}
@@ -101,10 +109,10 @@ func (t Transaction) State(buyerEmail, sellerEmail string) State {
 		switch p.Role {
 		case "buyer":
 			s.BuyerAgreed = p.Agreed
-			buyerOK = strings.EqualFold(strings.TrimSpace(p.Customer), buyerEmail)
+			buyerOK = sameAddress(p.Customer, buyerEmail)
 		case "seller":
 			s.SellerAgreed = p.Agreed
-			sellerOK = strings.EqualFold(strings.TrimSpace(p.Customer), sellerEmail)
+			sellerOK = sameAddress(p.Customer, sellerEmail)
 		}
 	}
 	s.PartiesMatch = buyerOK && sellerOK

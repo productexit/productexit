@@ -156,16 +156,15 @@ func UpdateAccountSettings(ctx context.Context, db DBTX, id uuid.UUID, s models.
 // first and last name joined, so listings keep showing a single name. A
 // different email clears its confirmation: AuthService.ChangeEmail runs first,
 // but the address can move again between the two writes.
-func UpdateProfile(ctx context.Context, db DBTX, id uuid.UUID, first, last, display, email, about string, expertise []string) (models.User, error) {
+func UpdateProfile(ctx context.Context, db DBTX, id uuid.UUID, first, last, display, about string, expertise []string) (models.User, error) {
 	if expertise == nil {
 		expertise = []string{}
 	}
 	return scanUser(db.QueryRow(ctx, `
 		UPDATE users
-		SET first_name = $2, last_name = $3, display_name = $4, email = $5, about = $6, expertise = $7, updated_at = now(),
-		    email_verified_at = CASE WHEN email = $5 THEN email_verified_at END
+		SET first_name = $2, last_name = $3, display_name = $4, about = $5, expertise = $6, updated_at = now()
 		WHERE id = $1
-		RETURNING `+userColumns, id, first, last, display, email, about, expertise))
+		RETURNING `+userColumns, id, first, last, display, about, expertise))
 }
 
 // SetAvatarFile records the stored photo filename.

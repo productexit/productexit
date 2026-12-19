@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -118,7 +117,7 @@ func (s *AuthService) VerifyEmail(ctx context.Context, userID uuid.UUID, rawToke
 			return err
 		}
 		// A link for an address the account no longer has proves nothing.
-		if !strings.EqualFold(user.Email, tok.Email) {
+		if !sameEmail(user.Email, tok.Email) {
 			return errVerifyTokenInvalid
 		}
 		if err := repos.InvalidateEmailVerifications(ctx, tx, user.ID); err != nil {
@@ -223,7 +222,7 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	if err != nil {
 		return models.User{}, err
 	}
-	if strings.EqualFold(current.Email, newEmail) {
+	if sameEmail(current.Email, newEmail) {
 		return current, nil
 	}
 	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
@@ -243,7 +242,7 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 		if err != nil {
 			return err
 		}
-		if strings.EqualFold(old.Email, newEmail) {
+		if sameEmail(old.Email, newEmail) {
 			updated = old
 			return nil
 		}
@@ -279,7 +278,7 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	if err != nil {
 		return models.User{}, err
 	}
-	if !strings.EqualFold(old.Email, updated.Email) {
+	if !sameEmail(old.Email, updated.Email) {
 		if raw != "" {
 			s.sendVerification(ctx, updated, raw)
 		}

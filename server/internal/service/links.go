@@ -28,10 +28,25 @@ func (s *StudioService) SetLinks(ctx context.Context, ownerID, productID uuid.UU
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
+		_, stored, err := repos.LinksFor(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(addedText(linkLabels(stored), linkLabels(cleanLinks))...); err != nil {
+			return err
+		}
 		return repos.SetProductLinks(ctx, tx, productID, cleanSocials, cleanLinks)
 	})
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+func linkLabels(links []models.LabeledLink) []string {
+	labels := make([]string, len(links))
+	for i, l := range links {
+		labels[i] = l.Label
+	}
+	return labels
 }

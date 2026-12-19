@@ -268,6 +268,9 @@ func (s *DealService) MarkSent(ctx context.Context, userID, dealID, itemID uuid.
 		if it.ConfirmedAt != nil {
 			return apierr.Conflict("The buyer already confirmed this item.")
 		}
+		if err := requireCleanText(changedText(it.SellerNote, &note)); err != nil {
+			return err
+		}
 		if err := repos.SetItemSent(ctx, tx, itemID, true, note); err != nil {
 			return err
 		}

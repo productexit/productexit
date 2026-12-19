@@ -5,6 +5,7 @@ package textfilter
 
 import (
 	_ "embed"
+	"html"
 	"strings"
 	"unicode"
 
@@ -22,8 +23,9 @@ var terms = parseTerms(termList)
 var markup = strings.NewReplacer("*", "", "_", "", "~", "", "`", "", `\`, "")
 
 // Objectionable reports whether text holds a listed word or phrase. Only whole
-// words count, so a listed word inside a longer one is fine. A word split by
-// markdown formatting counts too.
+// words count, so a listed word inside a longer one is fine, and a phrase
+// doesn't run over the end of a sentence. A word split by markdown formatting
+// counts too.
 func Objectionable(text string) bool {
 	folded := fold(text)
 	return holdsTerm(words(folded)) || holdsTerm(words(markup.Replace(folded)))
@@ -38,9 +40,10 @@ func holdsTerm(text string) bool {
 	return false
 }
 
-// fold undoes the disguises that leave text looking the same: NFKC turns
-// full-width and styled letters into plain ones, then characters that show
-// nothing, marks drawn over a letter and capitals go.
+// fold undoes the disguises that leave text readable. HTML entities become the
+// characters markdown shows for them, NFKD turns full-width and styled letters
+// into plain ones and separates accents from their letters, and then accents,
+// characters that show nothing and capitals go.
 func fold(text string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -50,13 +53,23 @@ func fold(text string) string {
 			return -1
 		}
 		return unicode.ToLower(r)
-	}, norm.NFKC.String(text))
+	}, norm.NFKD.String(html.UnescapeString(text)))
 }
 
 // words returns the runs of letters in folded text with one space before,
 // between and after them, so a whole word or phrase is a plain substring.
+// Sentences are kept apart with a dot, which no term holds.
 func words(folded string) string {
-	return " " + strings.Join(strings.FieldsFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) }), " ") + " "
+	sentences := strings.FieldsFunc(folded, endsSentence)
+	for i, s := range sentences {
+		sentences[i] = " " + strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), " ") + " "
+	}
+	return strings.Join(sentences, ".")
+}
+
+// endsSentence reports whether r ends a sentence or a line.
+func endsSentence(r rune) bool {
+	return strings.ContainsRune(".!?。\n\r\v\f\u0085\u2028\u2029", r)
 }
 
 // parseTerms reads one term per line, without blank lines and # comments.

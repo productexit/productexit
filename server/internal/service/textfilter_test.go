@@ -55,6 +55,8 @@ func writtenBy(t *testing.T, pool *pgxpool.Pool, users ...uuid.UUID) string {
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM conversation_messages x WHERE sender_id = ANY($1)),
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM offers x WHERE buyer_id = ANY($1)),
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM messages x WHERE sender_id = ANY($1)),
+			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM handover_items x
+				WHERE deal_id IN (SELECT id FROM deals WHERE seller_id = ANY($1))),
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM deal_reviews x WHERE reviewer_id = ANY($1)),
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM audit_log x WHERE actor_id = ANY($1)),
 			(SELECT string_agg(x::text, E'\n' ORDER BY x::text) FROM notifications x WHERE user_id = ANY($1)),
@@ -179,6 +181,22 @@ func TestObjectionableDealTextAndReviews(t *testing.T) {
 	})
 }
 
+func TestObjectionableHandoverNote(t *testing.T) {
+	f := openReviewDeal(t, "Clean handover")
+	ctx, bad, deals := context.Background(), "Sent, "+listedTerm(t), NewDealService(f.pool)
+	exec(t, f.pool, `UPDATE deals SET status = 'handover_in_progress', funded_at = now() WHERE id = $1`, f.dealID)
+	var item uuid.UUID
+	if err := f.pool.QueryRow(ctx, `SELECT id FROM handover_items WHERE deal_id = $1 LIMIT 1`, f.dealID).Scan(&item); err != nil {
+		t.Fatal(err)
+	}
+	send := func() error { return errOf(deals.MarkSent(ctx, f.seller, f.dealID, item, bad)) }
+	refusals(t, f.pool, []uuid.UUID{f.buyer, f.seller}, map[string]func() error{"note": send})
+	exec(t, f.pool, `UPDATE handover_items SET seller_note = $2 WHERE id = $1`, item, bad)
+	if err := send(); err != nil {
+		t.Errorf("sending with the same old note: %v", err)
+	}
+}
+
 func TestObjectionableDataRoomText(t *testing.T) {
 	pool := newTestPool(t)
 	ctx, bad := context.Background(), "Dear "+listedTerm(t)
@@ -268,6 +286,16 @@ func TestObjectionableProfileText(t *testing.T) {
 	if err := save("Ada", bad, bad, bad, "Engines"); err != nil {
 		t.Errorf("unrelated profile edit: %v", err)
 	}
+	if err := save("Grace", bad, bad, bad); err != nil {
+		t.Errorf("a new first name beside an old last name: %v", err)
+	}
+	refusals(t, pool, []uuid.UUID{user}, map[string]func() error{
+		"first name beside an old last name": func() error { return save(bad, bad, bad) },
+	})
+	exec(t, pool, `UPDATE users SET first_name = '', last_name = '', display_name = 'Ada ' || $2 WHERE id = $1`, user, bad)
+	if err := save("Ada", bad, bad); err != nil {
+		t.Errorf("splitting an old display name in two: %v", err)
+	}
 	if err := buyer(BuyerProfileInput{About: bad, CompanyName: bad, OpenToInvitations: ptr(true)}); err != nil {
 		t.Errorf("unrelated buyer profile edit: %v", err)
 	}
@@ -302,6 +330,13 @@ func TestObjectionableListingText(t *testing.T) {
 	listing := func(in UpdateListingInput) func() error {
 		return func() error { return errOf(studio.UpdateListing(ctx, seller, product, in)) }
 	}
+	links := func(labels ...string) func() error {
+		var in []models.LabeledLink
+		for _, l := range labels {
+			in = append(in, models.LabeledLink{Label: l, URL: "https://docs.example.com"})
+		}
+		return func() error { return errOf(studio.SetLinks(ctx, seller, product, nil, in)) }
+	}
 	stats := func(labels ...string) func() error {
 		var in UpdateStatsInput
 		for _, l := range labels {
@@ -321,6 +356,7 @@ func TestObjectionableListingText(t *testing.T) {
 		"draft reason":    listing(UpdateListingInput{SaleReason: &bad}),
 		"draft inclusion": listing(UpdateListingInput{Inclusions: &[]string{"Domain", bad}}),
 		"traction":        stats("Stars", bad),
+		"link label":      links("Docs", bad),
 	})
 	if _, err := studio.Publish(ctx, seller, product); err != nil {
 		t.Fatal(err)

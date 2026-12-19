@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -198,20 +199,26 @@ func (s *ProfileService) CheckText(ctx context.Context, userID uuid.UUID, first,
 	if err != nil {
 		return err
 	}
-	// The name is checked as others see it, so it counts as unchanged when an
-	// account from before first and last names saves the same name in two parts.
-	display, about := fullName(first, last), strings.TrimSpace(about)
+	first, last, about = strings.TrimSpace(first), strings.TrimSpace(last), strings.TrimSpace(about)
+	display := fullName(first, last)
+	var name []string
+	if stored.FirstName == "" && stored.LastName == "" {
+		// The account has only a display name, which may be saved again in two parts.
+		name = []string{changedText(stored.DisplayName, &display)}
+	} else {
+		name = []string{changedText(stored.FirstName, &first), changedText(stored.LastName, &last)}
+		if first != stored.FirstName && last != stored.LastName {
+			name = append(name, display) // a phrase can span the two
+		}
+	}
 	items := make([]string, len(expertise))
 	for i, item := range expertise {
 		items[i] = strings.TrimSpace(item)
 	}
-	return requireCleanText(append(addedText(stored.Expertise, items),
-		changedText(stored.DisplayName, &display), changedText(stored.About, &about))...)
+	return requireCleanText(slices.Concat(name, addedText(stored.Expertise, items), []string{changedText(stored.About, &about)})...)
 }
 
-func fullName(first, last string) string {
-	return strings.TrimSpace(first) + " " + strings.TrimSpace(last)
-}
+func fullName(first, last string) string { return first + " " + last }
 
 // Update saves the owner's profile. The display name becomes "First Last".
 func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, email, about string, expertise []string) (models.User, error) {

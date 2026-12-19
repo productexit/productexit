@@ -1,156 +1,221 @@
 # Phone checklist, stage 1
 
-What only a real iPhone can show. Set it up as in the [README](../README.md#first-run-on-your-phone). Walk through it in
-order: later steps use the account you make in the first ones. Write down what didn't happen as it says here.
+How the app looks, sounds and feels on a real iPhone, which no test can tell.
 
-Parts 1 to 9 need only `make dev`. Leave these for the parts that say how to get them:
+**With the phone** is for anyone: four sittings of about ten minutes, the most important first. You can stop after any
+of them. **Developer only**, at the end, needs a server or an app set up in a special way.
 
-- **An email arriving**, and the "Confirm your email" banner: part 10. `make dev` sends no email and counts every address
-  as confirmed.
-- **Stripe's page** (a Stripe key), **the bot check**, **updated terms**: part 11.
-- **Links that open the app**, and the password saved for the website's own address: part 12, in production.
+For each step, do what it says and check that you see what comes after "**You should see**". If you see something else,
+write down the step's number and what happened, with a screenshot if you can. Then go on.
 
-Good to know:
+# With the phone
 
-- The server asks for a fresh two-factor code only if the last one is over ten minutes old. Turning two-factor on and
-  logging in with a code both count.
-- Ten logins per email in 15 minutes, five signups an hour, one data export a day.
-- "Airplane mode" below means with Wi-Fi off too: iPhones can keep it on.
-- Demo buyer: `marcus@productexit.invalid` / `productexit-demo`.
+## Before you start
 
-## 1. Signed out
+Someone has to have put the app on the phone and started the website on the Mac, as in the
+[README](../README.md#first-run-on-your-phone). The phone and the Mac must be on the same Wi-Fi. "The website" below
+means `http://localhost:5173` in the Mac's browser.
 
-1. Open the app. No login is asked for. Browse shows listings. Saved, Inbox, Deals and Sell say what will be there and
+You also need pen and paper for three passwords. Make them up, at least 12 characters each. Common ones are refused.
+
+- **Password A**: for creating the account.
+- **Password B**: from step 13 on.
+- **Password C**: from step 21 on.
+
+No email arrives from this test setup. That's expected, also where the app says it sent one.
+
+**Two-factor codes.** Once two-factor is on (step 10), logging in always asks for a code. A few other actions ask for
+one too, but only if you haven't entered a code **in the last ten minutes**, on the phone or the website. The steps say
+what to expect. Each code works once: if one was just used, wait for the next.
+
+**Going offline** means: open Control Centre, turn on airplane mode, and check that Wi-Fi is off too, because iPhones
+often leave it on. **Going online** means turning both back.
+
+## Sitting 1: an account, from nothing
+
+1. Open the app. **You should see** listings, without being asked to log in.
+2. Tap Saved, Inbox, Deals and Sell at the bottom. **You should see** one sentence on each about what will be there, and
    that it's on the website until then.
-2. The photo at the top of each tab opens Account, and Done closes it. Signed out, it offers Log in, Create an account and
-   Help, and the first two open over it.
+3. Tap the round picture at the top right. **You should see** Account, with "Log in" and "Create an account".
+4. Tap "Create an account", then scroll down and tap "Create account" with nothing filled in. **You should see** the
+   form jump back to the first empty field, with a red message there and under everything else that is missing.
+5. Fill in a name, an email address (a made-up one such as `test1@example.com` will do) and password A. Use the
+   keyboard's Next key to move on. **You should see** the keyboard never covering the field you're in.
+6. Tap "Country of residence" and choose yours. **You should see** your phone's region at the top under "Suggested", and
+   after choosing, everything you typed still there.
+7. Tap "Read the Terms", look, and go back. Turn on both switches and tap "Create account". **You should see** the form
+   close and your name in Account.
+8. Tap your name, then "Add a photo" and "Choose from your photos". Pick one, drag it and pinch to zoom, then tap "Use
+   this photo". **You should see** the photo move with your finger, not the page, and afterwards exactly the part that
+   was inside the circle.
+9. Still there, fill in first and last name and something under "About you", and tap "Save profile". Go back, then open
+   it again. **You should see** "Profile saved.", and later what you typed.
+10. Back in Account, tap Two-factor, then "Turn on two-factor". Tap "Open in authenticator": Passwords or your own
+    authenticator app opens. Save it there, return to Product Exit, type the 6-digit code and tap "Turn on two-factor".
+    **You should see** a list of recovery codes.
+11. Tap Copy, then try to swipe the page down. **You should see** that it won't go away. Paste the codes into Notes:
+    they're there. Tap "I've saved them" and "Yes, I'm done". **You should see** "Two-factor is on".
+12. Back in Account, tap your name, change a word and save. **You should see** no request for a code.
+13. Back in Account, tap Password. Enter password A, then password B twice, and tap "Change password". **You should
+    see** "Password changed." and still be logged in. No code is asked for, because you entered one a moment ago.
+14. Back in Account, scroll down and tap "Sign out", twice. Then "Log in" with your email and **password B**. **You
+    should see** a request for a code, and after it your account, with the photo.
 
-## 2. Create an account
+## Sitting 2: blocking, the code prompt, and deleting
 
-3. Submit the empty form. It scrolls to the first problem and puts the cursor there.
-4. Next moves through the fields, and the keyboard never covers the one you're in.
-5. Country starts empty. The picker has the phone's region under "Suggested", then all countries. Search "uk" and "cote".
-   Choose one, open it again: it opens there. Everything typed is still there afterwards.
-6. Open the Terms and the Privacy Policy, and follow a link from one to the other.
-7. Switch to login and back: the email stays. Swiping down doesn't close the sheet once something is typed; Cancel does.
-8. Finish with an address you own, or a made-up one ending in `.invalid`. The sheet closes and Account shows you.
+Start at least ten minutes after the last code you entered. Your password is now **B**.
 
-## 3. Profile, photo and settings
+15. Open Account, then "Blocked people". **You should see** "You haven't blocked anyone", and how to block someone.
+16. Go back and tap Password. Type a wrong current password, then password C twice, and tap "Change password". **You
+    should see** "Confirm it's you" slide up **on top of** everything, asking for a code.
+17. Tap Cancel there. **You should see** the form again with a message to confirm it's you, and what you typed still
+    there.
+18. Tap "Change password" again and enter a code. **You should see** "Current password is incorrect." at the first
+    field.
+19. Tap "Forgot password?" below it. **You should see** your email already filled in. Don't send it, go back. **You
+    should see** what you typed still there.
+20. On the Mac, log in to the website with your email, **password B** and a code.
+21. On the phone, type password B as the current one and tap "Change password". **You should see** "Password changed."
+    with no code asked for, and still be logged in. It is **password C** from now on.
+22. Reload the website on the Mac. **You should see** that it has logged you out. Log in again with password C and a
+    code.
+23. On the website, open `http://localhost:5173/u/00000000-0000-4000-8000-00000000d3e0`, the page of Priya, a made-up
+    seller. Click Block, and Block again.
+24. On the phone, open Account, "Blocked people". **You should see** Priya, with initials or a photo and a button
+    "Unblock".
+25. Tap Unblock. **You should see** a question that says what it does. Tap Cancel: nothing changes.
+26. Go offline. Tap Unblock, and Unblock again. **You should see** Priya still there, and a red message that says so and
+    why.
+27. Go online. Tap Unblock, and Unblock again. **You should see** Priya disappear, and "Priya N. is unblocked."
+28. Back in Account, tap "Delete account". Type password C and the word DELETE, then tap "Forgot password?" instead of
+    deleting. **You should see** your email filled in. Go back. **You should see** password and DELETE still there.
+29. Tap "Delete my account". **You should see** yourself logged out, and the date the account will go, with how to keep
+    it. If it's more than ten minutes since your last code, it asks for one first.
+30. Log in with password C and a code. **You should see** your account as before. Logging in cancelled the deletion.
 
-9. Every row of Account opens its page and comes back.
-10. Profile: type something, tap Back: it asks. Swiping the sheet down does nothing. Save, reopen: it's there.
-11. Photo: from the library, the camera and Files. Try a sideways one, and one only in iCloud with no connection. Refuse
-    the camera once: it leads to Settings. Dragging the crop doesn't scroll the page, and the saved photo matches the circle.
-12. Emails and currency: flip two switches quickly, both stay. Leave and come back: no old "Saved" or error is left.
-13. With the app in the background, turn another email off on the website. Return: the switch follows. Change a different
-    one: the first stays off.
-14. Change "Show prices in": Browse follows.
-15. Help: your mail app opens, or without one the address is copied. The legal documents open. Guides go to the API's
-    address in a Debug build and don't work there: skip them.
+## Sitting 3: the details
 
-## 4. Two-factor
+Your password is **C**.
 
-16. Turn it on. "Open in authenticator" opens Passwords or your app. Come back and enter the code.
-17. While a code is being checked there is no Back and no swiping away. Both return after a wrong code. A slow connection
-    (Settings > Developer > Network Link Conditioner) makes this visible.
-18. Open the app switcher on the key, and again on the recovery codes: both are covered.
-19. Copy the codes and paste them into Notes: they're there. Wait two minutes, paste again: nothing. Save or share offers no
-    Copy of its own. Share them to Notes. Try to swipe the codes away, then to leave without keeping them: it asks.
-20. Save your profile: no code is asked for.
+31. Account > your name: type something, then tap Back. **You should see** "Leave without saving?". Tap "Keep editing",
+    then try to swipe the sheet down: it stays. Go back and tap "Discard changes".
+32. Tap "Change photo" and try a picture taken sideways, then one from the camera and one from Files. **You should see**
+    them the right way up. If you like, refuse the camera when iOS asks: **you should see** a way to Settings.
+33. Account > "Emails and currency": flip two switches quickly. **You should see** both stay as you put them, also after
+    going back and opening it again, with no old "Saved" left on screen.
+34. Go to the Home Screen. On the website, open `http://localhost:5173/studio/settings` and turn a **different** email
+    off. Return to the app. **You should see** that switch now off too. Flip another one: the first stays off.
+35. Choose another currency under "Show prices in", and look at Browse. **You should see** prices in it, marked
+    approximate. If they don't change, the Mac may have no exchange rates yet.
+36. Account > "Help and legal". Tap "Email support". **You should see** your mail app, or "Address copied" if there is
+    none. Open the Privacy Policy. The Guides don't work in this test app: skip them.
+37. Account > Identity, then "Verify with Stripe". **You should see** that it isn't available at the moment. That's
+    right for this setup.
+38. Account > "Download your data", then "Request my data". Go back while it builds, and open it again after a minute.
+    **You should see** "Your copy is ready." Save the ZIP to Files and open it there. You can ask once a day.
+39. Account > Two-factor > "Replace recovery codes", and enter a code. With the new codes on screen, swipe up slowly to
+    the app switcher. **You should see** the codes covered there.
+40. Return and tap Copy. Wait a little over two minutes, then paste into Notes. **You should see** that nothing is
+    pasted. Tap "Save or share": **you should see** no Copy among the choices. Finish with "I've saved them".
+41. Tap "Turn off two-factor", go offline, enter a code and tap the button. **You should see** a message that Product
+    Exit can't be reached, and the way back still working. Go online. Leave two-factor on.
+42. Go offline, close the app completely (swipe it up in the app switcher), open it and tap the picture at the top.
+    **You should see** "Couldn't sign you in" with "Try again", and not that you're logged out. Go online and tap "Try
+    again": your account is back.
+43. Go offline with the app open, close Account and open it again. **You should see** "Couldn't load" beside Two-factor.
+    Open "Emails and currency" and pull down: it says it may be out of date. Open "Blocked people": an error with "Try
+    again". Go online, tap that: it loads.
+44. Sign out. Tap "Log in", enter your email and password C, and at the code tap "Back to log in". Enter them again, now
+    with the code. **You should see** your account.
+45. Sign out. Tap "Log in", type your email, tap "Forgot password?", then go back. **You should see** your email still
+    there. Tap "New here? Create an account" and type a name, then switch to login and back. **You should see** the name
+    still there. In the list of countries, search "uk", then "cote": the United Kingdom and Côte d'Ivoire come up. In
+    the Terms, tap a link to another document: it opens. Swipe the sheet down: it stays. Cancel closes it.
+46. Log in as `marcus@productexit.invalid` with the password `productexit-demo`, and try to delete **that** account,
+    with the same password and DELETE. **You should see** "Something to finish first" and a list, and that nothing has
+    changed. Sign out.
 
-## 5. Blocked people
+## Sitting 4: large text, and by ear
 
-21. Account > Blocked people, before blocking anyone: it says so, and how to block someone.
-22. On the website (`http://localhost:5173` on the Mac), log in as the same account, open Priya's profile at
-    `/u/00000000-0000-4000-8000-00000000d3e0`, and choose Block.
-23. On the phone, pull down on Blocked people: Priya is there, with a photo or initials.
-24. Tap Unblock. It asks and says what it does. Cancel: nothing changes. Airplane mode on, Unblock: Priya stays, with the
-    reason. Airplane mode off, Unblock: the row goes, and "Priya N. is unblocked." shows. The website agrees.
-25. Airplane mode on, open the page afresh: an error with Try again, which works once you're back online.
+Log in with your own account and password C, and block Priya again on the website as in step 23.
 
-## 6. Password
+47. In iOS Settings > Accessibility > Display & Text Size > Larger Text, turn on the larger sizes and slide to the end.
+    In the app, look at Account and every page in it, "Blocked people" too. **You should see** all text in full, with
+    nothing overlapping.
+48. Sign out and look at "Create an account" and its Terms. **You should see** the same. Put the text size back and log
+    in again.
 
-Start this ten minutes after your last two-factor code.
+VoiceOver reads the screen aloud. First set Settings > Accessibility > Accessibility Shortcut to VoiceOver: three clicks
+on the side button then turn it on and off. With it on, swipe right to move to the next thing, and double-tap to press
+it.
 
-26. Change password, with the current one wrong. The two-factor prompt shows **above** the sheet. Cancel it: your password
-    hasn't changed. Again, with a code: it says the current password is wrong and nothing has changed.
-27. Then with the right one: it changes, you stay logged in here, and the website is logged out.
-28. "Forgot password?" on this page: the email is filled in. Back: what you typed is still there.
+49. In Account, swipe through the whole page. **You should hear** a name for everything you can press.
+50. Open "Blocked people". **You should hear** "Unblock Priya N." on the button. Unblock Priya. **You should hear**
+    "Priya N. is unblocked."
+51. Change the photo, and on "Adjust your photo" swipe up or down on the picture. **You should hear** ways to move it.
+    Double-tap does the one you heard.
+52. At least ten minutes after your last code, go to Password and change it. **You should hear** "Confirm it's you", and
+    not be able to reach anything behind it. Tap Cancel.
+53. Sign out, open "Create an account" and press "Create account" with nothing filled in. **You should hear** how many
+    things to fix, and the first one. Swipe through the form: the missing country and switches say what is wrong too.
 
-## 7. A copy of your data
+**With an iPad**, if it has the app too:
 
-29. Request it, leave while it builds, come back: ready. Save it to Files, open the ZIP. The share sheet does offer Copy here.
+54. Look at the tabs, Account and the login form, upright and sideways. **You should see** nothing cut off. Try to open
+    a second Product Exit window beside the first. **You should see** that iPadOS doesn't offer one.
 
-## 8. Log out and in
+# Developer only
 
-30. Sign out, then log in: two-factor is asked for in the sheet. Cancel there goes back, and a second try works.
-31. Forgot password, then Back to log in.
-32. Airplane mode on, close the app fully and open it: it says it couldn't sign you in and offers to try again. It never
-    shows you as signed out. With the app open and online, open Account in airplane mode: Two-factor says "Couldn't load",
-    and recovers when Account is opened online. Emails and currency says it may be out of date when you pull to refresh.
+## Email
 
-## 9. Delete the account
+Run `SKIP_EMAIL_VERIFICATION=false make dev`. As `priya@productexit.invalid`, who must turn on two-factor first, set the
+`SMTP_*` and `EMAIL_FROM` values at `/admin/integrations` to a mail server whose messages you can read. Then create an
+account in the app.
 
-33. Log in as the demo buyer, try to delete: what must be finished first shows in full. Log out.
-34. Log in as your account and delete it, with the password and DELETE. You're signed out, and Account says the date and how
-    to keep the account.
-35. Log back in: the account is still there.
+55. The "Confirm your email" banner sits under the status bar, also in landscape, **on an iPad**, and at the largest
+    text size. Resend twice within a minute: the long message shows in full.
+56. Tapping the banner opens the confirm sheet, and so does "Confirm your email" over Account. The keyboard works in
+    "Wrong address? Change it". After closing it, the app takes touches and typing as before.
+57. Open the emailed link in a browser logged in as that account, with the sheet open: within ten seconds it says
+    confirmed and names the address. Again with another account and the app in the background. The banner goes.
+58. Change the email from Account, with two-factor on and more than ten minutes since the last code: the code prompt
+    shows above the sheet, then the confirm sheet above Account.
+59. With VoiceOver, focus moves into the confirm sheet and back, nothing beneath can be reached, and the result of
+    Resend is spoken.
+60. Reset a password from the emailed link. It opens the website. The app is logged out, and two-factor is off.
 
-## Again, with the text at its largest
+## A slow connection
 
-Settings > Accessibility > Display & Text Size > Larger Text, at the end of the scale.
+61. Settings > Developer > Network Link Conditioner, "Very Bad Network". Turn two-factor on, and replace the recovery
+    codes: while the code is checked there is no Back and no swiping away. Both return after a wrong code. Turn it off
+    again.
+62. With the phone off every network, add a profile photo that is only in iCloud: it says the photo couldn't be loaded.
 
-36. The signup form, the Terms, every row of Account, Two-factor, and Blocked people with someone in it: nothing is cut off
-    or overlaps.
+## Special server setups
 
-## Again, with VoiceOver
+63. **A Stripe test key** (`STRIPE_SECRET_KEY`): Identity opens Stripe's page inside the app. Finish or leave it, tap
+    Done: the page shows how it stands.
+64. **Cloudflare's bot check** (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`; most simply on the live website): it shows
+    on signup and login. With VoiceOver, **every** try that doesn't pass is spoken, once each, also when it is the same
+    problem twice in a row.
+65. **New Terms that must be accepted again**, in a throwaway database (a real version needs 14 days' notice, see
+    `docs/runbooks/legal-publish.md`): the sheet can't be swiped away, and the documents open. "I agree" in airplane
+    mode gives a message and a retry. Sign out works.
+66. **No Terms in force**, in a throwaway database: signup says you can't create an account right now. "Try again" shows
+    a spinner, then says what happened.
 
-37. Signup, submitted empty: the problem is spoken, also for the country and the switches. Then fill it in by ear.
-38. Account and the crop screen: every control has a name, and the crop can be moved and zoomed with actions.
-39. Blocked people: each button says whose it is. After unblocking, VoiceOver goes to "… is unblocked.", also for the last one.
-40. The two-factor prompt: focus moves into it and back, and nothing beneath it can be reached.
+## The live website
 
-## Again, on an iPad, if there is one
+Needs a signed Release build, a team with Associated Domains, and the website change live. **A password on the whole
+site (Caddy's `basic_auth`, which `docs/DEPLOYMENT.md` suggests before launch) stops links from opening the app**:
+Apple's servers must be able to fetch `/.well-known/apple-app-site-association`, so leave that path out of it. Do the
+checks in [Links that open the app](../README.md#links-that-open-the-app) first, and reinstall the app after any change.
 
-41. The tabs, Account and the sheets. The app offers no second window, and can't be split with itself.
-
-## 10. Needs email
-
-Run `SKIP_EMAIL_VERIFICATION=false make dev`, with `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM` and the rest set at
-`/admin/integrations` to a mail server whose messages you can read. The demo admin is
-`priya@productexit.invalid`, who must turn on two-factor first. Then make another account in the app.
-
-42. The banner is under the status bar, also in landscape and at the largest text size. Resend twice within a minute: the
-    long message shows in full.
-43. The confirm sheet opens, also over Account. The keyboard works in "Change it". After closing it, the app takes touches as before.
-44. Open the emailed link in a browser on the Mac, logged in as that account, while the sheet is open: within ten seconds
-    it says confirmed and names the address. Do it again with another account and the app in the background. The banner goes.
-45. Change the email from Account, with two-factor on and over ten minutes since the last code: the code prompt shows above
-    the sheet, then the confirm sheet above Account.
-46. With VoiceOver: focus moves into the sheet and back, nothing beneath it can be reached, and the result of Resend is spoken.
-47. Reset a password from the emailed link. It opens the website.
-
-## 11. Needs something set up on the server
-
-48. **A Stripe key** (`STRIPE_SECRET_KEY`, a test one): Identity opens Stripe's page in the app. Finish or close it, tap Done: the
-    page shows how it stands. Without a key it says it isn't available, which you can check in any run.
-49. **Turnstile**, Cloudflare's bot check (`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`; most simply in production): it
-    shows on signup and login. With VoiceOver, each try without passing it is spoken, and only once, also when the problem is the same twice.
-50. **A new Terms version in force that must be accepted again** (`docs/runbooks/legal-publish.md`; a real one needs 14
-    days' notice, so use a throwaway database): the sheet can't be swiped away, and the documents open. Airplane mode, I
-    agree: a message and a retry. Sign out works.
-51. **No Terms in force** (a throwaway database): signup says it is closed. Try again shows a spinner, then says what happened.
-
-## 12. Needs production
-
-A signed Release build, a team with Associated Domains, and the website change live. First the checks in
-[Links that open the app](../README.md#links-that-open-the-app).
-
-52. `codesign -d --entitlements - ProductExit.app` names the right host.
-53. The link in a real email opens the app: signed in, signed out, with the app not running, and as another account.
-54. Open it while Account is up, with the signup form half filled in, with the password-reset page open, and while a
-    two-factor code is asked for. The login form appears with the reason under its title (the code form stays, with the
-    reason). VoiceOver says the reason. Back on signup, what you typed is still there.
-55. Without the app, the link opens the website.
-56. Signup offers a strong password and saves it with the email. Login fills it in.
-57. Help > Guides opens the website's guides.
+67. `codesign -d --entitlements - ProductExit.app` names the right host.
+68. The link in a real email opens the app: logged in, logged out, with the app not running, and as another account.
+69. Open it while Account is up, with the signup form half filled in, with the password-reset page open, and while a
+    code is asked for. The login form appears with the reason under its title; the code form stays, with the reason.
+    VoiceOver says the reason. Back on signup, what was typed is still there.
+70. Without the app, the link opens the website.
+71. Signup offers a strong password and saves it with the email. Login fills it in.
+72. The guides in "Help and legal" open the website.

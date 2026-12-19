@@ -12,6 +12,7 @@ struct BlockAction: View {
     private let isBlocked: Bool
     private let report: (@MainActor () -> Void)?
     private let onChange: (Bool) -> Void
+    @Environment(SessionModel.self) private var session
 
     /// - Parameters:
     ///   - isBlocked: whether they have already blocked this person, such as a conversation's `blockedByMe`. Never whether
@@ -30,7 +31,7 @@ struct BlockAction: View {
     }
 
     var body: some View {
-        BlockMenu(userID: userID, name: name, isBlocked: isBlocked, report: report, onChange: onChange)
+        BlockMenu(session: session, userID: userID, name: name, isBlocked: isBlocked, report: report, onChange: onChange)
             .id(userID) // a different person gets fresh state
     }
 }
@@ -42,14 +43,16 @@ private struct BlockMenu: View {
     @State private var blocking: Blocking
     @State private var question: Blocking.Question?
     @State private var isAsking = false
-    @Environment(SessionModel.self) private var session
     @Environment(SignInPrompt.self) private var signIn
 
-    init(userID: String, name: String, isBlocked: Bool, report: (@MainActor () -> Void)?, onChange: @escaping (Bool) -> Void) {
+    init(
+        session: SessionModel, userID: String, name: String, isBlocked: Bool, report: (@MainActor () -> Void)?,
+        onChange: @escaping (Bool) -> Void
+    ) {
         self.isBlocked = isBlocked
         self.report = report
         self.onChange = onChange
-        _blocking = State(initialValue: Blocking(userID: userID, name: name, isBlocked: isBlocked))
+        _blocking = State(initialValue: Blocking(session: session, userID: userID, name: name, isBlocked: isBlocked))
     }
 
     var body: some View {
@@ -57,7 +60,7 @@ private struct BlockMenu: View {
             if let report { Button("Report", systemImage: "flag") { signIn.require(report) } }
             Button(blocking.next.verb, systemImage: "hand.raised", role: blocking.next == .block ? .destructive : nil) {
                 signIn.require {
-                    question = blocking.question(in: session)
+                    question = blocking.question()
                     isAsking = true
                 }
             }
@@ -94,7 +97,7 @@ private struct BlockMenu: View {
 
     private func submit(_ question: Blocking.Question) {
         Task {
-            guard await blocking.submit(question, in: session) else { return } // the alert says why
+            guard await blocking.submit(question) else { return } // the alert says why
             announce(question.change.done(blocking.name))
             onChange(blocking.isBlocked)
         }

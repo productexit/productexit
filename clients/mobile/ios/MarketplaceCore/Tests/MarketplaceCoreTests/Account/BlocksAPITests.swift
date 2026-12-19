@@ -141,7 +141,75 @@ struct BlockedPeopleTests {
         await session.signOut()
         await server.signIn("u2", to: session)
         #expect(await !blocked.unblock(first))
-        #expect(server.requests(to: "\(path)/b1").isEmpty && shown == ["b1", "b2"])
+        #expect(server.requests(to: "\(path)/b1").isEmpty)
+        server[path] = people("b3")
+        await blocked.load()
+        #expect(await !blocked.unblock(first)) // not in this person's list
+        #expect(server.requests(to: "\(path)/b1").isEmpty && shown == ["b3"])
+    }
+
+    private func switchAccount() async {
+        await session.signOut()
+        await server.signIn("u2", to: session)
+    }
+
+    @Test func nobodyElseSeesTheList() async throws {
+        await blocked.load()
+        server["\(path)/b1"] = .error(429, "RATE_LIMITED", "Too many requests.")
+        _ = await blocked.unblock(try person())
+        await switchAccount()
+        #expect(shown == nil && blocked.notice == nil)
+        server[path] = people("b3")
+        await blocked.load()
+        #expect(shown == ["b3"])
+    }
+
+    @Test func aListThatArrivesForSomeoneElseIsDropped() async {
+        server.holdNextReply(to: path)
+        let load = Task { await blocked.load() }
+        await server.waitForRequest(to: path)
+        await switchAccount()
+        server.releaseReply(to: path)
+        await load.value
+        #expect(shown == nil && blocked.reloadError == nil)
+    }
+
+    @Test func anUnblockThatEndsForSomeoneElseChangesNothingOfTheirs() async throws {
+        await blocked.load()
+        let first = try person()
+        server.holdNextReply(to: "\(path)/b1")
+        let unblock = Task { await blocked.unblock(first) }
+        await server.waitForRequest(to: "\(path)/b1")
+        await switchAccount()
+        await blocked.load() // the second person blocked the same two
+        server.releaseReply(to: "\(path)/b1")
+        #expect(await !unblock.value)
+        #expect(shown == ["b1", "b2"] && blocked.result == nil && blocked.working.isEmpty)
+    }
+
+    /// The first load is out when a refresh begins, and that one is cancelled.
+    @Test func aCancelledLoadLeavesTheOneBeforeItToAnswer() async {
+        server.holdNextReply(to: path)
+        let first = Task { await blocked.load() }
+        await server.waitForRequest(to: path)
+        server.failure = URLError(.cancelled)
+        await blocked.load()
+        server.failure = nil
+        #expect(shown == nil)
+        server.releaseReply(to: path)
+        await first.value
+        #expect(shown == ["b1", "b2"])
+    }
+
+    @Test func anOlderAnswerNeverReplacesANewerOne() async {
+        server.holdNextReply(to: path)
+        let older = Task { await blocked.load() }
+        await server.waitForRequest(to: path)
+        server[path] = people("b2")
+        await blocked.load()
+        server.releaseReply(to: path)
+        await older.value
+        #expect(shown == ["b2"])
     }
 }
 
@@ -150,74 +218,100 @@ struct BlockedPeopleTests {
 struct BlockingTests {
     private let server = FakeServer()
     private let session: SessionModel
-    private let blocking = Blocking(userID: "b1", name: "Sam")
+    private let blocking: Blocking
 
     init() async {
         session = await server.signedIn()
+        blocking = Blocking(session: session, userID: "b1", name: "Sam")
         server["\(path)/b1"] = done
     }
 
     @Test func blocksThenOffersToUnblock() async {
         #expect(blocking.next == .block)
-        #expect(await blocking.submit(blocking.question(in: session), in: session))
+        #expect(await blocking.submit(blocking.question()))
         #expect(blocking.isBlocked && blocking.next == .unblock && blocking.problem == nil)
-        #expect(await blocking.submit(blocking.question(in: session), in: session))
+        #expect(await blocking.submit(blocking.question()))
         #expect(!blocking.isBlocked)
         #expect(server.requests(to: "\(path)/b1").map(\.httpMethod) == ["PUT", "DELETE"])
     }
 
     @Test func someoneAlreadyBlockedIsOfferedUnblock() {
-        #expect(Blocking(userID: "b1", name: "Sam", isBlocked: true).next == .unblock)
+        #expect(Blocking(session: session, userID: "b1", name: "Sam", isBlocked: true).next == .unblock)
     }
 
     /// The screen may learn that they are blocked while the question is open.
     @Test func whatWasAskedIsWhatIsDone() async {
-        let question = blocking.question(in: session)
+        let question = blocking.question()
         blocking.isBlocked = true
-        #expect(await blocking.submit(question, in: session))
+        #expect(await blocking.submit(question))
         #expect(blocking.isBlocked && server.requests(to: "\(path)/b1").map(\.httpMethod) == ["PUT"])
     }
 
     @Test func aNetworkErrorChangesNothingAndCanBeRetried() async {
         server.failure = URLError(.notConnectedToInternet)
-        #expect(await !blocking.submit(blocking.question(in: session), in: session))
+        #expect(await !blocking.submit(blocking.question()))
         #expect(!blocking.isBlocked && !blocking.isWorking)
         #expect(blocking.problem?.title == "Sam isn't blocked" && blocking.problem?.message.contains("connection") == true)
         server.failure = URLError(.timedOut)
-        #expect(await !blocking.submit(blocking.question(in: session), in: session))
+        #expect(await !blocking.submit(blocking.question()))
         #expect(blocking.problem?.title == "Sam may not be blocked")
         server.failure = nil
-        #expect(await blocking.submit(blocking.question(in: session), in: session))
+        #expect(await blocking.submit(blocking.question()))
         #expect(blocking.isBlocked && blocking.problem == nil)
     }
 
     @Test func theServersRefusalShowsAsItIs() async {
         server["\(path)/b1"] = .error(404, "NOT_FOUND", "We couldn't find this person. Their account may have been deleted.")
-        #expect(await !blocking.submit(blocking.question(in: session), in: session))
+        #expect(await !blocking.submit(blocking.question()))
         #expect(blocking.problem?.message == "We couldn't find this person. Their account may have been deleted.")
     }
 
     @Test func anEndedSessionAsksThemToLogIn() async {
-        let question = blocking.question(in: session)
+        let question = blocking.question()
         server["\(path)/b1"] = .error(401, "UNAUTHORIZED", "Sign in to continue.")
         server["/api/v1/auth/refresh"] = .error(401, "UNAUTHORIZED", "Sign in to continue.")
-        #expect(await !blocking.submit(question, in: session))
+        #expect(await !blocking.submit(question))
         #expect(!blocking.isBlocked && blocking.problem?.message == "You've been signed out. Log in, then try again.")
         #expect(blocking.problem?.title == "Sam isn't blocked")
     }
 
     @Test func nothingIsSentAsSomeoneElse() async {
-        let question = blocking.question(in: session)
+        let question = blocking.question()
         await session.signOut()
-        #expect(await !blocking.submit(question, in: session))
+        #expect(await !blocking.submit(question))
         await server.signIn("u2", to: session)
-        #expect(await !blocking.submit(question, in: session))
+        #expect(await !blocking.submit(question))
         #expect(server.requests(to: "\(path)/b1").isEmpty && blocking.problem != nil)
+    }
+
+    @Test func blockedByOnePersonIsNotBlockedByTheNext() async {
+        blocking.isBlocked = true
+        await session.signOut()
+        await server.signIn("u2", to: session)
+        #expect(!blocking.isBlocked && blocking.next == .block)
+        blocking.isBlocked = true // as the server says of them
+        #expect(blocking.next == .unblock)
+    }
+
+    @Test(arguments: [done, .error(500, "INTERNAL", "Oops")])
+    func aBlockThatEndsForSomeoneElseIsNotTheirs(reply: HTTPResponse) async {
+        server["\(path)/b1"] = reply
+        server.holdNextReply(to: "\(path)/b1")
+        let block = Task { await blocking.submit(blocking.question()) }
+        await server.waitForRequest(to: "\(path)/b1")
+        await session.signOut()
+        await server.signIn("u2", to: session)
+        server.releaseReply(to: "\(path)/b1")
+        #expect(await !block.value)
+        #expect(!blocking.isBlocked && blocking.problem == nil)
     }
 
     @Test func theWordsSayWhatItDoesAndDoesNot() throws {
         let block = BlockChange.block.explanation
-        for part in ["message", "offer", "Open and completed deals", "go on", "won't tell them", "doesn't report"] {
+        for part in [
+            "message", "make or counter an offer", "bid", "sign an NDA", "ask questions", "be invited", "Open and completed deals", "go on",
+            "accepted, declined or withdrawn", "Old conversations stay readable", "won't tell them", "doesn't report",
+        ] {
             #expect(block.contains(part), "\(part)")
         }
         let website = try String(contentsOf: repository.appending(path: "clients/web/src/features/blocks/block-button.tsx"), encoding: .utf8)

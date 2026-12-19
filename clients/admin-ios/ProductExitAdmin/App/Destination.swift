@@ -25,6 +25,7 @@ private struct Destination: View {
         case .reviewReport(let id): ReviewReportView(env: env, id: id)
         case .user(let id): UserDetailView(env: env, id: id)
         case .managedListing(let id): ManagedListingView(env: env, id: id)
+        case .entitlements(let userID, let name): EntitlementsView(env: env, userID: userID, name: name)
         default: Unbuilt(title: "")
         }
     }
@@ -47,6 +48,9 @@ private struct SectionScreen: View {
         case .valuationLeads: ValuationLeadsView(env: env)
         case .waitlist: WaitlistView(env: env)
         case .referrals: ReferralsView(env: env)
+        case .kpis: KPIsView(env: env)
+        case .revenue: RevenueView(env: env)
+        case .catalog: CatalogView(env: env)
         default: Unbuilt(title: section.title)
         }
     }

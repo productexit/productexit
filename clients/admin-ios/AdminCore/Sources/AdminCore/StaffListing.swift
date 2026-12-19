@@ -31,6 +31,7 @@ public enum ListingType: String, ServerEnum {
 public struct StaffListing: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
+    public let productId: String
     public let sellerName: String
     public let status: ListingStatus
     public let listingType: ListingType

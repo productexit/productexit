@@ -57,6 +57,8 @@ private struct SectionScreen: View {
         case .social: SocialPostsView(env: env)
         case .categories: CategoriesView(env: env)
         case .successStories: SuccessStoriesView(env: env)
+        case .emails: EmailsView(env: env)
+        case .legal: LegalView(env: env)
         default: Unbuilt(title: section.title)
         }
     }

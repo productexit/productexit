@@ -44,7 +44,8 @@ public final class ActionRunner {
             "You're offline, so nothing was changed. Try again when you're connected."
         case .network: "The connection dropped, so this may have gone through. Check before trying again."
         case .decoding: "This went through, but the app couldn't read the answer. Don't send it again."
-        default: (error as? BoostStatsDraft.Problem)?.message ?? error.userMessage
+        case let refusal?: ([refusal.message] + refusal.missing).joined(separator: "\n")
+        case nil: (error as? BoostStatsDraft.Problem)?.message ?? error.userMessage
         }
     }
 

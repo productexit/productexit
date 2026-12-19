@@ -10,6 +10,8 @@ struct ProductExitAdminApp: App {
         rejecting: { StaffAccess.rejection(for: $0) }
     )
 
+    init() { DocumentButton.discardAll() }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model)

@@ -36,3 +36,8 @@ public enum StaffResult<Value: Sendable>: Sendable {
 }
 
 extension StaffResult: Equatable where Value: Equatable {}
+
+extension APIError {
+    /// For something looked for in a list and not there.
+    static func gone(_ message: String) -> APIError { .response(.init(status: 404, code: .notFound, message: message)) }
+}

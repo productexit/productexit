@@ -1,17 +1,36 @@
+import AdminCore
 import ProductExitKit
 import SwiftUI
 
 struct MainTabs: View {
-    let model: SessionModel
-    let user: User
+    private let env: AdminEnvironment
+    @State private var pins = PinnedSections()
+    @State private var changes = ChangeLog()
+
+    init(model: SessionModel, user: User) {
+        let pins = PinnedSections()
+        _pins = State(initialValue: pins)
+        env = AdminEnvironment(model: model, user: user, pins: pins)
+    }
 
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "house") { HomeView(client: model.client) }
-            Tab("Users", systemImage: "person.2") { UsersView(client: model.client) }
-            Tab("Listings", systemImage: "storefront") { ListingsView(client: model.client) }
-            Tab("Disputes", systemImage: "exclamationmark.bubble") { DisputesView() }
-            Tab("Account", systemImage: "person.crop.circle") { AccountView(model: model, user: user) }
+            Tab("Inbox", systemImage: "tray") { AdminStack(env: env) { InboxView(env: env) } }
+            Tab("Search", systemImage: "magnifyingglass") { AdminStack(env: env) { SearchView(env: env) } }
+            Tab("Browse", systemImage: "square.grid.2x2") { AdminStack(env: env) { BrowseView(env: env) } }
+            Tab("Account", systemImage: "person.crop.circle") { AdminStack(env: env) { AccountView(env: env) } }
         }
+        .environment(changes)
+        .stepUpPrompt(client: env.client)
+    }
+}
+
+/// A tab with its own trail of screens.
+private struct AdminStack<Root: View>: View {
+    let env: AdminEnvironment
+    @ViewBuilder let root: Root
+
+    var body: some View {
+        NavigationStack { root.adminDestinations(env) }
     }
 }

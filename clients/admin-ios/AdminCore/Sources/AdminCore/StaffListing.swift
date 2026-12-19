@@ -31,6 +31,7 @@ public enum ListingType: String, ServerEnum {
 public struct StaffListing: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
+    public let productId: String
     public let sellerName: String
     public let status: ListingStatus
     public let listingType: ListingType
@@ -41,6 +42,7 @@ public struct StaffListing: Decodable, Equatable, Identifiable, Sendable {
     public let createdAt: Date
     public let offerCount: Int
     public let openFlags: Int
+    public let verifications: [String]
 
     public var price: Money { Money(cents: askingPriceCents, currency: currency) }
 
@@ -53,12 +55,9 @@ public struct StaffListing: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public enum StaffListingsAPI {
-    public static func page(_ client: APIClient, text: String, cursor: String?) async throws -> StaffPage<StaffListing> {
+    public static func page(_ client: APIClient, filter: ListingFilter = ListingFilter(), text: String, cursor: String?) async throws -> StaffPage<StaffListing> {
         struct Answer: Decodable { let listings: [StaffListing]; let nextCursor: String }
-        var query: [URLQueryItem] = []
-        if !text.isEmpty { query.append(URLQueryItem(name: "q", value: text)) }
-        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-        let answer: Answer = try await client.get("/api/v1/admin/listings", query: query)
+        let answer: Answer = try await client.get("/api/v1/admin/listings", query: filter.query(text: text, cursor: cursor))
         return StaffPage(items: answer.listings, next: answer.nextCursor.isEmpty ? nil : answer.nextCursor)
     }
 }

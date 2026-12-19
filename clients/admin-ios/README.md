@@ -2,8 +2,15 @@
 
 The iOS app (iPhone and iPad, iOS 18) for support and admin staff. SwiftUI, Swift 6, no third-party dependencies.
 
-Home, Users and Listings (read-only lists) are real. Disputes is a placeholder. The API client, sign-in and shared UI come from
-[ProductExitKit](../shared/ProductExitKit/README.md).
+It does everything the web admin portal (`/admin`) does, in four tabs:
+
+- **Inbox:** everything waiting for staff, oldest first.
+- **Search:** accounts and listings from one box.
+- **Browse:** every section of the portal, under the web's group names. Touch and hold one to pin it.
+- **Account:** profile and sign-out.
+
+Support staff see only what they may open; the server enforces it. The API client, sign-in, the two-factor prompt and
+shared UI come from [ProductExitKit](../shared/ProductExitKit/README.md).
 
 ## Set up
 
@@ -73,11 +80,31 @@ Xcode picks up new files in `ProductExitAdmin` by itself.
 
 ## Add a screen
 
-1. In `AdminCore/Sources/AdminCore`, add a model like `StaffQueues.swift`. Check it against `server/api/openapi.yaml`,
-   decode dates with `APIJSON`, and use `ServerEnum` for statuses. Test it.
-2. Copy `Features/Home/HomeView.swift` into the feature's folder and change the path, the model and the list. Keep
-   `StaffResult`, which explains `MFA_REQUIRED`, and the error, refresh and retry handling.
-3. Pass it `model.client` from `App/MainTabs.swift`, or push it from another screen's `NavigationStack`.
+1. In `AdminCore/Sources/AdminCore`, add the model and an `...API` enum of calls, like `Categories.swift`. Check them against
+   `server/api/openapi.yaml`, use `ServerEnum` for statuses, and test the request bodies: the server refuses unknown fields.
+2. Add an `AdminSection` (a section in Browse) or an `AdminRoute` (a detail screen), and its case in `App/Destination.swift`.
+3. Build the screen from the pieces in `Shared`:
 
-Some routes are for admins only (`requireAdmin` in `server/internal/httpserver/server.go`). The server enforces it;
-the app shows its message.
+   | | |
+   |---|---|
+   | `LoadedScreen` | Loads one thing, with errors, two-factor and pull to refresh |
+   | `LoadedList`, `StaffListScreen` | Lists the server sends whole, and a page at a time |
+   | `Confirmation` + `.confirmation(_:reload:)` | Asks before a change, with a reason or options. Every change that affects somebody uses it |
+   | `EditorScreen` | A form. What was typed survives a failed save, and closing asks first |
+   | `ActionItem` + `.actionBar(_:)` | The main action at the bottom, the rest in a menu |
+
+   They all send through `ActionRunner`, which never sends twice and says when a change may have gone through.
+4. Add the calls to `EveryCall.swift` in the tests.
+
+`ParityTests` fails when an admin endpoint in `openapi.yaml` isn't called by the app. Add the screen, or, if the web has none
+either, the exclusion.
+
+## Check against a real server
+
+The tests use made-up answers. `LiveTests` reads everything from a running development server instead, and with
+`PE_LIVE_WRITE=1` also makes every change, **which wrecks that database, so use a throwaway one**:
+
+```sh
+PE_LIVE_API=http://localhost:8080 PE_LIVE_EMAIL=priya@productexit.invalid PE_LIVE_PASSWORD=productexit-demo \
+  PE_LIVE_CODE=<current code> swift test --package-path AdminCore --filter LiveTests
+```

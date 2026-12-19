@@ -123,4 +123,15 @@ struct StaffSearchTests {
         #expect(ids(search) == [1])
         #expect(search.reloadError != nil)
     }
+
+    /// A new filter with the same text asks again, and never shows the old filter's rows.
+    @Test func aNewFilterAsksAgain() async {
+        let search = StaffSearch<Row>(debounce: .zero) { _, _ in StaffPage(items: [], next: nil) }
+        await search.show("a", scope: "open") { _, _ in StaffPage(items: [Row(id: 1)], next: nil) }
+        #expect(ids(search) == [1])
+        await search.show("a", scope: "closed") { _, _ in throw APIError.invalidRequest("no") }
+        #expect(ids(search) == nil)
+        await search.show("a", scope: "open") { _, _ in StaffPage(items: [Row(id: 2)], next: nil) }
+        #expect(ids(search) == [2])
+    }
 }

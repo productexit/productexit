@@ -52,7 +52,7 @@ struct EmailConfirmationTests {
         #expect(confirmation.isNeeded)
         server[mePath] = .me(verified: true)
         await open()
-        #expect(notices.current == .confirmEmail && confirmation.step == .confirmed)
+        #expect(notices.current == .confirmEmail && confirmation.step == .confirmed("a@x.test"))
         #expect(session.user?.emailVerified == true && !confirmation.isNeeded)
         #expect(server.bodies(to: verifyPath).first as NSDictionary? == ["token": "t1"])
         await notices.sessionChanged()
@@ -65,7 +65,7 @@ struct EmailConfirmationTests {
         await open()
         #expect(prompt.isPresented && prompt.reason != nil && sentTokens == [] && notices.current == nil)
         await logIn()
-        #expect(!prompt.isPresented && sentTokens == ["t1"] && confirmation.step == .confirmed)
+        #expect(!prompt.isPresented && sentTokens == ["t1"] && confirmation.step == .confirmed("a@x.test"))
     }
 
     /// The link starts the app, before it knows whether they are signed in.
@@ -86,7 +86,7 @@ struct EmailConfirmationTests {
         await session.signIn(email: "a@x.test", password: "pw")
         await open()
         await notices.sessionChanged()
-        #expect(confirmation.isPresented && confirmation.step == .confirmed)
+        #expect(confirmation.isPresented && confirmation.step == .confirmed("a@x.test"))
     }
 
     @Test func cancellingTheSignInDoesNotAskAgainButKeepsTheLink() async {
@@ -101,18 +101,81 @@ struct EmailConfirmationTests {
         #expect(sentTokens == ["t1"])
     }
 
-    /// The sheet may hold a half-typed form.
-    @Test func aSignInAlreadyOpenIsKept() async {
+    @Test(arguments: [SignInPrompt.Form.login, .signup], [false, true])
+    func aSignInAlreadyOpenTurnsToTheLoginFormAndSaysWhy(form: SignInPrompt.Form, isResetting: Bool) async {
         await session.restore()
         var runs = 0
         prompt.require { runs += 1 }
+        prompt.show(form)
+        prompt.isResettingPassword = isResetting
         await open()
-        #expect(prompt.isPresented && prompt.reason != nil)
+        #expect(prompt.isPresented && prompt.form == .login && !prompt.isResettingPassword)
+        #expect(prompt.reason == EmailConfirmation.signInReason && prompt.timesAsked == 1)
         await logIn()
         prompt.dismissed()
-        #expect(runs == 1)
+        #expect(runs == 1) // what they came to do still happens
         prompt.present(.login)
         #expect(prompt.reason == nil)
+    }
+
+    @Test func anotherLinkTurnsToTheLoginFormAgain() async {
+        await session.restore()
+        await open()
+        prompt.show(.signup)
+        await open("t2")
+        #expect(prompt.form == .login && prompt.timesAsked == 2)
+    }
+
+    @Test func itWaitsForASignupInFlightThatFails() async throws {
+        await session.restore()
+        prompt.present(.signup)
+        let signup = try await signUpInFlight()
+        await open()
+        #expect(prompt.form == .signup && prompt.reason == nil)
+        server["/api/v1/auth/signup"] = .error(409, "CONFLICT", "Taken.")
+        server.release("/api/v1/auth/signup")
+        _ = await signup.result
+        prompt.workEnded()
+        #expect(prompt.form == .login && prompt.reason != nil && sentTokens == [])
+        prompt.show(.signup)
+        prompt.workEnded()
+        #expect(prompt.form == .signup) // once
+    }
+
+    @Test func aSignupInFlightThatWorksIsLeftAlone() async throws {
+        await session.restore()
+        prompt.present(.signup)
+        let signup = try await signUpInFlight()
+        await open()
+        server["/api/v1/auth/signup"] = .signedIn
+        server.release("/api/v1/auth/signup")
+        _ = await signup.result
+        prompt.workEnded()
+        #expect(prompt.form == .signup && prompt.reason == nil)
+        await notices.sessionChanged()
+        #expect(sentTokens == ["t1"])
+    }
+
+    @Test func aTwoFactorCodeBeingAskedForStaysAndSaysWhy() async {
+        await session.restore()
+        server["/api/v1/auth/login"] = .json(#"{"mfaRequired":true,"mfaToken":"c","mfaExpiresAt":"2099-01-01T00:00:00Z"}"#)
+        prompt.present(.login)
+        await session.signIn(email: "a@x.test", password: "pw")
+        await open()
+        #expect(session.phase == .mfaRequired && prompt.reason != nil)
+    }
+
+    private func signUpInFlight() async throws -> Task<Void, any Error> {
+        let path = "/api/v1/auth/signup"
+        server.hold(path)
+        let task = Task {
+            try await session.signUp(Signup(
+                displayName: "A", email: "a@x.test", password: "correct horse battery", acceptedTermsVersion: 1,
+                acceptedPrivacyVersion: 1, country: "US", eligibilityAttested: true, turnstileToken: nil
+            ))
+        }
+        await server.waitForRequest(to: path)
+        return task
     }
 
     @Test func anotherAccountsLinkIsKeptForSwitching() async {
@@ -127,7 +190,7 @@ struct EmailConfirmationTests {
         #expect(session.user == nil && prompt.isPresented && prompt.reason != nil && !confirmation.isPresented)
         server[verifyPath] = .json("{}")
         await logIn("u1")
-        #expect(sentTokens == ["t1", "t1"] && confirmation.step == .confirmed && notices.current == .confirmEmail)
+        #expect(sentTokens == ["t1", "t1"] && confirmation.step == .confirmed("a@x.test") && notices.current == .confirmEmail)
     }
 
     @Test func signingOutByChoiceForgetsTheLink() async {
@@ -149,7 +212,7 @@ struct EmailConfirmationTests {
         #expect(session.user == nil)
         server[verifyPath] = .json("{}")
         await logIn()
-        #expect(sentTokens == ["t1", "t1"] && confirmation.step == .confirmed)
+        #expect(sentTokens == ["t1", "t1"] && confirmation.step == .confirmed("a@x.test"))
     }
 
     @Test func aBadLinkIsForgottenAndOffersAnother() async {
@@ -164,13 +227,28 @@ struct EmailConfirmationTests {
         #expect(confirmation.hasSent && confirmation.step == .waiting)
     }
 
+    /// They changed it on the website since the app last read the account.
+    @Test func itNamesTheAddressThatWasConfirmed() async {
+        await logIn()
+        server[mePath] = .me(email: "new@x.test", verified: true)
+        await open()
+        #expect(confirmation.step == .confirmed("new@x.test"))
+    }
+
+    @Test func itNamesNoAddressRatherThanAWrongOne() async {
+        await logIn()
+        server[mePath] = .error(500, "INTERNAL", "Oops")
+        await open()
+        #expect(confirmation.step == .confirmed(nil))
+    }
+
     /// Tapped twice, or the answer to the first try was lost.
     @Test func aSpentLinkIsFineOnceTheAddressIsConfirmed() async {
         await logIn()
         server[verifyPath] = Self.invalid
         server[mePath] = .me(verified: true)
         await open()
-        #expect(confirmation.step == .confirmed)
+        #expect(confirmation.step == .confirmed("a@x.test"))
     }
 
     @Test func aFailureKeepsTheLinkForAnotherTry() async {
@@ -183,7 +261,7 @@ struct EmailConfirmationTests {
         confirmation.present()
         guard case .failed = confirmation.step else { Issue.record("forgot the link"); return }
         await confirmation.confirm()
-        #expect(confirmation.step == .confirmed && sentTokens == ["t1", "t1"])
+        #expect(confirmation.step == .confirmed("a@x.test") && sentTokens == ["t1", "t1"])
     }
 
     @Test func signingOutWhileConfirmingNeverShowsItToTheNextPerson() async {
@@ -222,7 +300,7 @@ struct EmailConfirmationTests {
         #expect(notices.current == .confirmEmail && confirmation.step == .waiting && confirmation.wasRefused)
         server[mePath] = .me(verified: true)
         await notices.becameActive()
-        #expect(confirmation.step == .confirmed)
+        #expect(confirmation.step == .confirmed("a@x.test"))
         #expect(server.requests(to: "/offers").count == 1)
         confirmation.close()
         #expect(notices.current == nil)
@@ -261,7 +339,7 @@ struct EmailConfirmationTests {
             waits += 1
             if waits == 3 { server[mePath] = .me(verified: true) }
         }
-        #expect(waits == 3 && confirmation.step == .confirmed && session.user?.emailVerified == true)
+        #expect(waits == 3 && confirmation.step == .confirmed("a@x.test") && session.user?.emailVerified == true)
     }
 
     @Test func returningToTheAppReadsTheAccountOnlyWhenNeeded() async {

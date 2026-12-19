@@ -44,13 +44,14 @@ struct ConfirmEmailView: View {
         case .confirming:
             PageTitle("Confirm your email")
             ProgressView("Confirming \(email)")
-        case .confirmed:
-            PageTitle(
-                "Your email is confirmed",
-                subtitle: confirmation.wasRefused
+        case .confirmed(let address):
+            PageTitle("Your email is confirmed", subtitle: address)
+            Text(
+                confirmation.wasRefused
                     ? "Go back and try again: you can now make offers, bid, message sellers and sign NDAs."
                     : "You can now make offers, bid, message sellers and sign NDAs."
             )
+            .foregroundStyle(Color.peTextSecondary)
             Button("Done", action: confirmation.close).buttonStyle(.brand)
         case .wrongAccount(let problem):
             PageTitle("This link is for another account", subtitle: "You're logged in as \(email).")

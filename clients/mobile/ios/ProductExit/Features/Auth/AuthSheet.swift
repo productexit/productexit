@@ -5,17 +5,14 @@ import SwiftUI
 /// The one sheet for getting into an account: log in, sign up, or ask for a password reset. The typed email goes along
 /// from one to the next, and what was typed for a new account waits while they look at another.
 struct AuthSheet: View {
-    private let prompt: SignInPrompt
+    @Bindable private var prompt: SignInPrompt
     private let session: SessionModel
-    @State private var shown: SignInPrompt.Start
     @State private var form: SignupForm
-    @State private var isResettingPassword = false
     @Environment(\.dismiss) private var dismiss
 
     init(prompt: SignInPrompt, session: SessionModel) {
         self.prompt = prompt
         self.session = session
-        _shown = State(initialValue: prompt.start)
         _form = State(initialValue: SignupForm(session: session))
     }
 
@@ -29,9 +26,13 @@ struct AuthSheet: View {
                             .disabled(session.isWorking)
                     }
                 }
-                .navigationDestination(isPresented: $isResettingPassword) {
+                .navigationDestination(isPresented: $prompt.isResettingPassword) {
                     ForgotPasswordView(client: session.client, email: $form.email)
                 }
+        }
+        .onChange(of: session.isWorking) { if !session.isWorking { prompt.workEnded() } }
+        .onChange(of: prompt.timesAsked) {
+            if let reason = prompt.reason { AccessibilityNotification.Announcement(reason).post() }
         }
         .interactiveDismissDisabled(session.isWorking || form.hasEntries)
     }
@@ -46,25 +47,20 @@ struct AuthSheet: View {
         case .offline(let message):
             MessageView(title: "Couldn't sign you in", message: message, systemImage: "wifi.slash", retry: session.restore)
         case .signedOut, .mfaRequired, .signedIn:
-            switch shown {
+            switch prompt.form {
             case .login:
                 SignInView(
                     model: session, title: "Log in", subtitle: prompt.reason ?? "Buy and sell software businesses.", email: $form.email
                 ) {
                     VStack(alignment: .leading, spacing: 4) {
-                        LinkButton("Forgot password?") { isResettingPassword = true }
-                        LinkButton("New here? Create an account") { show(.signup) }
+                        LinkButton("Forgot password?") { prompt.isResettingPassword = true }
+                        LinkButton("New here? Create an account") { prompt.show(.signup) }
                     }
                     .disabled(session.isWorking)
                 }
             case .signup:
-                SignUpView(form: form, client: session.client) { show(.login) }
+                SignUpView(form: form, client: session.client) { prompt.show(.login) }
             }
         }
-    }
-
-    private func show(_ other: SignInPrompt.Start) {
-        session.clearError()
-        shown = other
     }
 }

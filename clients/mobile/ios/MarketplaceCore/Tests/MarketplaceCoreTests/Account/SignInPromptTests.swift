@@ -51,7 +51,7 @@ struct SignInPromptTests {
         prompt.isPresented = false
         prompt.dismissed()
         prompt.present(.signup)
-        #expect(prompt.start == .signup)
+        #expect(prompt.form == .signup)
         await logIn()
         prompt.dismissed()
         #expect(runs == 0)

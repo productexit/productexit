@@ -14,10 +14,10 @@ struct EmailChangeFormTests {
 
     init() async {
         session = server.session()
-        form = EmailChangeForm(session: session)
         server["/api/v1/auth/login"] = .signedIn
         server[mePath] = .me()
         await session.signIn(email: "a@x.test", password: "pw")
+        form = EmailChangeForm(session: session)
     }
 
     private var sent: [[String: Any]] { server.bodies(to: mePath).filter { !$0.isEmpty } }
@@ -80,6 +80,19 @@ struct EmailChangeFormTests {
         server.afterPatch = .me(email: "new@x.test")
         #expect(await form.submit())
         #expect(session.user?.email == "new@x.test")
+    }
+
+    /// The answer was lost, and so was the check after it. The sheet behind the form then finds out.
+    @Test func tryingAgainAfterTheAddressChangedIsSuccess() async {
+        await fillIn()
+        server.failure = URLError(.timedOut)
+        #expect(await !form.submit())
+        server.failure = nil
+        server[mePath] = .me(email: "new@x.test")
+        await session.refreshUser()
+        let count = sent.count
+        #expect(await form.submit())
+        #expect(form.problems.isEmpty && sent.count == count)
     }
 
     private func fillIn() async {

@@ -9,7 +9,8 @@ public final class EmailConfirmation {
         /// For them to open the link.
         case waiting
         case confirming
-        case confirmed
+        /// Which address, when that is known.
+        case confirmed(String?)
         /// The link is no good. The text is the server's, as in the next.
         case expired(String)
         /// The link is for another account, and still works there.
@@ -32,6 +33,8 @@ public final class EmailConfirmation {
 
     /// Someone is signed in and their address isn't confirmed.
     public var isNeeded: Bool { session.user?.emailVerified == false }
+
+    private var isConfirmed: Bool { if case .confirmed = step { true } else { false } }
 
     static let signInReason = "Log in to the account that received the email to confirm its address."
 
@@ -76,7 +79,7 @@ public final class EmailConfirmation {
     public func watch() async { await watch { try await Task.sleep(for: $0) } }
 
     func watch(sleep: @MainActor (Duration) async throws -> Void) async {
-        while step != .confirmed {
+        while !isConfirmed {
             guard (try? await sleep(.seconds(10))) != nil, !Task.isCancelled else { return }
             await check()
         }
@@ -84,16 +87,21 @@ public final class EmailConfirmation {
 
     /// Reads the account again.
     func check() async {
-        guard let user = session.user else { return }
-        struct Answer: Decodable { let user: User }
-        // The answer itself, and not the session's copy afterwards: that may be an old one if this fails.
-        guard let answer: Answer = try? await session.client.get("/api/v1/me"), session.user?.id == user.id else { return }
-        if answer.user != session.user { await session.refreshUser() }
-        guard answer.user.emailVerified, isPresented, session.user?.id == user.id else { return }
+        guard let user = await latestUser(), user.emailVerified, isPresented else { return }
         switch step {
-        case .waiting, .expired: step = .confirmed
+        case .waiting, .expired: step = .confirmed(user.email)
         case .confirming, .confirmed, .wrongAccount, .failed: break
         }
+    }
+
+    /// The server's answer itself, and not the session's copy: that may be an old one when this fails. Nil then, or when
+    /// someone else has signed in.
+    private func latestUser() async -> User? {
+        guard let id = session.user?.id else { return nil }
+        struct Answer: Decodable { let user: User }
+        guard let answer: Answer = try? await session.client.get("/api/v1/me"), session.user?.id == id else { return nil }
+        if answer.user != session.user { await session.refreshUser() }
+        return session.user?.id == id ? answer.user : nil
     }
 
     // MARK: Another email
@@ -169,8 +177,10 @@ public final class EmailConfirmation {
         guard session.user?.id == id, self.token == nil || self.token == token else { return await proceed() }
 
         guard let failure else {
-            step = .confirmed
-            return await session.refreshUser()
+            let confirmed = await latestUser()?.email
+            // Meanwhile somebody else may have signed in, or another link been opened.
+            if session.user?.id == id, step == .confirming, !isConfirming { step = .confirmed(confirmed) }
+            return
         }
         if isSpent {
             step = .expired(failure.userMessage)
@@ -189,11 +199,11 @@ public final class EmailConfirmation {
         case .signedIn(let user):
             mustAskToSignIn = false
             if triedAs != user.id { await confirm() }
-        case .signedOut, .offline:
+        case .signedOut, .offline, .mfaRequired:
             guard mustAskToSignIn else { return }
             mustAskToSignIn = false
             prompt?.ask(because: Self.signInReason)
-        case .restoring, .mfaRequired:
+        case .restoring:
             break // the phase will change again
         }
     }

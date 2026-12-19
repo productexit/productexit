@@ -41,7 +41,7 @@ struct VerifyBanner: View {
                 Text(confirmation.sendResult ?? "We sent a link to \(email).")
                     .font(.peSmall)
                     .foregroundStyle(confirmation.sendProblem == nil ? Color.peTextSecondary : .peDanger)
-                    .lineLimit(3)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

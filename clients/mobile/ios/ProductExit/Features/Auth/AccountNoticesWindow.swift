@@ -69,10 +69,13 @@ private struct AccountNoticesSheet: View {
     var body: some View {
         Color.clear
             .sheet(item: Binding(get: { notices.current }, set: { if $0 == nil { notices.dismiss() } }), onDismiss: onDismiss) { notice in
-                switch notice {
-                case .updatedTerms: UpdatedTermsView(terms: notices.terms, session: session)
-                case .confirmEmail: ConfirmEmailView(confirmation: notices.confirmation, session: session)
+                Group {
+                    switch notice {
+                    case .updatedTerms: UpdatedTermsView(terms: notices.terms, session: session)
+                    case .confirmEmail: ConfirmEmailView(confirmation: notices.confirmation, session: session)
+                    }
                 }
+                .accessibilityAddTraits(.isModal) // or VoiceOver could reach the app's own window underneath
             }
     }
 }

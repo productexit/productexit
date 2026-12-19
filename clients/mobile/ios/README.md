@@ -84,6 +84,12 @@ the file, so it must be public: no password, redirect or bot challenge in front 
 `https://app-site-association.cdn-apple.com/a/v1/<host>`. iOS reads it when the app is installed, so reinstall after a
 change. Then tap the link in a real email; typing it into Safari's address bar never opens an app.
 
+## One window
+
+The app has one window, on iPad too: `UIApplicationSupportsMultipleScenes` is false in both Info.plists. The sheets of
+`AccountNotices` are shared by the whole app, so with two windows one could open where nobody is looking. Settle that
+before allowing more.
+
 ## Add a screen
 
 Copy Browse. For the watchlist, say:

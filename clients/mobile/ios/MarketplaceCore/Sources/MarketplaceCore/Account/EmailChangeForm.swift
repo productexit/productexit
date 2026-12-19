@@ -22,9 +22,12 @@ public final class EmailChangeForm {
     public private(set) var needsName: Bool
 
     @ObservationIgnored private let session: SessionModel
+    /// The address when the form opened.
+    @ObservationIgnored private let oldEmail: String?
 
     public init(session: SessionModel) {
         self.session = session
+        oldEmail = session.user?.email
         needsName = session.user.map(Self.lacksName) ?? true
         firstName = session.user?.firstName ?? ""
         lastName = session.user?.lastName ?? ""
@@ -51,6 +54,12 @@ public final class EmailChangeForm {
         defer { isWorking = false }
         notice = nil
         let email = EmailAddress.cleaned(email)
+        // An earlier try worked, and its answer was lost.
+        if let oldEmail, current.email != oldEmail, email.lowercased() == current.email.lowercased() {
+            problems = [:]
+            password = ""
+            return true
+        }
         problems = check(email, current: current.email)
         guard problems.isEmpty else { return false }
         struct Body: Encodable {

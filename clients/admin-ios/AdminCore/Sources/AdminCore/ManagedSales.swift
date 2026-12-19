@@ -68,6 +68,16 @@ public struct BrokerView: Decodable, Equatable, Sendable {
     public let studio: Studio
     public let inquiries: [Inquiry]
 
+    private enum CodingKeys: CodingKey { case listing, studio, inquiries }
+
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        listing = try box.decode(Listing.self, forKey: .listing)
+        studio = try box.decode(Studio.self, forKey: .studio)
+        // Null, not an empty list, when nobody has written.
+        inquiries = try box.decodeIfPresent([Inquiry].self, forKey: .inquiries) ?? []
+    }
+
     public var askingPrice: Money { Money(cents: listing.askingPriceCents, currency: listing.currency) }
     public var mrr: Money? { studio.mrrCents.map { Money(cents: $0, currency: listing.currency) } }
     public var readinessText: String {

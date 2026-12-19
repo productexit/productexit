@@ -30,6 +30,20 @@ public struct ServiceRequest: Decodable, Equatable, Identifiable, Sendable {
     public let assigneeName: String
     public let dealNumber: Int
 
+    /// The server sends this list under Go's field names, so either spelling is read.
+    public init(from decoder: any Decoder) throws {
+        let box = try AnyCaseContainer(decoder)
+        id = try box.get("id")
+        status = try box.get("status")
+        assigneeId = try box.find("assigneeId")
+        sellerConsentedAt = try box.find("sellerConsentedAt")
+        createdAt = try box.get("createdAt")
+        notes = try box.get("notes")
+        buyerName = try box.get("buyerName")
+        assigneeName = try box.get("assigneeName")
+        dealNumber = try box.get("dealNumber")
+    }
+
     public var reference: String { "SLB-\(dealNumber)" }
 }
 

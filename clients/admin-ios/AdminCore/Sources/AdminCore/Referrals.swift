@@ -12,6 +12,19 @@ public struct FlaggedReferral: Decodable, Equatable, Identifiable, Sendable {
     public let referredName: String
     public let referredEmail: String
 
+    /// The server sends this list under Go's field names, so either spelling is read.
+    public init(from decoder: any Decoder) throws {
+        let box = try AnyCaseContainer(decoder)
+        id = try box.get("id")
+        referrerId = try box.get("referrerId")
+        referredUserId = try box.get("referredUserId")
+        flags = try box.get("flags")
+        createdAt = try box.get("createdAt")
+        referrerName = try box.get("referrerName")
+        referredName = try box.get("referredName")
+        referredEmail = try box.get("referredEmail")
+    }
+
     public var reasons: [String] {
         flags.map {
             switch $0 {

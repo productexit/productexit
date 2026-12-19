@@ -95,7 +95,10 @@ extension BoostsAPI {
     }
 
     /// An ad image, by the address the boost gives.
-    public static func creative(_ client: APIClient, path: String) async throws -> Data { try await client.data(.get, path) }
+    public static func creative(_ client: APIClient, path: String) async throws -> Data {
+        let parts = URLComponents(string: path)
+        return try await client.data(.get, parts?.path ?? path, query: parts?.queryItems ?? [])
+    }
 }
 
 /// Daily figures typed in from Ads Manager. Entering a day again replaces it.

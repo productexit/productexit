@@ -91,6 +91,14 @@ struct BoostActionsTests {
         ])
     }
 
+    /// The address the server gives has a version on the end.
+    @Test func anAdImageKeepsItsVersion() async throws {
+        let api = FakeAPI()
+        _ = try await BoostsAPI.creative(api.client, path: "/api/v1/admin/boosts/b1/creatives/square.png?v=3")
+        #expect(api.sent[0].path == "/admin/boosts/b1/creatives/square.png")
+        #expect(api.sent[0].query == "v=3")
+    }
+
     /// Today starts it now. Another day means that day's start, here.
     @Test func launchDay() {
         var calendar = Calendar(identifier: .gregorian)

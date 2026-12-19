@@ -37,6 +37,15 @@ struct PeopleTests {
         #expect(view.readinessText == "1 of 2 required steps done")
     }
 
+    /// The server sends null, not an empty list, when nobody has written.
+    @Test func brokerViewWithNoInquiries() async throws {
+        let api = FakeAPI(always: """
+        {"listingId":"x","listing":{"status":"published","askingPriceCents":100,"currency":"USD","sellerName":"Sam"},
+         "studio":{"name":"App","tagline":"T","stage":"mvp","mrrCents":5,"readiness":[]},"inquiries":null}
+        """)
+        #expect(try await ManagedSalesAPI.brokerView(api.client, listingID: "x").inquiries.isEmpty)
+    }
+
     @Test func dueDiligenceRequests() async throws {
         let api = FakeAPI()
         try await DueDiligenceAPI.assign(api.client, id: "r", assigneeID: "u")
@@ -103,5 +112,23 @@ struct PeopleTests {
         let api = FakeAPI { .ok(users($0.query!.contains("role=admin") ? "Zed" : "Amy")) }
         #expect(try await StaffUsersAPI.staff(api.client).map(\.displayName) == ["Amy", "Zed"])
         #expect(Set(api.sent.map(\.query)) == ["limit=50&offset=0&role=admin&status=active", "limit=50&offset=0&role=support&status=active"])
+    }
+
+    /// The server sends these two lists under Go's own field names ("ID", "BuyerName"), against its contract.
+    @Test func readsEitherSpellingOfTheFieldNames() async throws {
+        let requests = FakeAPI(always: """
+        {"items":[{"ID":"r","UserID":"u","DealID":"d","Status":"requested","AssigneeID":null,"SellerConsentedAt":null,"DeliveredAt":null,"CreatedAt":"2026-12-19T11:22:06.974285-07:00",
+          "Notes":"N","BuyerName":"Marcus","AssigneeName":"","DealNumber":2002},
+         {"id":"s","status":"in_progress","assigneeId":"a","sellerConsentedAt":"2026-12-01T10:00:00Z","createdAt":"2026-12-01T10:00:00Z","notes":"","buyerName":"Bo","assigneeName":"Pri","dealNumber":1}]}
+        """)
+        let found = try await DueDiligenceAPI.list(requests.client, status: nil)
+        #expect(found.map(\.reference) == ["SLB-2002", "SLB-1"])
+        #expect(found.map(\.assigneeId) == [nil, "a"])
+        let referrals = FakeAPI(always: """
+        {"items":[{"ID":"f","ReferrerID":"a","ReferredUserID":"b","Status":"flagged","Flags":["same_ip_24h"],"PerkGrantedAt":null,"CreatedAt":"2026-12-19T11:22:06Z",
+          "ReferrerName":"Lena","ReferredName":"Diego","ReferredEmail":"d@x.test"}]}
+        """)
+        #expect(try await ReferralsAPI.flagged(referrals.client)[0].referredUserId == "b")
+        #expect(throws: DecodingError.self) { try decode(#"{"ID":"x"}"#, as: ServiceRequest.self) }
     }
 }

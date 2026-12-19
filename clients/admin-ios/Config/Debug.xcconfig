@@ -1,0 +1,7 @@
+#include "Shared.xcconfig"
+
+// The API the app talks to. It reaches the app as PEAPIBaseURL in Info.plist.
+PE_API_BASE_URL = $(PE_DEBUG_API_BASE_URL)
+
+// Allows plain http on the local network, in debug builds only.
+INFOPLIST_FILE = Config/Info-Debug.plist

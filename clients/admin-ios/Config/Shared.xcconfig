@@ -1,0 +1,4 @@
+// Included by Debug.xcconfig and Release.xcconfig.
+
+// Your signing team, and the debug API address. Git-ignored: copy Local.xcconfig.example to make one.
+#include? "Local.xcconfig"

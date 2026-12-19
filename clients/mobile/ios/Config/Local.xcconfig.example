@@ -1,0 +1,10 @@
+// Your own settings. Copy to Local.xcconfig, which git ignores:
+//   cp Config/Local.xcconfig.example Config/Local.xcconfig
+
+// Your Apple developer team's 10-character id. Xcode > Settings > Accounts, or developer.apple.com > Membership.
+DEVELOPMENT_TEAM =
+
+// The API on this Mac, as the phone sees it. On a phone, localhost is the phone.
+// Use the Mac's name (scutil --get LocalHostName, then .local) or its address (ipconfig getifaddr en0).
+// Two slashes start a comment in this file, so write http:/$()/ and not the usual form.
+PE_DEBUG_API_BASE_URL = http:/$()/my-mac.local:8080

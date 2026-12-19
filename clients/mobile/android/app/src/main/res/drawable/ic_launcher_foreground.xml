@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark from clients/web/public/brand/app-icon.svg. Its 256-unit tile maps to the
+     72dp a launcher shows, so the mark's 0.62 scale becomes 0.62 * 72 / 256. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="155.5"
+        android:pivotY="84"
+        android:scaleX="0.174375"
+        android:scaleY="0.174375"
+        android:translateX="-101.5"
+        android:translateY="-30">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M141.77,120.3 H287.8 V71.5 H272.1 V99 H258.4 V76 H243.7 V99 H230.2 V71.5 H214.8 V105.2 H149.47 A62.6,64.5 0 1 0 141.77,120.3 Z M70.1,105.2 H149.47 A62.6,64.5 0 0 1 141.77,120.3 H55.4 V77.7 A34.2,34.2 0 0 1 123.8,77.7 V91.9 H108.7 V78 A19.3,19.3 0 0 0 70.1,78 Z" />
+    </group>
+</vector>

@@ -1,0 +1,198 @@
+import Observation
+
+/// The session as a SwiftUI app sees it. Make one, keep it for the life of the app, and switch on `phase`.
+@MainActor
+@Observable
+public final class SessionModel {
+    public enum Phase: Equatable, Sendable {
+        /// Looking for a saved sign-in. The app starts here; call `restore()`.
+        case restoring
+        /// `message` says why, when the person didn't choose to sign out.
+        case signedOut(message: String?)
+        case mfaRequired
+        case signedIn(User)
+        /// There is a saved sign-in that couldn't be checked. Offer `restore()` as a retry.
+        case offline(message: String)
+    }
+
+    public private(set) var phase = Phase.restoring
+    /// What went wrong with the last sign-in attempt.
+    public private(set) var errorMessage: String?
+    /// A sign-in is in progress.
+    public private(set) var isWorking = false
+
+    public let client: APIClient
+    public let session: AuthSession
+
+    public var user: User? {
+        if case .signedIn(let user) = phase { user } else { nil }
+    }
+
+    @ObservationIgnored private let rejection: @MainActor (User) -> String?
+    @ObservationIgnored private var challenge: MFAChallenge?
+    /// Counts what the person asked for, so an answer to an older request can't overwrite a newer one.
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private var isRestoring = false
+    @ObservationIgnored private var isSigningOut = false
+    @ObservationIgnored private var seenVersion = 0
+
+    /// - Parameter rejecting: returns a message to refuse an account this app isn't for, or nil to accept it.
+    ///   It runs at every sign-in, restore and refresh, before `phase` becomes `.signedIn`.
+    public init(session: AuthSession, client: APIClient, rejecting: @escaping @MainActor (User) -> String? = { _ in nil }) {
+        self.session = session
+        self.client = client
+        rejection = rejecting
+        Task { [weak self] in
+            for await snapshot in await session.snapshots() {
+                guard let self else { return }
+                self.apply(snapshot)
+            }
+        }
+    }
+
+    /// The whole stack: Keychain storage, networking, session and client.
+    /// - Parameter keychainService: the app's bundle identifier.
+    public convenience init(
+        configuration: APIConfiguration, keychainService: String,
+        rejecting: @escaping @MainActor (User) -> String? = { _ in nil }
+    ) {
+        let transport = URLSessionTransport()
+        let session = AuthSession(
+            configuration: configuration,
+            store: KeychainRefreshTokenStore(service: keychainService, account: configuration.origin),
+            transport: transport
+        )
+        self.init(
+            session: session,
+            client: APIClient(configuration: configuration, session: session, transport: transport),
+            rejecting: rejecting
+        )
+    }
+
+    // MARK: Actions
+
+    /// Call at launch, and to retry when offline. Does nothing otherwise.
+    public func restore() async {
+        guard !isRestoring else { return }
+        switch phase {
+        case .restoring, .offline: break
+        case .signedOut, .mfaRequired, .signedIn: return
+        }
+        isRestoring = true
+        defer { isRestoring = false }
+        let mine = begin()
+        phase = .restoring
+        let result = await session.restore()
+        apply(await session.snapshot)
+        guard mine == attempt, phase == .restoring else { return }
+        switch result {
+        case .signedIn:
+            // Already applied, unless it has ended since.
+            phase = .signedOut(message: nil)
+        case .signedOut(let message): phase = .signedOut(message: message)
+        case .offline(let error): phase = .offline(message: error.message)
+        }
+    }
+
+    public func signIn(email: String, password: String, turnstileToken: String? = nil) async {
+        await attemptSignIn { session in
+            let result = try await session.signIn(email: email, password: password, turnstileToken: turnstileToken)
+            if case .mfaRequired(let challenge) = result {
+                return challenge
+            }
+            return nil
+        }
+    }
+
+    /// The second step, while `phase` is `.mfaRequired`.
+    public func submit(_ factor: SecondFactor) async {
+        guard phase == .mfaRequired, let challenge else { return }
+        await attemptSignIn { session in
+            _ = try await session.signIn(challenge, with: factor)
+            return nil
+        }
+    }
+
+    /// Back from the second step to the password.
+    public func cancelMFA() {
+        guard phase == .mfaRequired else { return }
+        begin()
+        challenge = nil
+        errorMessage = nil
+        phase = .signedOut(message: nil)
+    }
+
+    public func signOut() async { await signOut(message: nil) }
+
+    /// Signs out and says why. For an account this app isn't for, prefer `rejecting:` on `init`.
+    public func reject(message: String) async { await signOut(message: message) }
+
+    // MARK: Plumbing
+
+    @discardableResult
+    private func begin() -> Int {
+        attempt += 1
+        return attempt
+    }
+
+    private func attemptSignIn(_ work: @Sendable (AuthSession) async throws -> MFAChallenge?) async {
+        guard !isWorking, user == nil else { return }
+        isWorking = true
+        defer { isWorking = false }
+        errorMessage = nil
+        let mine = begin()
+        do {
+            let next = try await work(session)
+            apply(await session.snapshot)
+            if let next, mine == attempt {
+                challenge = next
+                phase = .mfaRequired
+            }
+        } catch {
+            guard mine == attempt, !(error is CancellationError), error as? APIError != .sessionChanged else { return }
+            if (error as? APIError)?.code == .mfaChallengeExpired {
+                challenge = nil
+                phase = .signedOut(message: nil)
+            }
+            errorMessage = error.userMessage
+        }
+    }
+
+    private func signOut(message: String?) async {
+        begin()
+        challenge = nil
+        errorMessage = nil
+        isSigningOut = true
+        phase = .signedOut(message: message)
+        await session.signOut()
+        isSigningOut = false
+        apply(await session.snapshot)
+    }
+
+    private func apply(_ snapshot: AuthSession.Snapshot) {
+        guard snapshot.version > seenVersion else { return }
+        seenVersion = snapshot.version
+        guard let user = snapshot.user else {
+            switch phase {
+            case .signedIn, .restoring, .offline:
+                phase = .signedOut(message: snapshot.message)
+            case .signedOut:
+                if let message = snapshot.message { phase = .signedOut(message: message) }
+            case .mfaRequired:
+                break
+            }
+            return
+        }
+        guard !isSigningOut else { return }
+        if let message = rejection(user) {
+            // Marked now, so nothing shows this person as signed in while the sign-out starts.
+            isSigningOut = true
+            phase = .signedOut(message: message)
+            Task { await signOut(message: message) }
+            return
+        }
+        challenge = nil
+        errorMessage = nil
+        if phase != .signedIn(user) { phase = .signedIn(user) }
+    }
+}

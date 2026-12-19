@@ -1,0 +1,33 @@
+// Shared by Debug and Release. Your own settings go in Local.xcconfig (copy Local.xcconfig.example).
+#include? "Local.xcconfig"
+
+PRODUCT_NAME = ProductExit
+PRODUCT_BUNDLE_IDENTIFIER = com.productexit.app
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+TARGETED_DEVICE_FAMILY = 1,2
+// Devices only: this project doesn't use simulators.
+SUPPORTED_PLATFORMS = iphoneos
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SWIFT_VERSION = 6.0
+CODE_SIGN_STYLE = Automatic
+
+// The generated Info.plist, plus the app's own keys from Info-Debug.plist or Info-Release.plist.
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Config/Info-$(CONFIGURATION).plist
+INFOPLIST_KEY_CFBundleDisplayName = Product Exit
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.business
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+
+ALWAYS_SEARCH_USER_PATHS = NO
+CLANG_ENABLE_MODULES = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+SDKROOT = iphoneos

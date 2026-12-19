@@ -5512,7 +5512,26 @@ paths:
           description: Flagged referrals
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, referrerId, referredUserId, status, flags, perkGrantedAt, createdAt, referrerName, referredName, referredEmail]
+                      properties:
+                        id: { type: string, format: uuid }
+                        referrerId: { type: string, format: uuid }
+                        referredUserId: { type: string, format: uuid }
+                        status: { type: string }
+                        flags: { type: array, items: { type: string } }
+                        perkGrantedAt: { type: [string, "null"], format: date-time }
+                        createdAt: { type: string, format: date-time }
+                        referrerName: { type: string }
+                        referredName: { type: string }
+                        referredEmail: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/referrals/{referralId}/clear:
@@ -5767,7 +5786,28 @@ paths:
           description: Reviews
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, userId, dealId, status, assigneeId, sellerConsentedAt, deliveredAt, createdAt, notes, buyerName, assigneeName, dealNumber]
+                      properties:
+                        id: { type: string, format: uuid }
+                        userId: { type: string, format: uuid }
+                        dealId: { type: string, format: uuid }
+                        status: { type: string, enum: [requested, in_progress, delivered, cancelled] }
+                        assigneeId: { type: [string, "null"], format: uuid }
+                        sellerConsentedAt: { type: [string, "null"], format: date-time }
+                        deliveredAt: { type: [string, "null"], format: date-time }
+                        createdAt: { type: string, format: date-time }
+                        notes: { type: string }
+                        buyerName: { type: string }
+                        assigneeName: { type: string }
+                        dealNumber: { type: integer, format: int64 }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/service-requests/{requestId}/assign:

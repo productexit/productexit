@@ -38,7 +38,7 @@ web `npm run typecheck && npm run lint && npm test`.
 
 ### Task 1: Step-up and uploads in ProductExitKit
 
-Shared with the admin app: one commit of its own, then send its hash and final names to the session "Admin mobile app parity".
+> **Handed to the session "Admin mobile app parity"** on 2026-12-19, which builds it on `feat/mobile-apps` as its own commit. Merge that commit, adopt its final names in later tasks, and run the kit tests; add here only what it left out (the decoding `upload`, the sign-out test, `stepUpPrompt`). Tasks 6 and 7 don't depend on it, so start there if it isn't ready.
 
 **Files:** Modify `API/APIClient.swift`, `API/RequestBuilder.swift`, `API/APIError.swift` (comment). Create `Auth/StepUp.swift`, `UI/StepUpSheet.swift`. Test `StepUpTests.swift`, `UploadTests.swift`.
 
@@ -56,7 +56,7 @@ extension View { public func stepUpPrompt(client: APIClient) -> some View }     
 - [ ] **Step 2:** Run kit tests. Expected: compile failure.
 - [ ] **Step 3: Implement.** Retry once in `data(...)` after the 401 handling. The gate keeps one in-flight prompt that callers join. The sheet matches the web: title "Confirm it's you", code or recovery code, Cancel answers false.
 - [ ] **Step 4:** Kit tests pass, including the existing 91; both iOS apps still build.
-- [ ] **Step 5:** Commit "Ask for a fresh two-factor code when the server needs one; upload files". Send the hash.
+- [ ] **Step 5:** Merge its commit, then commit any additions.
 
 ### Task 2: Signup and password change in the session
 

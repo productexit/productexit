@@ -1381,6 +1381,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Deal" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/issues:
     post:
       summary: Raise an issue; pauses the deal room (not the Escrow.com transaction)
@@ -1964,8 +1965,9 @@ paths:
         blocked the other, messages, offers, counter-offers, bids, NDA
         signatures and questions on a listing between them are refused with
         403 USER_BLOCKED, and neither is invited to the other's listings. Open
-        deals go on, and pending offers can still be accepted, declined or
-        withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+        and completed deals go on; in a cancelled or refunded deal, messages and
+        answers are refused too. Pending offers can still be accepted, declined
+        or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/UserId" }]
       responses:
@@ -5188,6 +5190,7 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "200": { $ref: "#/components/responses/DataRoom" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/data-room/questions/{questionId}/close:
@@ -5278,6 +5281,7 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "200": { $ref: "#/components/responses/DataRoom" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/data-room/questions/{questionId}/close:

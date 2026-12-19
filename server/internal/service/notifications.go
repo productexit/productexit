@@ -295,7 +295,8 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 
 // fillMessage adds what a new_message email shows, read at send time so it
 // reflects what is still unread. It returns a reason to skip when the
-// recipient has caught up.
+// recipient has caught up, or when either person blocked the other while the
+// email waited.
 func (s *NotificationService) fillMessage(ctx context.Context, tx repos.DBTX, row repos.OutboxEmail, data map[string]string) (string, error) {
 	convID, err := uuid.Parse(data["ConversationID"])
 	if err != nil {
@@ -310,6 +311,17 @@ func (s *NotificationService) fillMessage(ctx context.Context, tx repos.DBTX, ro
 	}
 	if u.Count == 0 {
 		return "The recipient already read the conversation.", nil
+	}
+	conv, err := repos.GetConversationRow(ctx, tx, convID)
+	if err != nil {
+		return "", err
+	}
+	blocked, err := repos.Blocked(ctx, tx, conv.BuyerID, conv.SellerID)
+	if err != nil {
+		return "", err
+	}
+	if blocked {
+		return "One of the two people has blocked the other.", nil
 	}
 	preview := plainPreview(u.FirstBody, previewChars)
 	if preview == "" {

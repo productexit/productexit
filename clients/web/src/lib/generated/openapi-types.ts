@@ -3205,6 +3205,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -4607,7 +4608,7 @@ export interface paths {
         get?: never;
         /**
          * Block someone
-         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open deals go on, and pending offers can still be accepted, declined or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open and completed deals go on; in a cancelled or refunded deal, messages and answers are refused too. Pending offers can still be accepted, declined or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
          */
         put: {
             parameters: {
@@ -12207,6 +12208,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["DataRoom"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
@@ -12456,6 +12458,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["DataRoom"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];

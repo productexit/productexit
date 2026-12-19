@@ -385,7 +385,10 @@ func (s *DealService) PostMessage(ctx context.Context, userID, dealID uuid.UUID,
 	if err := checkLen("Message", body, 1, 4000); err != nil {
 		return models.Deal{}, err
 	}
-	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, _ models.Deal, _ string) error {
+	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, _ string) error {
+		if err := requireNotBlockedInDeal(ctx, tx, d.Status, d.Buyer.ID, d.Seller.ID); err != nil {
+			return err
+		}
 		return repos.AddMessage(ctx, tx, dealID, userID, body)
 	})
 }

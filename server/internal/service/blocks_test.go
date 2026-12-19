@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/mailer/mailertest"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/storage"
@@ -344,5 +346,171 @@ func TestBlocksInExportAndDeletion(t *testing.T) {
 		if err != nil || len(list) != 0 {
 			t.Fatalf("blocks left after deletion: %+v, %v", list, err)
 		}
+	}
+}
+
+// A cancelled or refunded deal is over, so a block applies in its room again.
+// Open and completed deals still have obligations to talk about.
+func TestBlockStopsWritingAfterADealEndsWithoutASale(t *testing.T) {
+	pool := newTestPool(t)
+	ctx, blocks := context.Background(), NewBlockService(pool)
+	deals, rooms := NewDealService(pool), NewDataRoomService(pool, storage.NewLocal(t.TempDir()))
+	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	cleanupUsers(t, pool, seller, buyer)
+	listing := publishedListing(t, pool, seller, "published")
+	dealID := diligenceDeal(t, pool, listing, seller, buyer)
+	if _, err := rooms.AskOnDeal(ctx, buyer, dealID, nil, "What is churn?"); err != nil {
+		t.Fatal(err)
+	}
+	var question uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM dd_questions WHERE asked_by = $1`, buyer).Scan(&question); err != nil {
+		t.Fatal(err)
+	}
+	answer := func() error {
+		_, err := rooms.Answer(ctx, seller, question, "About 2%.", nil)
+		return err
+	}
+	post := func(who uuid.UUID) func() error {
+		return func() error {
+			_, err := deals.PostMessage(ctx, who, dealID, "Hello again")
+			return err
+		}
+	}
+	writes := map[string]func() error{"answer": answer, "buyer's message": post(buyer), "seller's message": post(seller)}
+
+	for status, refused := range map[string]bool{
+		models.DealDueDiligence: false, models.DealDisputed: false, models.DealCompleted: false,
+		models.DealCancelled: true, models.DealRefunded: true,
+	} {
+		exec(t, pool, `UPDATE deals SET status = $2 WHERE id = $1`, dealID, status)
+		for name, write := range writes {
+			t.Run(status+"/"+name, func(t *testing.T) {
+				if err := write(); err != nil {
+					t.Fatalf("with no block: %v", err)
+				}
+				if refused {
+					eachBlock(t, pool, buyer, seller, write)
+					return
+				}
+				for _, pair := range [][2]uuid.UUID{{buyer, seller}, {seller, buyer}} {
+					if err := blocks.Block(ctx, pair[0], pair[1]); err != nil {
+						t.Fatal(err)
+					}
+					if err := write(); err != nil {
+						t.Fatalf("with a block: %v", err)
+					}
+					if err := blocks.Unblock(ctx, pair[0], pair[1]); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+
+	// A question that belongs to no deal is checked like any new contact.
+	exec(t, pool, `UPDATE deals SET status = 'due_diligence' WHERE id = $1`, dealID)
+	exec(t, pool, `UPDATE dd_questions SET deal_id = NULL WHERE id = $1`, question)
+	eachBlock(t, pool, buyer, seller, answer)
+	if err := answer(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBlockStopsWaitingMessageEmail(t *testing.T) {
+	pool := newTestPool(t)
+	ctx, msgs, blocks := context.Background(), NewMessageService(pool), NewBlockService(pool)
+	smtp := mailertest.Start(t)
+	m := mailer.New(mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@example.com"})
+	notes := NewNotificationService(pool, nil, m, "https://productexit.test", "test-secret")
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+
+	for name, c := range map[string]struct{ recipientBlocks, senderBlocks bool }{
+		"not blocked": {}, "recipient blocked sender": {recipientBlocks: true}, "sender blocked recipient": {senderBlocks: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			buyer := newUser(t, pool, "Buyer")
+			cleanupUsers(t, pool, buyer)
+			listing := publishedListing(t, pool, seller, "published")
+			sent, err := msgs.Inquire(ctx, buyer, listing, "Hello", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.recipientBlocks {
+				err = blocks.Block(ctx, seller, buyer)
+			} else if c.senderBlocks {
+				err = blocks.Block(ctx, buyer, seller)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec(t, pool, `UPDATE email_outbox SET send_after = now() WHERE user_id = $1 AND status = 'pending'`, seller)
+			want, status := 1, "sent"
+			if c.recipientBlocks || c.senderBlocks {
+				want, status = 0, "skipped"
+			}
+			if n, err := notes.sendDueTo(ctx, []uuid.UUID{seller}); err != nil || n != want {
+				t.Fatalf("sent %d emails, %v, want %d", n, err, want)
+			}
+			var got, reason string
+			if err := pool.QueryRow(ctx, `SELECT status, last_error FROM email_outbox WHERE user_id = $1 AND data->>'ConversationID' = $2`,
+				seller, sent.ConversationID.String()).Scan(&got, &reason); err != nil {
+				t.Fatal(err)
+			}
+			if got != status || (reason != "") != (want == 0) {
+				t.Fatalf("email = %s (%q), want %s", got, reason, status)
+			}
+		})
+	}
+}
+
+func TestNDADecisionDoesNotNotifyBlockedPairs(t *testing.T) {
+	pool := newTestPool(t)
+	ctx, blocks := context.Background(), NewBlockService(pool)
+	ndas := NewNDAService(pool, nil).WithOrigin("https://productexit.test")
+	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	cleanupUsers(t, pool, seller, buyer)
+	listing := publishedListing(t, pool, seller, "published")
+	exec(t, pool, `UPDATE products SET nda_mode = 'builtin', nda_hidden = ARRAY['identity'] WHERE owner_id = $1`, seller)
+	if err := ndas.Sign(ctx, listing, buyer, shownNDA(t, ndas, listing, esigned("Alex Buyer"))); err != nil {
+		t.Fatal(err)
+	}
+	sigs, err := ndas.ForSeller(ctx, seller)
+	if err != nil || len(sigs) != 1 {
+		t.Fatalf("signatures = %v, %v", sigs, err)
+	}
+	told := func() (n int) {
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM notifications WHERE user_id = $1) +
+			(SELECT count(*) FROM email_outbox WHERE user_id = $1)`, buyer).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// decide flips the decision and returns how many notices the buyer got.
+	decide := func(approve bool) int {
+		t.Helper()
+		before := told()
+		sig, err := ndas.Decide(ctx, seller, sigs[0].ID, approve)
+		if err != nil || (sig.Status == models.NDAStatusApproved) != approve {
+			t.Fatalf("decide = %q, %v", sig.Status, err)
+		}
+		return told() - before
+	}
+
+	approve := true
+	for _, pair := range [][2]uuid.UUID{{buyer, seller}, {seller, buyer}} {
+		if err := blocks.Block(ctx, pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+		if n := decide(approve); n != 0 {
+			t.Fatalf("a blocked buyer got %d notices", n)
+		}
+		if err := blocks.Unblock(ctx, pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+		approve = !approve
+	}
+	if n := decide(approve); n != 2 {
+		t.Fatalf("an unblocked buyer got %d notices, want the bell and the email", n)
 	}
 }

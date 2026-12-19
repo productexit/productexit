@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +7,7 @@ import { listingId, noTrack } from '../../test/mocks/fixtures'
 import { signedIn, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
+import { BlockButton } from './block-button'
 
 const convId = '70000000-0000-4000-8000-000000000001'
 const priyaId = '00000000-0000-4000-8000-00000000d3e0'
@@ -71,7 +73,7 @@ describe('in a conversation', () => {
 
     await user.click(button)
     const dialog = screen.getByRole('dialog', { name: 'Block Priya N.?' })
-    expect(dialog).toHaveTextContent('Open deals between you go on')
+    expect(dialog).toHaveTextContent('Open and completed deals between you go on')
     expect(dialog).toHaveTextContent("Blocking isn't a report")
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(state.calls).toEqual([])
@@ -109,7 +111,61 @@ describe('in a conversation', () => {
   })
 })
 
+describe('while a block is being saved', () => {
+  it('keeps asking to block when the page already shows the person as blocked', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const calls: string[] = []
+    server.use(
+      http.all('*/api/v1/me/blocks/:id', async ({ request }) => {
+        calls.push(request.method)
+        await held
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const queryClient = new QueryClient()
+    const ui = (blocked: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <BlockButton person={{ id: priyaId, name: 'Priya N.' }} blocked={blocked} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui(false))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Block Priya N.' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Block' }))
+    await waitFor(() => expect(calls).toEqual(['PUT']))
+
+    rerender(ui(true)) // a refresh of the page got there first
+    expect(screen.getByRole('dialog', { name: 'Block Priya N.?' })).toHaveTextContent('Open and completed deals between you go on')
+    release()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(calls).toEqual(['PUT'])
+
+    // Opened again, it offers the opposite.
+    await user.click(screen.getByRole('button', { name: 'Unblock Priya N.' }))
+    expect(screen.getByRole('dialog', { name: 'Unblock Priya N.?' })).toBeInTheDocument()
+  })
+})
+
 describe('on a public profile', () => {
+  it('says so when the block list fails to load, and retries', async () => {
+    server.use(signedIn)
+    blockServer(true)
+    const working = http.get('*/api/v1/me/blocks', () =>
+      HttpResponse.json({ blocks: [{ userId: priyaId, displayName: 'Priya N.', avatarUrl: '', createdAt: '2026-12-01T10:00:00Z' }] }))
+    server.use(http.get('*/api/v1/me/blocks', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'Nope.' } }, { status: 500 })))
+    renderApp(`/u/${priyaId}`)
+    const user = userEvent.setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't check whether you blocked this person.")
+    expect(screen.queryByRole('button', { name: /Block/ })).not.toBeInTheDocument()
+
+    server.use(working)
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    const unblock = await screen.findByRole('button', { name: 'Unblock Priya N.' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await waitFor(() => expect(unblock).toHaveFocus())
+  })
+
   it('blocks and unblocks someone else', async () => {
     server.use(signedIn)
     const state = blockServer(false)

@@ -20,8 +20,8 @@ export function BlockDialog({ person, block, onClose, onDone }: { person: Person
               the other's NDA, ask questions on the other's listing, or be invited to it.
             </p>
             <p>
-              Open deals between you go on, and pending offers can still be accepted, declined or withdrawn. Old
-              conversations stay readable.
+              Open and completed deals between you go on, and pending offers can still be accepted, declined or withdrawn.
+              Old conversations stay readable.
             </p>
             <p>We won't tell them. Blocking isn't a report: to report someone, choose Report on one of their messages.</p>
           </>
@@ -51,8 +51,10 @@ export function BlockDialog({ person, block, onClose, onDone }: { person: Person
 
 /** Block, or Unblock when the signed-in user has already blocked this person. */
 export function BlockButton({ person, blocked }: { person: Person; blocked: boolean }) {
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
+  // What the open dialog asks, fixed when it opens: the page can refresh while
+  // it saves, and `blocked` then already shows the result.
+  const [asking, setAsking] = useState<'block' | 'unblock' | null>(null)
+  const close = () => setAsking(null)
   const verb = blocked ? 'Unblock' : 'Block'
 
   return (
@@ -60,12 +62,12 @@ export function BlockButton({ person, blocked }: { person: Person; blocked: bool
       <button
         type="button"
         aria-label={`${verb} ${person.name}`}
-        onClick={() => setOpen(true)}
+        onClick={() => setAsking(blocked ? 'unblock' : 'block')}
         className="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50"
       >
         {verb}
       </button>
-      {open && <BlockDialog person={person} block={!blocked} onClose={close} onDone={close} />}
+      {asking && <BlockDialog person={person} block={asking === 'block'} onClose={close} onDone={close} />}
     </>
   )
 }

@@ -1,8 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { useAuth } from '../features/auth/auth-context'
-import { useBlocks } from '../features/blocks/api'
-import { BlockButton } from '../features/blocks/block-button'
+import { ProfileBlock } from '../features/blocks/profile-block'
 import { buyerTypeLabel, tierLabel } from '../features/buyers/labels'
 import { billingModelLabel, categoryLabel } from '../features/marketplace/labels'
 import { profileName, usePublicProfile } from '../features/profile/api'
@@ -14,7 +13,6 @@ export function PublicProfilePage() {
   const { userId = '' } = useParams()
   const profile = usePublicProfile(userId)
   const auth = useAuth()
-  const blocks = useBlocks()
 
   if (profile.isPending) return <p className="mx-auto max-w-2xl px-6 py-16 text-slate-500 animate-loading">Loading profile…</p>
   if (profile.isError) {
@@ -51,9 +49,9 @@ export function PublicProfilePage() {
             {[person.headline, `member since ${new Date(person.memberSince).getFullYear()}`].filter(Boolean).join(' · ')}
           </p>
         </div>
-        {auth.status === 'authenticated' && !mine && blocks.data && (
+        {auth.status === 'authenticated' && !mine && (
           <div className="ml-auto">
-            <BlockButton person={{ id: person.id, name }} blocked={blocks.data.some((b) => b.userId === person.id)} />
+            <ProfileBlock person={{ id: person.id, name }} />
           </div>
         )}
       </div>

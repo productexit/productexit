@@ -20,7 +20,7 @@ const CodeUserBlocked = "USER_BLOCKED"
 // blocked the other. The answer is the same both ways, so it never says who
 // blocked whom. Call it in every path where one member contacts another, inside
 // the action's transaction and after its locks: it is a plain read and locks
-// nothing. Open deals don't call it, because their obligations go on.
+// nothing. Deals use requireNotBlockedInDeal instead.
 func requireNotBlocked(ctx context.Context, db repos.DBTX, a, b uuid.UUID) error {
 	blocked, err := repos.Blocked(ctx, db, a, b)
 	if err != nil {
@@ -28,6 +28,17 @@ func requireNotBlocked(ctx context.Context, db repos.DBTX, a, b uuid.UUID) error
 	}
 	if blocked {
 		return apierr.New(http.StatusForbidden, CodeUserBlocked, "You can't contact this person.")
+	}
+	return nil
+}
+
+// requireNotBlockedInDeal is requireNotBlocked for text one party of a deal
+// writes to the other. Open deals go on whoever blocked whom, and so do
+// completed ones: support, earnouts and seller notes still run there. A
+// cancelled or refunded deal has nothing left to settle, so a block applies.
+func requireNotBlockedInDeal(ctx context.Context, db repos.DBTX, dealStatus string, a, b uuid.UUID) error {
+	if dealStatus == models.DealCancelled || dealStatus == models.DealRefunded {
+		return requireNotBlocked(ctx, db, a, b)
 	}
 	return nil
 }

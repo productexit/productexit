@@ -898,6 +898,9 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 		if q.Status == models.QuestionClosed {
 			return apierr.Conflict("This question is closed.")
 		}
+		if err := requireCanAnswer(ctx, tx, q, owner); err != nil {
+			return err
+		}
 		if len(fileIDs) > 0 {
 			files, err := repos.DataRoomFiles(ctx, tx, q.ProductID)
 			if err != nil {
@@ -922,6 +925,19 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 		return models.DataRoom{}, err
 	}
 	return s.Studio(ctx, ownerID, productID)
+}
+
+// requireCanAnswer applies a block between the seller and whoever asked: always
+// for a question that belongs to no deal, otherwise by the state of its deal.
+func requireCanAnswer(ctx context.Context, tx pgx.Tx, q repos.DDQuestionRow, owner uuid.UUID) error {
+	if q.DealID == nil {
+		return requireNotBlocked(ctx, tx, owner, q.AskedBy)
+	}
+	deal, err := repos.GetDeal(ctx, tx, *q.DealID)
+	if err != nil {
+		return err
+	}
+	return requireNotBlockedInDeal(ctx, tx, deal.Status, owner, q.AskedBy)
 }
 
 // CloseQuestion closes a question. The asking buyer or the seller may close it.

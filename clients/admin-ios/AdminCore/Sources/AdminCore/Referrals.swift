@@ -40,6 +40,26 @@ public struct ReferralReward: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public enum ReferralsAPI {
+    /// It's genuine.
+    public static func clear(_ client: APIClient, id: String) async throws {
+        try await client.send(.post, "/api/v1/admin/referrals/\(id)/clear")
+    }
+
+    /// It earns nothing.
+    public static func void(_ client: APIClient, id: String) async throws {
+        try await client.send(.post, "/api/v1/admin/referrals/\(id)/void")
+    }
+
+    /// Records a payment made outside Product Exit. The server asks for a fresh two-factor code.
+    public static func pay(_ client: APIClient, rewardID: String, reference: String) async throws {
+        try await client.send(.post, "/api/v1/admin/referral-rewards/\(rewardID)/pay", body: ["reference": reference])
+    }
+
+    /// The referrer's W-9.
+    public static func taxForm(_ client: APIClient, referrerID: String) async throws -> Data {
+        try await client.data(.get, "/api/v1/admin/referrers/\(referrerID)/tax-form")
+    }
+
     public static func flagged(_ client: APIClient) async throws -> [FlaggedReferral] {
         try await client.get("/api/v1/admin/referrals", as: Items<FlaggedReferral>.self).items
     }

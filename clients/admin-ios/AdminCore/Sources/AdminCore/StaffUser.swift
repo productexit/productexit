@@ -28,6 +28,13 @@ public struct UserFilter: Hashable, Sendable {
 public enum StaffUsersAPI {
     public static let pageSize = 50
 
+    /// Everyone who could be given staff work, by name.
+    public static func staff(_ client: APIClient) async throws -> [StaffUser] {
+        async let admins = page(client, filter: UserFilter(role: .admin, isSuspended: false), text: "", cursor: nil)
+        async let support = page(client, filter: UserFilter(role: .support, isSuspended: false), text: "", cursor: nil)
+        return try await (admins.items + support.items).sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+    }
+
     /// - Parameter cursor: an offset.
     public static func page(_ client: APIClient, filter: UserFilter = UserFilter(), text: String, cursor: String?) async throws -> StaffPage<StaffUser> {
         struct Answer: Decodable { let users: [StaffUser]; let total: Int }

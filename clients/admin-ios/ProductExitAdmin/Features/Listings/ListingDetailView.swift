@@ -22,6 +22,7 @@ private struct ListingDetailContent: View {
     let reload: Reload
     @State private var confirmation: Confirmation?
     @State private var isPromoting = false
+    @State private var isSettingTerms = false
 
     private var client: APIClient { env.client }
 
@@ -31,6 +32,10 @@ private struct ListingDetailContent: View {
             notes
             if !listing.flags.isEmpty { flags }
             promotion
+            SectionCard(title: "Managed sale", detail: "For a listing a Product Exit broker sells. Every broker view is logged.") {
+                if listing.canAct { Button("Fee and broker…") { isSettingTerms = true }.buttonStyle(.brand(.outline)) }
+                NavigationLink("View as broker", value: AdminRoute.managedListing(listing.id)).buttonStyle(.brand(.outline))
+            }
             SectionCard(title: "Listing as stored") {
                 FactList([
                     Fact("Category", listing.category),
@@ -62,6 +67,7 @@ private struct ListingDetailContent: View {
         .actionBar(listing.availableActions.map(item))
         .confirmation($confirmation, reload: reload)
         .sheet(isPresented: $isPromoting) { PromotionEditor(client: client, listing: listing, reload: reload) }
+        .sheet(isPresented: $isSettingTerms) { ManagedTermsEditor(client: client, listingID: listing.id, name: listing.name, reload: reload) }
     }
 
     private var header: some View {

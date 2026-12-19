@@ -33,7 +33,30 @@ public struct ServiceRequest: Decodable, Equatable, Identifiable, Sendable {
     public var reference: String { "SLB-\(dealNumber)" }
 }
 
+/// A finished review: a PDF, PNG or JPEG, told by its first bytes as the server does.
+public struct ReportFile: Sendable {
+    public let name: String
+    let upload: UploadFile
+
+    public init(name: String, data: Data) throws {
+        let types: [(String, [UInt8])] = [("application/pdf", Array("%PDF-".utf8)), ("image/png", [0x89, 0x50, 0x4E, 0x47]), ("image/jpeg", [0xFF, 0xD8, 0xFF])]
+        guard let type = types.first(where: { data.starts(with: $0.1) })?.0 else {
+            throw APIError.response(.init(status: 400, code: .validationFailed, message: "Choose a PDF, PNG or JPEG file."))
+        }
+        self.name = name
+        upload = UploadFile(name: name, contentType: type, data: data)
+    }
+}
+
 public enum DueDiligenceAPI {
+    public static func assign(_ client: APIClient, id: String, assigneeID: String) async throws {
+        try await client.send(.post, "/api/v1/admin/service-requests/\(id)/assign", body: ["assigneeId": assigneeID])
+    }
+
+    public static func deliver(_ client: APIClient, id: String, report: ReportFile) async throws {
+        try await client.upload("/api/v1/service-requests/\(id)/deliverable", field: "file", file: report.upload)
+    }
+
     public static func list(_ client: APIClient, status: ServiceRequestStatus?) async throws -> [ServiceRequest] {
         try await client.get("/api/v1/admin/service-requests", query: .present(("status", status?.rawValue)), as: Items<ServiceRequest>.self).items
     }

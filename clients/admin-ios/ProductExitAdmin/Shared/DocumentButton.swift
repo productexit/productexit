@@ -44,9 +44,18 @@ struct DocumentButton: View {
         let folder = FileManager.default.temporaryDirectory.appending(path: "documents/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = (name as NSString).lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: "./"))
-        let url = folder.appending(path: safe.isEmpty ? "document" : safe)
+        var url = folder.appending(path: safe.isEmpty ? "document" : safe)
+        // The preview goes by the extension, so make it say what the file is.
+        if let type = fileExtension(of: data), url.pathExtension.lowercased() != type { url.appendPathExtension(type) }
         try data.write(to: url, options: .completeFileProtection)
         return url
+    }
+
+    private static func fileExtension(of data: Data) -> String? {
+        if data.starts(with: Array("%PDF-".utf8)) { return "pdf" }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpeg" }
+        return nil
     }
 
     static func discard(_ file: URL) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

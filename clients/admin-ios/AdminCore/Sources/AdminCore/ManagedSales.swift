@@ -32,7 +32,77 @@ public struct ManagedLead: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// What a managed listing's broker sees: the seller's Studio and the buyer inquiries.
+public struct BrokerView: Decodable, Equatable, Sendable {
+    public struct Listing: Decodable, Equatable, Sendable {
+        public let status: ListingStatus
+        public let sellerName: String
+        let askingPriceCents: Int64
+        let currency: String
+    }
+
+    public struct Studio: Decodable, Equatable, Sendable {
+        struct Step: Decodable, Equatable { let done: Bool, optional: Bool }
+        public let name: String
+        public let tagline: String
+        public let stage: String
+        let mrrCents: Int64?
+        let readiness: [Step]
+    }
+
+    public struct Inquiry: Decodable, Equatable, Identifiable, Sendable {
+        public struct Message: Decodable, Equatable, Sendable {
+            public let senderName: String
+            public let body: String
+            public let createdAt: Date
+        }
+
+        public let conversationId: String
+        public let buyerName: String
+        public let lastMessageAt: Date
+        public let messages: [Message]
+        public var id: String { conversationId }
+    }
+
+    public let listing: Listing
+    public let studio: Studio
+    public let inquiries: [Inquiry]
+
+    public var askingPrice: Money { Money(cents: listing.askingPriceCents, currency: listing.currency) }
+    public var mrr: Money? { studio.mrrCents.map { Money(cents: $0, currency: listing.currency) } }
+    public var readinessText: String {
+        let required = studio.readiness.filter { !$0.optional }
+        return "\(required.count(where: \.done)) of \(required.count) required steps done"
+    }
+}
+
 public enum ManagedSalesAPI {
+    public static func setStatus(_ client: APIClient, id: String, _ status: LeadStatus) async throws {
+        try await client.send(.post, "/api/v1/admin/leads/\(id)/status", body: ["status": status.rawValue])
+    }
+
+    /// - Parameters:
+    ///   - feeBasisPoints: up to 1000. Nil uses the plan's fee.
+    ///   - brokerID: a staff member who can read this listing's inquiries.
+    public static func setTerms(_ client: APIClient, listingID: String, feeBasisPoints: Int?, brokerID: String?) async throws {
+        struct Terms: Encodable {
+            let feeBps: Int?, brokerId: String?
+            enum CodingKeys: CodingKey { case feeBps, brokerId }
+            // The server needs both, so an empty one is sent as null.
+            func encode(to encoder: any Encoder) throws {
+                var box = encoder.container(keyedBy: CodingKeys.self)
+                try box.encode(feeBps, forKey: .feeBps)
+                try box.encode(brokerId, forKey: .brokerId)
+            }
+        }
+        try await client.send(.put, "/api/v1/admin/listings/\(listingID)/managed-terms", body: Terms(feeBps: feeBasisPoints, brokerId: brokerID))
+    }
+
+    /// Every view is logged.
+    public static func brokerView(_ client: APIClient, listingID: String) async throws -> BrokerView {
+        try await client.get("/api/v1/admin/managed-listings/\(listingID)")
+    }
+
     public static func leads(_ client: APIClient, status: LeadStatus?) async throws -> [ManagedLead] {
         try await client.get("/api/v1/admin/leads", query: .present(("status", status?.rawValue)), as: Items<ManagedLead>.self).items
     }

@@ -1,3 +1,4 @@
+import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
@@ -5,15 +6,19 @@ import SwiftUI
 struct RootView: View {
     private enum AppTab: Hashable { case browse, watchlist, messages, studio, account }
 
-    let client: APIClient
-    @Environment(SessionModel.self) private var session
+    private let session: SessionModel
     @State private var tab = AppTab.browse
-    @State private var signIn = SignInPrompt()
+    @State private var signIn: SignInPrompt
+
+    init(session: SessionModel) {
+        self.session = session
+        _signIn = State(initialValue: SignInPrompt(session: session))
+    }
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Browse", systemImage: "magnifyingglass", value: AppTab.browse) {
-                BrowseView(client: client)
+                BrowseView(client: session.client)
             }
             Tab("Watchlist", systemImage: "heart", value: AppTab.watchlist) {
                 WatchlistView()
@@ -30,31 +35,10 @@ struct RootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .environment(signIn)
-        .sheet(isPresented: $signIn.isPresented, onDismiss: { session.cancelMFA() }) {
-            SignInSheet()
+        .sheet(isPresented: $signIn.isPresented, onDismiss: signIn.dismissed) {
+            AuthSheet(start: signIn.start, session: session)
                 .environment(session)
         }
-        .onChange(of: session.user?.id) { _, id in
-            if id != nil { signIn.isPresented = false }
-        }
-    }
-}
-
-private struct SignInSheet: View {
-    @Environment(SessionModel.self) private var session
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            SignInView(model: session, title: "Log in", subtitle: "Buy and sell software businesses.")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                            .disabled(session.isWorking)
-                    }
-                }
-        }
-        .interactiveDismissDisabled(session.isWorking)
+        .onChange(of: session.user?.id) { signIn.sessionChanged() }
     }
 }

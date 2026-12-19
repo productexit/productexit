@@ -1,7 +1,7 @@
 # Product Exit for iOS
 
 The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
-Browse is real and works signed out. Watchlist, Messages, Studio and a listing's own page are placeholders.
+Browse is real and works signed out, and so are signup, login and asking for a password reset. Watchlist, Messages, Studio and a listing's own page are placeholders.
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -26,8 +26,8 @@ It runs on a real iPhone, never a simulator, so only devices are offered as dest
 4. **Run.** Open `ProductExit.xcodeproj`, choose your phone, press Run. Allow local network access when asked; if
    you missed it, it's in Settings > Privacy & Security > Local Network.
 
-Demo sign-in: `priya@productexit.invalid` / `productexit-demo`. Against production the sign-in form also
-shows Cloudflare's bot check (Turnstile), in a small web view under the API's own origin.
+Demo sign-in: `priya@productexit.invalid` / `productexit-demo`. Against production the login and signup forms also
+show Cloudflare's bot check (Turnstile), in a small web view under the API's own origin.
 
 ## Commands
 
@@ -57,7 +57,7 @@ xcrun devicectl device process launch --console --device "$PHONE" com.productexi
 ```
 Config/                    build settings, Info.plist keys, the API address check
 ProductExit/               the app; Xcode picks up new files here by itself
-  App/                     launch, tabs, the sign-in sheet
+  App/                     launch and tabs
   Shared/                  SignedInContent (asks for sign-in), NotBuiltYet
   Features/<domain>/       one folder per domain
 MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
@@ -76,6 +76,13 @@ Copy Browse. For the watchlist, say:
 3. **View** in `ProductExit/Features/Watchlist/`: `Loader` and `LoadableView` for one thing, or a model like
    `ListingSearch` for pages. Keep it inside `SignedInContent` if it needs an account, which also gives each person
    fresh state.
+
+For one action that needs an account on a screen that doesn't, such as Save on a listing, use
+`@Environment(SignInPrompt.self)`: `prompt.require { save() }` runs it at once when signed in. Otherwise it opens the
+sign-in sheet (`Features/Auth/AuthSheet`), and runs it after they log in or sign up, or never if they cancel.
+
+Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
+`LegalDocumentView(client:kind:)` shows any legal document.
 
 `@Environment(SessionModel.self)` gives any view the session and its `client`. ProductExitKit's README has the rest.
 Never hide or decide on the phone what the server enforces, such as what an NDA hides.

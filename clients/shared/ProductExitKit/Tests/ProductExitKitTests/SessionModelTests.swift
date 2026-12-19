@@ -81,6 +81,8 @@ private let login = AuthSession.loginPath, mfa = AuthSession.mfaPath, refresh = 
         await model.signIn(email: "a", password: "p")
         #expect(model.phase == .signedOut(message: nil))
         #expect(model.errorMessage == "Invalid email or password.")
+        model.clearError()
+        #expect(model.errorMessage == nil)
         #expect(!model.isWorking)
     }
 

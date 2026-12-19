@@ -1,15 +1,24 @@
 import SwiftUI
 
 /// Email and password, then the second factor when the account has one. Follows `model.phase`.
-public struct SignInView: View {
+public struct SignInView<Footer: View>: View {
     private let model: SessionModel
     private let title: String
     private let subtitle: String
+    private let email: Binding<String>?
+    private let footer: Footer
 
-    public init(model: SessionModel, title: String, subtitle: String) {
+    /// - Parameters:
+    ///   - email: what they typed, for an app that shares it with another form.
+    ///   - footer: under the password form, such as a link to sign up.
+    public init(
+        model: SessionModel, title: String, subtitle: String, email: Binding<String>, @ViewBuilder footer: () -> Footer
+    ) {
         self.model = model
         self.title = title
         self.subtitle = subtitle
+        self.email = email
+        self.footer = footer()
     }
 
     public var body: some View {
@@ -30,7 +39,8 @@ public struct SignInView: View {
                         LinkButton("Back to log in") { model.cancelMFA() }
                     }
                 } else {
-                    PasswordForm(model: model)
+                    PasswordForm(model: model, sharedEmail: email)
+                    footer
                 }
             }
             .frame(maxWidth: 480, alignment: .leading)
@@ -51,6 +61,16 @@ public struct SignInView: View {
     private var notice: String? { model.notice }
 }
 
+extension SignInView where Footer == EmptyView {
+    public init(model: SessionModel, title: String, subtitle: String) {
+        self.model = model
+        self.title = title
+        self.subtitle = subtitle
+        email = nil
+        footer = EmptyView()
+    }
+}
+
 extension SessionModel {
     /// The last error, or else why the person was signed out.
     fileprivate var notice: String? {
@@ -62,18 +82,20 @@ extension SessionModel {
 
 private struct PasswordForm: View {
     let model: SessionModel
-    @State private var email = ""
+    let sharedEmail: Binding<String>?
+    @State private var ownEmail = ""
     @State private var password = ""
     @State private var botCheck = BotCheck()
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
+    private var email: Binding<String> { sharedEmail ?? $ownEmail }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let notice = botCheck.problem ?? model.notice { NoticeView(text: notice) }
             LabeledField("Email") {
-                TextField("", text: $email)
+                TextField("", text: email)
                     .focused($focus, equals: .email)
                     .textContentType(.username)
                     .autocorrectionDisabled()
@@ -103,7 +125,7 @@ private struct PasswordForm: View {
     }
 
     private func submit() {
-        let email = email.trimmingCharacters(in: .whitespaces)
+        let email = email.wrappedValue.trimmingCharacters(in: .whitespaces)
         // Go to what's missing, so the button needs no disabled state to explain.
         if email.isEmpty { focus = .email; return }
         if password.isEmpty { focus = .password; return }
@@ -115,16 +137,24 @@ private struct PasswordForm: View {
     }
 }
 
-struct LabeledField<Field: View>: View {
-    let label: String
-    let field: Field
+/// A labelled text field. Give the field itself an accessibility label: `accessibilityLabel(forField:problem:)`.
+public struct LabeledField<Field: View>: View {
+    private let label: String
+    private let hint: String?
+    private let problem: String?
+    private let field: Field
 
-    init(_ label: String, @ViewBuilder field: () -> Field) {
+    /// - Parameters:
+    ///   - hint: what to know before typing.
+    ///   - problem: what is wrong with it, shown in place of the hint.
+    public init(_ label: String, hint: String? = nil, problem: String? = nil, @ViewBuilder field: () -> Field) {
         self.label = label
+        self.hint = hint
+        self.problem = problem
         self.field = field()
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.pe(14, .medium, relativeTo: .subheadline))
@@ -136,17 +166,53 @@ struct LabeledField<Field: View>: View {
                 .padding(.vertical, 10)
                 .frame(minHeight: 48)
                 .background(Color.peSurface, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.peTextMuted) }
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(problem == nil ? Color.peTextMuted : .peDanger) }
+            if let problem {
+                ProblemText(problem).accessibilityHidden(true) // the field carries it too
+            } else if let hint {
+                Text(hint).font(.peSmall).foregroundStyle(Color.peTextSecondary).accessibilityHidden(true)
+            }
         }
     }
 }
 
-struct SubmitButton: View {
-    let title: String
-    let isWorking: Bool
-    let action: () -> Void
+extension View {
+    /// What VoiceOver says for a field in a form: its label, then what is wrong with it.
+    public func accessibilityLabel(forField label: String, problem: String?) -> some View {
+        accessibilityLabel(problem.map { "\(label). \($0)" } ?? label)
+    }
+}
 
-    var body: some View {
+/// What is wrong with the thing above it.
+public struct ProblemText: View {
+    private let text: String
+
+    public init(_ text: String) { self.text = text }
+
+    public var body: some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+        }
+        .font(.peSmall)
+        .foregroundStyle(Color.peDanger)
+    }
+}
+
+/// A form's main button, with a spinner while it works.
+public struct SubmitButton: View {
+    private let title: String
+    private let isWorking: Bool
+    private let action: () -> Void
+
+    public init(title: String, isWorking: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.isWorking = isWorking
+        self.action = action
+    }
+
+    public var body: some View {
         // Not disabled while working, which would drop VoiceOver's focus: the model ignores a second tap.
         Button(action: action) {
             ZStack {
@@ -160,10 +226,13 @@ struct SubmitButton: View {
     }
 }
 
-struct NoticeView: View {
-    let text: String
+/// What went wrong with a whole form.
+public struct NoticeView: View {
+    private let text: String
 
-    var body: some View {
+    public init(text: String) { self.text = text }
+
+    public var body: some View {
         Label {
             Text(text).font(.peSmall).foregroundStyle(Color.peDanger).fixedSize(horizontal: false, vertical: true)
         } icon: {

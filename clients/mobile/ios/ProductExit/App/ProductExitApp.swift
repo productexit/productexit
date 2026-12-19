@@ -14,7 +14,7 @@ struct ProductExitApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(client: session.client)
+            RootView(session: session)
                 .environment(session)
                 .environment(\.apiBaseURL, configuration.baseURL)
                 .tint(.brand)

@@ -49,16 +49,16 @@ struct SecondFactorForm: View {
 }
 
 /// A button that looks like a link. The height is on the label: outside the button it wouldn't take taps.
-struct LinkButton: View {
+public struct LinkButton: View {
     private let title: String
     private let action: () -> Void
 
-    init(_ title: String, action: @escaping () -> Void) {
+    public init(_ title: String, action: @escaping () -> Void) {
         self.title = title
         self.action = action
     }
 
-    var body: some View {
+    public var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.pe(16, .semibold))

@@ -141,6 +141,9 @@ public final class SessionModel {
         phase = .signedOut(message: nil)
     }
 
+    /// Forgets what went wrong with the last attempt, such as when they move on to another form.
+    public func clearError() { errorMessage = nil }
+
     /// Changes the password and stays signed in here; the server signs out every other device. Asks for a fresh
     /// two-factor code when the server wants one.
     ///

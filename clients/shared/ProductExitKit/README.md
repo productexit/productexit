@@ -84,7 +84,7 @@ struct HomeView: View {
 
 | | |
 |---|---|
-| `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `signUp(_: Signup)`, `changePassword(current:new:)`, `refreshUser()`, `signOut()`, `reject(message:)` |
+| `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `clearError()`, `signUp(_: Signup)`, `changePassword(current:new:)`, `refreshUser()`, `signOut()`, `reject(message:)` |
 | `APIClient` | `get` / `post` / `put` / `patch` / `delete` (typed), `request`, `send` (no content), `data` (files), `upload` (forms with files) |
 | `.stepUpPrompt(client:)` | On the signed-in root: asks for a fresh code on `MFA_STEP_UP_REQUIRED`, then sends the request again. It closes if they sign out or someone else signs in. Or set your own with `client.stepUp.setPrompt` (or `usePrompt`, from a view's `.task`) and `client.confirmStepUp`; its task is cancelled when it should close |
 | `APIError` | `.response(Response)`, `.network`, `.decoding`, `.invalidRequest`, `.storage`, `.sessionChanged`; and `status`, `code`, `message`, `missing`, `retryAfter`. Cancelled requests throw `CancellationError` |
@@ -93,7 +93,8 @@ struct HomeView: View {
 | `BotCheck`, `BotCheckView(check:client:action:)` | Cloudflare's bot check for a form of your own (`.signup`); `SignInView` has its own. `load` it, send `token` once `allowsSubmit()`, then `reset()` |
 | `Money` | `Money(cents:currency:).formatted(trimZeroFraction:locale:)`, `.formattedApproximate()` for `displayPriceCents` |
 | `ServerEnum` | `enum Status: String, ServerEnum { case open, closed, unknown }`: values it doesn't know become `.unknown` |
-| `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens |
+| `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens. `SignInView(…, email:footer:)` shares the typed email and adds links under the form |
+| `LabeledField`, `SubmitButton`, `LinkButton`, `NoticeView`, `ProblemText` | Parts of a form |
 | `Color.brand`, `.brandFill`, `.brandPressed`, `.brandInk`, `.brandTint`, `.buttonStyle(.brand)` | Look |
 
 Paths are plain and unencoded (`"/api/v1/listings/\(id)"`); query items are separate and may repeat. Dates decode with

@@ -22,7 +22,13 @@ public struct SignInView: View {
                     .accessibilityHidden(true)
                 PageTitle(title, subtitle: subtitle)
                 if model.phase == .mfaRequired {
-                    SecondFactorForm(model: model)
+                    VStack(alignment: .leading, spacing: 16) {
+                        SecondFactorForm(
+                            instruction: "Enter the 6-digit code from your authenticator app.",
+                            notice: model.notice, isWorking: model.isWorking, submit: model.submit
+                        )
+                        LinkButton("Back to log in") { model.cancelMFA() }
+                    }
                 } else {
                     PasswordForm(model: model)
                 }
@@ -109,63 +115,7 @@ private struct PasswordForm: View {
     }
 }
 
-private struct SecondFactorForm: View {
-    let model: SessionModel
-    @State private var usesRecoveryCode = false
-    @State private var code = ""
-    @FocusState private var isFocused: Bool
-
-    private var label: String { usesRecoveryCode ? "Recovery code" : "Authenticator code" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(usesRecoveryCode
-                ? "Enter one of your recovery codes. Each one works once."
-                : "Enter the 6-digit code from your authenticator app.")
-            if let notice = model.notice { NoticeView(text: notice) }
-            LabeledField(label) {
-                TextField("", text: $code)
-                    .focused($isFocused)
-                    .textContentType(.oneTimeCode)
-                    .autocorrectionDisabled()
-                    .font(.peMono(18))
-                    #if os(iOS)
-                    .keyboardType(usesRecoveryCode ? .asciiCapable : .numberPad)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .submitLabel(.go)
-                    .onSubmit(submit)
-                    .accessibilityLabel(label)
-            }
-            SubmitButton(title: "Continue", isWorking: model.isWorking, action: submit)
-            Button(usesRecoveryCode ? "Use an authenticator code" : "Use a recovery code") {
-                usesRecoveryCode.toggle()
-                code = ""
-                isFocused = true
-            }
-            .font(.pe(16, .semibold))
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.brand)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-            Button("Back to log in") { model.cancelMFA() }
-                .font(.pe(16, .semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.brand)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
-        }
-        .onAppear { isFocused = true }
-    }
-
-    private func submit() {
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { isFocused = true; return }
-        Task { await model.submit(usesRecoveryCode ? .recoveryCode(code) : .code(code)) }
-    }
-}
-
-private struct LabeledField<Field: View>: View {
+struct LabeledField<Field: View>: View {
     let label: String
     let field: Field
 
@@ -191,7 +141,7 @@ private struct LabeledField<Field: View>: View {
     }
 }
 
-private struct SubmitButton: View {
+struct SubmitButton: View {
     let title: String
     let isWorking: Bool
     let action: () -> Void
@@ -210,7 +160,7 @@ private struct SubmitButton: View {
     }
 }
 
-private struct NoticeView: View {
+struct NoticeView: View {
     let text: String
 
     var body: some View {

@@ -52,4 +52,15 @@ struct UploadTests {
         #expect(sent.map(\.bearer) == ["Bearer access-1", "Bearer access-2"])
         #expect(sent[0].httpBody == sent[1].httpBody)
     }
+
+    /// Their answers carry a refresh token only `AuthSession` may handle.
+    @Test func uploadsRefuseThePathsThatWriteTheRefreshToken() async {
+        let rig = Rig { _ in Reply.noContent }
+        let file = UploadFile(name: "a", contentType: "image/png", data: Data())
+        for path in AuthSession.cookiePaths {
+            await #expect(throws: APIError.self) { try await rig.client.upload(path, field: "file", file: file) }
+            await #expect(throws: APIError.self) { let _: OK = try await rig.client.upload(path, field: "files", files: [file]) }
+        }
+        #expect(rig.transport.requests.isEmpty)
+    }
 }

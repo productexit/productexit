@@ -70,9 +70,6 @@ public final class APIClient: Sendable {
     public func data(
         _ method: HTTPMethod = .get, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
     ) async throws -> Data {
-        guard !AuthSession.cookiePaths.contains(path) else {
-            throw APIError.invalidRequest("\(path) writes the refresh token: use AuthSession.")
-        }
         return try await answer(to: builder.request(method, path, query: query, body: body), path: path)
     }
 
@@ -96,14 +93,20 @@ public final class APIClient: Sendable {
     }
 
     private func answer(to request: URLRequest, path: String) async throws -> Data {
+        guard !AuthSession.cookiePaths.contains(path) else {
+            throw APIError.invalidRequest("\(path) writes the refresh token: use AuthSession.")
+        }
         let credential = try await session.credential()
         do {
             return try await attempt(request, path: path, as: credential)
         } catch let refusal as APIError where refusal.code == .mfaStepUpRequired && path != Self.stepUpPath {
             guard let credential else { throw refusal }
-            guard await stepUp.confirm() else { throw refusal }
+            let confirmed = try await stepUp.confirm(credential.userID, in: session)
             try Task.checkCancellation()
             // Anything may have happened while the prompt was open.
+            guard confirmed else {
+                throw await session.user?.id == credential.userID ? refusal : APIError.sessionChanged
+            }
             guard let now = try await session.credential(), now.userID == credential.userID else { throw APIError.sessionChanged }
             return try await attempt(request, path: path, as: now)
         }

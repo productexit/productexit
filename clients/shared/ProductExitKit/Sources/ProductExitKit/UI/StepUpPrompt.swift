@@ -5,41 +5,56 @@ import SwiftUI
 @MainActor
 @Observable
 final class StepUpModel {
-    private(set) var isPresented = false
+    /// The open question. Each has its own number, so an answer to an older one can't land on it.
+    private(set) var question: Int?
     private(set) var isWorking = false
     private(set) var error: String?
+    @ObservationIgnored private var asked = 0
     @ObservationIgnored private var waiting: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private let confirm: @Sendable (SecondFactor) async throws -> Void
 
+    var isPresented: Bool { question != nil }
+
     init(confirm: @escaping @Sendable (SecondFactor) async throws -> Void) { self.confirm = confirm }
 
+    /// Cancelling the caller closes the question.
     func ask() async -> Bool {
         answer(false)
-        return await withCheckedContinuation {
-            waiting = $0
-            error = nil
-            isPresented = true
+        asked += 1
+        let mine = asked
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation {
+                guard !Task.isCancelled else { return $0.resume(returning: false) }
+                waiting = $0
+                question = mine
+            }
+        } onCancel: {
+            Task { @MainActor in
+                if question == mine { answer(false) }
+            }
         }
     }
 
     func submit(_ factor: SecondFactor) async {
-        guard isPresented, !isWorking else { return }
+        guard let mine = question, !isWorking else { return }
         isWorking = true
-        defer { isWorking = false }
         error = nil
         do {
             try await confirm(factor)
-            answer(true)
-        } catch is CancellationError {
+            if question == mine { answer(true) }
         } catch {
-            self.error = error.userMessage
+            guard question == mine else { return }
+            isWorking = false
+            if !(error is CancellationError) { self.error = error.userMessage }
         }
     }
 
     func cancel() { answer(false) }
 
     private func answer(_ confirmed: Bool) {
-        isPresented = false
+        question = nil
+        isWorking = false
+        error = nil
         waiting?.resume(returning: confirmed)
         waiting = nil
     }
@@ -64,13 +79,16 @@ private struct StepUpPrompt: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await client.stepUp.setPrompt { [model] in await model.ask() } }
+            .task { await client.stepUp.usePrompt { [model] in await model.ask() } }
             .onDisappear {
                 model.cancel()
-                Task { await client.stepUp.setPrompt(nil) }
+                close() // `onChange` may not fire on a view that is going away
             }
             // A window of its own: the request often comes from a sheet, and a view can't present over its child's.
-            .onChange(of: model.isPresented) { _, isPresented in isPresented ? open() : close() }
+            .onChange(of: model.question) { _, question in
+                close()
+                if question != nil { open() }
+            }
     }
 
     private func open() {
@@ -93,46 +111,16 @@ private struct StepUpPrompt: ViewModifier {
 
 private struct StepUpView: View {
     let model: StepUpModel
-    @State private var usesRecoveryCode = false
-    @State private var code = ""
-    @FocusState private var isFocused: Bool
-
-    private var label: String { usesRecoveryCode ? "Recovery code" : "Authenticator code" }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     PageTitle("Confirm it's you")
-                    Text(usesRecoveryCode
-                        ? "Enter one of your recovery codes. Each one works once."
-                        : "This action needs a fresh 6-digit code from your authenticator app.")
-                        .font(.peBody).foregroundStyle(Color.peTextSecondary)
-                    if let error = model.error {
-                        Text(error).font(.peSmall).foregroundStyle(Color.peDanger)
-                            .onAppear { AccessibilityNotification.Announcement(error).post() }
-                    }
-                    TextField(label, text: $code)
-                        .focused($isFocused)
-                        .textContentType(.oneTimeCode)
-                        .keyboardType(usesRecoveryCode ? .asciiCapable : .numberPad)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.peMono(18))
-                        .submitLabel(.go)
-                        .onSubmit(submit)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 48)
-                        .background(Color.peSurface, in: .rect(cornerRadius: 10))
-                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.peTextMuted) }
-                    Button(model.isWorking ? "Checking…" : "Continue", action: submit).buttonStyle(.brand)
-                    Button(usesRecoveryCode ? "Use an authenticator code" : "Use a recovery code") {
-                        usesRecoveryCode.toggle()
-                        code = ""
-                        isFocused = true
-                    }
-                    .font(.pe(16, .semibold))
-                    .frame(minHeight: 44)
+                    SecondFactorForm(
+                        instruction: "This action needs a fresh 6-digit code from your authenticator app.",
+                        notice: model.error, isWorking: model.isWorking, submit: model.submit
+                    )
                 }
                 .frame(maxWidth: 480)
                 .padding(20)
@@ -141,14 +129,11 @@ private struct StepUpView: View {
             .background(Color.pePage.ignoresSafeArea())
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.cancel() } } }
         }
+        .font(.peBody)
         .accessibilityAddTraits(.isModal)
-        .onAppear { isFocused = true }
-    }
-
-    private func submit() {
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { isFocused = true; return }
-        Task { await model.submit(usesRecoveryCode ? .recoveryCode(code) : .code(code)) }
+        .onChange(of: model.error) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
     }
 }
 #endif

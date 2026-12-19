@@ -101,10 +101,13 @@ public final class ProfilePhotoForm {
 
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: AccountAPI
+    /// Whose photo it is to be.
+    @ObservationIgnored private let userID: String?
 
     public init(session: SessionModel, photo: ChosenPhoto) {
         self.session = session
         self.photo = photo
+        userID = session.user?.id
         api = AccountAPI(client: session.client)
     }
 
@@ -125,6 +128,7 @@ public final class ProfilePhotoForm {
             return false
         }
         do {
+            guard let userID, session.user?.id == userID else { throw APIError.sessionChanged }
             try await api.savePhoto(jpeg)
             await session.refreshUser()
             return true

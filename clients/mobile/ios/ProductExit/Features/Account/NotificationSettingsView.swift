@@ -6,10 +6,13 @@ import SwiftUI
 struct NotificationSettingsView: View {
     let settings: NotificationSettings
     @State private var isChoosingZone = false
+    /// Coming back from the time zones isn't a new visit.
+    @State private var hasOpened = false
 
     var body: some View {
         LoadableView(settings.state, retry: settings.load) { current in
             List {
+                if let error = settings.reloadError { Section { ProblemText("These may be out of date. \(error)") } }
                 if let notice = settings.notice {
                     Section { NoticeView(text: notice).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
                 }
@@ -62,6 +65,10 @@ struct NotificationSettingsView: View {
                     Text("Saved").font(.peSmall).foregroundStyle(Color.peSuccess)
                 }
             }
+        }
+        .onAppear {
+            if !hasOpened { settings.clearMessages() }
+            hasOpened = true
         }
         .task { await settings.load() }
     }

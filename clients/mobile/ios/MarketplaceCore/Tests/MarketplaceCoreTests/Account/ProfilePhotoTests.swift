@@ -127,4 +127,15 @@ struct ProfilePhotoTests {
         #expect(await form.save())
         #expect(session.user?.avatarUrl == "/api/v1/avatars/u1?v=1")
     }
+
+    @Test func itIsNeverSavedToSomeoneElse() async throws {
+        let server = FakeServer()
+        let session = await server.signedIn()
+        let form = ProfilePhotoForm(session: session, photo: try #require(ChosenPhoto(data: try picture(width: 300, height: 200))))
+        server["/api/v1/me/avatar"] = .json("{}")
+        await session.signOut()
+        await server.signIn("u2", to: session)
+        #expect(await !form.save())
+        #expect(form.notice != nil && server.requests(to: "/api/v1/me/avatar").isEmpty)
+    }
 }

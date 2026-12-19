@@ -32,7 +32,9 @@ struct TwoFactorSetupView: View {
                     }
                 }
             case .key(let key):
-                FormScreen { self.key(key) }.coveredInAppSwitcher()
+                FormScreen { self.key(key) }
+                    .coveredInAppSwitcher()
+                    .staysWhile(setup.isWorking) // or the recovery codes would come to nobody
             case .codes(let codes):
                 RecoveryCodesView(codes: codes) { finish(nil) }
             case .codesLost:
@@ -162,7 +164,7 @@ struct RecoveryCodesView: View {
         .navigationBarBackButtonHidden()
         .interactiveDismissDisabled()
         .sheet(isPresented: $isSharing) {
-            ShareSheet(item: codes.text) { isDone in
+            ShareSheet(item: codes.text, excluding: [.copyToPasteboard]) { isDone in
                 if isDone { isKept = true }
                 isSharing = false
             }

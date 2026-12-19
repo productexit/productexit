@@ -44,6 +44,13 @@ extension View {
     func asksBeforeLeaving(_ hasChanges: Bool) -> some View { modifier(AsksBeforeLeaving(hasChanges: hasChanges)) }
 }
 
+extension View {
+    /// For a pushed screen: no way back, and no closing the sheet around it, until something has had its answer.
+    func staysWhile(_ isWorking: Bool) -> some View {
+        navigationBarBackButtonHidden(isWorking).interactiveDismissDisabled(isWorking)
+    }
+}
+
 private struct AsksBeforeLeaving: ViewModifier {
     let hasChanges: Bool
     @State private var isAsking = false

@@ -73,6 +73,21 @@ struct TwoFactorTests {
         #expect(setup.step == .codesLost)
     }
 
+    /// No answer, and no way to find out: they must not walk away thinking nothing happened.
+    @Test func aLostAnswerThatCannotBeCheckedSaysItMayBeOn() async {
+        await setup.start()
+        setup.code = "123456"
+        server["\(root)/confirm"] = .error(502, "BAD", "Bad gateway")
+        server[root] = .error(502, "BAD", "Bad gateway")
+        await setup.confirm()
+        #expect(setup.notice?.contains("may be on") == true)
+    }
+
+    @Test func theRowSaysWhenItCouldNotLoad() {
+        #expect(TwoFactorStatus.label(.loading) == nil && TwoFactorStatus.label(.failed(message: "x")) == "Couldn't load")
+        #expect(TwoFactorStatus.label(.loaded(TwoFactorStatus(enabled: true, enabledAt: nil, recoveryCodesLeft: 1))) == "On")
+    }
+
     @Test func tryingAgainAfterItIsOnFindsOut() async {
         await setup.start()
         setup.code = "123456"
@@ -85,7 +100,7 @@ struct TwoFactorTests {
         server["\(root)/recovery-codes"] = .error(502, "BAD", "Bad gateway")
         let change = TwoFactorChange(.replaceCodes, client: client)
         await change.submit(.code("123456"))
-        #expect(change.notice?.contains("no longer work") == true && !change.isDone)
+        #expect(change.notice?.contains("may have changed") == true && change.notice?.contains("Make new ones") == true && !change.isDone)
         server["\(root)/recovery-codes"] = codes
         await change.submit(.recoveryCode("AAAA-BBBB"))
         #expect(change.codes?.codes.count == 2 && change.isDone && change.notice == nil)

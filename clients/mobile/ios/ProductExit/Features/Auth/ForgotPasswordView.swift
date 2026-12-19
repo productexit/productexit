@@ -5,11 +5,14 @@ import SwiftUI
 /// Asks for a reset link. The link opens the website, where the new password is chosen.
 struct ForgotPasswordView: View {
     @Binding private var email: String
+    private let doneTitle: String
     @State private var form: PasswordResetForm
     @FocusState private var isFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(client: APIClient, email: Binding<String>) {
+    /// - Parameter doneTitle: the button that goes back once the link is sent.
+    init(client: APIClient, email: Binding<String>, doneTitle: String = "Back to log in") {
+        self.doneTitle = doneTitle
         _email = email
         _form = State(initialValue: PasswordResetForm(client: client))
     }
@@ -23,7 +26,7 @@ struct ForgotPasswordView: View {
                         title: "Open the link we sent",
                         message: "If an account exists for \(address), we've sent a link to reset the password. "
                             + "It expires in an hour. If it isn't there in a few minutes, look in your spam folder.",
-                        systemImage: "envelope", actionTitle: "Back to log in"
+                        systemImage: "envelope", actionTitle: doneTitle
                     ) { dismiss() }
                     LinkButton("Use another email") { form.startAgain() }
                 } else {
@@ -68,5 +71,17 @@ struct ForgotPasswordView: View {
                 AccessibilityNotification.Announcement(problem).post()
             }
         }
+    }
+}
+
+/// "Forgot password?" for someone who is logged in, with their address filled in.
+struct ForgotPasswordLink: View {
+    let client: APIClient
+    @State var email: String
+    @State private var isOpen = false
+
+    var body: some View {
+        LinkButton("Forgot password?") { isOpen = true }
+            .navigationDestination(isPresented: $isOpen) { ForgotPasswordView(client: client, email: $email, doneTitle: "Done") }
     }
 }

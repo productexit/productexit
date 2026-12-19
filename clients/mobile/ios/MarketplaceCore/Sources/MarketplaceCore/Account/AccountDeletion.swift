@@ -21,6 +21,8 @@ public final class AccountDeletion {
     public private(set) var blockers: String?
     public private(set) var isWorking = false
 
+    /// An earlier try got no answer, so the account may be set to be deleted.
+    @ObservationIgnored private var isUnconfirmed = false
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: AccountAPI
 
@@ -35,6 +37,9 @@ public final class AccountDeletion {
         guard let first = firstProblem, let problem = problems[first] else { return blockers ?? notice }
         return problems.count == 1 ? problem : "\(problems.count) things to fix. \(problem)"
     }
+
+    static let unconfirmed = "We didn't get an answer, so your account may already be set to be deleted. "
+        + "Check your email: we send you the date when it is. If you've been signed out, logging in cancels the deletion."
 
     /// Schedules it and signs out, with a message that says when and how to change their mind.
     /// - Returns: whether it was scheduled.
@@ -55,13 +60,17 @@ public final class AccountDeletion {
             return true
         } catch is CancellationError {
         } catch {
+            if error.mayHaveWorked { isUnconfirmed = true }
+            if session.user == nil, isUnconfirmed {
+                // This screen has gone. Where they log in is where they need to know it.
+                await session.reject(message: Self.unconfirmed)
+                return false
+            }
             switch error.code {
             case "ACCOUNT_DELETE_BLOCKED": blockers = error.userMessage
             case .validationFailed: problems[.password] = error.userMessage // the word is right
             default:
-                notice = error.mayHaveWorked
-                    ? "We didn't get an answer, so your account may already be set to be deleted. Try again to be sure. We also email you when it is."
-                    : error.userMessage
+                notice = error.mayHaveWorked ? Self.unconfirmed : error.userMessage
             }
         }
         return false

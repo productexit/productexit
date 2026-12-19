@@ -5,9 +5,9 @@ import Testing
 
 private let path = "/api/v1/me/settings"
 
-private func settings(offers: Bool = true, digest: Bool = true, currency: String = "", zone: String = "UTC") -> HTTPResponse {
+private func settings(offers: Bool = true, bids: Bool = true, digest: Bool = true, currency: String = "", zone: String = "UTC") -> HTTPResponse {
     .json(#"""
-    {"notifyOffers":\#(offers),"notifyBids":true,"notifyDeals":true,"notifyMessages":true,"notifyMarketing":false,"notifyWatchlist":true,
+    {"notifyOffers":\#(offers),"notifyBids":\#(bids),"notifyDeals":true,"notifyMessages":true,"notifyMarketing":false,"notifyWatchlist":true,
      "notifyReports":true,"notifyDigest":\#(digest),"displayCurrency":"\#(currency)","timezone":"\#(zone)"}
     """#)
 }
@@ -22,6 +22,7 @@ struct NotificationSettingsTests {
     init() async {
         server[path] = settings(currency: "EUR", zone: "America/Denver")
         server["/api/v1/settings"] = .json(#"{"turnstileSiteKey":"","supportedCurrencies":["USD","EUR"]}"#)
+        server.storesPuts(at: path)
         session = await server.signedIn()
         model = NotificationSettings(session: session)
         await model.sessionChanged()
@@ -34,7 +35,6 @@ struct NotificationSettingsTests {
     }
 
     @Test func savingSendsAllTenFields() async throws {
-        server.answer("PUT \(path)", with: settings(offers: false, currency: "EUR", zone: "America/Denver"))
         await model.set(\.notifyOffers, to: false)
         #expect(saves as NSArray == [[
             "notifyOffers": false, "notifyBids": true, "notifyDeals": true, "notifyMessages": true, "notifyMarketing": false,
@@ -54,23 +54,104 @@ struct NotificationSettingsTests {
 
     @Test func aLostAnswerThatSavedItCountsAsSaved() async {
         server.answer("PUT \(path)", with: .error(502, "BAD", "Bad gateway"))
-        server[path] = settings(offers: false, currency: "EUR", zone: "America/Denver")
         await model.set(\.notifyOffers, to: false)
-        #expect(model.isSaved && model.notice == nil && model.state.value?.notifyOffers == false)
+        #expect(saves.count == 1 && model.isSaved && model.notice == nil && model.state.value?.notifyOffers == false)
     }
 
-    @Test func aSecondChangeDuringTheFirstIsSavedToo() async {
-        server.hold(path)
-        server.answer("PUT \(path)", with: settings(offers: false, currency: "EUR", zone: "America/Denver"))
-        let first = Task { await model.set(\.notifyOffers, to: false) }
-        while saves.isEmpty { await Task.yield() }
+    /// Such as from the unsubscribe link in an email.
+    @Test func whatWasTurnedOffElsewhereStaysOff() async {
+        server[path] = settings(bids: false, currency: "EUR", zone: "America/Denver")
+        await model.set(\.notifyOffers, to: false)
+        #expect(saves.count == 1 && saves.last?["notifyBids"] as? Bool == false && saves.last?["notifyOffers"] as? Bool == false)
+        #expect(model.state.value?.notifyBids == false && model.isSaved)
+    }
+
+    @Test func aSlowLoadNeverReplacesASavedChange() async {
+        let supported = "/api/v1/settings"
+        let before = server.requests(to: supported).count
+        server.hold(supported)
+        let loading = Task { await model.load() }
+        while server.requests(to: supported).count == before { await Task.yield() }
+        await model.set(\.notifyOffers, to: false)
+        server.release(supported)
+        await loading.value
+        #expect(model.state.value?.notifyOffers == false && model.isSaved)
         await model.set(\.notifyDigest, to: false)
-        #expect(model.isSaving && saves.count == 1)
+        #expect(saves.last?["notifyOffers"] as? Bool == false)
+    }
+
+    /// The load's own answer is the slow one, and tells of before the save.
+    @Test func aLoadThatBeganBeforeASaveIsDropped() async {
+        server.holdNextReply(to: path)
+        let reads = server.requests(to: path).count
+        let loading = Task { await model.load() }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        await model.set(\.notifyOffers, to: false)
+        server.releaseReply(to: path)
+        await loading.value
+        #expect(model.state.value?.notifyOffers == false)
+    }
+
+    @Test func aLoadThatEndsDuringASaveDoesNotShowTheOldValue() async {
+        server.holdNextReply(to: path)
+        let reads = server.requests(to: path).count
+        let loading = Task { await model.load() }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        server.hold(path)
+        let saving = Task { await model.set(\.notifyOffers, to: false) }
+        while server.requests(to: path).count == reads + 1 { await Task.yield() }
+        server.releaseReply(to: path)
+        await loading.value
+        #expect(model.isSaving && model.state.value?.notifyOffers == false)
         server.release(path)
-        while saves.count < 2 { await Task.yield() }
-        server.answer("PUT \(path)", with: settings(offers: false, digest: false, currency: "EUR", zone: "America/Denver"))
+        await saving.value
+        #expect(model.state.value?.notifyOffers == false && model.isSaved)
+    }
+
+    @Test func twoQuickChangesBothStick() async {
+        server.hold(path)
+        let reads = server.requests(to: path).count
+        let first = Task { await model.set(\.notifyOffers, to: false) }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        await model.set(\.notifyDigest, to: false)
+        #expect(model.isSaving && model.state.value?.notifyOffers == false && model.state.value?.notifyDigest == false)
+        server.release(path)
         await first.value
         #expect(saves.last?["notifyOffers"] as? Bool == false && saves.last?["notifyDigest"] as? Bool == false)
+        #expect(model.state.value?.notifyOffers == false && model.state.value?.notifyDigest == false && model.isSaved && !model.isSaving)
+    }
+
+    /// Off, and on again before the first is saved.
+    @Test func changingItBackWhileItSavesChangesItBack() async {
+        server.hold(path)
+        let reads = server.requests(to: path).count
+        let first = Task { await model.set(\.notifyOffers, to: false) }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        await model.set(\.notifyOffers, to: true)
+        server.release(path)
+        await first.value
+        #expect(model.state.value?.notifyOffers == true)
+        await model.load()
+        #expect(model.state.value?.notifyOffers == true)
+    }
+
+    @Test func aFailedReloadKeepsThemAndSaysSo() async {
+        server[path] = .error(500, "INTERNAL", "Oops")
+        await model.load()
+        #expect(model.state.value != nil && model.reloadError == "Oops")
+        server[path] = settings()
+        await model.load()
+        #expect(model.reloadError == nil)
+    }
+
+    @Test func theNextVisitStartsWithoutOldMessages() async {
+        await model.set(\.notifyOffers, to: false)
+        model.clearMessages()
+        #expect(!model.isSaved)
+        server.answer("PUT \(path)", with: .error(400, "VALIDATION_FAILED", "No."))
+        await model.set(\.timezone, to: "Mars/Base")
+        model.clearMessages()
+        #expect(model.notice == nil)
     }
 
     @Test func aFailedLoadSaysSoAndTryingAgainWorks() async {
@@ -88,8 +169,9 @@ struct NotificationSettingsTests {
     /// The last person's change is still on its way when the next one signs in.
     @Test func theNextPersonGetsTheirOwn() async {
         server.hold(path)
+        let reads = server.requests(to: path).count
         let saving = Task { await model.set(\.notifyOffers, to: false) }
-        while saves.isEmpty { await Task.yield() }
+        while server.requests(to: path).count == reads { await Task.yield() }
         await session.signOut()
         await model.sessionChanged()
         #expect(model.state.value == nil && model.displayCurrency == nil)

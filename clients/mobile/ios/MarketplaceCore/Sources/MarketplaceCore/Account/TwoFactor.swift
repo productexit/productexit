@@ -6,6 +6,15 @@ public struct TwoFactorStatus: Decodable, Equatable, Sendable {
     public let enabled: Bool
     public let enabledAt: Date?
     public let recoveryCodesLeft: Int
+
+    /// On the row in Account. Nil while it loads.
+    public static func label(_ state: Loadable<TwoFactorStatus>) -> String? {
+        switch state {
+        case .loading: nil
+        case .failed: "Couldn't load"
+        case .loaded(let status): status.enabled ? "On" : "Off"
+        }
+    }
 }
 
 /// What an authenticator app needs to make codes for this account. A secret: only ever in memory.
@@ -88,10 +97,14 @@ public final class TwoFactorSetup {
         } catch where error.code == .mfaInvalidCode || error.code == .validationFailed {
             problem = error.userMessage
         } catch {
-            if error.mayHaveWorked, let status = try? await api.twoFactor(), status.enabled {
-                step = .codesLost
-            } else {
-                notice = error.userMessage
+            notice = error.userMessage
+            if error.mayHaveWorked {
+                if let status = try? await api.twoFactor() {
+                    if status.enabled { (step, notice) = (.codesLost, nil) }
+                } else {
+                    notice = "We didn't get an answer, so two-factor may be on, with recovery codes you haven't seen. "
+                        + "Check your connection and try again before you leave."
+                }
             }
         }
         if case .key = step {} else { code = "" }
@@ -135,7 +148,8 @@ public final class TwoFactorChange {
             guard error.mayHaveWorked else { return }
             switch kind {
             case .replaceCodes:
-                notice = "We didn't get an answer, so your old recovery codes may no longer work. Try again with the next code from your app."
+                notice = "We didn't get an answer, so your recovery codes may have changed and the old ones stopped working. "
+                    + "Make new ones now with the next code from your app."
             case .turnOff:
                 if let status = try? await api.twoFactor(), !status.enabled { (isDone, notice) = (true, nil) }
             }

@@ -124,7 +124,7 @@ private struct AccountHome: View {
             Section("Security") {
                 AccountRow("Password", systemImage: "key", page: .password)
                 AccountRow(
-                    "Two-factor", systemImage: "lock.shield", value: twoFactor.state.value.map { $0.enabled ? "On" : "Off" }, page: .twoFactor
+                    "Two-factor", systemImage: "lock.shield", value: TwoFactorStatus.label(twoFactor.state), page: .twoFactor
                 )
             }
             Section("Preferences") {
@@ -171,7 +171,7 @@ private struct AccountHome: View {
                 if notices.confirmation.isNeeded { notices.confirmation.present() }
             }
         case .identity: IdentityView(session: session)
-        case .password: ChangePasswordView(session: session)
+        case .password: ChangePasswordView(session: session, email: user.email)
         case .twoFactor: TwoFactorView(status: twoFactor, isEmailConfirmed: user.emailVerified) { notices.confirmation.present() }
         case .twoFactorSetup:
             TwoFactorSetupView(client: session.client) { next in
@@ -186,7 +186,7 @@ private struct AccountHome: View {
             }
         case .notifications: NotificationSettingsView(settings: settings)
         case .data: YourDataView(session: session, user: user)
-        case .delete: DeleteAccountView(session: session)
+        case .delete: DeleteAccountView(session: session, email: user.email)
         case .help: HelpView(client: session.client)
         case .legal(let kind): LegalDocumentView(client: session.client, kind: kind)
         }

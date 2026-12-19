@@ -48,6 +48,7 @@ struct RootView: View {
             guard scenePhase == .active else { return }
             noticesWindow.update()
             Task { await notices.becameActive() }
+            Task { await settings.load() }
         }
         .onOpenURL { url in
             guard let host = baseURL.host(), let link = DeepLink(url, host: host) else { return }

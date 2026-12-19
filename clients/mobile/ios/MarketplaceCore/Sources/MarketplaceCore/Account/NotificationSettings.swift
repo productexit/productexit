@@ -70,6 +70,9 @@ public final class NotificationSettings {
     /// Why the last change went back.
     public private(set) var notice: String?
 
+    /// Why they couldn't be read again, while older ones stay on screen.
+    public private(set) var reloadError: String?
+
     /// What they chose to see prices in. Nil for whatever suits the device.
     public var displayCurrency: String? { state.value.flatMap { $0.displayCurrency.isEmpty ? nil : $0.displayCurrency } }
     /// Such as "7 of 8 on".
@@ -82,8 +85,18 @@ public final class NotificationSettings {
     private var userID: String?
     /// Whose change is on its way. The answer may come after they have gone.
     private var savingID: String?
-    /// What the server has.
+    /// What the server has, as far as this knows.
     @ObservationIgnored private var saved: AccountSettings?
+    /// What they changed and the server doesn't have yet.
+    @ObservationIgnored private var changes: [PartialKeyPath<AccountSettings>: Change] = [:]
+    /// Goes up with every load and every save, so that an answer from before a newer one is dropped.
+    @ObservationIgnored private var latest = 0
+
+    private struct Change {
+        /// So that changing the same one again isn't taken for saved.
+        let id = UUID()
+        let apply: (inout AccountSettings) -> Void
+    }
 
     /// Make one, for the life of the app.
     public init(session: SessionModel) {
@@ -95,63 +108,97 @@ public final class NotificationSettings {
     public func sessionChanged() async {
         guard session.user?.id != userID else { return }
         userID = session.user?.id
+        latest += 1
         state = .loading
         saved = nil
-        (notice, isSaved) = (nil, false)
+        changes = [:]
+        reloadError = nil
+        clearMessages()
         if userID != nil { await load() }
     }
 
-    /// Reads them again. A failure shows only when there is nothing on screen yet.
+    /// For a new visit: the last one's "Saved" and what went wrong are old news.
+    public func clearMessages() { (notice, isSaved) = (nil, false) }
+
+    /// Reads them again. Also call it when the app comes back to the front: an email's unsubscribe link changes them too.
     public func load() async {
         guard let id = userID, !isSaving else { return }
+        latest += 1
+        let mine = latest
         if case .failed = state { state = .loading }
         do {
-            async let supported = api.currencies()
             let settings = try await api.settings()
-            let currencies = try? await supported
-            guard id == userID else { return }
-            if let currencies { self.currencies = currencies }
-            guard !isSaving else { return }
+            guard mine == latest else { return }
             saved = settings
-            state = .loaded(settings)
+            reloadError = nil
+            show() // with what they are changing just now
         } catch is CancellationError {
+            return
         } catch {
-            if id == userID, state.value == nil { state = .failed(message: error.userMessage) }
+            guard mine == latest else { return }
+            if state.value == nil { state = .failed(message: error.userMessage) } else { reloadError = error.userMessage }
+            return
         }
+        if let currencies = try? await api.currencies(), id == userID { self.currencies = currencies }
     }
 
     /// Changes one of them and saves it.
     public func set<Value: Equatable>(_ setting: WritableKeyPath<AccountSettings, Value>, to value: Value) async {
-        guard var wanted = state.value, wanted[keyPath: setting] != value else { return }
-        wanted[keyPath: setting] = value
-        state = .loaded(wanted)
-        (notice, isSaved) = (nil, false)
-        guard !isSaving, let id = userID else { return } // the save in progress takes this one along
+        guard let shown = state.value, shown[keyPath: setting] != value else { return }
+        changes[setting] = Change { $0[keyPath: setting] = value }
+        show()
+        clearMessages()
+        guard !isSaving, let id = userID else { return } // the save in progress goes on to this one
         savingID = id
         defer { if savingID == id { savingID = nil } }
-        while id == userID, let wanted = state.value, wanted != saved {
-            var answer: AccountSettings?
-            var failure: (any Error)?
-            do {
-                answer = try await api.save(wanted)
-            } catch {
-                failure = error
-                // It may have been saved, and only the answer lost.
-                if error.mayHaveWorked { answer = try? await api.settings() }
-            }
+        while id == userID, !changes.isEmpty { await save(changes, of: id) }
+    }
+
+    // MARK: Plumbing
+
+    /// Saving replaces all ten, so it starts from what the server has at that moment: they may have changed another one on
+    /// the website or in an email since.
+    private func save(_ sent: [PartialKeyPath<AccountSettings>: Change], of id: String) async {
+        var answer: AccountSettings?
+        var failure: (any Error)?
+        do {
+            let now = try await api.settings()
             guard id == userID else { return }
-            if let answer { saved = answer }
-            if let failure, answer != wanted {
-                if !(failure is CancellationError) { notice = "That change wasn't saved. \(failure.userMessage)" }
-                if let saved { state = .loaded(saved) }
-                return
-            }
-            if state.value == wanted { // or they changed something else meanwhile
-                if let saved { state = .loaded(saved) }
-                isSaved = true
-                return
-            }
+            guard id == session.user?.id else { return changes = [:] } // someone else's account by now
+            let wanted = applying(sent, to: now)
+            answer = now
+            if wanted != now { answer = try await api.save(wanted) }
+        } catch {
+            failure = error
+            // It may have been saved, and only the answer lost.
+            if error.mayHaveWorked, let now = try? await api.settings() { answer = now }
         }
+        guard id == userID else { return }
+        latest += 1 // a load on its way may tell of before this
+        if let answer {
+            saved = answer
+            reloadError = nil
+        }
+        changes = changes.filter { sent[$0.key]?.id != $0.value.id }
+        show()
+        if let failure, answer.map({ applying(sent, to: $0) != $0 }) ?? true {
+            isSaved = false
+            if !(failure is CancellationError) {
+                notice = "\(sent.count == 1 ? "That change wasn't" : "Your last changes weren't") saved. \(failure.userMessage)"
+            }
+        } else {
+            isSaved = changes.isEmpty && notice == nil
+        }
+    }
+
+    private func applying(_ changes: [PartialKeyPath<AccountSettings>: Change], to settings: AccountSettings) -> AccountSettings {
+        var settings = settings
+        for change in changes.values { change.apply(&settings) }
+        return settings
+    }
+
+    private func show() {
+        if let saved { state = .loaded(applying(changes, to: saved)) }
     }
 }
 

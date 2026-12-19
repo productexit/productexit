@@ -5,12 +5,19 @@ import SwiftUI
 /// Deletes the account, all of it in the app. When it works, the session ends and the account sheet says until when they
 /// can change their mind.
 struct DeleteAccountView: View {
+    private let client: APIClient
+    private let email: String
     @State private var deletion: AccountDeletion
     @FocusState private var focus: AccountDeletion.Field?
     @Environment(\.openURL) private var openURL
     @Environment(\.apiBaseURL) private var site
 
-    init(session: SessionModel) { _deletion = State(initialValue: AccountDeletion(session: session)) }
+    /// - Parameter email: theirs, for a reset link if they forgot the password.
+    init(session: SessionModel, email: String) {
+        client = session.client
+        self.email = email
+        _deletion = State(initialValue: AccountDeletion(session: session))
+    }
 
     var body: some View {
         FormScreen {
@@ -31,6 +38,12 @@ struct DeleteAccountView: View {
                         .onSubmit { focus = .confirmation }
                         .focused($focus, equals: .password)
                         .accessibilityLabel(forField: "Password", problem: deletion.problems[.password])
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForgotPasswordLink(client: client, email: email)
+                    Text("Resetting it signs you out. Log in with the new one, then come back here to delete your account.")
+                        .font(.peSmall)
+                        .foregroundStyle(Color.peTextSecondary)
                 }
                 LabeledField("Type \(AccountDeletion.confirmationWord) to confirm", problem: deletion.problems[.confirmation]) {
                     TextField("", text: $deletion.confirmation)

@@ -94,6 +94,7 @@ struct TwoFactorChangeView: View {
                     }
                 }
             }
+            .staysWhile(change.isWorking) // or new recovery codes would come to nobody
         }
     }
 }

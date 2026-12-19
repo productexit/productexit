@@ -3,16 +3,24 @@ import ProductExitKit
 import SwiftUI
 
 struct ChangePasswordView: View {
+    private let client: APIClient
+    private let email: String
     @State private var form: ChangePasswordForm
     @FocusState private var focus: ChangePasswordForm.Field?
 
-    init(session: SessionModel) { _form = State(initialValue: ChangePasswordForm(session: session)) }
+    /// - Parameter email: theirs, for a reset link if they forgot the password.
+    init(session: SessionModel, email: String) {
+        client = session.client
+        self.email = email
+        _form = State(initialValue: ChangePasswordForm(session: session))
+    }
 
     var body: some View {
         FormScreen {
             PageTitle("Change your password", subtitle: "You stay logged in here. Every other device is signed out.")
             VStack(alignment: .leading, spacing: 16) {
                 field("Current password", .current, text: $form.current, type: .password) { focus = .new }
+                ForgotPasswordLink(client: client, email: email)
                 field("New password", .new, text: $form.new, type: .newPassword, hint: "At least 12 characters.") { focus = .repeated }
                 field("New password again", .repeated, text: $form.repeated, type: .newPassword, next: submit)
                 if let notice = form.notice { NoticeView(text: notice) }

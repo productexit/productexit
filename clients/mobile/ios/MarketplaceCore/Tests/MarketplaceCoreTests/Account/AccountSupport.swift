@@ -14,6 +14,9 @@ final class FakeServer: HTTPTransport {
         var afterPatch: HTTPResponse?
         var results: [String: (path: String, reply: HTTPResponse)] = [:]
         var methods: [String: HTTPResponse] = [:]
+        var stored: Set<String> = []
+        var slow: Set<String> = []
+        var late: Set<String> = []
     }
     private let state = Mutex(State())
 
@@ -49,12 +52,18 @@ final class FakeServer: HTTPTransport {
     /// What one method answers, when not the same as the others. As in "PUT /api/v1/me/settings".
     func answer(_ request: String, with reply: HTTPResponse?) { state.withLock { $0.methods[request] = reply } }
 
+    /// What is PUT at `path` is what it answers from then on, also when the answer to the PUT is lost.
+    func storesPuts(at path: String) { state.withLock { _ = $0.stored.insert(path) } }
+
     /// Once `path` has been answered with success, `other` answers `reply`.
     func after(_ path: String, _ other: String, answers reply: HTTPResponse) { state.withLock { $0.results[path] = (other, reply) } }
 
     /// Requests to a path wait, after they are counted, until `release`.
     func hold(_ path: String) { state.withLock { _ = $0.held.insert(path) } }
     func release(_ path: String) { state.withLock { _ = $0.held.remove(path) } }
+    /// The next reply from a path is made at once, and arrives only after `releaseReply`.
+    func holdNextReply(to path: String) { state.withLock { _ = $0.slow.insert(path) } }
+    func releaseReply(to path: String) { state.withLock { _ = $0.late.remove(path) } }
     func waitForRequest(to path: String) async { while requests(to: path).isEmpty { await Task.yield() } }
 
     func requests(to path: String) -> [URLRequest] { state.withLock { $0.requests.filter { $0.url?.path == path } } }
@@ -66,16 +75,28 @@ final class FakeServer: HTTPTransport {
         let path = request.url!.path
         state.withLock { $0.requests.append(request) }
         while state.withLock({ $0.held.contains(path) }) { try await Task.sleep(for: .milliseconds(1)) }
-        return try state.withLock {
+        let reply = try state.withLock {
             if let failure = $0.failure { throw failure }
             if request.httpMethod == "PATCH" {
                 if let after = $0.afterPatch { $0.replies[path] = after }
                 if let reply = $0.patchReply { return reply }
             }
+            let refusal = $0.methods["\(request.httpMethod ?? "") \(path)"].map { (400..<500).contains($0.status) } ?? false
+            if request.httpMethod == "PUT", $0.stored.contains(path), !refusal, let body = request.httpBody {
+                $0.replies[path] = HTTPResponse(status: 200, body: body)
+            }
             let reply = $0.methods["\(request.httpMethod ?? "") \(path)"] ?? $0.replies[path] ?? .error(404, "NOT_FOUND", "Not found.")
             if reply.status < 300, let result = $0.results[path] { $0.replies[result.path] = result.reply }
             return reply
         }
+        if state.withLock({ state in
+            guard state.slow.remove(path) != nil else { return false }
+            state.late.insert(path)
+            return true
+        }) {
+            while state.withLock({ $0.late.contains(path) }) { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        return reply
     }
 
     @MainActor func session(savedToken: String? = nil) -> SessionModel {

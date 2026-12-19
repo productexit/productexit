@@ -51,8 +51,20 @@ struct AccountDeletionTests {
         (deletion.password, deletion.confirmation) = ("pw", "DELETE")
         #expect(await !deletion.submit())
         #expect(deletion.problems == [.password: "Password is incorrect."])
+    }
+
+    /// Logging in is what cancels it, so nobody should do that to find out.
+    @Test func aLostAnswerWarnsThatLoggingInCancelsIt() async {
         server[path] = .error(502, "BAD", "Bad gateway")
+        (deletion.password, deletion.confirmation) = ("pw", "DELETE")
         #expect(await !deletion.submit())
-        #expect(deletion.notice?.contains("may already be set") == true)
+        #expect(deletion.notice?.contains("may already be set") == true && deletion.notice?.contains("logging in cancels") == true)
+        #expect(session.user != nil)
+        // The session turns out to have ended, so it was: the warning must outlive this screen.
+        server[path] = .error(401, "UNAUTHORIZED", "Expired.")
+        server["/api/v1/auth/refresh"] = .error(401, "UNAUTHORIZED", "Log in again.")
+        #expect(await !deletion.submit())
+        guard case .signedOut(let message?) = session.phase else { Issue.record("no message"); return }
+        #expect(message.contains("logging in cancels"))
     }
 }

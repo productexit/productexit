@@ -15,7 +15,12 @@ private final class FakeListings {
     func fetch(_ text: String, _ offset: Int) async throws -> ListingPage {
         let index = calls.count
         calls.append(Call(text: text, offset: offset))
-        return try await withCheckedThrowingContinuation { waiting[index] = $0 }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { waiting[index] = $0 }
+        } onCancel: {
+            Task { @MainActor in waiting.removeValue(forKey: index)?.resume(throwing: CancellationError()) }
+        }
     }
 
     func answer(_ call: Int, _ ids: [String], total: Int? = nil) async throws {
@@ -35,15 +40,36 @@ private final class FakeListings {
     }
 }
 
+/// The wait before a search is sent. It ends at once, or when the test says so.
+@MainActor
+private final class FakeDebounce {
+    var isHeld = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { waiting != nil }
+
+    /// Ignores cancellation, as a sleep that has just ended does.
+    func sleep() async {
+        if isHeld { await withCheckedContinuation { waiting = $0 } }
+    }
+
+    func end() async {
+        for _ in 0..<5000 where waiting == nil { try? await Task.sleep(for: .milliseconds(1)) }
+        precondition(waiting != nil, "nothing is waiting")
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct ListingSearchTests {
     private let api = FakeListings()
+    private let debounce = FakeDebounce()
     private let search: ListingSearch
 
     init() {
-        let api = api
-        search = ListingSearch(debounce: .milliseconds(20)) { try await api.fetch($0, $1) }
+        let api = api, debounce = debounce
+        search = ListingSearch(sleep: { _ in await debounce.sleep() }) { try await api.fetch($0, $1) }
     }
 
     private var ids: [String]? { search.state.value?.map(\.id) }
@@ -77,13 +103,16 @@ struct ListingSearchTests {
 
     @Test func typingWaitsAndSendsOnlyTheLastText() async throws {
         try await start(["a"])
+        debounce.isHeld = true
         for text in ["s", "sa"] {
             let typed = Task { await search.show(text, personID: nil) }
-            await Task.yield()
+            while !debounce.isWaiting { await Task.yield() }
             typed.cancel()
+            await debounce.end()
             await typed.value
         }
         async let shown: Void = search.show(" saas ", personID: nil)
+        await debounce.end()
         await api.wait(for: 1)
         #expect(ids == ["a"] && search.isSearching) // the old results stay
         try await api.answer(1, ["b"])

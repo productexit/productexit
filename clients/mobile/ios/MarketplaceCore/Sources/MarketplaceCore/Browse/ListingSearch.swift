@@ -34,14 +34,21 @@ public final class ListingSearch {
 
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let debounce: Duration
+    @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
     @ObservationIgnored private var wanted: Request?
     /// What the results on screen answer.
     @ObservationIgnored private var shown: Request?
     @ObservationIgnored private var latest = 0
     @ObservationIgnored private var generation = 0
 
-    public init(debounce: Duration = .milliseconds(350), fetch: @escaping Fetch) {
+    public convenience init(debounce: Duration = .milliseconds(350), fetch: @escaping Fetch) {
+        self.init(debounce: debounce, sleep: { try await Task.sleep(for: $0) }, fetch: fetch)
+    }
+
+    /// - Parameter sleep: waits for the debounce. Tests supply their own.
+    init(debounce: Duration = .zero, sleep: @escaping @MainActor (Duration) async throws -> Void, fetch: @escaping Fetch) {
         self.debounce = debounce
+        self.sleep = sleep
         self.fetch = fetch
     }
 
@@ -65,7 +72,10 @@ public final class ListingSearch {
             nextPageError = nil
             reloadError = nil
         } else if let previous, previous != request, !request.text.isEmpty {
-            do { try await Task.sleep(for: debounce) } catch { return }
+            do {
+                try await sleep(debounce)
+                try Task.checkCancellation() // it may have been replaced just as the wait ended
+            } catch { return }
         }
         await load()
     }

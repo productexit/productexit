@@ -57,6 +57,40 @@ struct SignInPromptTests {
         #expect(runs == 0)
     }
 
+    /// The sheet can open while a saved sign-in is still being checked, or after that failed.
+    @Test(arguments: [false, true])
+    func neverRunsWhenTheSavedSignInTurnsUpAfterCancel(wasOffline: Bool) async {
+        let session = server.session(savedToken: "r0")
+        let prompt = SignInPrompt(session: session)
+        server["/api/v1/auth/refresh"] = .signedIn
+        if wasOffline {
+            server.failure = URLError(.notConnectedToInternet)
+            await session.restore()
+            guard case .offline = session.phase else { Issue.record("not offline"); return }
+            server.failure = nil
+        }
+        var runs = 0
+        prompt.require { runs += 1 }
+        prompt.isPresented = false // Cancel, and the sheet starts to close
+        await session.restore()
+        #expect(session.user != nil)
+        prompt.sessionChanged()
+        prompt.dismissed()
+        #expect(runs == 0)
+    }
+
+    @Test func runsWhenTheSavedSignInTurnsUpBehindTheSheet() async {
+        let session = server.session(savedToken: "r0")
+        let prompt = SignInPrompt(session: session)
+        server["/api/v1/auth/refresh"] = .signedIn
+        var runs = 0
+        prompt.require { runs += 1 }
+        await session.restore()
+        prompt.sessionChanged()
+        prompt.dismissed()
+        #expect(runs == 1)
+    }
+
     @Test func aSheetOpenedForSomethingElseForgetsTheAction() async {
         await session.restore()
         var runs = 0

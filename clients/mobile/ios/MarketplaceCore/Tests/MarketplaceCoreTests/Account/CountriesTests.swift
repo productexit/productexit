@@ -12,7 +12,17 @@ import Testing
         #expect(Countries.all == web)
     }
 
-    @Test func startsOnTheDevicesRegionWhenItIsOnTheList() {
+    @Test func suggestsTheDevicesRegionAboveTheWholeList() throws {
+        let france = Countries.sections(matching: " ", region: "FR")
+        #expect(france.map(\.title) == ["Suggested", "All countries"])
+        try #require(france.count == 2)
+        #expect(france[0].countries.map(\.code) == ["FR"] && france[1].countries == Countries.all)
+        #expect(Countries.sections(matching: "", region: "001").map(\.countries) == [Countries.all])
+        #expect(Countries.sections(matching: "germ", region: "FR").map { $0.countries.map(\.code) } == [["DE"]])
+        #expect(Countries.sections(matching: "zzz", region: "FR").isEmpty)
+    }
+
+    @Test func findsARegionOnTheList() {
         #expect(Countries.named("FR")?.name == "France")
         #expect(Countries.named("001") == nil) // "World", which a device can be set to
         #expect(Countries.named(nil) == nil)

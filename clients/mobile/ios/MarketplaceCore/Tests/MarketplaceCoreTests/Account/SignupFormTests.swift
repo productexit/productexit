@@ -14,7 +14,7 @@ struct SignupFormTests {
 
     init() {
         session = server.session()
-        form = SignupForm(session: session, region: "US")
+        form = SignupForm(session: session)
     }
 
     /// A form with nothing wrong in it.
@@ -23,6 +23,7 @@ struct SignupFormTests {
         form.displayName = " Ada "
         form.email = " ada@x.test "
         form.password = "correct horse battery"
+        form.country = Countries.named("US")
         form.isEligible = true
         form.hasAgreed = true
     }
@@ -53,6 +54,14 @@ struct SignupFormTests {
             (.email, { $0.email = "ada" }),
             (.email, { $0.email = "ada@" }),
             (.email, { $0.email = "ada b@x.test" }),
+            (.email, { $0.email = "ada,b@x.test" }),
+            (.email, { $0.email = ".ada@x.test" }),
+            (.email, { $0.email = "ada.@x.test" }),
+            (.email, { $0.email = "ada..b@x.test" }),
+            (.email, { $0.email = "ada@x..test" }),
+            (.email, { $0.email = "ada@x.test." }),
+            (.email, { $0.email = "ada@x,test" }),
+            (.email, { $0.email = "ada@b@x.test" }),
             (.password, { $0.password = "elevenchars" }),
             (.password, { $0.password = String(repeating: "a", count: 257) }),
             (.country, { $0.country = nil }),
@@ -61,7 +70,6 @@ struct SignupFormTests {
         ]
         for (field, change) in breaks {
             await fillIn()
-            form.country = Countries.named("US")
             change(form)
             await form.submit()
             #expect(Array(form.problems.keys) == [field])
@@ -71,7 +79,7 @@ struct SignupFormTests {
     }
 
     @Test func showsEveryProblemOnlyAfterSubmittingAndDropsEachAsItIsFixed() async {
-        let form = SignupForm(session: session, region: "001")
+        let form = SignupForm(session: session)
         await form.load()
         #expect(form.problems.isEmpty)
         await form.submit()
@@ -101,6 +109,7 @@ struct SignupFormTests {
         #expect(!form.hasAgreed)
         #expect(Array(form.problems.keys) == [.agreement])
         #expect(form.documents.value?.terms?.version == 4)
+        #expect(form.problems[.agreement]?.contains("Read the new version") == true)
 
         form.hasAgreed = true
         server[signupPath] = .signedIn
@@ -115,6 +124,8 @@ struct SignupFormTests {
         server["/api/v1/legal"] = .error(500, "INTERNAL", "Oops.")
         await form.submit()
         #expect(!form.hasAgreed && form.documents.value == nil)
+        #expect(form.problems[.agreement]?.contains("couldn't load") == true && form.problems[.agreement]?.contains("Oops.") == true)
+        #expect(form.problems[.agreement]?.contains("Read") == false)
         await form.submit()
         #expect(server.requests(to: signupPath).count == 1)
         #expect(form.problems[.agreement] != nil)
@@ -220,5 +231,88 @@ struct SignupFormTests {
         await form.submit()
         #expect(form.botCheck.problem != nil)
         #expect(server.requests(to: signupPath).isEmpty)
+    }
+
+    @Test func theCountryIsTheirsToChoose() { #expect(form.country == nil) }
+
+    /// What Go's mail.ParseAddress takes, which is the server's check.
+    @Test(arguments: [
+        "a@b", "o'brien+x@x.test", "é@exämple.test", "a/b=c@x_y.test", "\"a..b\"@x.test", "\"a b\"@x.test", "a@[127.0.0.1]",
+        "Ada <a@x.test>", "a@x.test (work)",
+    ])
+    func anAddressTheServerTakesIsSent(_ email: String) async {
+        await fillIn()
+        form.email = email
+        server[signupPath] = .signedIn
+        await form.submit()
+        #expect(server.bodies(to: signupPath).first?["email"] as? String == email)
+    }
+
+    @Test func spacesAroundTheAtAreDropped() async {
+        await fillIn()
+        form.email = "ada @ x.test"
+        server[signupPath] = .signedIn
+        await form.submit()
+        #expect(server.bodies(to: signupPath).first?["email"] as? String == "ada@x.test")
+    }
+
+    @Test func offensiveTextIsAProblemWithTheName() async {
+        await fillIn()
+        let message = "Remove the offensive language and try again."
+        server[signupPath] = .error(400, "OBJECTIONABLE_CONTENT", message)
+        await form.submit()
+        #expect(form.problems == [.displayName: message] && form.firstProblem == .displayName && form.notice == nil)
+    }
+
+    @Test(arguments: [(502, "BAD_GATEWAY"), (503, "UNAVAILABLE")])
+    func aBotCheckTheServerCouldNotDoCreatesNothing(status: Int, code: String) async {
+        await fillIn()
+        server[signupPath] = .error(status, code, "The bot check could not be completed.")
+        await form.submit()
+        #expect(form.notice == "The bot check could not be completed." && !form.suggestsLogin)
+
+        server[signupPath] = .error(409, "CONFLICT", "Taken.")
+        await form.submit()
+        #expect(form.problems == [.email: "Taken."])
+    }
+
+    @Test func aGatewaysOwnErrorPageIsUnclear() async {
+        await fillIn()
+        server[signupPath] = HTTPResponse(status: 502, body: Data("<html>".utf8))
+        await form.submit()
+        #expect(form.notice?.contains("may have been created") == true && form.suggestsLogin)
+    }
+
+    @Test func tryingAgainWhileClosedSaysWhatHappened() async {
+        server["/api/v1/legal"] = .legal(terms: nil, privacy: nil)
+        await form.load()
+        #expect(form.reloadNotice == nil)
+        await form.reload()
+        #expect(form.isClosed && !form.isReloading && form.reloadNotice != nil)
+        server["/api/v1/legal"] = .error(500, "INTERNAL", "Oops.")
+        await form.reload()
+        #expect(form.isClosed && form.reloadNotice == "Oops.")
+        server["/api/v1/legal"] = .legal(terms: 1, privacy: 1)
+        await form.reload()
+        #expect(!form.isClosed && form.reloadNotice == nil)
+    }
+
+    @Test func aProblemWithLoadingGoesOnceLoaded() async {
+        server["/api/v1/legal"] = .error(500, "INTERNAL", "Oops.")
+        await fillIn()
+        await form.submit()
+        #expect(form.problems[.agreement] != nil)
+        server["/api/v1/legal"] = .legal(terms: 1, privacy: 1)
+        await form.reload()
+        #expect(form.problems[.agreement] == nil)
+    }
+
+    @Test func everyTryWithoutTheBotCheckIsAnnounced() async {
+        server["/api/v1/settings"] = .json(#"{"turnstileSiteKey":"0xKEY"}"#)
+        await fillIn()
+        for _ in 0..<2 {
+            await form.submit()
+            #expect(form.announcement != nil && form.announcement == form.botCheck.problem)
+        }
     }
 }

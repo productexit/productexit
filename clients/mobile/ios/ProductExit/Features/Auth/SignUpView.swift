@@ -11,6 +11,8 @@ struct SignUpView: View {
     private enum Destination: Hashable { case country, document(LegalSummary) }
 
     @State private var destination: Destination?
+    /// So that a problem isn't said twice.
+    @State private var lastAnnouncement: String?
     @FocusState private var focus: SignupForm.Field?
     /// For what the keyboard can't focus: the country and the two confirmations.
     @AccessibilityFocusState private var spokenFocus: SignupForm.Field?
@@ -44,7 +46,8 @@ struct SignUpView: View {
         .font(.peBody)
         .task { await form.load() }
         .onChange(of: form.botCheck.problem) { _, problem in
-            if let problem { AccessibilityNotification.Announcement(problem).post() }
+            if let problem, problem != lastAnnouncement { AccessibilityNotification.Announcement(problem).post() }
+            lastAnnouncement = nil
         }
         .navigationDestination(item: $destination) { destination in
             switch destination {
@@ -57,12 +60,25 @@ struct SignUpView: View {
     }
 
     private var closed: some View {
-        MessageCard(
-            title: "You can't create an account right now",
-            message: "An account needs our Terms of Service and Privacy Policy, and they aren't both in force at the moment. "
-                + "Try again later. You can browse listings without an account.",
-            systemImage: "doc.text", retry: form.reload
-        )
+        VStack(alignment: .leading, spacing: 16) {
+            MessageCard(
+                title: SignupForm.closedTitle,
+                message: "An account needs our Terms of Service and Privacy Policy, and they aren't both in force at the moment. "
+                    + "Try again later. You can browse listings without an account.",
+                systemImage: "doc.text"
+            )
+            if let notice = form.reloadNotice { NoticeView(text: notice) }
+            SubmitButton(title: "Try again", isWorking: form.isReloading) {
+                Task {
+                    await form.reload()
+                    if let notice = form.reloadNotice {
+                        AccessibilityNotification.Announcement(notice).post()
+                    } else if !form.isClosed {
+                        AccessibilityNotification.ScreenChanged().post() // the form is back
+                    }
+                }
+            }
+        }
     }
 
     private func fields(submit: @escaping () -> Void) -> some View {
@@ -159,7 +175,7 @@ struct SignUpView: View {
             .id(SignupForm.Field.agreement)
         case .loaded(let documents):
             VStack(alignment: .leading, spacing: 0) {
-                confirmation(.agreement, isOn: $form.hasAgreed, "I agree to the Terms and the Privacy Policy.")
+                confirmation(.agreement, isOn: $form.hasAgreed, "I agree to the Terms and Privacy Policy")
                 if let terms = documents.terms {
                     LinkButton("Read the Terms") { destination = .document(terms) }
                 }
@@ -191,6 +207,7 @@ struct SignUpView: View {
                 focus = field.takesTyping ? field : nil
                 spokenFocus = field
             }
+            lastAnnouncement = form.announcement
             if let announcement = form.announcement { AccessibilityNotification.Announcement(announcement).post() }
         }
     }
@@ -222,36 +239,45 @@ private struct CountryPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let countries = Countries.matching(text)
+        let sections = Countries.sections(matching: text, region: Locale.current.region?.identifier)
         ScrollViewReader { scroller in
-            List(countries) { country in
-                Button {
-                    selection = country
-                    dismiss()
-                } label: {
-                    HStack {
-                        Text(country.name).foregroundStyle(Color.peInk).frame(maxWidth: .infinity, alignment: .leading)
-                        if country == selection {
-                            Image(systemName: "checkmark").foregroundStyle(Color.brand).accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 32) // 44 and more with the row's own margins
-                    .contentShape(.rect)
+            List(sections) { section in
+                Section(section.title) {
+                    // With the section, as the suggested country is in both.
+                    ForEach(section.countries) { row($0).id("\(section.id) \($0.code)") }
                 }
-                .accessibilityAddTraits(country == selection ? .isSelected : [])
             }
             .listStyle(.plain)
             .overlay {
-                if countries.isEmpty {
+                if sections.isEmpty {
                     MessageView(title: "No matches", message: "No country has that name. Try other words.", systemImage: "magnifyingglass")
                 }
             }
-            .onAppear { if let selection { scroller.scrollTo(selection.id, anchor: .center) } }
+            .onAppear {
+                if let selection, let all = sections.last { scroller.scrollTo("\(all.id) \(selection.code)", anchor: .center) }
+            }
         }
         .font(.peBody)
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search countries")
         .autocorrectionDisabled()
         .navigationTitle("Country of residence")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ country: Country) -> some View {
+        Button {
+            selection = country
+            dismiss()
+        } label: {
+            HStack {
+                Text(country.name).foregroundStyle(Color.peInk).frame(maxWidth: .infinity, alignment: .leading)
+                if country == selection {
+                    Image(systemName: "checkmark").foregroundStyle(Color.brand).accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 32) // 44 and more with the row's own margins
+            .contentShape(.rect)
+        }
+        .accessibilityAddTraits(country == selection ? .isSelected : [])
     }
 }

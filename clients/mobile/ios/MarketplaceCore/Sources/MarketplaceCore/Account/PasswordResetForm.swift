@@ -19,7 +19,7 @@ public final class PasswordResetForm {
 
     public func send(to email: String) async {
         guard !isWorking else { return }
-        let email = EmailAddress.trimmed(email)
+        let email = EmailAddress.cleaned(email)
         problem = EmailAddress.problem(with: email)
         notice = nil
         guard problem == nil else { return }

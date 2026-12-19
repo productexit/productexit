@@ -136,6 +136,12 @@ private struct LegalTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if table.rows.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(table.header.enumerated()), id: \.offset) { LegalProse($1, weight: .semibold) }
+                }
+                .padding(16)
+            }
             ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { Hairline() }
                 VStack(alignment: .leading, spacing: 10) {

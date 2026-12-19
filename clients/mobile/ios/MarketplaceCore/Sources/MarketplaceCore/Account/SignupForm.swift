@@ -28,6 +28,7 @@ public final class SignupForm {
         }
     }
     public var password = "" { didSet { if password != oldValue { problems[.password] = nil } } }
+    /// Starts empty: the sanctions check relies on it, so they must choose it.
     public var country: Country? { didSet { if country != nil { problems[.country] = nil } } }
     public var isEligible = false { didSet { if isEligible { problems[.eligibility] = nil } } }
     /// To the versions in `documents`, and no others.
@@ -48,19 +49,22 @@ public final class SignupForm {
     @ObservationIgnored private var hasLoadedBotCheck = false
     private var isSubmitting = false
 
-    /// - Parameter region: where the device is set to, which is where the country starts.
-    public init(session: SessionModel, region: String? = Locale.current.region?.identifier) {
+    public init(session: SessionModel) {
         self.session = session
-        country = Countries.named(region)
         loader = Self.loader(session.client)
     }
+
+    public static let closedTitle = "You can't create an account right now"
 
     public var firstProblem: Field? { Field.allCases.first { problems[$0] != nil } }
     /// What VoiceOver says when a try fails.
     public var announcement: String? {
-        guard let first = firstProblem, let problem = problems[first] else { return notice }
+        guard let first = firstProblem, let problem = problems[first] else { return notice ?? botCheck.problem }
         return problems.count == 1 ? problem : "\(problems.count) things to fix. \(problem)"
     }
+    public private(set) var isReloading = false
+    /// What came of trying again while signup is closed, when it still is.
+    public private(set) var reloadNotice: String?
     public var isWorking: Bool { isSubmitting || session.isWorking }
     public var documents: Loadable<Documents> { loader.state }
     /// The server has no Terms or no Privacy Policy in force, so it refuses every signup.
@@ -73,17 +77,27 @@ public final class SignupForm {
 
     /// Call whenever the form appears. It also does when a screen on top of it closes, so this loads only what is missing.
     public func load() async {
-        async let documents: Void = loader.loadIfNeeded()
+        let hadDocuments = documents.value != nil
+        async let loaded: Void = loader.loadIfNeeded()
         if !hasLoadedBotCheck {
             hasLoadedBotCheck = true
             // Its own task: opening another screen cancels the view's, and the check would stay at "loading".
             await Task { await botCheck.load(from: session.client) }.value
         }
-        await documents
+        await loaded
+        if !hadDocuments { problems[.agreement] = nil } // it was about loading
     }
 
     /// For "Try again", when the documents didn't load or there were none.
-    public func reload() async { await loader.load() }
+    public func reload() async {
+        guard !isReloading else { return }
+        isReloading = true
+        defer { isReloading = false }
+        reloadNotice = nil
+        problems[.agreement] = nil
+        await loader.load()
+        if isClosed { reloadNotice = loader.reloadError ?? "Nothing has changed yet. Try again later." }
+    }
 
     /// Creates the account and signs in to it, or says why not in `problems`, `notice` or the bot check.
     public func submit() async {
@@ -96,7 +110,7 @@ public final class SignupForm {
         guard problems.isEmpty, let country, let terms = documents.value?.terms, let privacy = documents.value?.privacy,
               botCheck.allowsSubmit()
         else { return }
-        let email = EmailAddress.trimmed(email)
+        let email = EmailAddress.cleaned(email)
         do {
             try await session.signUp(Signup(
                 displayName: trimmedName, email: email, password: password, acceptedTermsVersion: terms.version,
@@ -121,7 +135,7 @@ public final class SignupForm {
         } else if trimmedName.unicodeScalars.count > 80 {
             problems[.displayName] = "Use at most 80 characters."
         }
-        problems[.email] = EmailAddress.problem(with: EmailAddress.trimmed(email))
+        problems[.email] = EmailAddress.problem(with: EmailAddress.cleaned(email))
         if password.unicodeScalars.count < 12 {
             problems[.password] = "Use at least 12 characters."
         } else if password.unicodeScalars.count > 256 {
@@ -131,7 +145,7 @@ public final class SignupForm {
         if !isEligible { problems[.eligibility] = "Confirm this to create an account." }
         switch documents {
         case .loading: problems[.agreement] = "The Terms are still loading. Try again in a moment."
-        case .failed: problems[.agreement] = "The Terms couldn't load, so you can't agree to them yet. Load them again."
+        case .failed(let message): problems[.agreement] = "The Terms couldn't load, so you can't agree to them yet. \(message)"
         case .loaded: if !hasAgreed { problems[.agreement] = "Agree to the Terms and Privacy Policy to create an account." }
         }
         return problems
@@ -147,11 +161,19 @@ public final class SignupForm {
             hasAgreed = false
             loader = Self.loader(session.client)
             await loader.load()
-            problems[.agreement] = "The Terms or Privacy Policy just changed. Read the new version, then agree to it."
+            if case .failed(let message) = documents {
+                problems[.agreement] = "The Terms or Privacy Policy just changed, and the new version couldn't load. \(message)"
+            } else if isClosed {
+                notice = Self.closedTitle // the form has gone
+            } else {
+                problems[.agreement] = "The Terms or Privacy Policy just changed. Read the new version, then agree to it."
+            }
         case .conflict:
             problems[.email] = unconfirmedEmail == email
                 ? "\(message) Your earlier try may have created it: log in with the password you chose." : message
             suggestsLogin = true
+        case "OBJECTIONABLE_CONTENT":
+            problems[.displayName] = message // the only text signup checks
         case "PASSWORD_BREACHED":
             problems[.password] = message
         default:
@@ -175,7 +197,9 @@ extension APIError {
     /// Whether the server may have made the account and only its answer was lost: see `SessionModel.signUp`.
     fileprivate var mayHaveCreatedAccount: Bool {
         switch self {
-        case .response(let response): response.status >= 500
+        case .response(let response):
+            // These come from the bot check, before anything is created.
+            response.status >= 500 && response.code != "BAD_GATEWAY" && response.code != .unavailable
         case .network(let error):
             // With these it was never sent.
             ![.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]

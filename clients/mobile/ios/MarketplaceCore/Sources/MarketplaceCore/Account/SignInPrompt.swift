@@ -13,12 +13,15 @@ public final class SignInPrompt {
 
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private var pending: (@MainActor () -> Void)?
+    /// They signed in while the sheet was up, rather than cancelling it.
+    @ObservationIgnored private var hasSignedIn = false
 
     public init(session: SessionModel) { self.session = session }
 
     /// Opens the sheet because they asked to log in or sign up.
     public func present(_ start: Start) {
         pending = nil
+        hasSignedIn = false
         self.start = start
         isPresented = true
     }
@@ -33,7 +36,10 @@ public final class SignInPrompt {
 
     /// Call when the person signed in changes: the sheet has done its work.
     public func sessionChanged() {
-        if session.user != nil { isPresented = false }
+        // Once they have cancelled, a saved sign-in that turns up while the sheet closes must not bring the action back.
+        guard isPresented, session.user != nil else { return }
+        hasSignedIn = true
+        isPresented = false
     }
 
     /// Call when the sheet has gone. Only then can the action show a screen of its own.
@@ -42,6 +48,6 @@ public final class SignInPrompt {
         session.clearError()
         let action = pending
         pending = nil
-        if session.user != nil { action?() }
+        if hasSignedIn, session.user != nil { action?() }
     }
 }

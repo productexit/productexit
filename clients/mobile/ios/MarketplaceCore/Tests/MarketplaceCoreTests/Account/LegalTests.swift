@@ -69,6 +69,10 @@ import Testing
         #expect(paragraph.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
     }
 
+    @Test func aTableWithoutRowsKeepsItsHeader() {
+        #expect(LegalText(markdown: "| A | B |\n|---|---|").blocks.map(\.description) == ["table A,B"])
+    }
+
     @Test func htmlIsShownAsTextAndNothingIsEmpty() {
         #expect(LegalText(markdown: "<div>kept</div>").blocks.map(\.plainText).joined().contains("kept"))
         #expect(LegalText(markdown: "").blocks.isEmpty)

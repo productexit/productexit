@@ -9,7 +9,7 @@ public struct Country: Hashable, Sendable, Identifiable {
 
 /// The countries signup accepts: ISO 3166-1 and Kosovo. The same list, in the same order, as the web's `countries.ts`.
 public enum Countries {
-    /// The country with this code, such as `Locale.current.region?.identifier`. Nil for a region that isn't a country.
+    /// The country with this code. Nil for a region that isn't a country, such as "001", the world.
     public static func named(_ code: String?) -> Country? { all.first { $0.code == code } }
 
     /// Countries with a word that starts with each word of `text`, whatever its case, accents and apostrophes.
@@ -26,6 +26,20 @@ public enum Countries {
             }
         }
         return whole + partial
+    }
+
+    public struct Section: Identifiable, Sendable {
+        public let title: String
+        public let countries: [Country]
+        public var id: String { title }
+    }
+
+    /// What the picker lists: every country under the one the device is set to, or those that match a search.
+    public static func sections(matching text: String, region: String?) -> [Section] {
+        let found = matching(text)
+        guard !found.isEmpty else { return [] }
+        guard text.allSatisfy(\.isWhitespace) else { return [Section(title: "Matches", countries: found)] }
+        return [named(region).map { Section(title: "Suggested", countries: [$0]) }, Section(title: "All countries", countries: found)].compactMap { $0 }
     }
 
     private static func folded(_ text: String) -> String {

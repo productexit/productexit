@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { ProductLogo } from '../../components/product-logo'
-import { bpsToText, centsToText, moneyTextToCents, percentTextToBps } from '../../lib/format'
+import { bpsToText, centsToText, currencySymbol, moneyTextToCents, percentTextToBps, symbolPadding } from '../../lib/format'
 import { billingModelLabel, billingModels } from '../marketplace/labels'
 import type { BillingModel, Category } from '../marketplace/schemas'
 import { CategoryField } from './category-field'
@@ -142,6 +142,7 @@ function DetailsEditor({ product, onDone }: Props) {
 type TractionDraft = { label: string; value: string }
 
 function StatsEditor({ product, onDone }: Props) {
+  const currency = product.listing?.currency ?? 'USD'
   const update = useUpdateStats(product.id)
   const s = product.stats
   const revenue = product.stage === 'post_revenue'
@@ -220,8 +221,8 @@ function StatsEditor({ product, onDone }: Props) {
 
   const money = (id: string, v: string, set: (v: string) => void) => (
     <div className="relative">
-      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">$</span>
-      <input id={id} inputMode="decimal" autoComplete="off" value={v} onChange={(e) => set(e.target.value)} className={`${inputClass} pl-7 font-mono`} />
+      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
+      <input id={id} inputMode="decimal" autoComplete="off" value={v} onChange={(e) => set(e.target.value)} className={`${inputClass} ${symbolPadding(currency)} font-mono`} />
     </div>
   )
   const plain = (id: string, v: string, set: (v: string) => void, suffix?: string) => (

@@ -39,14 +39,20 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v9
         with:
-          # Pinned so a new linter release can't turn CI red on its own.
+          # Pinned so a new linter release can't turn CI red on its own. It
+          # can't check code built with a newer Go than its own, and v2.11.4 was
+          # built with Go 1.26: moving go.mod's toolchain to 1.27 needs a newer one.
           version: v2.11.4
           working-directory: server
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: go build -o bin/server ./cmd/server
-      - name: Shellcheck the droplet deploy scripts
-        run: shellcheck ../scripts/deploy/*.sh
+      - name: Shellcheck the droplet scripts
+        run: shellcheck ../scripts/deploy/*.sh ../scripts/backup/*.sh
+      - name: Test the droplet scripts
+        run: |
+          ../scripts/deploy/test-deploy.sh
+          ../scripts/backup/test-backup.sh
 
   web:
     runs-on: ubuntu-latest
@@ -101,7 +107,7 @@ jobs:
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Chromium
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
@@ -121,9 +127,9 @@ jobs:
           nohup bash -c "$cmd; echo \$? > /tmp/pw-install.status" > /tmp/pw-install.log 2>&1 &
       # Build the prod images with the GitHub Actions layer cache, tagged with
       # the names compose gives them, so `compose up --no-build` uses them.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build the API image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: server
           target: prod
@@ -132,7 +138,7 @@ jobs:
           cache-from: type=gha,scope=ci-server
           cache-to: type=gha,scope=ci-server,mode=max
       - name: Build the web image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: clients/web
           target: prod
@@ -182,29 +188,3 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml down -v
-
-  # The Cloudflare deployment (docs/DEPLOYMENT-cloudflare.md): Worker types and tests
-  # (including drift from nginx.conf), the container image, and the config.
-  # Nothing here talks to a Cloudflare account.
-  cloudflare:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: deploy/cloudflare
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: deploy/cloudflare/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: shellcheck scripts/*.sh ../../server/cloudflare/entrypoint.sh
-      - name: Build the Worker and container (dry run)
-        run: |
-          mkdir -p ../../clients/web/dist
-          echo '<!doctype html>' > ../../clients/web/dist/index.html
-          npx wrangler deploy --env staging --dry-run
-          npx wrangler deploy --env production --dry-run

@@ -93,7 +93,7 @@ type DealRef struct {
 	CompletedAt time.Time `json:"completedAt"`
 }
 
-// VolumeBand names the range a total of completed deals (in cents) falls in.
+// VolumeBand names the range a total of completed deals (in US cents) falls in.
 func VolumeBand(totalCents int64) string {
 	const k = int64(100_000)
 	switch {

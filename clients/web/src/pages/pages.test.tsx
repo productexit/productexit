@@ -170,6 +170,7 @@ describe('studio', () => {
       recordHost: '_productexit.snapcron.dev',
       recordType: 'TXT' as const,
       recordValue: 'productexit-verify=abc123',
+      metaTag: '<meta name="productexit-verify" content="abc123">',
       expiresAt: '2026-11-30T15:00:00Z',
     }
     const started = captureBody('post', '*/api/v1/studio/products/:id/domain', () =>
@@ -190,7 +191,7 @@ describe('studio', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Verify' }))
     expect(screen.getByLabelText('Domain')).toHaveValue('snapcron.dev')
-    await user.click(screen.getByRole('button', { name: 'Get TXT record' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(started).toEqual([{ domain: 'snapcron.dev' }]))
     expect(screen.getByLabelText('Host')).toHaveValue('_productexit.snapcron.dev')
     expect(screen.getByLabelText('Value')).toHaveValue('productexit-verify=abc123')
@@ -198,7 +199,7 @@ describe('studio', () => {
     expect(screen.getByText('Pending')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Check DNS' }))
-    await waitFor(() => expect(checked).toEqual([null]))
+    await waitFor(() => expect(checked).toEqual([{ method: 'dns' }]))
     const result = screen.getByRole('status')
     expect(result).toHaveTextContent('DNS lookup finished')
     expect(result).toHaveTextContent('_productexit.snapcron.dev')
@@ -208,6 +209,47 @@ describe('studio', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('verifies a domain with a meta tag, dropping the DNS result when switching', async () => {
+    const pending = studioProduct({
+      readiness: readiness([]),
+      sources: [],
+      domainChallenge: {
+        domain: 'snapcron.dev',
+        recordHost: '_productexit.snapcron.dev',
+        recordType: 'TXT',
+        recordValue: 'productexit-verify=abc123',
+        metaTag: '<meta name="productexit-verify" content="abc123">',
+        expiresAt: '2026-11-30T15:00:00Z',
+      },
+    })
+    const methods: unknown[] = []
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: pending })),
+      http.post('*/api/v1/studio/products/:id/domain/check', async ({ request }) => {
+        const body = (await request.json()) as { method: string }
+        methods.push(body.method)
+        if (body.method === 'dns') {
+          return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'No TXT record yet.' } }, { status: 400 })
+        }
+        return HttpResponse.json({ product: studioProduct({ readiness: readiness(['verify_domain']), domainChallenge: null }) })
+      }),
+    )
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Check DNS' }))
+    expect(await screen.findByText(/No TXT record yet/)).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /Meta tag/ }))
+    expect(screen.queryByText(/No TXT record yet/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Host')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Tag')).toHaveValue('<meta name="productexit-verify" content="abc123">')
+    await user.click(screen.getByRole('button', { name: 'Check site' }))
+    expect(await screen.findByText(/snapcron.dev is verified/)).toBeInTheDocument()
+    expect(screen.getByText('Site check finished')).toBeInTheDocument()
+    expect(methods).toEqual(['dns', 'meta'])
   })
 
   it('marks the account inventory as having no third-party accounts', async () => {
@@ -270,6 +312,33 @@ describe('studio', () => {
     expect(saved[0]).toMatchObject({
       mrrCents: 890_000, trailingRevenueCents: 6_946_619, churnBps: 540, payingCustomers: 38, nrrBps: null, startedOn: '2025-01-15', traction: [],
     })
+  })
+
+  it('locks the price and requirements in review and lets the seller withdraw', async () => {
+    const base = listedProduct()
+    const withStatus = (status: string, column: string) => ({ ...base, column, listing: { ...base.listing, status } })
+    let current = withStatus('pending_review', 'listed')
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: current })),
+      http.post('*/api/v1/studio/products/:id/listing/withdraw-review', () => {
+        current = withStatus('draft', 'post_revenue')
+        return HttpResponse.json({ product: current })
+      }),
+    )
+    renderApp('/studio/listings/10000000-0000-4000-8000-000000000002')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: 'Formwell is in review' })).toBeInTheDocument()
+    expect(screen.queryByText('The listing is frozen while a deal is in progress.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit stats' })).toBeEnabled()
+    expect(screen.queryByRole('radio', { name: 'Auction' })).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Verified identity' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Use a letter of intent/ })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Withdraw from review' }))
+    expect(await screen.findByRole('radio', { name: 'Auction' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Verified identity' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus())
   })
 
   it('freezes editing while a deal is in progress', async () => {
@@ -786,9 +855,9 @@ describe('deal room', () => {
         fundedAt: null,
         escrowHeldCents: 0,
         agreements: [
-          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.', blanks: [] },
-          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[GOVERNING LAW: to be agreed by the parties]', class: 'party', fieldKey: 'governing_law' }] },
-          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [] },
+          { kind: 'non_compete_support', body: 'For 12 months after the sale is completed, the seller will not create, operate, or acquire a product that competes with ShipLog.', buyerSignedAt: null, sellerSignedAt: '2026-11-14T00:00:00Z', buyerSignedName: '', sellerSignedName: 'Priya N.', documentHash: 'hash-1', blanks: [] },
+          { kind: 'asset_purchase', body: 'ASSET PURCHASE AGREEMENT for ShipLog. [GOVERNING LAW: to be agreed by the parties]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [{ text: '[GOVERNING LAW: to be agreed by the parties]', class: 'party', fieldKey: 'governing_law' }] },
+          { kind: 'ip_assignment', body: '', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [] },
         ],
       }),
     })))
@@ -807,7 +876,7 @@ describe('deal room', () => {
     expect(form.getByRole('button', { name: 'Sign agreement' })).toBeDisabled()
     await user.click(await form.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(form.getByRole('button', { name: 'Sign agreement' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version, documentHash: 'hash-1' }))
   })
 
   it('shows why a document with unfilled blanks cannot be signed', async () => {
@@ -817,7 +886,7 @@ describe('deal room', () => {
       http.get('*/api/v1/deals/:id', () => HttpResponse.json({
         deal: deal({
           status: 'awaiting_signatures', agreementsSignedAt: null, fundedAt: null, escrowHeldCents: 0,
-          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', blanks: [{ text: '[PRICE]', class: 'system' }] }],
+          agreements: [{ kind: 'asset_purchase', body: 'Price [PRICE]', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '', documentHash: 'hash-1', blanks: [{ text: '[PRICE]', class: 'system' }] }],
         }),
       })),
       http.post('*/api/v1/deals/:id/agreements/:kind/sign', () =>
@@ -857,6 +926,7 @@ describe('deal room', () => {
         sellerSignedName: '',
         text,
         textVersion: 1,
+        documentHash: 'letter-1',
       },
     })
     const signs = captureBody('post', '*/api/v1/deals/:id/loi/sign', () => HttpResponse.json({ deal: loiDeal }))
@@ -869,7 +939,7 @@ describe('deal room', () => {
     await user.type(screen.getByLabelText('Type your full name to sign'), 'Marcus Rivera')
     await user.click(await screen.findByRole('checkbox', { name: /agree to sign electronically/ }))
     await user.click(screen.getByRole('button', { name: 'Sign letter of intent' }))
-    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version }))
+    await waitFor(() => expect(signs[0]).toEqual({ signedName: 'Marcus Rivera', electronicRecordsConsent: true, consentVersion: testConsent.version, documentHash: 'letter-1' }))
   })
 
   it('hides deals from non-parties', async () => {
@@ -949,7 +1019,7 @@ describe('auctions', () => {
             priceConfirmedAt: null, saleReason: '', inclusions: [], supportDays: null, nonCompeteMonths: null,
             handoverSignedAt: null, handoverSignedName: '', removedAt: null, removalReason: '', reviewNote: '', submittedAt: null,
             reservePriceCents: null, auctionDays: null, endsAt: null, currentBidCents: null, bidCount: 0,
-            requireVerifiedIdentity: false, requireProofOfFunds: false, useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
+            requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: 'under_50k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
           },
         }),
       })),

@@ -56,7 +56,11 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	}
 	d.Currency = strings.TrimSpace(currency)
 	if d.BuyerRequirements.RequireProofOfFunds {
-		d.BuyerRequirements.ProofTier = models.TierForPrice(d.AskingPriceCents)
+		usd, err := ProofPriceCents(ctx, db, d.AskingPriceCents, d.Currency)
+		if err != nil {
+			return d, d.Seller.ID, err
+		}
+		d.BuyerRequirements.ProofTier = models.TierForPrice(usd)
 	}
 	d.Path = models.ListingPath(d.ID, d.Name, d.NDASettings.Hides(models.NDASectionIdentity))
 	if d.ListingType == models.ListingTypeAuction {

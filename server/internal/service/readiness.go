@@ -34,9 +34,9 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		revenueDetail = "Available once you have users"
 	}
 
-	domainDetail := "DNS TXT record"
+	domainDetail := "DNS record or a meta tag on your site"
 	if in.DomainRef != nil {
-		domainDetail = *in.DomainRef + " · DNS TXT record"
+		domainDetail = *in.DomainRef
 	}
 
 	// A product with no domain to verify (extension, app, API) skips the step

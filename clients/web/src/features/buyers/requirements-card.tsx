@@ -3,7 +3,7 @@ import { useUpdateListing } from '../studio/api'
 import type { StudioProduct } from '../studio/schemas'
 import { tierForPrice, tierLabel } from './labels'
 
-const editableStatus = new Set(['draft', 'pending_review', 'withdrawn'])
+const editableStatus = new Set(['draft', 'withdrawn'])
 
 /** Seller toggles for who can sign, offer, or bid. The proof tier follows the asking price. */
 export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
@@ -13,7 +13,7 @@ export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
   const identity = listing?.requireVerifiedIdentity ?? false
   const proof = listing?.requireProofOfFunds ?? false
   const price = listing?.askingPriceCents ?? product.suggestedPriceCents
-  const tier = tierLabel(tierForPrice(price))
+  const tier = tierLabel(listing?.proofTier || tierForPrice(price))
 
   function save(patch: { requireVerifiedIdentity?: boolean; requireProofOfFunds?: boolean }) {
     update.mutate(patch)
@@ -48,13 +48,15 @@ export function BuyerRequirementsCard({ product }: { product: StudioProduct }) {
             Proof of funds at {tier} or above
             <span className="mt-0.5 block text-sm text-slate-500">
               Covers the {money(price, listing?.currency ?? 'USD')} asking price. A higher tier also qualifies.
-              Prices in other currencies are compared by the cent amount until conversion is available.
+              {listing && listing.currency !== 'USD' && ' Tiers are in US dollars, so the price is converted at the current exchange rate.'}
             </span>
           </span>
         </label>
       </div>
       {!editable && (
-        <p className="mt-3 text-sm text-slate-500">These stay as they were when the listing went live.</p>
+        <p className="mt-3 text-sm text-slate-500">{listing?.status === 'pending_review'
+            ? 'These are locked while the listing is in review. Withdraw it from review to change them.'
+            : 'These stay as they were when the listing went live.'}</p>
       )}
       {update.isError && <p role="alert" className="mt-3 text-sm text-red-700">{update.error.message}</p>}
     </section>

@@ -42,7 +42,7 @@ func TestEmptyAgreementCannotBeSigned(t *testing.T) {
 	for _, saleType := range []string{models.SaleAsset, models.SaleShare} {
 		dealID := emptyDeal(t, pool, seller, buyer, saleType)
 		for _, kind := range models.AgreementKindsFor(saleType) {
-			_, err := deals.SignAgreement(ctx, buyer, dealID, kind, esigned("Buyer Name"))
+			_, err := deals.SignAgreement(ctx, buyer, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned("Buyer Name")))
 			wantCode(t, err, "CONFLICT")
 			if ok, err := repos.SignAgreement(ctx, pool, dealID, kind, true, "Buyer Name"); err != nil || ok {
 				t.Fatalf("%s: the query signed an empty agreement: %v %v", kind, ok, err)
@@ -67,7 +67,7 @@ func TestEmptyAgreementCannotBeSigned(t *testing.T) {
 				t.Fatalf("%s %s body = %q", saleType, a.Kind, a.Body)
 			}
 		}
-		if _, err := deals.SignAgreement(ctx, buyer, dealID, d.Agreements[0].Kind, esigned("Buyer Name")); err != nil {
+		if _, err := deals.SignAgreement(ctx, buyer, dealID, d.Agreements[0].Kind, shownAgreement(t, pool, dealID, d.Agreements[0].Kind, esigned("Buyer Name"))); err != nil {
 			t.Fatal(err)
 		}
 	}

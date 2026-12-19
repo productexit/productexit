@@ -115,8 +115,8 @@ func scanSoldSale(row interface{ Scan(...any) error }) (models.SoldSale, error) 
 		s.PriceCents = &price
 	}
 	s.CategoryLabel = models.CategoryLabel(s.Category)
-	s.MRRBand = models.MRRBand(mrr)
-	s.PriceBand = models.PriceBand(amount)
+	s.MRRBand = models.MRRBand(mrr, s.Currency)
+	s.PriceBand = models.PriceBand(amount, s.Currency)
 	s.MultipleX100 = models.MultipleX100(amount, mrr)
 	s.DaysToSell = days
 	s.CompletedOn = completed

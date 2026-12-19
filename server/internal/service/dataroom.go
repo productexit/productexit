@@ -522,14 +522,24 @@ func (s *DataRoomService) UploadFile(ctx context.Context, ownerID, productID, fo
 	if err := s.mutate(ctx, ownerID); err != nil {
 		return models.DataRoom{}, err
 	}
+	if err := s.storeFile(ctx, ownerID, productID, folderID, filename, data); err != nil {
+		return models.DataRoom{}, err
+	}
+	return s.Studio(ctx, ownerID, productID)
+}
+
+// storeFile is UploadFile without the check on the person asking, for documents
+// the platform files for the owner (fileLegal). ownerID must come from the
+// deal or product, never from a request.
+func (s *DataRoomService) storeFile(ctx context.Context, ownerID, productID, folderID uuid.UUID, filename string, data []byte) error {
 	mime, err := sniffed(data)
 	if err != nil {
-		return models.DataRoom{}, err
+		return err
 	}
 	id := uuid.New()
 	key := objectKey(productID, id)
 	if err := s.put(ctx, key, data, mime); err != nil {
-		return models.DataRoom{}, err
+		return err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := s.lockOwner(ctx, tx, ownerID, productID); err != nil {
@@ -549,9 +559,8 @@ func (s *DataRoomService) UploadFile(ctx context.Context, ownerID, productID, fo
 	})
 	if err != nil {
 		s.discard(ctx, []string{key})
-		return models.DataRoom{}, err
 	}
-	return s.Studio(ctx, ownerID, productID)
+	return err
 }
 
 // ReplaceFile uploads a new version and keeps the old one for the seller.

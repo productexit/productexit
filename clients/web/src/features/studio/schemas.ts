@@ -2,7 +2,7 @@ import { z } from '../../lib/zod-config'
 import type { components } from '../../lib/generated/openapi-types'
 import { labeledLinkSchema, socialLinkSchema } from '../links/schemas'
 import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
-import { buyerSummarySchema } from '../buyers/schemas'
+import { buyerSummarySchema, proofTierSchema } from '../buyers/schemas'
 import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
 import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
@@ -90,6 +90,7 @@ export const studioProductCardSchema = z.object({
   listingType: listingTypeSchema.nullable(),
   askingPriceCents: cents.nullable(),
   currentBidCents: cents.nullable(),
+  currency: z.string().nullable(),
   bidCount: z.number().int(),
   endsAt: time.nullable(),
   pendingOffers: z.number().int(),
@@ -124,6 +125,7 @@ export const studioListingSchema = z.object({
   submittedAt: time.nullable(),
   requireVerifiedIdentity: z.boolean(),
   requireProofOfFunds: z.boolean(),
+  proofTier: proofTierSchema,
   useLoi: z.boolean(),
   underLoi: z.boolean(),
   publicAt: z.iso.datetime({ offset: true }).nullable(),
@@ -142,9 +144,13 @@ export const domainChallengeSchema = z.object({
   recordHost: z.string(),
   recordType: z.literal('TXT'),
   recordValue: z.string(),
+  metaTag: z.string(),
   expiresAt: time,
 })
 export type DomainChallenge = z.infer<typeof domainChallengeSchema>
+
+/** How a seller proves they control a domain. */
+export type DomainMethod = 'dns' | 'meta'
 
 export const revenueDiscrepancySchema = z.object({
   selfReportedMrrCents: cents,

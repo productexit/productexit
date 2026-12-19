@@ -48,6 +48,8 @@ const (
 	CodeESignConsentRequired    = "ESIGN_CONSENT_REQUIRED"
 	CodeESignConsentOutdated    = "ESIGN_CONSENT_OUTDATED"
 	CodeDocumentHasPlaceholders = "DOCUMENT_HAS_PLACEHOLDERS"
+	CodeDocumentHashRequired    = "DOCUMENT_HASH_REQUIRED"
+	CodeDocumentChanged         = "DOCUMENT_CHANGED"
 )
 
 var (
@@ -55,6 +57,11 @@ var (
 		"Agree to sign electronically before you sign.")
 	errESignConsentOutdated = apierr.New(http.StatusConflict, CodeESignConsentOutdated,
 		"The electronic signature consent has changed. Reload the page, read it, and sign again.")
+	// Only a client that predates documentHash gets this one: a tab left open over a release.
+	errDocumentHashRequired = apierr.New(http.StatusBadRequest, CodeDocumentHashRequired,
+		"Reload the page and review the document before you sign.")
+	errDocumentChanged = apierr.New(http.StatusConflict, CodeDocumentChanged,
+		"This document changed since you opened it. Review it again before you sign.")
 )
 
 // Signing is what a signer sends with every signature. IP and UserAgent come
@@ -63,8 +70,11 @@ type Signing struct {
 	SignedName               string `json:"signedName"`
 	ElectronicRecordsConsent bool   `json:"electronicRecordsConsent"`
 	ConsentVersion           string `json:"consentVersion"`
-	IP                       string `json:"-"`
-	UserAgent                string `json:"-"`
+	// DocumentHash is the documentHash the API returned with the document the
+	// signer was shown. checkDocument says where it is required.
+	DocumentHash string `json:"documentHash"`
+	IP           string `json:"-"`
+	UserAgent    string `json:"-"`
 }
 
 // checkConsent refuses a signature without consent to the current wording.
@@ -74,6 +84,35 @@ func (s Signing) checkConsent() error {
 	}
 	if s.ConsentVersion != ESignConsentVersion {
 		return errESignConsentOutdated
+	}
+	return nil
+}
+
+// documentHash is the version of a document, sent with its text and back with a
+// signature on it. Where the text shown can differ from the text recorded (a
+// date, the signer's own name), hash the terms without them on both sides.
+func documentHash(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// checkDocument refuses a signature on terms the signer wasn't shown: someone
+// else changed the document after they opened it. doc must have been read in
+// the signing transaction, under the lock its writers take.
+func (s Signing) checkDocument(doc signedDocument) error {
+	// The handover contract in Studio is made from the terms in the seller's own request.
+	if doc.termsFixed || doc.subject == models.SignatureHandoverContract {
+		return nil
+	}
+	if s.DocumentHash == "" {
+		return errDocumentHashRequired
+	}
+	current := doc.shownHash
+	if current == "" {
+		current = documentHash(doc.text)
+	}
+	if s.DocumentHash != current {
+		return errDocumentChanged
 	}
 	return nil
 }
@@ -130,6 +169,12 @@ type signedDocument struct {
 	listingID      *uuid.UUID
 	role           string // buyer or seller
 	text           string // the exact text being signed
+	// shownHash is the hash sent with the document as displayed. Empty means
+	// the text itself was displayed.
+	shownHash string
+	// termsFixed skips that comparison. Set it only when nobody else can have
+	// changed the terms since the signer read them, and say why.
+	termsFixed bool
 	// Set when the signer signs a file the text only describes.
 	file   []byte
 	fileID *uuid.UUID
@@ -137,10 +182,15 @@ type signedDocument struct {
 
 // recordSignature writes the audit trail of one signature. Every signing path
 // calls it inside the transaction that stores the signature, so an error here
-// leaves nothing signed. blockPlaceholders (on in production) refuses a
+// leaves nothing signed. It refuses a signature that doesn't name the version
+// of the document being signed (checkDocument), so a new path has to show one.
+// blockPlaceholders (on in production) refuses a
 // document that still has template blanks.
 func recordSignature(ctx context.Context, tx repos.DBTX, blockPlaceholders bool, signerID uuid.UUID, name string, s Signing, doc signedDocument) error {
 	if err := s.checkConsent(); err != nil {
+		return err
+	}
+	if err := s.checkDocument(doc); err != nil {
 		return err
 	}
 	if blockPlaceholders && hasPlaceholders(doc.text) {

@@ -195,7 +195,8 @@ func NormalizeSite(s string) string {
 }
 
 // SiteMatchesDomain reports whether site is the verified domain or one of its
-// subdomains. The DNS TXT check proved control of the domain's zone.
+// subdomains. The domain check proved control of its DNS or its home page, and
+// the seller also needs a Plausible key that can read the site.
 func SiteMatchesDomain(site, domain string) bool {
 	site, domain = NormalizeSite(site), NormalizeSite(domain)
 	if site == "" || domain == "" {

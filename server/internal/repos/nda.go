@@ -98,6 +98,21 @@ func NDADocumentName(ctx context.Context, db DBTX, id uuid.UUID) (string, error)
 	return name, translate(err)
 }
 
+// NDADocumentHash returns the SHA-256 of a custom NDA's file.
+func NDADocumentHash(ctx context.Context, db DBTX, id uuid.UUID) (string, error) {
+	var sum string
+	err := db.QueryRow(ctx, `SELECT sha256 FROM nda_documents WHERE id = $1`, id).Scan(&sum)
+	return sum, translate(err)
+}
+
+// LockProductNDA holds a product's NDA settings until the caller's transaction
+// ends. The seller's changes lock the product row (LockProductOwner), so they
+// wait; other buyers signing at the same time don't.
+func LockProductNDA(ctx context.Context, db DBTX, productID uuid.UUID) error {
+	_, err := db.Exec(ctx, `SELECT 1 FROM products WHERE id = $1 FOR SHARE`, productID)
+	return err
+}
+
 // NDAStatusFor returns the user's signature status on a product, or
 // models.NDAStatusNone when they haven't signed.
 func NDAStatusFor(ctx context.Context, db DBTX, productID, userID uuid.UUID) (string, error) {
@@ -239,6 +254,7 @@ type NDAGate struct {
 	SellerEmail             string
 	Settings                models.NDASettings
 	AskingPriceCents        int64
+	Currency                string
 	RequireVerifiedIdentity bool
 	RequireProofOfFunds     bool
 }
@@ -249,13 +265,13 @@ func GetNDAGate(ctx context.Context, db DBTX, listingID uuid.UUID) (NDAGate, err
 	g := NDAGate{ListingID: listingID}
 	err := db.QueryRow(ctx, `
 		SELECT l.status, p.id, p.name, u.id, u.display_name, u.email, p.nda_mode, p.nda_hidden, p.nda_document_id,
-		       l.asking_price_cents, l.require_verified_identity, l.require_proof_of_funds
+		       l.asking_price_cents, l.currency, l.require_verified_identity, l.require_proof_of_funds
 		FROM listings l
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1 AND l.status IN ('published', 'under_offer', 'ended')`, listingID).
 		Scan(&g.ListingStatus, &g.ProductID, &g.ProductName, &g.SellerID, &g.SellerName, &g.SellerEmail,
 			&g.Settings.Mode, &g.Settings.Hidden, &g.Settings.DocumentID,
-			&g.AskingPriceCents, &g.RequireVerifiedIdentity, &g.RequireProofOfFunds)
+			&g.AskingPriceCents, &g.Currency, &g.RequireVerifiedIdentity, &g.RequireProofOfFunds)
 	return g, translate(err)
 }

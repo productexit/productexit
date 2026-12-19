@@ -1,24 +1,64 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { dollarsToCents, longDate, money } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
 import { SignatureFields } from './signature-field'
-import { useSigning, type SigningBody } from './signing'
+import { signingError, useDocumentSigning, useSigning, type DocumentSigningBody } from './signing'
 import type { Deal } from './schemas'
+import { RequirementFailure } from '../buyers/requirements'
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Opens a print dialog for the draft or signed letter. The signed PDF is under Signed documents. */
-function printLOI(title: string, text: string) {
-  const popup = window.open('', '_blank', 'noopener,noreferrer')
-  if (!popup) return
+/** The letter as a page of its own. There is no script in it, so the site's CSP allows it. */
+function letterPage(title: string, text: string) {
   const safeTitle = escapeHtml(title)
-  popup.document.write(`<!DOCTYPE html><html><head><title>${safeTitle}</title><style>body{font:16px/1.5 Georgia,serif;max-width:40rem;margin:2rem auto;white-space:pre-wrap}</style></head><body><h1>${safeTitle}</h1><pre>${escapeHtml(text)}</pre></body></html>`)
-  popup.document.close()
-  popup.focus()
-  popup.print()
+  return `<!DOCTYPE html><html><head><title>${safeTitle}</title><style>body{font:16px/1.5 Georgia,serif;max-width:40rem;margin:2rem auto}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><h1>${safeTitle}</h1><pre>${escapeHtml(text)}</pre></body></html>`
+}
+
+/**
+ * Opens a print dialog for the draft or signed letter. The signed PDF is under Signed documents.
+ * It prints from a hidden frame, which popup blockers leave alone. The frame stays until the next
+ * print or until the panel goes away, because some browsers return from print() before they finish.
+ */
+function PrintLOI({ title, text }: { title: string; text: string }) {
+  const frame = useRef<HTMLIFrameElement | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => () => frame.current?.remove(), [])
+
+  function print() {
+    setFailed(false)
+    frame.current?.remove()
+    const el = document.createElement('iframe')
+    frame.current = el
+    el.title = 'Letter of intent to print'
+    el.tabIndex = -1
+    el.setAttribute('aria-hidden', 'true')
+    // Not display:none: some browsers won't print a frame that has no layout.
+    el.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    el.srcdoc = letterPage(title, text)
+    el.onload = () => {
+      try {
+        el.contentWindow!.print()
+      } catch {
+        setFailed(true)
+      }
+    }
+    document.body.append(el)
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={print}
+        className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
+        Print
+      </button>
+      {failed && (
+        <p role="alert" className="mt-2 text-sm text-red-700">Your browser couldn’t open the print dialog. Try another browser.</p>
+      )}
+    </div>
+  )
 }
 
 const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -51,10 +91,7 @@ export function LOIPanel({ deal }: { deal: Deal }) {
               : 'Payment is cash at close.'}
           </p>
         </div>
-        <button type="button" onClick={() => printLOI(`Letter of intent · ${deal.reference}`, loi.text)}
-          className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
-          Print
-        </button>
+        <PrintLOI title={`Letter of intent · ${deal.reference}`} text={loi.text} />
       </div>
 
       <dl className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
@@ -78,8 +115,9 @@ export function LOIPanel({ deal }: { deal: Deal }) {
             ) : (
               <SignButton
                 label="Sign letter of intent"
+                documentHash={loi.documentHash}
                 pending={action.isPending}
-                onSign={(signing) => action.mutate({ type: 'loiSign', signing })}
+                onSign={(signing, onError) => action.mutate({ type: 'loiSign', signing }, { onError })}
               />
             )}
           </div>
@@ -116,7 +154,7 @@ export function LOIPanel({ deal }: { deal: Deal }) {
       )}
 
       {(draft || diligence) && !staff && <WalkAway dealId={deal.id} label={walkLabel} />}
-      {action.error && (draft || diligence) && <p role="alert" className="mt-3 text-sm text-red-700">{action.error.message}</p>}
+      {(draft || diligence) && <div className="mt-3 empty:hidden"><RequirementFailure error={signingError(action.error)} /></div>}
     </section>
   )
 }
@@ -133,10 +171,12 @@ function LOIEditor({ deal }: { deal: Deal }) {
   const [conditions, setConditions] = useState(loi.conditions)
   const [governingLaw, setGoverningLaw] = useState(loi.governingLaw)
   const id = useId()
+  // An agreed seller note plus the upfront part is the price, and the note is signed.
+  const priceFixed = deal.upfrontCents !== null
 
   function save(e: FormEvent) {
     e.preventDefault()
-    const amountCents = dollarsToCents(price)
+    const amountCents = priceFixed ? loi.amountCents : dollarsToCents(price)
     const dd = Number(ddDays)
     const exclusivity = Number(exclusivityDays)
     const support = Number(supportDays)
@@ -157,9 +197,15 @@ function LOIEditor({ deal }: { deal: Deal }) {
   return (
     <form onSubmit={save} className="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
       <h3 className="sm:col-span-2 text-xl font-semibold">Edit the draft</h3>
-      <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Seller financing and earnouts are not available yet.</p>
-      <label className="text-sm font-medium">Price (USD)
-        <input className={fieldClass} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required />
+      <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Agree a seller note or an earnout under Deal structure. Once a seller note is agreed, the price can’t change.</p>
+      <label className="text-sm font-medium">Price ({deal.currency})
+        <input className={`${fieldClass} read-only:bg-slate-50`} inputMode="decimal" value={priceFixed ? String(loi.amountCents / 100) : price}
+          onChange={(e) => setPrice(e.target.value)} readOnly={priceFixed} aria-describedby={priceFixed ? `${id}-price` : undefined} required />
+        {priceFixed && (
+          <span id={`${id}-price`} className="mt-1 block text-sm font-normal text-slate-600">
+            The seller note you agreed fixes the price. To change it, walk away and start again with a new offer.
+          </span>
+        )}
       </label>
       <label className="text-sm font-medium">Target close
         <input className={fieldClass} type="date" value={targetClose} onChange={(e) => setTargetClose(e.target.value)} required />
@@ -182,7 +228,7 @@ function LOIEditor({ deal }: { deal: Deal }) {
       <label className="sm:col-span-2 text-sm font-medium">Conditions
         <textarea className={fieldClass} rows={3} maxLength={2000} value={conditions} onChange={(e) => setConditions(e.target.value)} />
       </label>
-      {action.error && <p role="alert" className="sm:col-span-2 text-sm text-red-700">{action.error.message}</p>}
+      <div className="sm:col-span-2 empty:hidden"><RequirementFailure error={action.error} /></div>
       <div>
         <button type="submit" disabled={action.isPending} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
           Save draft
@@ -192,13 +238,20 @@ function LOIEditor({ deal }: { deal: Deal }) {
   )
 }
 
-function SignButton({ label, pending, onSign }: { label: string; pending: boolean; onSign: (signing: SigningBody) => void }) {
-  const signing = useSigning()
+function SignButton({ label, documentHash, pending, onSign }: {
+  label: string
+  /** Names the version of the text shown above. */
+  documentHash: string
+  pending: boolean
+  onSign: (signing: DocumentSigningBody, onError: (error: Error) => void) => void
+}) {
+  const signing = useDocumentSigning(documentHash)
   return (
     <div className="space-y-3">
       <SignatureFields signing={signing} />
-      <button type="button" disabled={pending || !signing.ready} onClick={() => onSign(signing.body)}
-        className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+      <button type="button" disabled={!signing.ready} aria-disabled={pending || undefined}
+        onClick={() => { if (!pending) onSign(signing.body, signing.onError) }}
+        className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60 aria-disabled:opacity-60">
         {label}
       </button>
     </div>
@@ -224,8 +277,8 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{open.body}</pre>
           {!mine && (
             <div className="mt-3">
-              <SignButton label="Sign amendment" pending={action.isPending}
-                onSign={(body) => action.mutate({ type: 'exclusivitySign', signing: body })} />
+              <SignButton label="Sign amendment" documentHash={open.documentHash} pending={action.isPending}
+                onSign={(body, onError) => action.mutate({ type: 'exclusivitySign', signing: body }, { onError })} />
             </div>
           )}
         </div>
@@ -242,7 +295,7 @@ function ExclusivityForm({ deal }: { deal: Deal }) {
           <input className={fieldClass} type="date" required value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
         </label>
         <SignatureFields signing={signing} />
-        {action.error && <p role="alert" className="text-sm text-red-700">{action.error.message}</p>}
+        {signingError(action.error) && <p role="alert" className="text-sm text-red-700">{signingError(action.error)?.message}</p>}
         <button type="submit" disabled={action.isPending || !signing.ready}
           className="rounded-xl border border-slate-300 px-5 py-3 font-semibold hover:bg-slate-50 disabled:opacity-60">
           {open && mine ? 'Replace proposal' : 'Propose an extension'}

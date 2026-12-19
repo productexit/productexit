@@ -7,8 +7,6 @@ USD 6/month) with Docker Compose: images built by GitHub Actions
 [Everyday deploys](#everyday-deploys)),
 Caddy on the host for TLS, Postgres in a container on the droplet, and uploads
 in a DigitalOcean Spaces bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
-The older Cloudflare plan is parked in
-[`DEPLOYMENT-cloudflare.md`](DEPLOYMENT-cloudflare.md).
 
 Nothing here has been run on a real droplet yet; see
 [What is not verified](#what-is-not-verified).
@@ -367,12 +365,17 @@ Then merge to `main`. The rest happens by itself:
    `scripts/deploy/deploy.sh`, which:
    * pulls the new images (the old containers keep serving; a missing image
      stops here and nothing changes),
-   * takes the pre-deploy dump (`scripts/backup/cron.sh`; a failed backup
-     stops here too),
+   * takes the pre-deploy dump and uploads it (`scripts/backup/cron.sh
+     --dump-only`, without the bucket mirror; a failed dump or upload stops
+     here too),
    * writes `IMAGE_TAG` in `.env` and runs `docker compose up -d`,
    * waits up to five minutes for `/health/ready` on `127.0.0.1:3000`,
-   * on success, prunes old images; on failure, puts the previous `IMAGE_TAG`
-     and commit back, restarts on them and fails the workflow.
+   * on success, removes this app's old images, keeping the running release,
+     the previous one and the newest three (`DEPLOY_KEEP_IMAGES`),
+   * on any failure after `IMAGE_TAG` was written (`docker compose up` failing
+     counts, not only a release that never becomes ready), puts the previous
+     `IMAGE_TAG` and commit back, restarts on them and fails the workflow. If
+     the rollback itself fails, the run says so: the site may be down.
 4. Deploy then checks `DEPLOY_URL/health/ready` from outside.
 
 Deploys queue rather than overlap (one workflow concurrency group, and a lock
@@ -398,7 +401,7 @@ first, remove in a later release. Never run two deploys at once.
 
 ## Rollback
 
-1. A release that never becomes ready is rolled back by the deploy itself. To
+1. A release that fails to start or never becomes ready is rolled back by the deploy itself. To
    go back from one that is ready but wrong, run **Actions → Deploy** with the
    earlier commit and **rollback** ticked (or, on the droplet,
    `scripts/deploy/ssh-entry.sh deploy <sha> --rollback`). Tags stay in the
@@ -420,9 +423,11 @@ cron job on the droplet:
 15 3 * * * root /srv/productexit/scripts/backup/cron.sh >> /var/log/pe-backup.log 2>&1
 ```
 
-`scripts/backup/cron.sh` loads `.env`, runs `backup.sh` against the database on
-`127.0.0.1:5432`, uploads the dump, mirrors the uploads bucket, and keeps 3 days
-of dumps locally. Add the backup bucket's settings to `.env`:
+`scripts/backup/cron.sh` loads `.env`, deletes local dumps older than 3 days
+(never the newest), runs `backup.sh` against the database on `127.0.0.1:5432`,
+uploads the dump and copies new and changed objects of the uploads bucket, one
+at a time, so it needs disk space for the largest file rather than the bucket.
+Deploys run it with `--dump-only`. Add the backup bucket's settings to `.env`:
 
 ```bash
 BACKUP_DEST=s3://<name>-backups/prod
@@ -457,7 +462,9 @@ managed Postgres for point-in-time recovery.
   everyone out; changing `SETTINGS_ENCRYPTION_KEY` orphans saved integration
   credentials, connector keys and TOTP secrets.
 * Disk: Postgres, images and logs share the droplet's disk. Alert at 80%
-  (DigitalOcean monitoring alert policy).
+  (DigitalOcean monitoring alert policy). Deploys remove only Product Exit's own
+  old images; now and then run `docker image prune -f` for untagged leftovers of
+  others (a replaced `postgres:16-alpine`).
 * OS updates: unattended security upgrades; reboot in a quiet hour when
   `/var/run/reboot-required` exists. Containers come back (`restart:
   unless-stopped`).
@@ -535,4 +542,3 @@ In roughly this order, as load or risk grows:
    already in Spaces and loops already elect one leader per loop, so this needs
    no code change: add the load balancer's address range to `TRUSTED_PROXIES`
    and enable its PROXY protocol or `X-Forwarded-For` handling.
-4. Or revisit the Cloudflare plan (`DEPLOYMENT-cloudflare.md`).

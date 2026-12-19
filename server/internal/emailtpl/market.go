@@ -52,7 +52,7 @@ func marketVars(extra ...Variable) []Variable {
 }
 
 var (
-	vAmount = Variable{"Amount", "The amount, formatted as dollars", "$12,500"}
+	vAmount = Variable{"Amount", "The amount, in the listing's currency", "$12,500"}
 	vNext   = Variable{"Next", "What this person needs to do next", "Review and sign the agreements."}
 )
 

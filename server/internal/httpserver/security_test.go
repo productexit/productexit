@@ -6,19 +6,41 @@ import (
 	"testing"
 )
 
+// The body a browser posts to report-uri (application/csp-report): some fields
+// are numbers, and the blocked address is "blocked-uri".
 func TestParseCSPReportsLegacyScrubsQueries(t *testing.T) {
-	body := []byte(`{"csp-report":{"effective-directive":"script-src-elem","blocked-url":"https://evil.example/x.js?token=secret","document-uri":"https://productexit.example/reset-password?token=abc#frag","disposition":"report"}}`)
-	got := parseCSPReports(body)
-	if len(got) != 1 {
-		t.Fatalf("want 1 report, got %d", len(got))
+	body := []byte(`{"csp-report":{
+		"document-uri":"https://productexit.example/reset-password?token=abc#frag",
+		"referrer":"https://productexit.example/login?next=/secret",
+		"violated-directive":"script-src-elem",
+		"effective-directive":"script-src-elem",
+		"original-policy":"default-src 'self'; script-src 'self'; report-uri /api/v1/csp-report",
+		"disposition":"report",
+		"blocked-uri":"https://evil.example/x.js?token=secret",
+		"line-number":12,
+		"column-number":34,
+		"source-file":"https://productexit.example/assets/index.js?v=1",
+		"status-code":200,
+		"script-sample":""}}`)
+	want := cspViolation{directive: "script-src-elem", blocked: "https://evil.example/x.js",
+		document: "https://productexit.example/reset-password", disposition: "report"}
+	if got := parseCSPReports(body); len(got) != 1 || got[0] != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
-	if got[0].directive != "script-src-elem" || got[0].blocked != "https://evil.example/x.js" || got[0].document != "https://productexit.example/reset-password" {
-		t.Fatalf("unexpected report: %+v", got[0])
+}
+
+// Older browsers leave out effective-directive and disposition, and send the
+// whole directive with its sources.
+func TestParseCSPReportsLegacyFallsBackToViolatedDirective(t *testing.T) {
+	body := []byte(`{"csp-report":{"document-uri":"https://productexit.example/","violated-directive":"style-src 'self' https://cdn.example/?key=secret","blocked-uri":"inline","status-code":0,"line-number":null}}`)
+	want := cspViolation{directive: "style-src", blocked: "inline", document: "https://productexit.example"}
+	if got := parseCSPReports(body); len(got) != 1 || got[0] != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 
 func TestParseCSPReportsReportingAPI(t *testing.T) {
-	body := []byte(`[{"type":"csp-violation","url":"https://productexit.example/listings/x?a=1","body":{"effectiveDirective":"img-src","blockedURL":"data:image/png","disposition":"report"}},{"type":"deprecation","body":{}}]`)
+	body := []byte(`[{"type":"csp-violation","url":"https://productexit.example/listings/x?a=1","age":10,"user_agent":"Mozilla/5.0","body":{"documentURL":"https://productexit.example/listings/x?a=1","effectiveDirective":"img-src","blockedURL":"data:image/png","disposition":"report","statusCode":200,"lineNumber":1,"columnNumber":2}},{"type":"deprecation","body":{}}]`)
 	got := parseCSPReports(body)
 	if len(got) != 1 || got[0].directive != "img-src" || got[0].document != "https://productexit.example/listings/x" {
 		t.Fatalf("unexpected reports: %+v", got)

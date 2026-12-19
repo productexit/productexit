@@ -342,3 +342,40 @@ func TestReacceptanceOnlyGatesTermsAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A scheduled version that a higher one already in force has overtaken never
+// takes effect, so the page must not announce it.
+func TestSupersededLegalVersionIsNotUpcoming(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	svc := NewLegalService(pool)
+	last := lastVersion(t, pool, models.LegalAcceptableUse)
+	dropLegalVersions(t, pool, models.LegalAcceptableUse, last)
+
+	publish := func(version int, offset string) {
+		t.Helper()
+		exec(t, pool, `INSERT INTO legal_documents (kind, version, body_markdown, effective_at, published_at)
+			VALUES ('acceptable_use', $1, 'Text', now() + $2::interval, now())`, version, offset)
+	}
+	get := func() models.LegalDocument {
+		t.Helper()
+		doc, err := svc.Get(ctx, models.LegalSlug(models.LegalAcceptableUse), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+
+	publish(last+1, "30 days")
+	if doc := get(); doc.Upcoming == nil || doc.Upcoming.Version != last+1 {
+		t.Fatalf("the scheduled version should be upcoming: %+v", doc.Upcoming)
+	}
+	publish(last+2, "-1 minute")
+	if doc := get(); doc.Version != last+2 || doc.Upcoming != nil {
+		t.Fatalf("version %d, upcoming %+v; want %d and nothing upcoming", doc.Version, doc.Upcoming, last+2)
+	}
+	publish(last+3, "40 days")
+	if doc := get(); doc.Upcoming == nil || doc.Upcoming.Version != last+3 {
+		t.Fatalf("a later version is still upcoming: %+v", doc.Upcoming)
+	}
+}

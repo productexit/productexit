@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -93,7 +94,29 @@ type DisputeLock struct {
 	Status string
 }
 
-// LockDispute loads a dispute with a row lock.
+// DisputeDealID returns the deal a dispute is on, without locking anything.
+// Everything that changes a dispute locks its deal first.
+func DisputeDealID(ctx context.Context, db DBTX, id uuid.UUID) (uuid.UUID, error) {
+	var dealID uuid.UUID
+	err := db.QueryRow(ctx, `SELECT deal_id FROM disputes WHERE id = $1`, id).Scan(&dealID)
+	return dealID, translate(err)
+}
+
+// CloseOpenDispute resolves a deal's open dispute, if it has one, with no
+// acting user: the deal ended at Escrow.com. It returns the dispute's id, or
+// uuid.Nil when none was open. The caller holds the deal's lock.
+func CloseOpenDispute(ctx context.Context, db DBTX, dealID uuid.UUID, outcome, note string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := translate(db.QueryRow(ctx, `UPDATE disputes SET status = 'resolved', resolved_at = now(), outcome = $2, resolution_note = $3
+		WHERE deal_id = $1 AND status = 'open' RETURNING id`, dealID, outcome, note).Scan(&id))
+	if errors.Is(err, ErrNotFound) {
+		return uuid.Nil, nil
+	}
+	return id, err
+}
+
+// LockDispute loads a dispute with a row lock. The caller already holds its
+// deal's lock.
 func LockDispute(ctx context.Context, db DBTX, id uuid.UUID) (DisputeLock, error) {
 	var d DisputeLock
 	err := db.QueryRow(ctx, `SELECT id, deal_id, status FROM disputes WHERE id = $1 FOR UPDATE`, id).Scan(&d.ID, &d.DealID, &d.Status)

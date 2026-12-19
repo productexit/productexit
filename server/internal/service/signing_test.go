@@ -124,9 +124,9 @@ func TestDealSignatureAudit(t *testing.T) {
 	_, err = deals.SignLOI(ctx, buyer, dealID, Signing{SignedName: "Buyer Name"})
 	wantCode(t, err, CodeESignConsentRequired)
 	exec(t, pool, `UPDATE users SET email_verified_at = NULL WHERE id = $1`, buyer)
-	_, err = deals.SignLOI(ctx, buyer, dealID, esigned("Buyer Name"))
+	_, err = deals.SignLOI(ctx, buyer, dealID, shownLOI(t, pool, buyer, dealID, esigned("Buyer Name")))
 	wantCode(t, err, CodeEmailNotVerified)
-	_, err = deals.SignAgreement(ctx, buyer, dealID, "asset_purchase", esigned("Buyer Name"))
+	_, err = deals.SignAgreement(ctx, buyer, dealID, "asset_purchase", shownAgreement(t, pool, dealID, "asset_purchase", esigned("Buyer Name")))
 	wantCode(t, err, CodeEmailNotVerified)
 	wantCode(t, structures.AcceptSellerNote(ctx, buyer, dealID, esigned("Buyer Name")), CodeEmailNotVerified)
 	wantCode(t, structures.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")), CodeEmailNotVerified)
@@ -138,7 +138,7 @@ func TestDealSignatureAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := blocking.SignLOI(ctx, buyer, dealID, signedFrom("Buyer Name", "203.0.113.7")); err != nil {
+	if _, err := blocking.SignLOI(ctx, buyer, dealID, shownLOI(t, pool, buyer, dealID, signedFrom("Buyer Name", "203.0.113.7"))); err != nil {
 		t.Fatal(err)
 	}
 	loi := func(all bool) []models.SignatureRecord {
@@ -168,7 +168,7 @@ func TestDealSignatureAudit(t *testing.T) {
 		t.Fatalf("voided record = %+v", r)
 	}
 	for id, name := range map[uuid.UUID]string{buyer: "Buyer Name", seller: "Seller Name"} {
-		if _, err := deals.SignLOI(ctx, id, dealID, esigned(name)); err != nil {
+		if _, err := deals.SignLOI(ctx, id, dealID, shownLOI(t, pool, id, dealID, esigned(name))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,7 +188,7 @@ func TestDealSignatureAudit(t *testing.T) {
 	if err != nil || room.OpenAmendment == nil {
 		t.Fatalf("amendment: %v", err)
 	}
-	if _, err := deals.SignExclusivity(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if _, err := deals.SignExclusivity(ctx, seller, dealID, shownAmendment(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	amendments, err := repos.SignatureRecords(ctx, pool, repos.SignatureFilter{Subject: models.SignatureLOIAmendment, DealID: &dealID})
@@ -205,14 +205,14 @@ func TestDealSignatureAudit(t *testing.T) {
 	}
 
 	// With the block on, a template with blanks can't be signed and nothing is stored.
-	_, err = blocking.SignAgreement(ctx, buyer, dealID, "asset_purchase", esigned("Buyer Name"))
+	_, err = blocking.SignAgreement(ctx, buyer, dealID, "asset_purchase", shownAgreement(t, pool, dealID, "asset_purchase", esigned("Buyer Name")))
 	wantCode(t, err, CodeDocumentHasPlaceholders)
 	var signedCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM deal_agreements WHERE deal_id = $1 AND kind <> 'loi'
 		AND (buyer_signed_at IS NOT NULL OR seller_signed_at IS NOT NULL)`, dealID).Scan(&signedCount); err != nil || signedCount != 0 {
 		t.Fatalf("signed after a refusal = %d %v", signedCount, err)
 	}
-	if _, err := blocking.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, esigned("Buyer Name")); err != nil {
+	if _, err := blocking.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, shownAgreement(t, pool, dealID, models.AgreementNonCompeteSupport, esigned("Buyer Name"))); err != nil {
 		t.Fatalf("a document with no blanks must sign: %v", err)
 	}
 
@@ -227,14 +227,14 @@ func TestDealSignatureAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, structures.AcceptSellerNote(ctx, seller, dealID, Signing{SignedName: "Seller Name"}), CodeESignConsentRequired)
-	if err := structures.AcceptSellerNote(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if err := structures.AcceptSellerNote(ctx, seller, dealID, shownNote(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	view, err := structures.Structures(ctx, buyer, dealID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := structures.CountersignSellerNote(ctx, buyer, dealID, esigned("Buyer Name")); err != nil {
+	if err := structures.CountersignSellerNote(ctx, buyer, dealID, shownNote(t, pool, buyer, dealID, esigned("Buyer Name"))); err != nil {
 		t.Fatal(err)
 	}
 	notes, err := repos.SignatureRecords(ctx, pool, repos.SignatureFilter{Subject: models.SignatureSellerNote, DealID: &dealID})
@@ -242,11 +242,11 @@ func TestDealSignatureAudit(t *testing.T) {
 		notes[1].DocumentText != view.SellerNote.DocumentText {
 		t.Fatalf("note records = %+v %v", notes, err)
 	}
-	wantCode(t, structures.AcceptEarnout(ctx, seller, dealID, esigned(" ")), "VALIDATION_FAILED")
+	wantCode(t, structures.AcceptEarnout(ctx, seller, dealID, shownEarnout(t, pool, seller, dealID, esigned(" "))), "VALIDATION_FAILED")
 	if !strings.Contains(view.Earnout.DocumentText, "5.00%") {
 		t.Fatalf("earnout preview = %q", view.Earnout.DocumentText)
 	}
-	if err := structures.AcceptEarnout(ctx, seller, dealID, esigned("Seller Name")); err != nil {
+	if err := structures.AcceptEarnout(ctx, seller, dealID, shownEarnout(t, pool, seller, dealID, esigned("Seller Name"))); err != nil {
 		t.Fatal(err)
 	}
 	earnouts, err := repos.SignatureRecords(ctx, pool, repos.SignatureFilter{Subject: models.SignatureEarnout, DealID: &dealID})
@@ -355,7 +355,7 @@ func TestStudioAndNDASignatureAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, ndas.Sign(ctx, gated, buyer, Signing{SignedName: "Buyer Name"}), CodeESignConsentRequired)
-	if err := ndas.Sign(ctx, gated, buyer, signedFrom("Buyer Name", "203.0.113.10")); err != nil {
+	if err := ndas.Sign(ctx, gated, buyer, shownNDA(t, ndas, gated, signedFrom("Buyer Name", "203.0.113.10"))); err != nil {
 		t.Fatal(err)
 	}
 	check := func(signer uuid.UUID, hashOf string, document []byte) {
@@ -379,7 +379,7 @@ func TestStudioAndNDASignatureAudit(t *testing.T) {
 	if _, err := studio.SetNDA(ctx, seller, productID, models.NDABuiltin, []string{"identity"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ndas.Sign(ctx, gated, other, esigned("Other Name")); err != nil {
+	if err := ndas.Sign(ctx, gated, other, shownNDA(t, ndas, gated, esigned("Other Name"))); err != nil {
 		t.Fatal(err)
 	}
 	check(other, models.SignatureHashText, nil)

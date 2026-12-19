@@ -145,7 +145,7 @@ func (s *MFAService) ConfirmSetup(ctx context.Context, userID uuid.UUID, code st
 		return nil, err
 	}
 	var codes []string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.limitGuesses(ctx, userID, func(tx pgx.Tx) error {
 		row, err := repos.LockMFA(ctx, tx, userID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return apierr.Validation("Start two-factor setup first.")
@@ -177,7 +177,7 @@ func (s *MFAService) ConfirmSetup(ctx context.Context, userID uuid.UUID, code st
 // Disable turns two-factor off. It needs a current code or a recovery code,
 // which is the fresh second factor that makes this a step-up action.
 func (s *MFAService) Disable(ctx context.Context, userID uuid.UUID, code, recoveryCode string) error {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.limitGuesses(ctx, userID, func(tx pgx.Tx) error {
 		if _, err := s.verifySecondFactor(ctx, tx, userID, code, recoveryCode); err != nil {
 			return err
 		}
@@ -195,7 +195,7 @@ func (s *MFAService) Disable(ctx context.Context, userID uuid.UUID, code, recove
 // RegenerateRecoveryCodes replaces every recovery code. Needs a second factor.
 func (s *MFAService) RegenerateRecoveryCodes(ctx context.Context, userID uuid.UUID, code, recoveryCode string) ([]string, error) {
 	var codes []string
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.limitGuesses(ctx, userID, func(tx pgx.Tx) error {
 		if _, err := s.verifySecondFactor(ctx, tx, userID, code, recoveryCode); err != nil {
 			return err
 		}
@@ -209,12 +209,30 @@ func (s *MFAService) RegenerateRecoveryCodes(ctx context.Context, userID uuid.UU
 // VerifyStepUp checks a fresh second factor and records it. Sensitive actions
 // accept it for ten minutes.
 func (s *MFAService) VerifyStepUp(ctx context.Context, userID uuid.UUID, code, recoveryCode string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.limitGuesses(ctx, userID, func(tx pgx.Tx) error {
 		if _, err := s.verifySecondFactor(ctx, tx, userID, code, recoveryCode); err != nil {
 			return err
 		}
 		return repos.MarkStepUp(ctx, tx, userID)
 	})
+}
+
+// limitGuesses runs fn, which checks one code, in a transaction. Turning
+// two-factor on or off, new recovery codes and step-up all share the user's
+// budget, so switching endpoint gives no extra guesses. Only wrong codes use it
+// up. The login challenge has limits of its own (totp_challenge_*), so someone
+// holding a stolen session can't use up the owner's sign-in attempts.
+func (s *MFAService) limitGuesses(ctx context.Context, userID uuid.UUID, fn func(tx pgx.Tx) error) error {
+	allowed, retry, refund := s.auth.attempts.Reserve(ctx, userID.String(), "second_factor_user", "second_factor_user_day")
+	if !allowed {
+		return apierr.RateLimited(retry)
+	}
+	err := pgx.BeginFunc(ctx, s.pool, fn)
+	var refused *apierr.Error
+	if !errors.As(err, &refused) || refused.Code != CodeMFAInvalid {
+		refund()
+	}
+	return err
 }
 
 // ChallengeClaims reads a login challenge token and returns its id (for the
@@ -459,15 +477,23 @@ func normalizeRecoveryCode(s string) string {
 // requireStepUp gates a sensitive action (epic 25.3). With two-factor on, the
 // user must have confirmed a second factor in the last ten minutes. With it
 // off, a deal at or above mfa_required_above_cents still needs two-factor.
-// amountCents is 0 for actions that aren't about a deal's price.
-func requireStepUp(ctx context.Context, db repos.DBTX, userID uuid.UUID, amountCents int64) error {
+// The setting is in US dollars; with no exchange rate the price counts as above
+// it. price is noAmount for actions that aren't about a deal's price.
+func requireStepUp(ctx context.Context, db repos.DBTX, userID uuid.UUID, price amount) error {
 	var threshold int64
 	if err := repos.GetSetting(ctx, db, "mfa_required_above_cents", &threshold); err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return err
 	}
 	row, err := repos.GetMFA(ctx, db, userID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && row.EnabledAt == nil) {
-		if threshold > 0 && amountCents >= threshold {
+		if threshold <= 0 {
+			return nil
+		}
+		above, err := reachesUSD(ctx, db, price, threshold)
+		if err != nil {
+			return err
+		}
+		if above {
 			return apierr.New(http.StatusForbidden, CodeMFARequired, mfaRequiredNotice)
 		}
 		return nil

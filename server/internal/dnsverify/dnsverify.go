@@ -1,5 +1,5 @@
-// Package dnsverify builds and checks the DNS TXT record a seller publishes
-// to prove they control a domain.
+// Package dnsverify builds and checks what a seller publishes to prove they
+// control a domain: a DNS TXT record, or a meta tag on its home page.
 package dnsverify
 
 import (

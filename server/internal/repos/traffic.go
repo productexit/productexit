@@ -31,7 +31,7 @@ func ClaimDueTrafficSource(ctx context.Context, db DBTX, leaseFor time.Duration)
 	return s, err == nil, err
 }
 
-// VerifiedDomain is the domain the product proved with the DNS TXT check, or
+// VerifiedDomain is the domain the product proved with the domain check, or
 // "" when it has none.
 func VerifiedDomain(ctx context.Context, db DBTX, productID uuid.UUID) (string, error) {
 	var domain string

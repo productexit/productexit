@@ -10,6 +10,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     case 'loading':
       return <p className="p-8 text-slate-500 animate-loading">Loading…</p>
     case 'anonymous':
+    case 'unavailable':
       return null
     case 'authenticated':
       if (auth.user.platformRole !== 'admin') {

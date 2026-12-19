@@ -32,10 +32,15 @@ func CurrentLegal(ctx context.Context, db DBTX, kind string) (LegalRow, error) {
 	return r, translate(err)
 }
 
-// UpcomingLegal returns a published version that takes effect later.
+// UpcomingLegal returns the next published version that takes effect later. A
+// version lower than the one in force never will (CurrentLegal takes the
+// highest), so it isn't upcoming.
 func UpcomingLegal(ctx context.Context, db DBTX, kind string) (*models.LegalVersionRef, error) {
 	r, err := scanLegal(db.QueryRow(ctx, `SELECT `+legalCols+` FROM legal_documents
-		WHERE kind = $1 AND published_at IS NOT NULL AND effective_at > now() ORDER BY version LIMIT 1`, kind))
+		WHERE kind = $1 AND published_at IS NOT NULL AND effective_at > now()
+		  AND version > COALESCE((SELECT max(version) FROM legal_documents
+			WHERE kind = $1 AND published_at IS NOT NULL AND effective_at <= now()), 0)
+		ORDER BY version LIMIT 1`, kind))
 	if err := translate(err); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, nil

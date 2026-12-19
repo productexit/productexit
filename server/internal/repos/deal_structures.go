@@ -85,13 +85,6 @@ func GetSellerNote(ctx context.Context, db DBTX, dealID uuid.UUID) (SellerNoteRo
 	return n, err == nil, err
 }
 
-// LockSellerNote holds the deal's note row, so the terms being signed can't
-// change before the signature is stored.
-func LockSellerNote(ctx context.Context, db DBTX, dealID uuid.UUID) error {
-	_, err := db.Exec(ctx, `SELECT 1 FROM seller_notes WHERE deal_id = $1 FOR UPDATE`, dealID)
-	return err
-}
-
 // AcceptSellerNote marks the proposal accepted by the seller and moves the
 // upfront part to escrow. It returns false when there is no proposal to accept.
 func AcceptSellerNote(ctx context.Context, db DBTX, dealID, acceptedBy uuid.UUID, name string) (bool, error) {
@@ -523,6 +516,7 @@ func MarkFeePaidByInvoice(ctx context.Context, db DBTX, invoiceID string) (bool,
 // DealLegalContext is what the generated Legal documents need.
 type DealLegalContext struct {
 	ProductID  uuid.UUID
+	SellerID   uuid.UUID
 	Reference  string
 	SellerName string
 	BuyerName  string
@@ -535,11 +529,11 @@ func DealLegalFor(ctx context.Context, db DBTX, dealID uuid.UUID) (DealLegalCont
 	var c DealLegalContext
 	var number int64
 	err := db.QueryRow(ctx, `
-		SELECT l.product_id, d.number, s.display_name, b.display_name, d.currency, d.amount_cents
+		SELECT l.product_id, d.seller_id, d.number, s.display_name, b.display_name, d.currency, d.amount_cents
 		  FROM deals d JOIN listings l ON l.id = d.listing_id
 		  JOIN users s ON s.id = d.seller_id JOIN users b ON b.id = d.buyer_id
 		 WHERE d.id = $1`, dealID).
-		Scan(&c.ProductID, &number, &c.SellerName, &c.BuyerName, &c.Currency, &c.PriceCents)
+		Scan(&c.ProductID, &c.SellerID, &number, &c.SellerName, &c.BuyerName, &c.Currency, &c.PriceCents)
 	c.Reference = DealReference(number)
 	c.Currency = strings.TrimSpace(c.Currency)
 	return c, translate(err)

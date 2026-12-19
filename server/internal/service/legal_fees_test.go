@@ -239,6 +239,47 @@ func TestDodoLegalDraftsMigration(t *testing.T) {
 	}
 }
 
+// TestLegalCompleteTextMigration checks migration 095, the newest Terms,
+// Privacy Policy and Acceptable Use text: nothing but the draft note may stop
+// an admin from publishing it, and it describes the product as it runs.
+func TestLegalCompleteTextMigration(t *testing.T) {
+	raw, err := migrations.FS.ReadFile("095_legal_complete_text.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodies := map[string]string{}
+	for _, b := range regexp.MustCompile(`(?s)\('([a-z_]+)', \$md\$(.*?)\$md\$`).FindAllStringSubmatch(string(raw), -1) {
+		bodies[b[1]] = b[2]
+	}
+	if len(bodies) != 3 {
+		t.Fatalf("got %d documents, want 3", len(bodies))
+	}
+	for _, kind := range []string{models.LegalTerms, models.LegalPrivacy, models.LegalAcceptableUse} {
+		body := bodies[kind]
+		if err := legalPublishCheck(body); err == nil || len(err.Missing) != 1 || err.Missing[0] != "the DRAFT FOR LEGAL REVIEW note" {
+			t.Errorf("%s: only the draft note may block publishing: %v", kind, err)
+		}
+		withoutNote := regexp.MustCompile(`(?m)^> \*\*DRAFT.*$`).ReplaceAllString(body, "")
+		if err := legalPublishCheck(withoutNote); err != nil {
+			t.Errorf("%s: refused without the note: %v", kind, err)
+		}
+		if !strings.Contains(body, "Lextures LLC") {
+			t.Errorf("%s: doesn't name the company", kind)
+		}
+	}
+	for _, name := range []string{"DigitalOcean", "Turnstile", "Resend", "Stripe", "Escrow.com", "Checkr", "GitHub", "Paddle",
+		"Lemon Squeezy", "Dodo Payments", "Plausible", "Meta", "Have I Been Pwned"} {
+		if !strings.Contains(bodies[models.LegalPrivacy], name) {
+			t.Errorf("the privacy policy doesn't name %s", name)
+		}
+	}
+	for _, name := range []string{"{{success_fee_percent}}", "{{escrow_fee_payer}}"} {
+		if !strings.Contains(bodies[models.LegalTerms], name) {
+			t.Errorf("the terms don't use %s", name)
+		}
+	}
+}
+
 // addCatalog inserts catalog rows and removes them afterwards. priceID is empty
 // for an entry that was never synced to Stripe.
 func addCatalog(t *testing.T, pool *pgxpool.Pool, key, name, kind, currency, interval, priceID, metadata string, cents int64, active bool) {

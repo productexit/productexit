@@ -74,6 +74,43 @@ func (s *DealStructuresService) dealRole(ctx context.Context, db repos.DBTX, dea
 	return d, role, nil
 }
 
+// lockDealRole is dealRole holding the deal's row lock until tx ends. Anything
+// that agrees a part of the deal takes it first, like EscrowService.Start and
+// EditLOI, so the price, the status and the escrow can't change underneath.
+func (s *DealStructuresService) lockDealRole(ctx context.Context, tx pgx.Tx, dealID, userID uuid.UUID) (models.Deal, string, error) {
+	d, err := repos.LockDeal(ctx, tx, dealID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return models.Deal{}, "", errDealNotFound
+	}
+	if err != nil {
+		return models.Deal{}, "", err
+	}
+	role, ok := partyRole(d, userID)
+	if !ok {
+		return models.Deal{}, "", errDealNotFound
+	}
+	return d, role, nil
+}
+
+// noteStillOpen refuses a step of the seller note that can no longer change
+// what goes through escrow: once Escrow.com has a transaction, its amount is
+// fixed. A transaction cancelled before payment doesn't count. Call it with
+// the deal locked.
+func noteStillOpen(ctx context.Context, tx pgx.Tx, d models.Deal, tooLate string) error {
+	if !shapeOpenStatuses[d.Status] {
+		return apierr.Conflict(tooLate)
+	}
+	_, err := repos.LiveEscrow(ctx, tx, d.ID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return apierr.Conflict("An Escrow.com transaction is already open for this deal, so the seller note can't change. " +
+		"If it is cancelled on Escrow.com before payment, you can agree a note and open escrow again.")
+}
+
 // ---- 28.1 sale types and disclosure ------------------------------------------
 
 // SetSaleTypes is the seller choosing which sale types the listing accepts.
@@ -122,6 +159,7 @@ func (s *DealStructuresService) SaveDisclosure(ctx context.Context, sellerID, de
 	if !confirmed {
 		return apierr.Validation("Confirm that the company has no undisclosed liabilities.")
 	}
+	var legalFor repos.DealLegalContext
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		d, err := repos.LockDeal(ctx, tx, dealID)
 		if errors.Is(err, repos.ErrNotFound) {
@@ -142,18 +180,18 @@ func (s *DealStructuresService) SaveDisclosure(ctx context.Context, sellerID, de
 		if err := repos.UpsertDisclosure(ctx, tx, dealID, sellerID, jurisdiction); err != nil {
 			return err
 		}
+		if legalFor, err = repos.DealLegalFor(ctx, tx, dealID); err != nil {
+			return err
+		}
 		return repos.AddAudit(ctx, tx, sellerID, "deal.disclosure_saved", "deal", dealID, map[string]any{})
 	})
 	if err != nil {
 		return err
 	}
 	// The disclosure is also filed in the Legal folder, so the buyer's data room has it.
-	c, err := repos.DealLegalFor(ctx, s.pool, dealID)
-	if err != nil {
-		return err
-	}
-	return s.publishLegal(ctx, sellerID, c.ProductID, "share-disclosure-"+c.Reference+".txt",
-		disclosureDocument(c, jurisdiction, s.now().UTC()))
+	s.fileLegal(ctx, legalFor, "share-disclosure-"+legalFor.Reference+".txt",
+		disclosureDocument(legalFor, jurisdiction, s.now().UTC()))
+	return nil
 }
 
 // ---- 28.2 seller note ---------------------------------------------------------
@@ -172,15 +210,15 @@ func (s *DealStructuresService) ProposeSellerNote(ctx context.Context, buyerID, 
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		d, role, err := s.lockDealRole(ctx, tx, dealID, buyerID)
 		if err != nil {
 			return err
 		}
 		if role != "buyer" {
 			return errDealNotFound
 		}
-		if !shapeOpenStatuses[d.Status] {
-			return apierr.Conflict("A seller note can only be proposed before the deal is funded.")
+		if err := noteStillOpen(ctx, tx, d, "A seller note can only be proposed before the deal is funded."); err != nil {
+			return err
 		}
 		if err := validateSellerNote(in, d.AmountCents); err != nil {
 			return err
@@ -237,17 +275,14 @@ func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, 
 	var document []byte
 	var legalFor repos.DealLegalContext
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		d, role, err := s.lockDealRole(ctx, tx, dealID, sellerID)
 		if err != nil {
 			return err
 		}
 		if role != "seller" {
 			return errDealNotFound
 		}
-		if !shapeOpenStatuses[d.Status] {
-			return apierr.Conflict("The seller note can only be agreed before the deal is funded.")
-		}
-		if err := repos.LockSellerNote(ctx, tx, dealID); err != nil {
+		if err := noteStillOpen(ctx, tx, d, "The seller note can only be agreed before the deal is funded."); err != nil {
 			return err
 		}
 		n, ok, err := repos.GetSellerNote(ctx, tx, dealID)
@@ -259,6 +294,14 @@ func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, 
 		}
 		if err := validateSellerNote(SellerNoteInput{PrincipalCents: n.PrincipalCents, RateBps: n.RateBps,
 			TermMonths: n.TermMonths, Frequency: n.Frequency}, d.AmountCents); err != nil {
+			return err
+		}
+		c, err := repos.DealLegalFor(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		shown, err := noteHash(c, n, nil)
+		if err != nil {
 			return err
 		}
 		start := s.now().UTC()
@@ -287,23 +330,30 @@ func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, 
 			map[string]any{"principalCents": n.PrincipalCents, "installments": len(rows)}); err != nil {
 			return err
 		}
-		// Filed after the terms are saved, so the document matches the stored schedule.
-		c, err := repos.DealLegalFor(ctx, tx, dealID)
-		if err != nil {
-			return err
+		// A draft letter of intent says how the price is paid, so a signature
+		// already on it is on terms that have just changed.
+		if d.Status == models.DealLOI && (d.LOIBuyerSignedAt != nil || d.LOISellerSignedAt != nil) {
+			if err := repos.ClearLOISignatures(ctx, tx, dealID); err != nil {
+				return err
+			}
+			if err := loiChanged(ctx, tx, dealID, sellerID, role, "seller note agreed", []map[string]any{
+				{"field": "sellerNote", "from": int64(0), "to": n.PrincipalCents}}); err != nil {
+				return err
+			}
 		}
 		accepted := s.now().UTC()
 		n.AcceptedName = name
 		document = promissoryNoteDocument(c, n, rows, accepted)
 		legalFor = c
 		return recordSignature(ctx, tx, s.blockPlaceholders, sellerID, name, signing, signedDocument{
-			subject: models.SignatureSellerNote, dealID: &dealID, role: "seller", text: string(document),
+			subject: models.SignatureSellerNote, dealID: &dealID, role: "seller", text: string(document), shownHash: shown,
 		})
 	})
 	if err != nil {
 		return err
 	}
-	return s.publishLegal(ctx, sellerID, legalFor.ProductID, "promissory-note-"+legalFor.Reference+".txt", document)
+	s.fileLegal(ctx, legalFor, "promissory-note-"+legalFor.Reference+".txt", document)
+	return nil
 }
 
 // CountersignSellerNote is the buyer signing the accepted note. The filed
@@ -322,15 +372,15 @@ func (s *DealStructuresService) CountersignSellerNote(ctx context.Context, buyer
 	var document []byte
 	var legalFor repos.DealLegalContext
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		d, role, err := s.lockDealRole(ctx, tx, dealID, buyerID)
 		if err != nil {
 			return err
 		}
 		if role != "buyer" {
 			return errDealNotFound
 		}
-		if !shapeOpenStatuses[d.Status] {
-			return apierr.Conflict("The seller note can only be countersigned before the deal is funded.")
+		if err := noteStillOpen(ctx, tx, d, "The seller note can only be countersigned before the deal is funded."); err != nil {
+			return err
 		}
 		n, ok, err := repos.GetSellerNote(ctx, tx, dealID)
 		if err != nil {
@@ -374,7 +424,8 @@ func (s *DealStructuresService) CountersignSellerNote(ctx context.Context, buyer
 	if err != nil {
 		return err
 	}
-	return s.publishLegal(ctx, buyerID, legalFor.ProductID, "promissory-note-"+legalFor.Reference+"-countersigned.txt", document)
+	s.fileLegal(ctx, legalFor, "promissory-note-"+legalFor.Reference+"-countersigned.txt", document)
+	return nil
 }
 
 // amortize returns the level-payment schedule for a note. Interest is charged
@@ -449,6 +500,22 @@ func (s *DealStructuresService) noteToSign(c repos.DealLegalContext, n repos.Sel
 	return string(promissoryNoteDocument(c, n, rows, now)), nil
 }
 
+// noteHash identifies the note a signer was shown (Signing.DocumentHash). Once
+// the seller has accepted, that is the exact text. A proposal's due dates run
+// from the day it is accepted, so its hash covers the terms and the split of
+// the price, and not the dates: a note read today can be accepted tomorrow.
+func noteHash(c repos.DealLegalContext, n repos.SellerNoteRow, installments []repos.InstallmentRow) (string, error) {
+	if n.AcceptedAt != nil {
+		return documentHash(string(promissoryNoteDocument(c, n, installments, *n.AcceptedAt))), nil
+	}
+	undated := time.Unix(0, 0).UTC()
+	rows, err := amortize(n.PrincipalCents, n.RateBps, n.TermMonths, n.Frequency, undated)
+	if err != nil {
+		return "", err
+	}
+	return documentHash(string(promissoryNoteDocument(c, n, rows, undated)), formatMoneyIn(c.PriceCents, c.Currency)), nil
+}
+
 // ---- 28.3 earnout --------------------------------------------------------------
 
 // EarnoutInput is the buyer's proposal. Kind is revenue_share or mrr_target.
@@ -471,7 +538,7 @@ func (s *DealStructuresService) ProposeEarnout(ctx context.Context, buyerID, dea
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, role, err := s.dealRole(ctx, tx, dealID, buyerID)
+		d, role, err := s.lockDealRole(ctx, tx, dealID, buyerID)
 		if err != nil {
 			return err
 		}
@@ -533,7 +600,7 @@ func (s *DealStructuresService) AcceptEarnout(ctx context.Context, sellerID, dea
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		d, role, err := s.dealRole(ctx, tx, dealID, sellerID)
+		d, role, err := s.lockDealRole(ctx, tx, dealID, sellerID)
 		if err != nil {
 			return err
 		}
@@ -564,6 +631,7 @@ func (s *DealStructuresService) AcceptEarnout(ctx context.Context, sellerID, dea
 		}
 		if err := recordSignature(ctx, tx, s.blockPlaceholders, sellerID, name, signing, signedDocument{
 			subject: models.SignatureEarnout, dealID: &dealID, role: "seller", text: string(earnoutDocument(c, e)),
+			shownHash: earnoutHash(c, e),
 		}); err != nil {
 			return err
 		}
@@ -585,6 +653,13 @@ func (s *DealStructuresService) ConfirmMeasurement(ctx context.Context, userID, 
 		return apierr.Conflict("That measurement isn't ready to confirm.")
 	}
 	return nil
+}
+
+// earnoutHash identifies the earnout the seller was shown: its terms, before
+// their own acceptance is written on it.
+func earnoutHash(c repos.DealLegalContext, e repos.EarnoutRow) string {
+	e.AcceptedName, e.AcceptedAt = "", nil
+	return documentHash(string(earnoutDocument(c, e)))
 }
 
 // measure works out one earnout measurement from the product's metrics. For
@@ -784,6 +859,9 @@ func (s *DealStructuresService) Structures(ctx context.Context, userID, dealID u
 		if sn.DocumentText, err = s.noteToSign(c, n, insts); err != nil {
 			return out, err
 		}
+		if sn.DocumentHash, err = noteHash(c, n, insts); err != nil {
+			return out, err
+		}
 	}
 	if e, ok, err := repos.GetEarnout(ctx, s.pool, dealID); err != nil {
 		return out, err
@@ -799,7 +877,7 @@ func (s *DealStructuresService) Structures(ctx context.Context, userID, dealID u
 		if err != nil {
 			return out, err
 		}
-		ev.DocumentText = string(earnoutDocument(c, e))
+		ev.DocumentText, ev.DocumentHash = string(earnoutDocument(c, e)), earnoutHash(c, e)
 		out.Earnout = ev
 		ms, err := repos.ListMeasurements(ctx, s.pool, dealID)
 		if err != nil {
@@ -979,7 +1057,7 @@ func (s *DealStructuresService) remindInstallments(ctx context.Context, now time
 			scheduleFailed(ctx, "installment reminders", err)
 			continue
 		}
-		data := map[string]string{"Reference": d.Reference, "Amount": money(r.PrincipalCents + r.InterestCents), "DueOn": r.DueOn.Format("2 January 2006")}
+		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(r.PrincipalCents+r.InterestCents, d.Currency), "DueOn": r.DueOn.Format("2 January 2006")}
 		s.emailParties(ctx, d, emailtpl.DealInstallmentDue, data)
 	}
 }
@@ -1016,7 +1094,7 @@ func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Ti
 			scheduleFailed(ctx, "earnout measurements", err)
 			continue
 		}
-		data := map[string]string{"Reference": d.Reference, "Amount": money(payment), "Date": m.MeasureOn.Format("2 January 2006")}
+		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(payment, d.Currency), "Date": m.MeasureOn.Format("2 January 2006")}
 		s.emailParties(ctx, d, emailtpl.DealEarnoutMeasured, data)
 	}
 }
@@ -1043,5 +1121,12 @@ func scheduleFailed(ctx context.Context, task string, err error) {
 	slog.ErrorContext(ctx, "deal schedule failed", "task", task, "err", err)
 }
 
-// money formats cents for an email.
-func money(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
+// moneyWithCents formats a payment for an email, always with its cents:
+// "$4210.00" or "EUR 4210.00".
+func moneyWithCents(cents int64, currency string) string {
+	s := fmt.Sprintf("%d.%02d", cents/100, cents%100)
+	if currency == "USD" {
+		return "$" + s
+	}
+	return currency + " " + s
+}

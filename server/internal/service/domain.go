@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ import (
 	"github.com/productexit/productexit/server/internal/dnsverify"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/siteinfo"
 )
 
 // TXTLookup resolves TXT records. Tests replace it; production uses the system resolver.
@@ -26,12 +28,17 @@ func systemLookupTXT(ctx context.Context, name string) ([]string, error) {
 	return net.DefaultResolver.LookupTXT(ctx, name)
 }
 
+// PageFetch downloads a web page. Tests replace it; production uses siteinfo,
+// which dials public addresses only.
+type PageFetch func(ctx context.Context, u *url.URL) (siteinfo.Page, error)
+
 func presentChallenge(row repos.DomainChallengeRow) *models.DomainChallenge {
 	return &models.DomainChallenge{
 		Domain:      row.Domain,
 		RecordHost:  dnsverify.RecordHost(row.Domain),
 		RecordType:  dnsverify.RecordType,
 		RecordValue: dnsverify.RecordValue(row.Token),
+		MetaTag:     dnsverify.MetaTag(row.Token),
 		ExpiresAt:   row.ExpiresAt,
 	}
 }
@@ -48,8 +55,8 @@ func (s *StudioService) attachDomainChallenge(ctx context.Context, productID uui
 	return nil
 }
 
-// StartDomainCheck saves a TXT token for domain. The product is not verified
-// until CheckDomain sees that token in DNS.
+// StartDomainCheck saves a token for domain. The product is not verified
+// until CheckDomain finds that token in DNS or on the site.
 func (s *StudioService) StartDomainCheck(ctx context.Context, ownerID, productID uuid.UUID, domain string) (models.StudioProduct, error) {
 	host, err := dnsverify.NormalizeDomain(domain)
 	if err != nil {
@@ -75,40 +82,37 @@ func (s *StudioService) StartDomainCheck(ctx context.Context, ownerID, productID
 	return s.Product(ctx, ownerID, productID)
 }
 
-// CheckDomain looks up the TXT record for the product's open check and, when
-// it matches, marks the domain verified.
-func (s *StudioService) CheckDomain(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioProduct, error) {
+// CheckDomain looks for the product's open check where method says it is
+// published and, when it matches, marks the domain verified. An empty method
+// means DNS.
+func (s *StudioService) CheckDomain(ctx context.Context, ownerID, productID uuid.UUID, method dnsverify.Method) (models.StudioProduct, error) {
+	switch method {
+	case "":
+		method = dnsverify.MethodDNS
+	case dnsverify.MethodDNS, dnsverify.MethodMeta:
+	default:
+		return models.StudioProduct{}, apierr.Validation("Choose how to verify the domain.")
+	}
 	row, err := s.ownedChallenge(ctx, ownerID, productID)
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
 	if !row.ExpiresAt.After(time.Now()) {
 		_ = repos.DeleteDomainChallenge(ctx, s.pool, productID)
-		return models.StudioProduct{}, apierr.Validation("This TXT check expired. Start again to get a new value.")
+		return models.StudioProduct{}, apierr.Validation("This domain check expired. Start again to get a new value.")
 	}
 
-	name := dnsverify.RecordHost(row.Domain)
-	lookup := s.lookupTXT
-	if lookup == nil {
-		lookup = systemLookupTXT
+	var proof string
+	switch method {
+	case dnsverify.MethodDNS:
+		proof = "DNS TXT record"
+		err = s.checkTXT(ctx, row)
+	case dnsverify.MethodMeta:
+		proof = "Meta tag"
+		err = s.checkMetaTag(ctx, row)
 	}
-	records, err := lookup(ctx, name)
 	if err != nil {
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-			return models.StudioProduct{}, apierr.Validation(missingTXT(name))
-		}
-		if ctx.Err() != nil {
-			return models.StudioProduct{}, ctx.Err()
-		}
-		slog.Warn("domain txt lookup failed", "name", name, "err", err)
-		return models.StudioProduct{}, apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Couldn't look up that DNS record. Try again in a minute.")
-	}
-	if len(records) == 0 {
-		return models.StudioProduct{}, apierr.Validation(missingTXT(name))
-	}
-	if !dnsverify.Match(records, row.Token) {
-		return models.StudioProduct{}, apierr.Validation("The TXT record at " + name + " is different from the value shown. Copy it again, wait for DNS to update, and check again.")
+		return models.StudioProduct{}, err
 	}
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -126,27 +130,76 @@ func (s *StudioService) CheckDomain(ctx context.Context, ownerID, productID uuid
 			return err
 		}
 		if current.Token != row.Token || current.Domain != row.Domain {
-			return apierr.Validation("This check was replaced. Use the TXT value shown now.")
+			return apierr.Validation("This check was replaced. Use the value shown now.")
 		}
 		if !current.ExpiresAt.After(time.Now()) {
 			if err := repos.DeleteDomainChallenge(ctx, tx, productID); err != nil {
 				return err
 			}
-			return apierr.Validation("This TXT check expired. Start again to get a new value.")
+			return apierr.Validation("This domain check expired. Start again to get a new value.")
 		}
-		detail := row.Domain + " · DNS TXT record"
+		detail := row.Domain + " · " + proof
 		if err := repos.MarkDomainVerified(ctx, tx, productID, row.Domain, detail); err != nil {
 			if errors.Is(err, repos.ErrConflict) {
 				return apierr.Conflict("That domain is already verified on another product.")
 			}
 			return err
 		}
-		return repos.AddAudit(ctx, tx, ownerID, "product.domain_verified", "product", productID, map[string]any{"domain": row.Domain})
+		return repos.AddAudit(ctx, tx, ownerID, "product.domain_verified", "product", productID, map[string]any{"domain": row.Domain, "method": method})
 	})
 	if err != nil {
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+// checkTXT returns nil when the check's TXT record is published.
+func (s *StudioService) checkTXT(ctx context.Context, row repos.DomainChallengeRow) error {
+	name := dnsverify.RecordHost(row.Domain)
+	lookup := s.lookupTXT
+	if lookup == nil {
+		lookup = systemLookupTXT
+	}
+	records, err := lookup(ctx, name)
+	if err != nil {
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return apierr.Validation(missingTXT(name))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		slog.Warn("domain txt lookup failed", "name", name, "err", err)
+		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Couldn't look up that DNS record. Try again in a minute.")
+	}
+	if len(records) == 0 {
+		return apierr.Validation(missingTXT(name))
+	}
+	if !dnsverify.Match(records, row.Token) {
+		return apierr.Validation("The TXT record at " + name + " is different from the value shown. Copy it again, wait for DNS to update, and check again.")
+	}
+	return nil
+}
+
+// checkMetaTag returns nil when the domain's home page carries the check's
+// meta tag. The fetcher dials public addresses only.
+func (s *StudioService) checkMetaTag(ctx context.Context, row repos.DomainChallengeRow) error {
+	home := dnsverify.HomePage(row.Domain)
+	page, err := s.fetchPage(ctx, home)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		slog.Info("domain meta tag fetch failed", "domain", row.Domain, "err", err)
+		return apierr.Validation("Couldn't load a web page at " + home.String() + ". Make sure it opens in a browser over https without signing in, then check again.")
+	}
+	if !dnsverify.SameSite(page.URL, row.Domain) {
+		return apierr.Validation(home.String() + " redirects to a different site or to one without https. Verify the domain it redirects to, or use the DNS record instead.")
+	}
+	if !dnsverify.MatchMeta(page.HTML, row.Token) {
+		return apierr.Validation("The tag isn't in the <head> of " + home.String() + " yet. Publish it in the page's own HTML (a tag added by JavaScript isn't seen), clear any cache, and check again.")
+	}
+	return nil
 }
 
 // ownedChallenge loads the check for a product the caller owns. A missing

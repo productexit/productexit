@@ -247,7 +247,7 @@ func TestStudioToDealFlow(t *testing.T) {
 			t.Fatalf("%s has no text when the deal opens: %q", a.Kind, a.Body)
 		}
 	}
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, esigned(" ")); err == nil {
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementNonCompeteSupport, shownAgreement(t, pool, dealID, models.AgreementNonCompeteSupport, esigned(" "))); err == nil {
 		t.Fatal("the handover contract needs a typed name")
 	}
 
@@ -256,14 +256,14 @@ func TestStudioToDealFlow(t *testing.T) {
 			if kind == models.AgreementNonCompeteSupport && u == seller {
 				continue // signed when the offer was accepted
 			}
-			if _, err := deals.SignAgreement(ctx, u, dealID, kind, esigned("")); err == nil {
+			if _, err := deals.SignAgreement(ctx, u, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned(""))); err == nil {
 				t.Fatalf("%s needs a typed name", kind)
 			}
 			name := "Buyer Name"
 			if u == seller {
 				name = "Seller Name"
 			}
-			if d, err = deals.SignAgreement(ctx, u, dealID, kind, esigned(name)); err != nil {
+			if d, err = deals.SignAgreement(ctx, u, dealID, kind, shownAgreement(t, pool, dealID, kind, esigned(name))); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -284,7 +284,7 @@ func TestStudioToDealFlow(t *testing.T) {
 			t.Errorf("%s emails for %s = %d, want %d", want.key, want.user, got, want.n)
 		}
 	}
-	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementKinds[0], esigned("Buyer Name")); err == nil {
+	if _, err := deals.SignAgreement(ctx, buyer, dealID, models.AgreementKinds[0], shownAgreement(t, pool, dealID, models.AgreementKinds[0], esigned("Buyer Name"))); err == nil {
 		t.Fatal("double signing should fail")
 	}
 	item := d.Items[0].ID

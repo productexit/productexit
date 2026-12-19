@@ -18,7 +18,7 @@ instead:
 |---|---|---|
 | Outside uptime checks | A free uptime service, every minute, on the three checks under [Uptime checks](#uptime-checks) | The site or API down, the database unreachable, the certificate expiring |
 | DigitalOcean alerts | Monitoring agent on; CPU, memory and disk alert policies ([Host](#host-droplet)) | Memory pressure (time to resize), a filling disk |
-| Backup alert | A heartbeat check whose URL is `BACKUP_PING_URL`, pinged by `scripts/backup/cron.sh` after each successful backup (`runbooks/backup-restore.md`) | Backups that stopped |
+| Backup alert | A heartbeat check whose URL is `BACKUP_PING_URL`, pinged by `scripts/backup/cron.sh` after each full nightly backup that succeeded, not after pre-deploy dumps (`runbooks/backup-restore.md`) | Backups that stopped |
 | Daily log check | `docker compose logs --since 24h server \| grep '"level":"ERROR"'` on the droplet | Unexpected 500s, failing background loops (auctions, emails, Escrow.com sync), webhook failures |
 | Weekly admin check | Admin → Emails (failed rows), the moderation queues, and any deal in `awaiting_funding` or later whose Escrow.com state looks stale | A stuck email outbox, a stalled escrow sync |
 
@@ -54,13 +54,11 @@ short (under 32 characters), a placeholder or equal to another key stops startup
      environment, built into the web image by `.github/workflows/images.yml`
      (which also sets the SPA's Sentry environment and release); build and
      deploy new images after changing it.
-   * Cloudflare (parked): see `DEPLOYMENT-cloudflare.md`.
 4. Add Sentry alert rules for new issues, and check an event arrives from each.
 
 The CSP allows `*.ingest.sentry.io`, `*.ingest.us.sentry.io` and
 `*.ingest.de.sentry.io`. A self-hosted or relayed Sentry needs its host added to
-`connect-src` in `clients/web/security-headers.conf` (and
-`deploy/cloudflare/src/headers.ts`, which the drift tests keep in step).
+`connect-src` in `clients/web/security-headers.conf`.
 
 **Reported:** panics in request handlers and background work, unexpected 500s,
 errors in background loops and fire-and-forget emails; in the browser, unhandled
@@ -145,13 +143,6 @@ and requests; the outbox gauges are the same on every instance.
   A hosted Prometheus can't reach the API this way; run an agent on the droplet
   that scrapes locally and remote-writes instead. In development use
   `localhost:8080/metrics`.
-* **Cloudflare (parked):** there is one container and no private network to it, so the
-  Worker exposes `https://<host>/_edge/metrics`, which forwards to the
-  container's `/metrics` with `Cache-Control: no-store`. It is reachable from the
-  internet and protected only by the token (plus Cloudflare Access, if you add a
-  policy with a service token for it). Set `METRICS_TOKEN` with
-  `npx wrangler secret put METRICS_TOKEN --env <environment>`. If WAF or bot
-  rules challenge the scraper, exempt that path. Worker invocation logs stay off.
 
 Rotate the token by setting a new value (this restarts the API) and updating the
 scraper.

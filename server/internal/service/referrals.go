@@ -320,7 +320,7 @@ func w9Threshold(ctx context.Context, db repos.DBTX) (int64, error) {
 // UploadTaxForm stores the referrer's W-9. It needs a fresh second factor when
 // two-factor is on, because it changes payout details.
 func (s *ReferralService) UploadTaxForm(ctx context.Context, userID uuid.UUID, filename string, data []byte) error {
-	if err := requireStepUp(ctx, s.pool, userID, 0); err != nil {
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
 		return err
 	}
 	if len(data) == 0 || len(data) > maxW9Bytes {

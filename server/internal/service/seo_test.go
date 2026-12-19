@@ -212,7 +212,10 @@ func TestSEOEscapesAndPages(t *testing.T) {
 			t.Errorf("robots.txt lacks %q", want)
 		}
 	}
-	idx := seo.SitemapIndex()
+	idx, err := seo.SitemapIndex(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range []string{"listings", "categories", "static"} {
 		if !strings.Contains(idx, "https://productexit.test/sitemaps/"+n+".xml") {
 			t.Errorf("sitemap index lacks %s", n)
@@ -308,5 +311,73 @@ func TestSEOProfileAggregateRating(t *testing.T) {
 	}
 	if strings.Contains(page.HTML, "Ratedco") {
 		t.Error("an NDA-hidden listing name leaked into the profile page")
+	}
+}
+
+// The public pages that aren't about one record have their own title and
+// canonical link, and are announced in the sitemap.
+func TestSEOFixedPages(t *testing.T) {
+	ctx := context.Background()
+	seo := newSEO(t, nil)
+	static, err := seo.Sitemap(ctx, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, title := range map[string]string{
+		"/valuation":  "What is my SaaS worth? Free valuation calculator · Product Exit",
+		"/pricing":    "Buyer plans · Product Exit",
+		"/newsletter": "The weekly digest of software businesses for sale · Product Exit",
+		"/help":       "Help for buyers and sellers · Product Exit",
+	} {
+		for _, asked := range []string{path, path + "/"} {
+			page, err := seo.Render(ctx, asked)
+			if err != nil || page.Status != 200 {
+				t.Fatalf("%s: %v %d", asked, err, page.Status)
+			}
+			for _, want := range []string{
+				"<title>" + title + "</title>",
+				`<link rel="canonical" href="https://productexit.test` + path + `" />`,
+				"<noscript><h1>",
+			} {
+				if !strings.Contains(page.HTML, want) {
+					t.Errorf("%s lacks %q in\n%s", asked, want, page.HTML)
+				}
+			}
+			if strings.Contains(page.HTML, defaultDescription) || strings.Contains(page.HTML, "noindex") {
+				t.Errorf("%s is noindex or has the home page's description", asked)
+			}
+		}
+		if !strings.Contains(static, "<loc>https://productexit.test"+path+"</loc>") {
+			t.Errorf("the static sitemap lacks %s", path)
+		}
+	}
+}
+
+func TestSEOUnknownPathIsNotFound(t *testing.T) {
+	seo := newSEO(t, nil)
+	for _, path := range []string{"/no-such-page", "/valuation/extra"} {
+		page, err := seo.Render(context.Background(), path)
+		if err != nil || page.Status != 404 || !strings.Contains(page.HTML, `content="noindex"`) {
+			t.Errorf("%s: %v %d, want a noindex 404", path, err, page.Status)
+		}
+	}
+}
+
+func TestSitemapIndexIsHonest(t *testing.T) {
+	got := renderSitemapIndex("https://productexit.test", []sitemapSection{
+		{"listings", []sitemapURL{{Loc: "a", LastMod: "2026-03-01"}, {Loc: "b", LastMod: "2026-05-09"}}},
+		{"static", []sitemapURL{{Loc: "c"}, {Loc: "d", LastMod: "2026-04-01"}}},
+		{"sold", nil},
+	})
+	if !strings.Contains(got, "<loc>https://productexit.test/sitemaps/listings.xml</loc><lastmod>2026-05-09</lastmod>") {
+		t.Errorf("a section's lastmod should be its newest entry's:\n%s", got)
+	}
+	// One undated entry means the section's last change isn't known.
+	if !strings.Contains(got, "<loc>https://productexit.test/sitemaps/static.xml</loc></sitemap>") {
+		t.Errorf("a section with an undated entry should have no lastmod:\n%s", got)
+	}
+	// Search Console reports a sitemap with no <url> as an error.
+	if strings.Contains(got, "sold.xml") {
+		t.Errorf("an empty section should be left out:\n%s", got)
 	}
 }

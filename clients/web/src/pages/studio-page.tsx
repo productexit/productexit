@@ -48,18 +48,19 @@ function inProgress(p: StudioProductCard): boolean {
 }
 
 function snapshot(p: StudioProductCard): string | null {
+  const currency = p.currency ?? 'USD'
   switch (p.column) {
     case 'listed':
       if (p.listingType === 'auction') {
-        if (p.listingStatus === 'ended') return p.bidCount > 0 ? `Ended · high bid ${money(p.currentBidCents ?? 0)}` : 'Ended · no bids'
+        if (p.listingStatus === 'ended') return p.bidCount > 0 ? `Ended · high bid ${money(p.currentBidCents ?? 0, currency)}` : 'Ended · no bids'
         return p.currentBidCents !== null
-          ? `${money(p.currentBidCents)} bid · ${p.bidCount} ${p.bidCount === 1 ? 'bid' : 'bids'}`
-          : `Auction · opens at ${money(p.askingPriceCents ?? 0)}`
+          ? `${money(p.currentBidCents, currency)} bid · ${p.bidCount} ${p.bidCount === 1 ? 'bid' : 'bids'}`
+          : `Auction · opens at ${money(p.askingPriceCents ?? 0, currency)}`
       }
-      return p.askingPriceCents !== null ? `${money(p.askingPriceCents)} asking` : null
+      return p.askingPriceCents !== null ? `${money(p.askingPriceCents, currency)} asking` : null
     case 'post_revenue':
       return p.mrrCents !== null
-        ? [`${money(p.mrrCents)} MRR`, p.payingCustomers !== null && `${p.payingCustomers} customers`].filter(Boolean).join(' · ')
+        ? [`${money(p.mrrCents, currency)} MRR`, p.payingCustomers !== null && `${p.payingCustomers} customers`].filter(Boolean).join(' · ')
         : null
     case 'pre_revenue':
       return p.traction ? `${formatCount(p.traction.value)} ${p.traction.label.toLowerCase()}` : null

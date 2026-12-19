@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/productexit/productexit/server/internal/fx"
@@ -57,6 +58,30 @@ func LoadFXRates(ctx context.Context, db DBTX) (fx.Rates, error) {
 		return fx.Rates{}, nil
 	}
 	return fx.New(asOf, quotes)
+}
+
+// USDCents is what an amount is worth in US cents today, rounded up. ok is
+// false when there is no exchange rate for the currency.
+func USDCents(ctx context.Context, db DBTX, cents int64, currency string) (usd int64, ok bool, err error) {
+	if usd, ok = (fx.Rates{}).USDCents(cents, currency); ok {
+		return usd, true, nil // no rates needed
+	}
+	rates, err := LoadFXRates(ctx, db)
+	if err != nil {
+		return 0, false, err
+	}
+	usd, ok = rates.USDCents(cents, currency)
+	return usd, ok, nil
+}
+
+// ProofPriceCents is the price a buyer's proof of funds has to cover, in US
+// cents like the tiers. With no exchange rate only the highest tier covers it.
+func ProofPriceCents(ctx context.Context, db DBTX, priceCents int64, currency string) (int64, error) {
+	usd, ok, err := USDCents(ctx, db, priceCents, currency)
+	if err == nil && !ok {
+		usd = math.MaxInt64
+	}
+	return usd, err
 }
 
 // LoadFXHistory returns one snapshot per stored feed day on or after since,

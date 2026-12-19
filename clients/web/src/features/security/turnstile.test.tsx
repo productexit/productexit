@@ -9,7 +9,7 @@ import { renderApp } from '../../test/render'
 const settings = {
   successFeeBps: 500,
   auctionDurationsDays: [7],
-  loiThresholdCents: 5_000_000,
+  loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 },
   earlyAccessHours: 48,
   freeSavedSearchLimit: 3,
   freeWatchlistLimit: 25,

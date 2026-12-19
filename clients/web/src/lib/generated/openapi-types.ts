@@ -2061,8 +2061,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a DNS TXT check that proves you control a domain
-         * @description Returns a TXT record to publish at _productexit.<domain>. It stays valid for 7 days. Starting again replaces it. The domain stays unverified until the check finds that record.
+         * Start a check that proves you control a domain
+         * @description Returns a TXT record to publish at _productexit.<domain> and a meta tag to publish on the domain's home page; either one is enough. They stay valid for 7 days. Starting again replaces them. The domain stays unverified until the check finds one.
          */
         post: {
             parameters: {
@@ -2145,7 +2145,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look up the TXT record and mark the domain verified when it matches */
+        /**
+         * Look for the TXT record or meta tag and mark the domain verified when it matches
+         * @description The meta tag must be in the head of the HTML served at https://<domain>/ (redirects only to or from its www. host).
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2155,7 +2158,18 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Where the check was published
+                         * @default dns
+                         * @enum {string}
+                         */
+                        method?: "dns" | "meta";
+                    };
+                };
+            };
             responses: {
                 200: components["responses"]["StudioProduct"];
                 400: components["responses"]["Error"];
@@ -2179,7 +2193,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Edit the draft listing (created on first edit). Changing the price clears its confirmation. */
+        /**
+         * Edit the draft listing (created on first edit). Changing the price clears its confirmation.
+         * @description On a listing in review or live, only saleReason, inclusions, useLoi and socialAutopostOptOut can change, on that same listing; anything else is 409 CONFLICT. An edit in review moves the listing's submittedAt on. To change the price or terms of a listing in review, withdraw it first (listing/withdraw-review).
+         */
         put: {
             parameters: {
                 query?: never;
@@ -2640,6 +2657,41 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/listing/withdraw-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a listing out of the review queue and back to draft
+         * @description Owner only (404 otherwise). 409 CONFLICT unless the listing is in review. Publishing submits it again; a paid plan stays on it.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -3210,7 +3262,7 @@ export interface paths {
         put?: never;
         /**
          * Replace the draft letter of intent
-         * @description Either party may edit while the deal is in loi. A real change clears both signatures.
+         * @description Either party may edit while the deal is in loi. A real change clears both signatures. Once a seller note is agreed the price is fixed (409); the other terms can still change. A buyer raising the price to the identity threshold needs a verified identity (403 IDENTITY_REQUIRED).
          */
         post: {
             parameters: {
@@ -3229,6 +3281,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -3504,6 +3557,8 @@ export interface paths {
          *     one. Fails with `409 EMAIL_TAKEN` when another account has the address,
          *     and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
          *     `awaiting_funding` or later (Escrow.com already has the address).
+         *     Ten wrong passwords an hour, shared with changing the password and
+         *     deleting the account, then `429 RATE_LIMITED`.
          */
         patch: {
             parameters: {
@@ -3529,6 +3584,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         trace?: never;
@@ -3975,7 +4031,7 @@ export interface paths {
         put?: never;
         /**
          * Change the current user's password
-         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`.
+         * @description Checks the current password, stores the new one, and revokes every other session. The refresh cookie on this request stays valid. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`.
          */
         post: {
             parameters: {
@@ -3999,6 +4055,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -8194,7 +8251,17 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description The listing's submittedAt as the reviewer read it. 409 CONFLICT when the seller has edited or resubmitted the listing since; omitted, the listing is approved as it is now.
+                         */
+                        submittedAt?: string | null;
+                    };
+                };
+            };
             responses: {
                 /** @description Published */
                 204: {
@@ -8203,6 +8270,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
@@ -8560,7 +8628,7 @@ export interface paths {
         put?: never;
         /**
          * Resolve a dispute (admin only)
-         * @description resume returns the deal to where it was. cancel ends a deal that was never funded and puts the listing back on the market. refer_to_escrow leaves a funded deal disputed until Escrow.com releases or refunds the money. Disputes never move escrow money.
+         * @description resume returns the deal to where it was. cancel ends a deal that was never funded and puts the listing back on the market, or removes it when the seller is suspended or deleted. refer_to_escrow leaves a funded deal disputed until Escrow.com releases or refunds the money. On a deal that has already ended, any outcome only closes the dispute: the deal stays as it is, and refer_to_escrow (completed, refunded) or cancel (cancelled) is recorded. Disputes never move escrow money.
          */
         post: {
             parameters: {
@@ -10517,7 +10585,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sitemap index (served at the site root) */
+        /** Sitemap index (served at the site root), without the sitemaps that are empty */
         get: {
             parameters: {
                 query?: never;
@@ -10553,7 +10621,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One sitemap (listings.xml, categories.xml or static.xml) */
+        /** One sitemap (listings.xml, categories.xml, static.xml or sold.xml) */
         get: {
             parameters: {
                 query?: never;
@@ -12620,6 +12688,7 @@ export interface paths {
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12663,6 +12732,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12708,6 +12778,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12725,7 +12796,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm a fresh second factor for sensitive actions (valid ten minutes) */
+        /**
+         * Confirm a fresh second factor for sensitive actions (valid ten minutes)
+         * @description Wrong codes here, and when confirming setup, turning two-factor off or replacing recovery codes, share one limit: ten an hour and thirty a day per user, then `429 RATE_LIMITED`. Right codes don't count.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -12751,6 +12825,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
             };
         };
         delete?: never;
@@ -12809,7 +12884,7 @@ export interface paths {
         put?: never;
         /**
          * Schedule account deletion after a 14-day grace period
-         * @description Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. Revokes every session; logging in again cancels it.
+         * @description Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. A listing in review returns to draft and open counter-offers on ended auctions are declined. Revokes every session; logging in again cancels it.
          */
         post: {
             parameters: {
@@ -13420,13 +13495,19 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Threshold in cents */
+                /** @description Threshold in US cents, and the same limit in each listing currency at today's exchange rates (0 when the currency has no rate) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            /** Format: int64 */
+                            minCents: number;
+                            minByCurrency: {
+                                [key: string]: number;
+                            };
+                        };
                     };
                 };
             };
@@ -14146,7 +14227,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Buyer proposes a seller note (part of the price paid over time) */
+        /**
+         * Buyer proposes a seller note (part of the price paid over time)
+         * @description Proposing, accepting and countersigning are refused (409) while an Escrow.com transaction is open, because its amount is fixed.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -15707,7 +15791,7 @@ export interface components {
         ErrorResponse: {
             error: {
                 /**
-                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers and a buyer accepting a counter when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
+                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
                  * @example UNAUTHORIZED
                  */
                 code: string;
@@ -16164,7 +16248,7 @@ export interface components {
         ListingBuyerRequirements: {
             requireIdentity: boolean;
             requireProofOfFunds: boolean;
-            /** @description Lowest tier that covers the asking price */
+            /** @description Lowest tier that covers the asking price, converted to US dollars, when proof is required. Empty otherwise. */
             proofTier: components["schemas"]["ProofTier"];
         };
         AdminProof: {
@@ -16282,9 +16366,13 @@ export interface components {
             auctionDurationsDays: number[];
             /**
              * Format: int64
-             * @description Offers at or above this amount open a letter of intent. Default $50
+             * @description Offers worth this many US cents or more open a letter of intent. Default $50,000.
              */
             loiThresholdCents: number;
+            /** @description The same limit in each listing currency at today's exchange rates, by currency code. 0 means every offer opens a letter of intent, because the currency has no rate. */
+            loiThresholds: {
+                [key: string]: number;
+            };
         };
         /** @enum {string} */
         ListingType: "fixed_price" | "auction";
@@ -17259,6 +17347,8 @@ export interface components {
             /** @description The custom NDA's file name; empty for the built-in one */
             documentName: string;
             sellerName: string;
+            /** @description Identifies the built-in text or the custom PDF. Send it back with a signature (SignRequest). */
+            documentHash: string;
         };
         NDASigner: {
             /** Format: uuid */
@@ -17425,6 +17515,8 @@ export interface components {
             askingPriceCents: number | null;
             /** Format: int64 */
             currentBidCents: number | null;
+            /** @description The listing's currency, which every amount here is in. Null until the product has a listing. */
+            currency: string | null;
             bidCount: number;
             endsAt: components["schemas"]["NullableTime"];
             pendingOffers: number;
@@ -17572,7 +17664,7 @@ export interface components {
              */
             retiredAt: string | null;
         };
-        /** @description TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
+        /** @description The TXT record or meta tag (either one) the seller publishes to prove they control the domain. Null once the check passes, or before it starts. */
         DomainChallenge: {
             domain: string;
             /** @example _productexit.example.com */
@@ -17581,6 +17673,8 @@ export interface components {
             recordType: "TXT";
             /** @example productexit-verify=0123456789abcdef0123456789abcdef */
             recordValue: string;
+            /** @example <meta name="productexit-verify" content="0123456789abcdef0123456789abcdef"> */
+            metaTag: string;
             /** Format: date-time */
             expiresAt: string;
         };
@@ -17636,6 +17730,8 @@ export interface components {
             requireVerifiedIdentity: boolean;
             /** @description Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. */
             requireProofOfFunds: boolean;
+            /** @description Lowest tier that covers the price, converted to US dollars. The highest tier when the currency has no exchange rate. */
+            proofTier: components["schemas"]["ProofTier"];
             /** @description Every accepted offer opens a letter of intent */
             useLoi: boolean;
             /** @description True while exclusivity on this listing's deal is still running */
@@ -17855,7 +17951,7 @@ export interface components {
             /** @description Keep the listing off Product Exit's social pages. Editable while the listing is a draft or live; opting out takes posts already made down. */
             socialAutopostOptOut?: boolean;
         };
-        /** @description One signature. The server records the time, the caller's IP address and browser, the consent version and the exact text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED, 409 ESIGN_CONSENT_OUTDATED, and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks. */
+        /** @description One signature. The server records the time, the caller's IP address and browser, the consent version and the exact text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED, 409 ESIGN_CONSENT_OUTDATED, 400 DOCUMENT_HASH_REQUIRED, 409 DOCUMENT_CHANGED when the document is no longer the one documentHash names (load it again and show it before signing), and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks. */
         SignRequest: {
             /** @description Full name typed as the signature */
             signedName: string;
@@ -17863,8 +17959,10 @@ export interface components {
             electronicRecordsConsent: boolean;
             /** @description The version of that wording the signer was shown */
             consentVersion: string;
+            /** @description The documentHash returned with the document the signer was shown (Agreement, LOI, LOIAmendment, SellerNote, Earnout or NDAAgreement) */
+            documentHash: string;
         };
-        /** @description The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest. All three are required when this request signs; send none of them when it opens a letter of intent or a buyer accepts a counter-offer. */
+        /** @description The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest, except that it needs no documentHash: the terms are the seller's own and those fixed on the offer being accepted. All three are required when this request signs; send none of them when it opens a letter of intent or a buyer accepts a counter-offer. */
         AcceptSignRequest: {
             signedName?: string;
             electronicRecordsConsent?: boolean;
@@ -17886,7 +17984,7 @@ export interface components {
             conditions: string;
             governingLaw: string;
         };
-        /** @description The new end date and the proposer's signature (see SignRequest). */
+        /** @description The new end date and the proposer's signature (see SignRequest). It needs no documentHash, since the terms are in the request. */
         ExclusivityRequest: {
             /** @description YYYY-MM-DD. The new exclusivity end, after the current end and at most 60 days out. */
             endsOn: string;
@@ -17957,6 +18055,8 @@ export interface components {
             buyerSignedName: string;
             /** @description Name the seller typed. Empty until they sign. */
             sellerSignedName: string;
+            /** @description Identifies body. Send it back with a signature (SignRequest). */
+            documentHash: string;
             /** @description [BRACKETED] blanks still in the text */
             blanks: components["schemas"]["AgreementBlank"][];
         };
@@ -18049,9 +18149,9 @@ export interface components {
             category: components["schemas"]["Category"];
             categoryLabel: string;
             businessModel: string;
-            /** @description A range such as "$5k–$10k/month" */
+            /** @description A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue */
             mrrBand: string;
-            /** @description A range such as "$50k–$100k" */
+            /** @description A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k" */
             priceBand: string;
             /** @description Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. */
             multipleX100: number | null;
@@ -18212,6 +18312,8 @@ export interface components {
             /** @description The draft until both parties sign */
             text: string;
             textVersion: number;
+            /** @description Identifies the terms in text, without its signature lines. Send it back with a signature (SignRequest). */
+            documentHash: string;
         };
         DealStructure: {
             saleType: components["schemas"]["SaleType"];
@@ -18249,6 +18351,8 @@ export interface components {
             buyerSignedAt: string;
             /** @description The note the next signer reads and signs */
             documentText: string;
+            /** @description Identifies the note; the due dates of a proposal, which run from acceptance, don't count. Send it back with a signature (SignRequest). */
+            documentHash: string;
         };
         Installment: {
             /** Format: uuid */
@@ -18283,6 +18387,8 @@ export interface components {
             acceptedName: string;
             /** @description The earnout as the seller reads and signs it */
             documentText: string;
+            /** @description Identifies the earnout's terms. Send it back with a signature (SignRequest). */
+            documentHash: string;
         };
         EarnoutMeasurement: {
             /** Format: uuid */
@@ -18333,6 +18439,8 @@ export interface components {
             sellerSignedAt: components["schemas"]["NullableTime"];
             buyerSignedName: string;
             sellerSignedName: string;
+            /** @description Identifies body. Send it back with a signature (SignRequest). */
+            documentHash: string;
         };
         SessionResponse: {
             user: components["schemas"]["User"];
@@ -18705,7 +18813,7 @@ export interface components {
         TrackRecord: {
             dealsAsBuyer: number;
             dealsAsSeller: number;
-            /** @description Range of total completed deal volume, e.g. "$100k–$500k". Empty with no deals. */
+            /** @description Range of total completed deal volume, in US dollars, e.g. "$100k–$500k". Empty with no deals. */
             volumeBand: string;
             ratingAverage: number | null;
             ratingCount: number;

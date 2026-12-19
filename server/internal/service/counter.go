@@ -25,7 +25,6 @@ const (
 	maxOfferExpiryDays = 30
 	defaultOfferExpiry = 7
 	defaultOfferRounds = 10
-	expireBatch        = 50
 )
 
 // offerExpiry reads the default offer lifetime (platform_settings.offer_default_expiry_days).
@@ -43,19 +42,35 @@ func offerExpiry(ctx context.Context, db repos.DBTX, days *int) (time.Time, erro
 	return time.Now().Add(time.Duration(n) * 24 * time.Hour), nil
 }
 
+// lockListingAndOffer locks an offer's listing and then the offer. Every path
+// that changes offers takes the listing first, because one decision can change
+// the listing's other offers (accepting one declines the rest): locking an
+// offer before its listing would deadlock with that. Deals come before both
+// (deal, listing, offers), and Studio's product lock before the listing.
+func lockListingAndOffer(ctx context.Context, tx pgx.Tx, offerID uuid.UUID) (repos.ListingForOffer, repos.OfferRow, error) {
+	listingID, err := repos.OfferListingID(ctx, tx, offerID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return repos.ListingForOffer{}, repos.OfferRow{}, errOfferNotFound
+	}
+	if err != nil {
+		return repos.ListingForOffer{}, repos.OfferRow{}, err
+	}
+	listing, err := repos.LockListing(ctx, tx, listingID)
+	if err != nil {
+		return listing, repos.OfferRow{}, err
+	}
+	offer, err := repos.LockOffer(ctx, tx, offerID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return listing, offer, errOfferNotFound
+	}
+	return listing, offer, err
+}
+
 // lockParty locks an offer and its listing for a decision by one side of the
 // negotiation. It returns which side the actor is. Only the side that did not
 // make the pending proposal can answer it.
 func lockParty(ctx context.Context, tx pgx.Tx, actorID, offerID uuid.UUID) (repos.ListingForOffer, repos.OfferRow, string, error) {
-	// Lock order is always offer, then listing, so concurrent decisions cannot deadlock.
-	offer, err := repos.LockOffer(ctx, tx, offerID)
-	if errors.Is(err, repos.ErrNotFound) {
-		return repos.ListingForOffer{}, offer, "", errOfferNotFound
-	}
-	if err != nil {
-		return repos.ListingForOffer{}, offer, "", err
-	}
-	listing, err := repos.LockListing(ctx, tx, offer.ListingID)
+	listing, offer, err := lockListingAndOffer(ctx, tx, offerID)
 	if err != nil {
 		return listing, offer, "", err
 	}
@@ -202,7 +217,7 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		}
 		return notifyCounter(ctx, tx, counterEvent{
 			key: emailtpl.OfferCountered, offerID: id, listingID: listing.ID, buyerID: offer.BuyerID, sellerID: listing.SellerID,
-			to: map[string]string{"seller": "buyer", "buyer": "seller"}[role], amountCents: in.AmountCents, message: in.Message, expires: expires,
+			to: map[string]string{"seller": "buyer", "buyer": "seller"}[role], amount: moneyIn(in.AmountCents, offer.Currency), message: in.Message, expires: expires,
 		})
 	})
 	return ref, err
@@ -257,7 +272,7 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}
 		return notifyCounter(ctx, tx, counterEvent{
 			key: emailtpl.OfferCountered, offerID: id, listingID: listing.ID, buyerID: top.BidderID, sellerID: sellerID,
-			to: "buyer", amountCents: in.AmountCents, message: in.Message, expires: expires,
+			to: "buyer", amount: moneyIn(in.AmountCents, listing.Currency), message: in.Message, expires: expires,
 		})
 	})
 	return ref, err
@@ -269,7 +284,7 @@ type counterEvent struct {
 	offerID, listingID uuid.UUID
 	buyerID, sellerID  uuid.UUID
 	to                 string // buyer | seller
-	amountCents        int64
+	amount             amount
 	message            string
 	expires            time.Time
 	dealID             uuid.UUID
@@ -285,7 +300,7 @@ func notifyCounter(ctx context.Context, tx repos.DBTX, e counterEvent) error {
 	if err != nil {
 		return err
 	}
-	amount := formatUSD(e.amountCents)
+	amount := e.amount.String()
 	n := notice{key: e.key, dedupe: e.offerID.String() + ":" + e.to}
 	data := map[string]string{"Amount": amount}
 	if e.to == "seller" {
@@ -339,42 +354,76 @@ func notifyCounter(ctx context.Context, tx repos.DBTX, e counterEvent) error {
 	return enqueue(ctx, tx, n)
 }
 
-// ExpireDue marks open offers past their expiry as expired and tells both sides.
-// Every instance can run it: rows are claimed with SKIP LOCKED.
+// ExpireDue marks open offers past their expiry as expired and tells both
+// sides. Every instance can run it: an offer whose listing is locked is skipped
+// until the next pass. Each offer expires in its own transaction, so a failure
+// is recorded and the offers behind it still expire.
 func (s *OfferService) ExpireDue(ctx context.Context) (int, error) {
-	total := 0
-	for {
-		var n int
+	expired := 0
+	var tried []uuid.UUID
+	var firstErr error
+	for ctx.Err() == nil {
+		var id uuid.UUID
+		done := false
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			rows, err := repos.ExpireDueOffers(ctx, tx, expireBatch)
+			offerID, listingID, err := repos.DueOffer(ctx, tx, tried)
+			if errors.Is(err, repos.ErrNotFound) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			n = len(rows)
-			for _, o := range rows {
-				listing, err := repos.LockListing(ctx, tx, o.ListingID)
-				if err != nil {
-					return err
-				}
-				if err := repos.AddSystemAudit(ctx, tx, "offer.expired", "offer", o.ID, map[string]any{"amountCents": o.AmountCents}); err != nil {
-					return err
-				}
-				for _, to := range []string{"buyer", "seller"} {
-					if err := notifyCounter(ctx, tx, counterEvent{
-						key: emailtpl.OfferExpired, offerID: o.ID, listingID: o.ListingID, buyerID: o.BuyerID, sellerID: listing.SellerID,
-						to: to, amountCents: o.AmountCents,
-					}); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
+			id = offerID
+			return safego.Call(ctx, "expire offer", func() error {
+				var err error
+				done, err = expireOffer(ctx, tx, id, listingID)
+				return err
+			})
 		})
-		total += n
-		if err != nil || n < expireBatch {
-			return total, err
+		switch {
+		case err != nil && id == uuid.Nil:
+			return expired, errors.Join(firstErr, err) // couldn't even query
+		case err != nil:
+			slog.ErrorContext(ctx, "expire offer", "offer_id", id, "err", err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("expire offer %s: %w", id, err)
+			}
+		case id == uuid.Nil:
+			return expired, firstErr // nothing left to expire
+		case done:
+			expired++
+		}
+		tried = append(tried, id)
+	}
+	return expired, errors.Join(firstErr, ctx.Err())
+}
+
+// expireOffer expires one offer whose listing is locked. It reports false when
+// the offer was decided meanwhile.
+func expireOffer(ctx context.Context, tx pgx.Tx, offerID, listingID uuid.UUID) (bool, error) {
+	o, err := repos.ExpireOffer(ctx, tx, offerID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	listing, err := repos.LockListing(ctx, tx, listingID)
+	if err != nil {
+		return false, err
+	}
+	if err := repos.AddSystemAudit(ctx, tx, "offer.expired", "offer", o.ID, map[string]any{"amountCents": o.AmountCents}); err != nil {
+		return false, err
+	}
+	for _, to := range []string{"buyer", "seller"} {
+		if err := notifyCounter(ctx, tx, counterEvent{
+			key: emailtpl.OfferExpired, offerID: o.ID, listingID: o.ListingID, buyerID: o.BuyerID, sellerID: listing.SellerID,
+			to: to, amount: moneyIn(o.AmountCents, o.Currency),
+		}); err != nil {
+			return false, err
 		}
 	}
+	return true, nil
 }
 
 // RunExpirer expires overdue offers until ctx is cancelled.
@@ -385,10 +434,12 @@ func (s *OfferService) RunExpirer(ctx context.Context, logger *slog.Logger, inte
 	for {
 		loop.Run(ctx, func(ctx context.Context) {
 			safego.Run(ctx, "offer expirer", func() {
-				if n, err := s.ExpireDue(ctx); err != nil && ctx.Err() == nil {
+				n, err := s.ExpireDue(ctx)
+				if err != nil && ctx.Err() == nil {
 					metrics.Fail(ctx, err)
 					logger.ErrorContext(ctx, "expire offers", "err", err)
-				} else if n > 0 {
+				}
+				if n > 0 {
 					logger.InfoContext(ctx, "expired offers", "count", n)
 				}
 			})

@@ -101,6 +101,9 @@ type NDAAgreement struct {
 	Text         string `json:"text"`
 	DocumentName string `json:"documentName"`
 	SellerName   string `json:"sellerName"`
+	// DocumentHash identifies the built-in text, or the custom PDF (its SHA-256).
+	// A signature sends it back.
+	DocumentHash string `json:"documentHash"`
 }
 
 // NDASigner is the profile a seller reviews before approving an NDA.

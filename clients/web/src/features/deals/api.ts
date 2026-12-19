@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import { offerSchema } from '../studio/schemas'
-import type { SigningBody } from './signing'
+import { isDocumentChanged, type DocumentSigningBody, type SigningBody } from './signing'
 import { dealResponseSchema, dealsResponseSchema, type AgreementKind, type Deal } from './schemas'
 
 export const dealKeys = {
@@ -36,7 +36,7 @@ export function useDeal(id: string) {
 }
 
 export type DealAction =
-  | { type: 'sign'; kind: AgreementKind; signing: SigningBody }
+  | { type: 'sign'; kind: AgreementKind; signing: DocumentSigningBody }
   | { type: 'send'; itemId: string; note?: string }
   | { type: 'unsend'; itemId: string }
   | { type: 'confirm'; itemId: string }
@@ -46,12 +46,12 @@ export type DealAction =
   | { type: 'escrow' }
   | { type: 'escrowRefresh' }
   | { type: 'loiEdit'; amountCents: number; assets: string; ddDays: number; exclusivityDays: number; targetClose: string; supportDays: number; conditions: string; governingLaw: string }
-  | { type: 'loiSign'; signing: SigningBody }
+  | { type: 'loiSign'; signing: DocumentSigningBody }
   | { type: 'loiProceed' }
   | { type: 'loiConfirm' }
   | { type: 'loiWalkAway'; reason: string }
   | { type: 'exclusivity'; endsOn: string; signing: SigningBody }
-  | { type: 'exclusivitySign'; signing: SigningBody }
+  | { type: 'exclusivitySign'; signing: DocumentSigningBody }
 
 function request(dealId: string, action: DealAction): { path: string; body?: unknown } {
   const base = `/api/v1/deals/${dealId}`
@@ -118,6 +118,10 @@ export function useDealAction(dealId: string) {
     onSuccess: (deal) => {
       qc.setQueryData(dealKeys.detail(dealId), deal)
       void qc.invalidateQueries({ queryKey: dealKeys.list })
+    },
+    // Show the signer the document as it is now.
+    onError: (error) => {
+      if (isDocumentChanged(error)) void qc.invalidateQueries({ queryKey: dealKeys.detail(dealId) })
     },
   })
 }

@@ -81,6 +81,7 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
   const live = activeStripe(product)
   const past = product.sources.find((s) => s.kind === 'stripe' && s.disconnectedAt !== null)
   const stats = product.stats
+  const currency = product.listing?.currency ?? 'USD'
 
   return (
     <li>
@@ -124,7 +125,7 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
       )}
       {stats.discrepancy && (
         <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">
-          The MRR you entered ({money(stats.discrepancy.selfReportedMrrCents)}) differs from Stripe’s ({money(stats.discrepancy.connectorMrrCents)}) by{' '}
+          The MRR you entered ({money(stats.discrepancy.selfReportedMrrCents, currency)}) differs from Stripe’s ({money(stats.discrepancy.connectorMrrCents, currency)}) by{' '}
           {Math.round(stats.discrepancy.diffBps / 100)}%. Buyers see Stripe’s figure, and a large gap can trigger a review.
         </p>
       )}

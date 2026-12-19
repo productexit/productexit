@@ -876,11 +876,12 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/domain:
     post:
-      summary: Start a DNS TXT check that proves you control a domain
+      summary: Start a check that proves you control a domain
       description: >
-        Returns a TXT record to publish at _productexit.<domain>. It stays valid
-        for 7 days. Starting again replaces it. The domain stays unverified
-        until the check finds that record.
+        Returns a TXT record to publish at _productexit.<domain> and a meta tag
+        to publish on the domain's home page; either one is enough. They stay
+        valid for 7 days. Starting again replaces them. The domain stays
+        unverified until the check finds one.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
       requestBody:
@@ -926,9 +927,24 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/domain/check:
     post:
-      summary: Look up the TXT record and mark the domain verified when it matches
+      summary: Look for the TXT record or meta tag and mark the domain verified when it matches
+      description: >
+        The meta tag must be in the head of the HTML served at
+        https://<domain>/ (redirects only to or from its www. host).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method:
+                  type: string
+                  enum: [dns, meta]
+                  default: dns
+                  description: Where the check was published
       responses:
         "429": { $ref: "#/components/responses/RateLimited" }
         "200": { $ref: "#/components/responses/StudioProduct" }
@@ -939,6 +955,10 @@ paths:
   /api/v1/studio/products/{productId}/listing:
     put:
       summary: Edit the draft listing (created on first edit). Changing the price clears its confirmation.
+      description: >
+        On a listing in review or live, only saleReason, inclusions, useLoi and socialAutopostOptOut can change, on that same
+        listing; anything else is 409 CONFLICT. An edit in review moves the listing's submittedAt on. To change the price or
+        terms of a listing in review, withdraw it first (listing/withdraw-review).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ProductId" }]
       requestBody:
@@ -1149,6 +1169,16 @@ paths:
                 type: object
                 required: [dealId]
                 properties: { dealId: { type: string, format: uuid } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/listing/withdraw-review:
+    post:
+      summary: Take a listing out of the review queue and back to draft
+      description: Owner only (404 otherwise). 409 CONFLICT unless the listing is in review. Publishing submits it again; a paid plan stays on it.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/listing/relist:
@@ -1371,7 +1401,10 @@ paths:
   /api/v1/deals/{dealId}/loi:
     post:
       summary: Replace the draft letter of intent
-      description: Either party may edit while the deal is in loi. A real change clears both signatures.
+      description: >
+        Either party may edit while the deal is in loi. A real change clears both signatures. Once a seller note is agreed
+        the price is fixed (409); the other terms can still change. A buyer raising the price to the identity threshold
+        needs a verified identity (403 IDENTITY_REQUIRED).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DealId" }]
       requestBody:
@@ -1382,6 +1415,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Deal" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/deals/{dealId}/loi/sign:
     post:
@@ -1487,6 +1521,8 @@ paths:
         one. Fails with `409 EMAIL_TAKEN` when another account has the address,
         and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
         `awaiting_funding` or later (Escrow.com already has the address).
+        Ten wrong passwords an hour, shared with changing the password and
+        deleting the account, then `429 RATE_LIMITED`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1494,6 +1530,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/ProfileUpdate" }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Updated user
           content:
@@ -1664,6 +1701,8 @@ paths:
         Checks the current password, stores the new one, and revokes every
         other session. The refresh cookie on this request stays valid. A new
         password found in a known breach fails with 400 `PASSWORD_BREACHED`.
+        Ten wrong passwords an hour, shared with changing the email and
+        deleting the account, then `429 RATE_LIMITED`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1671,6 +1710,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/PasswordChange" }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204":
           description: Password updated. Other sessions are signed out.
         "400": { $ref: "#/components/responses/Error" }
@@ -3488,8 +3528,17 @@ paths:
       summary: Publish a listing waiting in the review queue (admin only)
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ListingId" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                submittedAt: { type: [string, "null"], format: date-time, description: "The listing's submittedAt as the reviewer read it. 409 CONFLICT when the seller has edited or resubmitted the listing since; omitted, the listing is approved as it is now." }
       responses:
         "204": { description: Published }
+        "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
@@ -3648,9 +3697,12 @@ paths:
       summary: Resolve a dispute (admin only)
       description: >
         resume returns the deal to where it was. cancel ends a deal that was
-        never funded and puts the listing back on the market. refer_to_escrow
-        leaves a funded deal disputed until Escrow.com releases or refunds the
-        money. Disputes never move escrow money.
+        never funded and puts the listing back on the market, or removes it when
+        the seller is suspended or deleted. refer_to_escrow leaves a funded deal
+        disputed until Escrow.com releases or refunds the money. On a deal that
+        has already ended, any outcome only closes the dispute: the deal stays as
+        it is, and refer_to_escrow (completed, refunded) or cancel (cancelled) is
+        recorded. Disputes never move escrow money.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/DisputeId" }]
       requestBody:
@@ -4473,12 +4525,12 @@ paths:
         "200": { description: Plain text, content: { text/plain: { schema: { type: string } } } }
   /sitemap.xml:
     get:
-      summary: Sitemap index (served at the site root)
+      summary: Sitemap index (served at the site root), without the sitemaps that are empty
       responses:
         "200": { description: XML, content: { application/xml: { schema: { type: string } } } }
   /sitemaps/{name}:
     get:
-      summary: One sitemap (listings.xml, categories.xml or static.xml)
+      summary: One sitemap (listings.xml, categories.xml, static.xml or sold.xml)
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       responses:
         "200": { description: XML, content: { application/xml: { schema: { type: string } } } }
@@ -5298,6 +5350,7 @@ paths:
           application/json:
             schema: { type: object, required: [code], properties: { code: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Recovery codes (shown once)
           content:
@@ -5317,6 +5370,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Done }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
@@ -5330,6 +5384,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: New recovery codes
           content:
@@ -5340,6 +5395,9 @@ paths:
   /api/v1/me/mfa/step-up:
     post:
       summary: Confirm a fresh second factor for sensitive actions (valid ten minutes)
+      description: >
+        Wrong codes here, and when confirming setup, turning two-factor off or replacing recovery codes, share one
+        limit: ten an hour and thirty a day per user, then `429 RATE_LIMITED`. Right codes don't count.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -5347,6 +5405,7 @@ paths:
           application/json:
             schema: { type: object, properties: { code: { type: string }, recoveryCode: { type: string } } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Done }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
@@ -5365,7 +5424,7 @@ paths:
     post:
       summary: Schedule account deletion after a 14-day grace period
       description: >
-        Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. Revokes every session; logging in again cancels it.
+        Refused with ACCOUNT_DELETE_BLOCKED while a listing is live, a deal is open, an offer is pending, or a bid is leading. A listing in review returns to draft and open counter-offers on ended auctions are declined. Revokes every session; logging in again cancels it.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -5580,10 +5639,15 @@ paths:
       summary: The asking price from which managed sales are offered
       responses:
         "200":
-          description: Threshold in cents
+          description: Threshold in US cents, and the same limit in each listing currency at today's exchange rates (0 when the currency has no rate)
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [minCents, minByCurrency]
+                properties:
+                  minCents: { type: integer, format: int64 }
+                  minByCurrency: { type: object, additionalProperties: { type: integer, format: int64 } }
   /api/v1/deals/{dealId}/dd-review:
     post:
       summary: Request an assisted due-diligence review (uses one purchase)
@@ -5849,6 +5913,7 @@ paths:
   /api/v1/deals/{dealId}/seller-note:
     put:
       summary: Buyer proposes a seller note (part of the price paid over time)
+      description: Proposing, accepting and countersigning are refused (409) while an Escrow.com transaction is open, because its amount is fixed.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/DealId"
@@ -6739,8 +6804,9 @@ components:
               type: string
               examples: [UNAUTHORIZED]
               description: >
-                IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers and a buyer accepting
-                a counter when the amount is at or above platform_settings.identity_required_amount_cents
+                IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting
+                a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal
+                agreement when the amount is at or above platform_settings.identity_required_amount_cents
                 (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
             message: { type: string }
             missing:
@@ -7217,7 +7283,7 @@ components:
       properties:
         requireIdentity: { type: boolean }
         requireProofOfFunds: { type: boolean }
-        proofTier: { $ref: "#/components/schemas/ProofTier", description: Lowest tier that covers the asking price, when proof is required. Empty otherwise. }
+        proofTier: { $ref: "#/components/schemas/ProofTier", description: "Lowest tier that covers the asking price, converted to US dollars, when proof is required. Empty otherwise." }
     AdminProof:
       type: object
       required: [id, userId, displayName, email, method, status, tier, rejectionReason, filename, hasDocument, createdAt, reviewedAt, expiresAt]
@@ -7318,7 +7384,7 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
       properties:
         publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
         listingReviewMode: { type: string, enum: ["off", first_listing, all], description: "Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing" }
@@ -7333,7 +7399,11 @@ components:
         freeWatchlistLimit: { type: integer }
         successFeeBps: { type: integer, description: "Success fee in basis points (500 = 5%)" }
         auctionDurationsDays: { type: array, items: { type: integer } }
-        loiThresholdCents: { type: integer, format: int64, description: Offers at or above this amount open a letter of intent. Default $50,000. }
+        loiThresholdCents: { type: integer, format: int64, description: "Offers worth this many US cents or more open a letter of intent. Default $50,000." }
+        loiThresholds:
+          type: object
+          description: The same limit in each listing currency at today's exchange rates, by currency code. 0 means every offer opens a letter of intent, because the currency has no rate.
+          additionalProperties: { type: integer, format: int64 }
     ListingType:
       type: string
       enum: [fixed_price, auction]
@@ -8194,12 +8264,13 @@ components:
         pendingCount: { type: integer, description: Signatures waiting for the seller's decision }
     NDAAgreement:
       type: object
-      required: [kind, text, documentName, sellerName]
+      required: [kind, text, documentName, sellerName, documentHash]
       properties:
         kind: { type: string, enum: [builtin, custom] }
         text: { type: string, description: "The built-in agreement with the buyer's name and date left as placeholders, or a note for a custom NDA" }
         documentName: { type: string, description: The custom NDA's file name; empty for the built-in one }
         sellerName: { type: string }
+        documentHash: { type: string, description: "Identifies the built-in text or the custom PDF. Send it back with a signature (SignRequest)." }
     NDASigner:
       type: object
       required: [id, displayName, headline, about, expertise, avatarUrl, memberSince, identityVerified, backgroundClear, productsBought]
@@ -8316,7 +8387,7 @@ components:
     StudioProductCard:
       type: object
       required: [id, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
-                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
+                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, currency, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -8333,6 +8404,7 @@ components:
         listingType: { oneOf: [{ $ref: "#/components/schemas/ListingType" }, { type: "null" }] }
         askingPriceCents: { type: [integer, "null"], format: int64 }
         currentBidCents: { type: [integer, "null"], format: int64 }
+        currency: { type: [string, "null"], description: "The listing's currency, which every amount here is in. Null until the product has a listing." }
         bidCount: { type: integer }
         endsAt: { $ref: "#/components/schemas/NullableTime" }
         pendingOffers: { type: integer }
@@ -8453,19 +8525,20 @@ components:
         retiredAt: { type: [string, "null"], format: date-time, description: When the connector was disconnected automatically after the sale }
     DomainChallenge:
       type: object
-      description: TXT record the seller publishes to prove they control the domain. Null once the check passes, or before it starts.
-      required: [domain, recordHost, recordType, recordValue, expiresAt]
+      description: The TXT record or meta tag (either one) the seller publishes to prove they control the domain. Null once the check passes, or before it starts.
+      required: [domain, recordHost, recordType, recordValue, metaTag, expiresAt]
       properties:
         domain: { type: string }
         recordHost: { type: string, examples: ["_productexit.example.com"] }
         recordType: { type: string, enum: [TXT] }
         recordValue: { type: string, examples: ["productexit-verify=0123456789abcdef0123456789abcdef"] }
+        metaTag: { type: string, examples: ['<meta name="productexit-verify" content="0123456789abcdef0123456789abcdef">'] }
         expiresAt: { type: string, format: date-time }
     StudioListing:
       type: object
       required: [id, status, listingType, askingPriceCents, saleTypesAccepted, currency, priceConfirmedAt, saleReason, inclusions, supportDays,
                  nonCompeteMonths, handoverSignedAt, handoverSignedName, reservePriceCents, auctionDays, endsAt, currentBidCents, bidCount,
-                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, socialPosting, plan, planFeeBps, feeBps]
+                 removedAt, removalReason, reviewNote, submittedAt, requireVerifiedIdentity, requireProofOfFunds, proofTier, useLoi, underLoi, publicAt, earlyAccessOptOut, socialAutopostOptOut, socialPosting, plan, planFeeBps, feeBps]
       properties:
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         id: { type: string, format: uuid }
@@ -8498,6 +8571,7 @@ components:
         submittedAt: { $ref: "#/components/schemas/NullableTime" }
         requireVerifiedIdentity: { type: boolean, description: Buyers must have a verified identity before they can sign the NDA, offer, or bid. }
         requireProofOfFunds: { type: boolean, description: Buyers must have proof of funds at a tier that covers the asking price. The tier is derived from the price. }
+        proofTier: { $ref: "#/components/schemas/ProofTier", description: "Lowest tier that covers the price, converted to US dollars. The highest tier when the currency has no exchange rate." }
         useLoi: { type: boolean, description: Every accepted offer opens a letter of intent, whatever the price }
         underLoi: { type: boolean, description: True while exclusivity on this listing's deal is still running }
     StudioProduct:
@@ -8651,16 +8725,20 @@ components:
       description: >
         One signature. The server records the time, the caller's IP address and browser, the consent version and the exact
         text signed. Errors: 403 EMAIL_NOT_VERIFIED or TERMS_REACCEPTANCE_REQUIRED, 400 ESIGN_CONSENT_REQUIRED,
-        409 ESIGN_CONSENT_OUTDATED, and in production 409 DOCUMENT_HAS_PLACEHOLDERS while the document still has template blanks.
-      required: [signedName, electronicRecordsConsent, consentVersion]
+        409 ESIGN_CONSENT_OUTDATED, 400 DOCUMENT_HASH_REQUIRED, 409 DOCUMENT_CHANGED when the document is no longer the one
+        documentHash names (load it again and show it before signing), and in production 409 DOCUMENT_HAS_PLACEHOLDERS while
+        the document still has template blanks.
+      required: [signedName, electronicRecordsConsent, consentVersion, documentHash]
       properties:
         signedName: { type: string, minLength: 2, maxLength: 120, description: Full name typed as the signature }
         electronicRecordsConsent: { type: boolean, description: Must be true. The signer agreed to the wording from /api/v1/esign-consent. }
         consentVersion: { type: string, description: The version of that wording the signer was shown }
+        documentHash: { type: string, description: "The documentHash returned with the document the signer was shown (Agreement, LOI, LOIAmendment, SellerNote, Earnout or NDAAgreement)" }
     AcceptSignRequest:
       type: object
       description: >
-        The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest. All three are
+        The seller's signature on the handover contract, with the same fields, rules and errors as SignRequest, except that it
+        needs no documentHash: the terms are the seller's own and those fixed on the offer being accepted. All three are
         required when this request signs; send none of them when it opens a letter of intent or a buyer accepts a counter-offer.
       properties:
         signedName: { type: string, maxLength: 120 }
@@ -8685,7 +8763,7 @@ components:
         conditions: { type: string, maxLength: 2000 }
         governingLaw: { type: string, maxLength: 200 }
     ExclusivityRequest:
-      description: The new end date and the proposer's signature (see SignRequest).
+      description: The new end date and the proposer's signature (see SignRequest). It needs no documentHash, since the terms are in the request.
       type: object
       required: [endsOn, signedName, electronicRecordsConsent, consentVersion]
       properties:
@@ -8746,7 +8824,7 @@ components:
       description: A share sale carries share_purchase in place of asset_purchase and ip_assignment.
     Agreement:
       type: object
-      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, blanks]
+      required: [kind, body, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, documentHash, blanks]
       properties:
         kind: { $ref: "#/components/schemas/AgreementKind" }
         body: { type: string, description: "Frozen agreement text. Empty only on deals older than the templates, which can't be signed until it is written." }
@@ -8754,6 +8832,7 @@ components:
         sellerSignedAt: { $ref: "#/components/schemas/NullableTime" }
         buyerSignedName: { type: string, description: Name the buyer typed. Empty until they sign. }
         sellerSignedName: { type: string, description: Name the seller typed. Empty until they sign. }
+        documentHash: { type: string, description: "Identifies body. Send it back with a signature (SignRequest)." }
         blanks: { type: array, items: { $ref: "#/components/schemas/AgreementBlank" }, description: "[BRACKETED] blanks still in the text" }
     AgreementBlank:
       type: object
@@ -8834,8 +8913,8 @@ components:
         category: { $ref: "#/components/schemas/Category" }
         categoryLabel: { type: string }
         businessModel: { type: string }
-        mrrBand: { type: string, description: A range such as "$5k–$10k/month", or Pre-revenue }
-        priceBand: { type: string, description: A range such as "$50k–$100k" }
+        mrrBand: { type: string, description: 'A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue' }
+        priceBand: { type: string, description: 'A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k"' }
         multipleX100: { type: [integer, "null"], description: Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. }
         daysToSell: { type: [integer, "null"] }
         completedOn: { type: string, format: date-time }
@@ -8957,7 +9036,7 @@ components:
     LOI:
       type: object
       required: [amountCents, paymentStructure, assets, ddDays, exclusivityDays, targetClose, supportDays, conditions,
-                 governingLaw, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, text, textVersion]
+                 governingLaw, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, text, textVersion, documentHash]
       properties:
         amountCents: { type: integer, format: int64 }
         paymentStructure: { type: string, enum: [cash_at_close] }
@@ -8974,6 +9053,7 @@ components:
         sellerSignedName: { type: string }
         text: { type: string, description: The draft until both parties sign, then the exact text that was signed }
         textVersion: { type: integer }
+        documentHash: { type: string, description: "Identifies the terms in text, without its signature lines. Send it back with a signature (SignRequest)." }
     DealStructure:
       type: object
       required: [saleType, disclosure, sellerNote, installments, earnout, measurements, transitionPlan, supportSessions]
@@ -8994,7 +9074,7 @@ components:
         confirmedAt: { type: string, format: date-time }
     SellerNote:
       type: object
-      required: [principalCents, rateBps, termMonths, frequency, status, upfrontCents, deferredFeeCents, acceptedName, acceptedAt, buyerSignedName, buyerSignedAt, documentText]
+      required: [principalCents, rateBps, termMonths, frequency, status, upfrontCents, deferredFeeCents, acceptedName, acceptedAt, buyerSignedName, buyerSignedAt, documentText, documentHash]
       properties:
         principalCents: { type: integer, format: int64 }
         rateBps: { type: integer }
@@ -9008,6 +9088,7 @@ components:
         buyerSignedName: { type: string }
         buyerSignedAt: { type: string, description: Empty until the buyer countersigns }
         documentText: { type: string, description: The note the next signer reads and signs }
+        documentHash: { type: string, description: "Identifies the note; the due dates of a proposal, which run from acceptance, don't count. Send it back with a signature (SignRequest)." }
     Installment:
       type: object
       required: [id, seq, dueOn, principalCents, interestCents, amountCents, buyerConfirmedAt, sellerConfirmedAt, paidAt]
@@ -9023,7 +9104,7 @@ components:
         paidAt: { $ref: "#/components/schemas/NullableTime" }
     Earnout:
       type: object
-      required: [kind, percentBps, targetMrrCents, amountCents, months, intervalMonths, status, acceptedAt, acceptedName, documentText]
+      required: [kind, percentBps, targetMrrCents, amountCents, months, intervalMonths, status, acceptedAt, acceptedName, documentText, documentHash]
       properties:
         kind: { type: string, enum: [revenue_share, mrr_target] }
         percentBps: { type: [integer, "null"] }
@@ -9035,6 +9116,7 @@ components:
         acceptedAt: { $ref: "#/components/schemas/NullableTime" }
         acceptedName: { type: string, description: "Name the seller typed. Empty until they accept, and for earnouts accepted before signatures were taken." }
         documentText: { type: string, description: The earnout as the seller reads and signs it }
+        documentHash: { type: string, description: "Identifies the earnout's terms. Send it back with a signature (SignRequest)." }
     EarnoutMeasurement:
       type: object
       required: [id, seq, measureOn, status, mrrCents, trailingRevenueCents, achieved, paymentCents, buyerConfirmedAt, sellerConfirmedAt, paidAt]
@@ -9072,7 +9154,7 @@ components:
         buyerConfirmedAt: { $ref: "#/components/schemas/NullableTime" }
     LOIAmendment:
       type: object
-      required: [id, exclusivityEndsAt, body, proposedBy, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName]
+      required: [id, exclusivityEndsAt, body, proposedBy, buyerSignedAt, sellerSignedAt, buyerSignedName, sellerSignedName, documentHash]
       properties:
         id: { type: string, format: uuid }
         exclusivityEndsAt: { type: string, format: date-time }
@@ -9082,6 +9164,7 @@ components:
         sellerSignedAt: { $ref: "#/components/schemas/NullableTime" }
         buyerSignedName: { type: string }
         sellerSignedName: { type: string }
+        documentHash: { type: string, description: "Identifies body. Send it back with a signature (SignRequest)." }
     SessionResponse:
       type: object
       required: [user, accessToken, accessTokenExpiresAt]
@@ -9430,7 +9513,7 @@ components:
       properties:
         dealsAsBuyer: { type: integer }
         dealsAsSeller: { type: integer }
-        volumeBand: { type: string, description: 'Range of total completed deal volume, e.g. "$100k–$500k". Empty with no deals.' }
+        volumeBand: { type: string, description: 'Range of total completed deal volume, in US dollars, e.g. "$100k–$500k". Empty with no deals.' }
         ratingAverage: { type: [number, "null"] }
         ratingCount: { type: integer }
         accuracyAverage: { type: [number, "null"] }

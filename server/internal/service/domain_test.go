@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net"
+	"net/url"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/productexit/productexit/server/internal/dnsverify"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/siteinfo"
 )
 
 func TestDomainTXTCheck(t *testing.T) {
@@ -55,7 +57,7 @@ func TestDomainTXTCheck(t *testing.T) {
 	}
 	domain := uuid.NewString()[:8] + ".example"
 
-	if _, err := studio.CheckDomain(ctx, seller, product.ID); err == nil {
+	if _, err := studio.CheckDomain(ctx, seller, product.ID, dnsverify.MethodDNS); err == nil {
 		t.Fatal("check before start should fail")
 	} else {
 		wantCode(t, err, "VALIDATION_FAILED")
@@ -92,14 +94,14 @@ func TestDomainTXTCheck(t *testing.T) {
 		t.Fatal("restart should replace the token")
 	}
 	records[ch.RecordHost] = []string{first}
-	if _, err := studio.CheckDomain(ctx, seller, product.ID); err == nil {
+	if _, err := studio.CheckDomain(ctx, seller, product.ID, dnsverify.MethodDNS); err == nil {
 		t.Fatal("old token matched")
 	} else {
 		wantCode(t, err, "VALIDATION_FAILED")
 	}
 
 	records[restarted.DomainChallenge.RecordHost] = []string{"v=spf1 include:_spf.example.com", restarted.DomainChallenge.RecordValue}
-	verified, err := studio.CheckDomain(ctx, seller, product.ID)
+	verified, err := studio.CheckDomain(ctx, seller, product.ID, dnsverify.MethodDNS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +135,14 @@ func TestDomainTXTCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	records[dnsverify.RecordHost(domain)] = []string{dnsverify.RecordValue(row.Token)}
-	if _, err := studio.CheckDomain(ctx, other, otherProduct.ID); err == nil {
+	if _, err := studio.CheckDomain(ctx, other, otherProduct.ID, dnsverify.MethodDNS); err == nil {
 		t.Fatal("second product claimed the domain")
 	} else {
 		wantCode(t, err, "CONFLICT")
 	}
 
 	lookupErr = &net.DNSError{Err: "server misbehaving", Name: dnsverify.RecordHost(domain), IsTemporary: true}
-	if _, err := studio.CheckDomain(ctx, other, otherProduct.ID); err == nil {
+	if _, err := studio.CheckDomain(ctx, other, otherProduct.ID, dnsverify.MethodDNS); err == nil {
 		t.Fatal("lookup error ignored")
 	} else {
 		wantCode(t, err, "BAD_GATEWAY")
@@ -155,6 +157,81 @@ func TestDomainTXTCheck(t *testing.T) {
 		t.Fatal("listed product accepted a new check")
 	} else {
 		wantCode(t, err, "CONFLICT")
+	}
+}
+
+func TestDomainMetaTagCheck(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	studio := NewStudioService(pool)
+	studio.lookupTXT = func(context.Context, string) ([]string, error) {
+		t.Fatal("the meta tag check looked up DNS")
+		return nil, nil
+	}
+	var page siteinfo.Page
+	var fetchErr error
+	var fetched string
+	studio.fetchPage = func(_ context.Context, u *url.URL) (siteinfo.Page, error) {
+		fetched = u.String()
+		return page, fetchErr
+	}
+	var seller uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, 'x', 'Seller', now()) RETURNING id`,
+		"meta-"+uuid.NewString()+"@example.com").Scan(&seller); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, _ = pool.Exec(ctx, `DELETE FROM products WHERE owner_id = $1`, seller)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, seller)
+	})
+	product, err := studio.CreateProduct(ctx, seller, CreateProductInput{
+		Name: "Meta", Category: "developer_tools", BillingModel: "subscription", Stage: "building",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain := uuid.NewString()[:8] + ".example"
+	started, err := studio.StartDomainCheck(ctx, seller, product.ID, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := started.DomainChallenge.MetaTag
+	refused := func(name string, method dnsverify.Method) {
+		t.Helper()
+		if _, err := studio.CheckDomain(ctx, seller, product.ID, method); err == nil {
+			t.Fatalf("%s passed", name)
+		} else {
+			wantCode(t, err, "VALIDATION_FAILED")
+		}
+	}
+	refused("unknown method", "carrier_pigeon")
+	fetchErr = siteinfo.ErrBlocked
+	refused("blocked address", dnsverify.MethodMeta)
+	fetchErr = nil
+	page = siteinfo.Page{URL: dnsverify.HomePage("elsewhere.example"), HTML: "<head>" + tag + "</head>"}
+	refused("off-site redirect", dnsverify.MethodMeta)
+	page = siteinfo.Page{URL: dnsverify.HomePage(domain), HTML: "<head></head><body>" + tag + "</body>"}
+	refused("tag in the body", dnsverify.MethodMeta)
+
+	page.HTML = "<head>" + tag + "</head>"
+	page.URL = dnsverify.HomePage("www." + domain)
+	verified, err := studio.CheckDomain(ctx, seller, product.ID, dnsverify.MethodMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetched != "https://"+domain+"/" {
+		t.Fatalf("fetched %s", fetched)
+	}
+	if verified.DomainChallenge != nil || !domainReady(verified) {
+		t.Fatal("domain not verified")
+	}
+	var detail string
+	if err := pool.QueryRow(ctx, `SELECT detail FROM product_verifications WHERE product_id = $1 AND kind = 'domain'`, product.ID).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail != domain+" · Meta tag" {
+		t.Fatalf("detail = %q", detail)
 	}
 }
 
@@ -189,7 +266,7 @@ func TestDomainCheckExpires(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE domain_challenges SET expires_at = $2 WHERE product_id = $1`, product.ID, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := studio.CheckDomain(ctx, seller, product.ID); err == nil {
+	if _, err := studio.CheckDomain(ctx, seller, product.ID, dnsverify.MethodDNS); err == nil {
 		t.Fatal("expired check passed")
 	} else {
 		wantCode(t, err, "VALIDATION_FAILED")

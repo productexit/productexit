@@ -73,7 +73,7 @@ const studioSelect = `
 	       m.mrr_cents, m.paying_customers,
 	       (SELECT jsonb_build_object('label', t.label, 'value', t.value) FROM traction_signals t
 	         WHERE t.product_id = p.id ORDER BY t.position, t.id LIMIT 1),
-	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, COALESCE(l.bid_count, 0), l.ends_at,
+	       l.id, l.status, l.listing_type, l.asking_price_cents, l.current_bid_cents, l.currency, COALESCE(l.bid_count, 0), l.ends_at,
 	       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
 	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1),
 	       (SELECT count(*)::int FROM offers o JOIN listings al ON al.id = o.listing_id WHERE al.product_id = p.id),
@@ -123,7 +123,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 			&in.DomainVerified, &in.DomainRef, &in.NoDomainKind, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
 			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
 			&c.MRRCents, &c.PayingCustomers, &c.Traction,
-			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.BidCount, &c.EndsAt,
+			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.Currency, &c.BidCount, &c.EndsAt,
 			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal); err != nil {
 			return nil, err
 		}
@@ -338,6 +338,42 @@ func CreateDraftListing(ctx context.Context, db DBTX, productID uuid.UUID, price
 	err := db.QueryRow(ctx,
 		`INSERT INTO listings (product_id, status, asking_price_cents) VALUES ($1, 'draft', $2) RETURNING id`,
 		productID, priceCents).Scan(&id)
+	return id, translate(err)
+}
+
+// relistCarriedColumns are the seller's choices on a listing, copied to the new
+// draft when they relist an ended auction. relistResetColumns is every other
+// column: state, staff decisions, purchases and consents that belong to the old
+// listing. A new listings column must be added to one of them
+// (TestRelistCoversEveryListingColumn).
+var (
+	relistCarriedColumns = []string{
+		"product_id", "asking_price_cents", "currency", "listing_type", "reserve_price_cents", "auction_days",
+		"sale_reason", "support_days", "non_compete_months",
+		"require_verified_identity", "require_proof_of_funds", "use_loi", "sale_types_accepted",
+		"early_access_opt_out", "social_autopost_opt_out",
+	}
+	relistResetColumns = []string{
+		"id", "status", "created_at", "updated_at", "published_at",
+		// The seller confirms the price and signs the handover contract again for the new listing.
+		"price_confirmed_at", "handover_signed_at", "handover_signed_name",
+		"ends_at", "current_bid_cents", "bid_count", "high_bidder_id",
+		"removed_at", "removal_reason", "removed_by", "suspension_removed_at", "review_note", "submitted_at",
+		"public_at", "public_matched_at", "matches_computed_at",
+		// One plan entitlement pays for one listing.
+		"plan", "plan_entitlement_id", "plan_fee_bps", "plan_homepage_days", "homepage_until", "requested_plan", "plan_refund_due_at",
+		// Staff agree managed-sale terms per listing.
+		"managed_fee_bps", "broker_id", "broker_set_at",
+	}
+)
+
+// CreateRelistedDraft starts a draft with the same seller choices as an earlier
+// listing. The inclusions are separate rows: copy them with ReplaceInclusions.
+func CreateRelistedDraft(ctx context.Context, db DBTX, fromID uuid.UUID) (uuid.UUID, error) {
+	cols := strings.Join(relistCarriedColumns, ", ")
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `INSERT INTO listings (status, `+cols+`)
+		SELECT 'draft', `+cols+` FROM listings WHERE id = $1 RETURNING id`, fromID).Scan(&id)
 	return id, translate(err)
 }
 

@@ -92,25 +92,29 @@ func (s *AdminService) AddDisputeNote(ctx context.Context, actorID, disputeID uu
 		return apierr.Validation("Visibility must be internal or parties.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		di, err := repos.LockDispute(ctx, tx, disputeID)
+		dealID, err := repos.DisputeDealID(ctx, tx, disputeID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return errDisputeNotFound
 		}
 		if err != nil {
 			return err
 		}
-		id, err := repos.AddDisputeNote(ctx, tx, disputeID, di.DealID, actorID, body, visibility)
+		// The note refers to the deal and the dispute: lock them in that order.
+		if _, err := repos.LockDeal(ctx, tx, dealID); err != nil {
+			return err
+		}
+		id, err := repos.AddDisputeNote(ctx, tx, disputeID, dealID, actorID, body, visibility)
 		if err != nil {
 			return err
 		}
-		if err := repos.AddAudit(ctx, tx, actorID, "deal.dispute_note", "deal", di.DealID,
+		if err := repos.AddAudit(ctx, tx, actorID, "deal.dispute_note", "deal", dealID,
 			map[string]any{"disputeId": disputeID, "visibility": visibility}); err != nil {
 			return err
 		}
 		if visibility != models.NoteParties {
 			return nil
 		}
-		return notifyDeal(ctx, tx, di.DealID, dealNote{
+		return notifyDeal(ctx, tx, dealID, dealNote{
 			key: emailtpl.DealSupportMessage, to: []string{"buyer", "seller"}, suffix: ":" + strconv.FormatInt(id, 10),
 			title: "Product Exit support wrote on {Listing}", body: plainPreview(body, 140),
 			extra: map[string]string{"Message": body},

@@ -41,6 +41,7 @@ public struct StaffListing: Decodable, Equatable, Identifiable, Sendable {
     public let createdAt: Date
     public let offerCount: Int
     public let openFlags: Int
+    public let verifications: [String]
 
     public var price: Money { Money(cents: askingPriceCents, currency: currency) }
 

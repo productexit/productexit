@@ -120,6 +120,8 @@ struct EditorScreen<Content: View>: View {
     let title: String
     var saveTitle = "Save"
     let isDirty: Bool
+    /// For a form whose starting values are already worth sending.
+    var savesUnchanged = false
     var canSave = true
     let save: @MainActor () async throws -> Void
     var reload: Reload = {}
@@ -142,7 +144,7 @@ struct EditorScreen<Content: View>: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if runner.isRunning { ProgressView() } else {
-                        Button(saveTitle, action: send).disabled(!canSave || !isDirty)
+                        Button(saveTitle, action: send).disabled(!canSave || !(isDirty || savesUnchanged))
                     }
                 }
             }

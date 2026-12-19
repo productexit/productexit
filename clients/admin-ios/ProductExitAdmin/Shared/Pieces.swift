@@ -274,3 +274,48 @@ struct InputField: View {
 
     private var isTooLong: Bool { limit.map { text.count > $0 } ?? false }
 }
+
+/// One choice from a few, each with room to explain itself.
+struct Choices<Value: Hashable>: View {
+    struct Option: Identifiable {
+        let value: Value
+        let title: String
+        var detail = ""
+        var isEnabled = true
+        var id: Value { value }
+    }
+
+    let label: String
+    let options: [Option]
+    @Binding var selection: Value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.pe(14, .medium, relativeTo: .subheadline)).foregroundStyle(Color.peTextSecondary)
+            ForEach(options) { option in
+                let isSelected = option.value == selection
+                Button { selection = option.value } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(isSelected ? Color.brand : Color.peTextMuted).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.title).font(.pe(16, .medium)).foregroundStyle(Color.peInk)
+                            if !option.detail.isEmpty { Secondary(option.detail) }
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!option.isEnabled)
+                .opacity(option.isEnabled ? 1 : 0.55)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+}

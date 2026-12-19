@@ -36,6 +36,9 @@ func (h *handlers) updateProfile(w http.ResponseWriter, r *http.Request, userID 
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
+	if err := profiles.CheckText(r.Context(), userID, req.FirstName, req.LastName, req.About, req.Expertise); err != nil {
+		return err
+	}
 	// An email change goes through the auth service first: it checks the
 	// password, the escrow lock and uniqueness, and sends the confirmation.
 	if req.Email != "" {

@@ -256,6 +256,9 @@ func prepareMessage(body string, files []UploadedFile) (string, []repos.NewAttac
 	if utf8.RuneCountInString(body) > MaxMessageChars {
 		return "", nil, apierr.Validation("Message must be 4,000 characters or fewer.")
 	}
+	if err := requireCleanText(body); err != nil {
+		return "", nil, err
+	}
 	if len(files) > MaxAttachments {
 		return "", nil, apierr.Validation("Attach at most 5 files per message.")
 	}

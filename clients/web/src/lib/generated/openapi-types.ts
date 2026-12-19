@@ -15918,7 +15918,7 @@ export interface components {
         ErrorResponse: {
             error: {
                 /**
-                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified. USER_BLOCKED (403) is returned when the caller or the other person has blocked the other; it doesn't say which.
+                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified. USER_BLOCKED (403) is returned when the caller or the other person has blocked the other; it doesn't say which. OBJECTIONABLE_CONTENT (400) is returned when text other people would read (messages, offer and counter-offer notes, data-room questions, answers and folder names, names and profiles, listing text, reviews and replies) holds a slur, sexual solicitation or threat. Nothing is saved, and the message never quotes the text.
                  * @example UNAUTHORIZED
                  */
                 code: string;

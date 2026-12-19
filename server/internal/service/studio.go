@@ -288,6 +288,10 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 		return models.StudioProduct{}, err
 	}
 
+	if err := requireCleanText(append([]string{name, tagline, description}, stack...)...); err != nil {
+		return models.StudioProduct{}, err
+	}
+
 	var id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
@@ -378,6 +382,14 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 			if patch.Description != nil && *patch.Description == "" {
 				return apierr.Validation("A listed product needs a description.")
 			}
+		}
+		stored, err := repos.GetStudioProductFields(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(append(addedText(stored.TechStack, patch.TechStack), changedText(stored.Name, patch.Name),
+			changedText(stored.Tagline, patch.Tagline), changedText(stored.Description, patch.Description))...); err != nil {
+			return err
 		}
 		return repos.UpdateProduct(ctx, tx, productID, patch)
 	})
@@ -563,6 +575,9 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 			if reason != nil && *reason == "" {
 				return apierr.Validation("A listed product needs a reason for selling.")
 			}
+			if err := checkListingText(current, reason, inclusions); err != nil {
+				return err
+			}
 			if err := repos.UpdateListing(ctx, tx, current.ID, repos.ListingPatch{SaleReason: reason, UseLOI: in.UseLOI,
 				SocialAutopostOptOut: in.SocialAutopostOptOut}); err != nil {
 				return err
@@ -579,6 +594,9 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		}
 		listing, err := draftListing(ctx, tx, productID)
 		if err != nil {
+			return err
+		}
+		if err := checkListingText(listing, reason, inclusions); err != nil {
 			return err
 		}
 		patch := repos.ListingPatch{
@@ -642,6 +660,12 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+// checkListingText refuses objectionable text in what an edit changes of the
+// listing's own copy.
+func checkListingText(stored models.StudioListing, reason *string, inclusions []string) error {
+	return requireCleanText(append(addedText(stored.Inclusions, inclusions), changedText(stored.SaleReason, reason))...)
 }
 
 // recordHandoverSignature records the seller signing the handover contract

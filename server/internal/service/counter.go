@@ -127,6 +127,9 @@ func validateCounter(ctx context.Context, db repos.DBTX, in *CounterInput) error
 	if err := checkLen("Terms note", in.TermsNote, 0, 2000); err != nil {
 		return err
 	}
+	if err := requireCleanText(in.Message, in.TermsNote); err != nil {
+		return err
+	}
 	if in.InspectionDays != nil {
 		var min int
 		if err := repos.GetSetting(ctx, db, "min_inspection_days", &min); err != nil {

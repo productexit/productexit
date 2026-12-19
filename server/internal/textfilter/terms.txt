@@ -1,0 +1,80 @@
+# Text refused where people write to each other or publish (package textfilter).
+#
+# One word or phrase per line, matched on whole words whatever the case,
+# punctuation or formatting. Plurals are listed separately. Keep it short and
+# certain: leave out ordinary swearing and any word with an innocent meaning in
+# business, technology, names, places or another language. A wrong refusal in a
+# negotiation costs more than a rude word that gets through.
+
+# --- Slurs against protected groups ---
+nigger
+niggers
+nigga
+niggas
+jigaboo
+jigaboos
+porch monkey
+porch monkeys
+wetback
+wetbacks
+towelhead
+towelheads
+raghead
+ragheads
+camel jockey
+camel jockeys
+gooks
+kikes
+faggot
+faggots
+shemale
+shemales
+
+# --- Explicit sexual solicitation ---
+send nudes
+send me nudes
+send me your nudes
+send me naked pictures
+send me naked photos
+have sex with me
+i want to have sex with you
+pay you for sex
+pay me for sex
+suck my dick
+suck my cock
+
+# --- Threats against a person ---
+i will kill you
+i'll kill you
+ill kill you
+i'm going to kill you
+im going to kill you
+i am going to kill you
+i'm gonna kill you
+im gonna kill you
+going to come and kill you
+find you and kill you
+i will murder you
+i'll murder you
+i will rape you
+i'll rape you
+going to rape you
+gonna rape you
+beat you to death
+slit your throat
+bullet in your head
+
+# --- Threats against a group ---
+gas the jews
+kill all jews
+kill all muslims
+kill all blacks
+kill all gays
+
+# --- Urging self-harm ---
+go kill yourself
+just kill yourself
+you should kill yourself
+please kill yourself
+go hang yourself
+you should hang yourself

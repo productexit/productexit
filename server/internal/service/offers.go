@@ -54,6 +54,9 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 	if err := checkLen("Message", message, 0, 2000); err != nil {
 		return models.OfferRef{}, err
 	}
+	if err := requireCleanText(message); err != nil {
+		return models.OfferRef{}, err
+	}
 
 	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
 		return models.OfferRef{}, err

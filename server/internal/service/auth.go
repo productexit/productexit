@@ -211,6 +211,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 	if displayName == "" || utf8.RuneCountInString(displayName) > maxDisplayNameLen {
 		return Session{}, apierr.Validation(fmt.Sprintf("Display name is required (max %d characters).", maxDisplayNameLen))
 	}
+	if err := requireCleanText(displayName); err != nil {
+		return Session{}, err
+	}
 	country, err := signupEligibility(in)
 	if err != nil {
 		return Session{}, err

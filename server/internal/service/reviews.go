@@ -160,6 +160,9 @@ func (s *ReviewService) Submit(ctx context.Context, userID, dealID uuid.UUID, in
 	if utf8.RuneCountInString(in.Body) > models.MaxReviewBody {
 		return models.DealReviewState{}, apierr.Validation(fmt.Sprintf("Write at most %d characters.", models.MaxReviewBody))
 	}
+	if err := requireCleanText(in.Body); err != nil {
+		return models.DealReviewState{}, err
+	}
 	if err := validScore("Rating", in.Rating); err != nil {
 		return models.DealReviewState{}, err
 	}
@@ -262,6 +265,9 @@ func (s *ReviewService) Reply(ctx context.Context, userID, reviewID uuid.UUID, b
 	body = strings.TrimSpace(body)
 	if body == "" || utf8.RuneCountInString(body) > models.MaxReviewReply {
 		return models.Review{}, apierr.Validation(fmt.Sprintf("Write a reply of 1 to %d characters.", models.MaxReviewReply))
+	}
+	if err := requireCleanText(body); err != nil {
+		return models.Review{}, err
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		_, reviewee, published, err := repos.LockReview(ctx, tx, reviewID)

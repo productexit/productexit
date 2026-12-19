@@ -187,10 +187,39 @@ func (s *ProfileService) Reviews(ctx context.Context, id uuid.UUID, limit int, c
 	return page, nil
 }
 
+// CheckText refuses a profile edit with objectionable new text. The HTTP
+// handler calls it before an email change, which is saved first, so a refused
+// edit changes nothing. Update checks again.
+func (s *ProfileService) CheckText(ctx context.Context, userID uuid.UUID, first, last, about string, expertise []string) error {
+	stored, err := repos.GetUserByID(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return apierr.Unauthorized("Account not found.")
+	}
+	if err != nil {
+		return err
+	}
+	// The name is checked as others see it, so it counts as unchanged when an
+	// account from before first and last names saves the same name in two parts.
+	display, about := fullName(first, last), strings.TrimSpace(about)
+	items := make([]string, len(expertise))
+	for i, item := range expertise {
+		items[i] = strings.TrimSpace(item)
+	}
+	return requireCleanText(append(addedText(stored.Expertise, items),
+		changedText(stored.DisplayName, &display), changedText(stored.About, &about))...)
+}
+
+func fullName(first, last string) string {
+	return strings.TrimSpace(first) + " " + strings.TrimSpace(last)
+}
+
 // Update saves the owner's profile. The display name becomes "First Last".
 func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, email, about string, expertise []string) (models.User, error) {
 	fields, err := cleanProfile(first, last, email, about, expertise)
 	if err != nil {
+		return models.User{}, err
+	}
+	if err := s.CheckText(ctx, userID, fields.first, fields.last, fields.about, fields.expertise); err != nil {
 		return models.User{}, err
 	}
 	user, err := repos.UpdateProfile(ctx, s.pool, userID, fields.first, fields.last, fields.display, fields.email, fields.about, fields.expertise)
@@ -394,7 +423,7 @@ func cleanProfile(first, last, email, about string, expertise []string) (profile
 	if last == "" || utf8.RuneCountInString(last) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("Last name is required (max %d characters).", maxDisplayNameLen))
 	}
-	display := first + " " + last
+	display := fullName(first, last)
 	if utf8.RuneCountInString(display) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("First and last name together must be %d characters or fewer.", maxDisplayNameLen))
 	}

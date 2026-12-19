@@ -386,6 +386,9 @@ func (s *DataRoomService) AddFolder(ctx context.Context, ownerID, productID uuid
 	if err != nil {
 		return models.DataRoom{}, err
 	}
+	if err := requireCleanText(name); err != nil {
+		return models.DataRoom{}, err
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := s.lockOwner(ctx, tx, ownerID, productID); err != nil {
 			return err
@@ -446,7 +449,11 @@ func (s *DataRoomService) UpdateFolder(ctx context.Context, ownerID, productID, 
 		if _, err := s.lockOwner(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
-		if _, err := folderOwned(ctx, tx, productID, folderID); err != nil {
+		folder, err := folderOwned(ctx, tx, productID, folderID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(changedText(folder.Name, name)); err != nil {
 			return err
 		}
 		if access != nil {
@@ -454,7 +461,7 @@ func (s *DataRoomService) UpdateFolder(ctx context.Context, ownerID, productID, 
 				return err
 			}
 		}
-		err := repos.UpdateDataRoomFolder(ctx, tx, folderID, name, access, in.ViewOnly)
+		err = repos.UpdateDataRoomFolder(ctx, tx, folderID, name, access, in.ViewOnly)
 		if errors.Is(err, repos.ErrConflict) {
 			return apierr.Validation("A folder with that name already exists.")
 		}
@@ -802,6 +809,9 @@ func (s *DataRoomService) ask(ctx context.Context, userID, productID uuid.UUID, 
 	if err := checkLen("Question", question, 1, models.MaxQuestionChars); err != nil {
 		return models.DataRoom{}, err
 	}
+	if err := requireCleanText(question); err != nil {
+		return models.DataRoom{}, err
+	}
 	var dealID uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		owner, mode, err := repos.ProductNDAMode(ctx, tx, productID)
@@ -899,6 +909,9 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 			return apierr.Conflict("This question is closed.")
 		}
 		if err := requireCanAnswer(ctx, tx, q, owner); err != nil {
+			return err
+		}
+		if err := requireCleanText(changedText(q.Answer, &answer)); err != nil {
 			return err
 		}
 		if len(fileIDs) > 0 {

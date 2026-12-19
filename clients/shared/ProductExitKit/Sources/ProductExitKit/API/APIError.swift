@@ -93,9 +93,33 @@ extension APIError: LocalizedError {
     public var errorDescription: String? { message }
 }
 
+/// The new password was sent, and nothing says whether the server took it. The person is still signed in.
+///
+/// Any other error from a password change means the password didn't change.
+public struct PasswordChangeUnconfirmed: Error, Equatable, Sendable {
+    /// What came back instead of an answer: `.network`, `.decoding`, or a `.response` that isn't a refusal, such as a 500.
+    public let cause: APIError
+
+    /// Text to show a person.
+    public var message: String {
+        "We couldn't confirm the change, so your password may or may not be the new one. "
+            + "Try again. If your current password is refused, the new one is already in use."
+    }
+}
+
+extension PasswordChangeUnconfirmed: LocalizedError {
+    public var errorDescription: String? { message }
+}
+
 extension Error {
     /// Text to show a person, whatever the error.
-    public var userMessage: String { (self as? APIError)?.message ?? "Something went wrong. Try again." }
+    public var userMessage: String {
+        switch self {
+        case let error as APIError: error.message
+        case let error as PasswordChangeUnconfirmed: error.message
+        default: "Something went wrong. Try again."
+        }
+    }
 }
 
 extension APIError {

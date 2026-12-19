@@ -436,8 +436,8 @@ private let signup = AuthSession.signupPath, password = AuthSession.passwordPath
     }
 
     @Test func aRefusalLeavesNothing() async {
-        let rig = Rig { _ in Reply.error(409, "EMAIL_TAKEN") }
-        _ = await expectAPIError("EMAIL_TAKEN") { _ = try await rig.session.signUp(form) }
+        let rig = Rig { _ in Reply.error(409, "CONFLICT") }
+        _ = await expectAPIError(.conflict) { _ = try await rig.session.signUp(form) }
         #expect(await rig.session.user == nil)
         #expect(rig.store.token == nil)
     }
@@ -517,17 +517,47 @@ private let signup = AuthSession.signupPath, password = AuthSession.passwordPath
         #expect(rig.transport.requests(to: password).isEmpty)
     }
 
-    @Test func aLostAnswerKeepsTheSession() async throws {
-        let rig = rig { _ in throw URLError(.networkConnectionLost) }
+    /// What can go wrong once the request is on its way, without saying whether the password changed.
+    enum Unclear: CaseIterable {
+        case lost, cancelled, unreadable, serverError, badGateway, redirect
+
+        func answer() throws -> HTTPResponse {
+            switch self {
+            case .lost: throw URLError(.networkConnectionLost)
+            case .cancelled: throw URLError(.cancelled)
+            case .unreadable: throw APIError.decoding("?")
+            case .serverError: Reply.error(500)
+            case .badGateway: HTTPResponse(status: 502)
+            case .redirect: HTTPResponse(status: 302)
+            }
+        }
+
+        func matches(_ cause: APIError) -> Bool {
+            switch self {
+            case .lost: cause == .network(URLError(.networkConnectionLost))
+            case .cancelled: cause == .network(URLError(.cancelled))
+            case .unreadable: cause == .decoding("?")
+            case .serverError: cause.status == 500
+            case .badGateway: cause.status == 502
+            case .redirect: cause.status == 302
+            }
+        }
+    }
+
+    @Test(arguments: Unclear.allCases) func anUnclearAnswerSaysSoAndKeepsTheSession(_ unclear: Unclear) async throws {
+        let rig = rig { _ in try unclear.answer() }
         try await rig.signIn()
-        let error = await expectAPIError { try await rig.session.changePassword(current: "old", new: "new") }
-        #expect(error == .network(URLError(.networkConnectionLost)))
+        let error = await #expect(throws: PasswordChangeUnconfirmed.self) {
+            try await rig.session.changePassword(current: "old", new: "new")
+        }
+        #expect(error.map { unclear.matches($0.cause) } == true)
+        #expect(error?.userMessage == error?.message)
         #expect(rig.transport.requests(to: password).count == 1) // it may have worked, so never sent again by itself
         #expect(await rig.session.user?.id == "alice")
         #expect(rig.store.token == "refresh-2")
     }
 
-    @Test(arguments: [(400, "VALIDATION_FAILED"), (401, "UNAUTHORIZED"), (403, "MFA_STEP_UP_REQUIRED"), (429, "RATE_LIMITED"), (502, "UNKNOWN")])
+    @Test(arguments: [(400, "VALIDATION_FAILED"), (401, "UNAUTHORIZED"), (403, "MFA_STEP_UP_REQUIRED"), (429, "RATE_LIMITED")])
     func aRefusalIsThrownAndKeepsTheSession(status: Int, code: String) async throws {
         let rig = rig { _ in Reply.error(status, code) }
         try await rig.signIn()

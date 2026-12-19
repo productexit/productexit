@@ -3,11 +3,33 @@ import Synchronization
 import Testing
 @testable import ProductExitKit
 
-private let liveAPI = ProcessInfo.processInfo.environment["PE_LIVE_API"]
+/// `PE_LIVE_API`, or nil when it is unset or empty.
+private let liveAPI = ProcessInfo.processInfo.environment["PE_LIVE_API"].flatMap { $0.isEmpty ? nil : $0 }
+
+private struct NotLocal: Error {}
+
+/// These tests change a password, so only a server on this machine or the local network will do.
+private func localAPI(_ address: String) throws -> APIConfiguration {
+    let configuration = try APIConfiguration(baseURL: address, allowsLocalHTTP: true)
+    guard let host = configuration.baseURL.host(), APIConfiguration.isLocal(host) else { throw NotLocal() }
+    return configuration
+}
+
+@Suite struct LiveAPIAddressTests {
+    @Test(arguments: ["https://productexit.com", "https://api.example.com:8080", "https://8.8.8.8", "https://localhost.example.com"])
+    func otherHostsAreRefused(_ address: String) {
+        #expect(throws: NotLocal.self) { try localAPI(address) }
+    }
+
+    @Test(arguments: ["http://localhost:18080", "http://127.0.0.1:18080", "https://my-mac.local"])
+    func localHostsAreAccepted(_ address: String) throws {
+        _ = try localAPI(address)
+    }
+}
 
 /// Against a real API with the demo data: `PE_LIVE_API=http://localhost:18080 swift test --filter LiveAPITests`.
-/// Changes the demo buyer's password and puts it back, unless a test fails half way: then start the API afresh.
-/// The server allows ten logins per email in 15 minutes, which is two runs. Never point it at production.
+/// Changes the demo buyer's password and always puts it back. Refuses a server that isn't local.
+/// The server allows ten logins per email in 15 minutes, which is one run: start the API afresh to run it again sooner.
 @Suite(.serialized, .enabled(if: liveAPI != nil, "Set PE_LIVE_API to run"), .timeLimit(.minutes(2)))
 struct LiveAPITests {
     private static let email = "marcus@productexit.invalid"
@@ -35,7 +57,7 @@ struct LiveAPITests {
         let client: APIClient
 
         init(store: FakeStore = FakeStore()) throws {
-            let configuration = try APIConfiguration(baseURL: liveAPI ?? "", allowsLocalHTTP: true)
+            let configuration = try localAPI(liveAPI ?? "")
             self.store = store
             session = AuthSession(configuration: configuration, store: store, transport: transport)
             client = APIClient(configuration: configuration, session: session, transport: transport)
@@ -56,56 +78,81 @@ struct LiveAPITests {
         }
     }
 
+    /// Runs a test, then puts the demo password back however the test ended.
+    private func restoringThePassword(_ test: () async throws -> Void) async throws {
+        let result: Result<Void, any Error>
+        do { result = .success(try await test()) } catch { result = .failure(error) }
+        do { try await restorePassword() } catch { Issue.record(error, "The demo password may still be changed. Start the API afresh.") }
+        try result.get()
+    }
+
+    private func restorePassword() async throws {
+        let app = try App()
+        do {
+            try await app.signIn(Self.password)
+        } catch let error as APIError where error.status == 401 {
+            try await app.signIn(Self.newPassword)
+            try await app.session.changePassword(current: Self.newPassword, new: Self.password)
+        }
+    }
+
     private struct RelaunchFailed: Error { let result: String }
 
     @Test func theSessionSurvivesAPasswordChangeAndOthersEnd() async throws {
-        let other = try App(), app = try App()
-        try await other.signIn(Self.password)
-        try await app.signIn(Self.password)
+        try await restoringThePassword {
+            let other = try App(), app = try App()
+            try await other.signIn(Self.password)
+            try await app.signIn(Self.password)
 
-        let wrong = await expectAPIError { try await app.session.changePassword(current: "not it at all", new: Self.newPassword) }
-        #expect(wrong?.status == 400)
+            let wrong = await expectAPIError { try await app.session.changePassword(current: "not it at all", new: Self.newPassword) }
+            #expect(wrong?.status == 400)
 
-        try await app.session.changePassword(current: Self.password, new: Self.newPassword)
-        guard case .signedOut = await (try App(store: other.store)).session.restore() else {
-            Issue.record("the other session is still alive"); return
+            try await app.session.changePassword(current: Self.password, new: Self.newPassword)
+            guard case .signedOut = await (try App(store: other.store)).session.restore() else {
+                Issue.record("the other session is still alive"); return
+            }
+            let relaunched = try await app.relaunch()
+            try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
+            _ = try await relaunched.relaunch()
         }
-        let relaunched = try await app.relaunch()
-        try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
-        _ = try await relaunched.relaunch()
     }
 
     /// The saved token was rotated by a refresh whose answer never arrived.
     @Test func theSessionSurvivesWhenTheTokenHadJustBeenRotated() async throws {
-        let app = try App()
-        try await app.signIn(Self.password)
-        let saved = app.store.token
-        let credential = try #require(try await app.session.credential())
-        app.transport.lose(AuthSession.refreshPath)
-        _ = await expectAPIError { _ = try await app.session.credential(replacing: credential) }
-        #expect(app.store.token == saved)
-        app.transport.lose(nil)
+        try await restoringThePassword {
+            let app = try App()
+            try await app.signIn(Self.password)
+            let saved = app.store.token
+            let credential = try #require(try await app.session.credential())
+            app.transport.lose(AuthSession.refreshPath)
+            _ = await expectAPIError { _ = try await app.session.credential(replacing: credential) }
+            #expect(app.store.token == saved)
+            app.transport.lose(nil)
 
-        try await app.session.changePassword(current: Self.password, new: Self.newPassword)
-        let relaunched = try await app.relaunch()
-        try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
-        _ = try await relaunched.relaunch()
+            try await app.session.changePassword(current: Self.password, new: Self.newPassword)
+            let relaunched = try await app.relaunch()
+            try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
+            _ = try await relaunched.relaunch()
+        }
     }
 
     @Test func theSessionSurvivesWhenTheAnswerIsLost() async throws {
-        let app = try App()
-        try await app.signIn(Self.password)
-        app.transport.lose(AuthSession.passwordPath)
-        let lost = await expectAPIError { try await app.session.changePassword(current: Self.password, new: Self.newPassword) }
-        #expect(lost?.isNetwork == true)
-        app.transport.lose(nil)
+        try await restoringThePassword {
+            let app = try App()
+            try await app.signIn(Self.password)
+            app.transport.lose(AuthSession.passwordPath)
+            await #expect(throws: PasswordChangeUnconfirmed.self) {
+                try await app.session.changePassword(current: Self.password, new: Self.newPassword)
+            }
+            app.transport.lose(nil)
 
-        // It did change, so the old password is refused now, and the session is still good.
-        let retry = await expectAPIError { try await app.session.changePassword(current: Self.password, new: Self.newPassword) }
-        #expect(retry?.status == 400)
-        let relaunched = try await app.relaunch()
-        try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
-        _ = try await relaunched.relaunch()
+            // It did change, so the old password is refused now, and the session is still good.
+            let retry = await expectAPIError { try await app.session.changePassword(current: Self.password, new: Self.newPassword) }
+            #expect(retry?.status == 400)
+            let relaunched = try await app.relaunch()
+            try await relaunched.session.changePassword(current: Self.newPassword, new: Self.password)
+            _ = try await relaunched.relaunch()
+        }
     }
 
     @Test @MainActor func signingUpWorks() async throws {

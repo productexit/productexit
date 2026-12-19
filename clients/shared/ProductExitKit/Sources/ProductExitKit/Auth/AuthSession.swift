@@ -152,7 +152,9 @@ public actor AuthSession {
 
     /// Creates an account and signs in to it.
     ///
-    /// After `.network` the account may exist all the same: trying again then says the email is taken, and logging in works.
+    /// **The account may exist all the same** after `.network`, `.decoding`, `.storage`, a status of 500 or more, or a
+    /// `.sessionChanged` because they signed out meanwhile. Trying again then says the email is taken (409 `CONFLICT`),
+    /// and logging in works.
     public func signUp(_ signup: Signup) async throws -> User {
         let request = try builder.request(.post, Self.signupPath, body: signup)
         guard case .signedIn(let user) = try await startSession(request) else {
@@ -230,9 +232,9 @@ public actor AuthSession {
     /// One attempt. Every refusal is thrown, `MFA_STEP_UP_REQUIRED` included: `SessionModel.changePassword` asks for
     /// the code and tries again. No failure here signs the person out, unless the server says the session is over.
     ///
-    /// **After `.network`, or a status of 500 or more, the password may have changed all the same**: the answer was lost,
-    /// not necessarily the request. The session is kept either way. Say so, because a second try with the old password
-    /// is then refused as wrong.
+    /// **`PasswordChangeUnconfirmed` means it was sent and may have worked**: the answer was lost or wasn't one. The
+    /// session is kept. An `APIError` means the password didn't change, `.network` included: that comes from the
+    /// refresh before it.
     public func changePassword(current: String, new: String) async throws {
         try await changePassword(current: current, new: new, as: self.current?.user.id)
     }
@@ -258,11 +260,14 @@ public actor AuthSession {
         let response: HTTPResponse
         do {
             response = try await transport.answer(request)
-        } catch is CancellationError {
-            throw APIError.network(URLError(.cancelled))
+        } catch {
+            // It may have reached the server.
+            throw PasswordChangeUnconfirmed(cause: error as? APIError ?? .network(URLError(.cancelled)))
         }
         guard response.isSuccess else {
             let error = APIError(response)
+            // Only a 4xx is a refusal. A proxy can answer 502 after the server has acted.
+            guard (400..<500).contains(response.status) else { throw PasswordChangeUnconfirmed(cause: error) }
             if error.code == .accountSuspended { accountSuspended(credential, message: error.message) }
             throw error
         }

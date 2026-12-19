@@ -291,9 +291,40 @@ private let login = AuthSession.loginPath, mfa = AuthSession.mfaPath, refresh = 
         }
         let model = model(rig)
         await model.signIn(email: "alice", password: "p")
-        await #expect(throws: APIError.network(URLError(.timedOut))) { try await model.changePassword(current: "old", new: "new") }
+        await #expect(throws: PasswordChangeUnconfirmed(cause: .network(URLError(.timedOut)))) {
+            try await model.changePassword(current: "old", new: "new")
+        }
         #expect(model.user?.id == "alice")
         #expect(rig.store.token == "refresh-1")
+    }
+
+    /// Offline, or a server error, before the password was sent: it can't have changed.
+    @Test(arguments: [nil, 503]) func aPasswordThatWasNeverSentIsAPlainError(status: Int?) async {
+        let rig = Rig { request in
+            if request.path == login { return Reply.session() }
+            guard let status else { throw URLError(.notConnectedToInternet) }
+            return Reply.error(status)
+        }
+        let model = model(rig)
+        await model.signIn(email: "alice", password: "p")
+        let error = await expectAPIError { try await model.changePassword(current: "old", new: "new") }
+        #expect(status == nil ? error?.isNetwork == true : error?.status == status)
+        #expect(rig.transport.requests(to: AuthSession.passwordPath).isEmpty)
+        #expect(model.user?.id == "alice")
+    }
+
+    @Test func aLostAnswerAfterTheStepUpIsUnconfirmedToo() async {
+        let asked = Counter()
+        let rig = Rig { request in
+            guard request.path == AuthSession.passwordPath else { return Reply.session() }
+            if asked.next() == 1 { return Self.stepUp }
+            throw URLError(.timedOut)
+        }
+        let model = model(rig)
+        await model.signIn(email: "alice", password: "p")
+        await model.client.stepUp.setPrompt { true }
+        await #expect(throws: PasswordChangeUnconfirmed.self) { try await model.changePassword(current: "old", new: "new") }
+        #expect(rig.transport.requests(to: AuthSession.passwordPath).count == 2)
     }
 
     // MARK: Refreshing the user

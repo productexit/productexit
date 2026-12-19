@@ -107,8 +107,11 @@ public final class SessionModel {
     /// Creates an account and signs in to it: `phase` becomes `.signedIn`. Throws what went wrong rather than setting
     /// `errorMessage`, so a form can act on it.
     ///
-    /// Throws `CancellationError`, and sends nothing, while another sign-in or signup is in progress. After
-    /// `APIError.network` the account may exist all the same: see `AuthSession.signUp`.
+    /// Throws `CancellationError`, and sends nothing, while another sign-in or signup is in progress.
+    ///
+    /// **The account may exist all the same** after `.network`, `.decoding`, `.storage`, a `status` of 500 or more, or a
+    /// `.sessionChanged` because they signed out meanwhile. Trying again then says the email is taken (409 `CONFLICT`),
+    /// and logging in works.
     public func signUp(_ signup: Signup) async throws {
         guard user == nil else { throw APIError.sessionChanged }
         guard !isWorking else { throw CancellationError() }
@@ -141,8 +144,8 @@ public final class SessionModel {
     /// Changes the password and stays signed in here; the server signs out every other device. Asks for a fresh
     /// two-factor code when the server wants one.
     ///
-    /// **After `APIError.network`, or a `status` of 500 or more, the password may have changed all the same.** Tell the
-    /// person so: if it did, trying again says the current password is wrong. Any other error means it didn't change.
+    /// **`PasswordChangeUnconfirmed` means the password may have changed**: show its `message`. Any other error means it
+    /// didn't. Either way the person stays signed in, unless the server has ended the session.
     public func changePassword(current: String, new: String) async throws {
         guard let user else { throw APIError.sessionChanged }
         try await client.changePassword(current: current, new: new, as: user.id)

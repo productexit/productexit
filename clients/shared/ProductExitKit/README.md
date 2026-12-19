@@ -109,9 +109,9 @@ In `AuthSession`, whose comment explains how they hold across awaits. Don't work
 - Requests that carry or write it run one at a time, and finish even if the caller is cancelled. Each new token is saved before
   it is used. Concurrent 401s share one refresh.
 - Only a 401 or 403 from refresh, `ACCOUNT_SUSPENDED`, or signing out ends the session. Being offline never does.
-- A password change refreshes first, so the token it sends is the live one. If its answer is lost (`.network`, or a
-  status of 500 or more) the person stays signed in, but the password may have changed: tell them, because trying again
-  then says the current password is wrong.
+- A password change refreshes first, so the token it sends is the live one. If it was sent and the
+  answer is lost or unclear, it throws `PasswordChangeUnconfirmed`: the person stays signed in, but the password may
+  have changed, so show its `message`. An `APIError`, `.network` included, means the password didn't change.
 - A sign-in or sign-out beats a refresh in flight, and no request is ever retried as a different person.
 
 iOS keeps Keychain items when an app is deleted, so reinstalling can restore a sign-in.

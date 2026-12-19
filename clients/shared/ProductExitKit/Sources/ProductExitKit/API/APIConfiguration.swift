@@ -86,7 +86,7 @@ public struct APIConfiguration: Sendable, Equatable {
 
     /// This machine, a `.local` name, or an address in a private or link-local range. A real phone reaches
     /// the developer's Mac through one of the last two.
-    private static func isLocal(_ host: String) -> Bool {
+    static func isLocal(_ host: String) -> Bool {
         let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if bare == "localhost" || bare.hasSuffix(".local") { return true }
         // Only a complete address counts: "10.0.0.1.example.com" is a public name.

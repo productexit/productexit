@@ -34,7 +34,7 @@ private struct BoostContent: View {
             if !boost.copyWarnings.isEmpty { Notice(boost.copyWarnings.joined(separator: "\n"), title: "Check the copy", tone: .warning) }
             if summary.refundFlaggedAt != nil || boost.refundIssuedAt != nil { refund }
             if let meta = boost.meta { MetaCard(boost: boost, meta: meta) }
-            ForEach(boost.tasks) { TaskCard(client: env.client, task: $0, canAct: boost.canAct, linksToBoost: false, reload: reload) }
+            ForEach(boost.tasks) { TaskCard(client: env.client, task: $0, canAct: boost.canAct, linksToBoost: false) { confirmation = $0 } }
             if !isDeciding { ad }
             if summary.startsAt != nil { BoostResults(boost: boost) }
             targeting
@@ -61,6 +61,7 @@ private struct BoostContent: View {
             BoostStatusBadge(boost: summary)
             FactList([
                 Fact("Listing", "\(summary.name) (\(boost.listingStatus.spaced))", route: .listing(summary.listingId)),
+                boost.publicURL.map { Fact("Public page", $0.absoluteString, url: $0) },
                 Fact("Seller", summary.sellerName, route: env.isAdmin ? .user(boost.sellerId) : nil),
                 Fact("Package", "\(summary.packageName) · \(boost.durationDays) days · at least \(boost.minReach.formatted()) people"),
                 Fact("Price", "\(summary.price.short) (media budget \(boost.mediaBudget.short))"),

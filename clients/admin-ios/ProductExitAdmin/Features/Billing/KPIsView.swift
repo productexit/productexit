@@ -11,7 +11,6 @@ struct KPIsView: View {
     var body: some View {
         LoadedScreen("KPIs") { [client = env.client, window] in try await KPIsAPI.load(client, window: window) } content: { kpis, _ in
             ScreenScroll {
-                FilterChips(label: "Window", options: KPIWindow.allCases.map { .init(value: $0, title: $0.title) }, selection: $window)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12)], spacing: 12) {
                     tile("Signups", kpis.users.signups.formatted(), window.title)
                     tile("Total users", kpis.users.total.formatted(), "All time")
@@ -33,6 +32,7 @@ struct KPIsView: View {
             }
         }
         .id(window)
+        .filterBar { FilterChips(label: "Window", options: KPIWindow.allCases.map { .init(value: $0, title: $0.title) }, selection: $window) }
     }
 
     private func tile(_ title: String, _ value: String, _ hint: String) -> some View {

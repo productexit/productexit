@@ -5,17 +5,18 @@ import SwiftUI
 /// Enquiries from sellers above the threshold.
 struct ManagedSalesView: View {
     let env: AdminEnvironment
+    var focusID: String?
 
     var body: some View {
         LoadedList(
             "Managed sale inquiries",
             filters: [.init(value: LeadStatus?.none, title: "All")] + LeadStatus.allCases.map { .init(value: $0, title: $0.title) },
-            initial: LeadStatus?.none, empty: { _ in "No inquiries" },
+            initial: LeadStatus?.none, focusID: focusID, empty: { _ in "No inquiries" },
             load: { [client = env.client] in try await ManagedSalesAPI.leads(client, status: $0) }
         ) {
             Secondary("Set the agreed fee and broker on the listing.")
-        } row: { lead, reload in
-            LeadCard(client: env.client, lead: lead, reload: reload)
+        } row: { lead, actions in
+            LeadCard(client: env.client, lead: lead, actions: actions)
         }
     }
 }
@@ -23,8 +24,7 @@ struct ManagedSalesView: View {
 private struct LeadCard: View {
     let client: APIClient
     let lead: ManagedLead
-    let reload: Reload
-    @State private var isSettingTerms = false
+    let actions: ListActions
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -48,17 +48,16 @@ private struct LeadCard: View {
             }
             if let error = runner.error { ErrorText(error) }
             if !lead.listingId.isEmpty {
-                Button("Fee and broker…") { isSettingTerms = true }.buttonStyle(.brand(.outline))
+                Button("Fee and broker…") { actions.edit(ManagedTermsEditor(client: client, listingID: lead.listingId, name: lead.name, reload: actions.reload)) }.buttonStyle(.brand(.outline))
                 NavigationLink("Open listing", value: AdminRoute.listing(lead.listingId)).buttonStyle(.brand(.outline))
             }
         }
         .card(padding: 16)
-        .sheet(isPresented: $isSettingTerms) { ManagedTermsEditor(client: client, listingID: lead.listingId, name: lead.name, reload: reload) }
     }
 
     private func set(_ status: LeadStatus) {
         guard status != lead.status else { return }
-        Task { await runner.run(reload: reload) { try await ManagedSalesAPI.setStatus(client, id: lead.id, status) } }
+        Task { await runner.run(reload: actions.reload) { try await ManagedSalesAPI.setStatus(client, id: lead.id, status) } }
     }
 }
 
@@ -79,7 +78,7 @@ struct ManagedTermsEditor: View {
         ) {
             Text(name).headingStyle().foregroundStyle(Color.peInk)
             Notice("This replaces both the fee and the broker. The app can't show the ones set now.", tone: .warning)
-            InputField(label: "Managed fee (%)", text: $fee, prompt: "Use the plan's fee", help: "From 0 to 10, such as 3.5. Leave it blank to use the plan's fee.", keyboard: .decimalPad)
+            InputField(label: "Managed fee (%)", text: $fee, prompt: "Use the plan's fee", help: "From 0 to 10, such as 3.5. Leave it blank to use the plan's fee.", keyboard: .numbersAndPunctuation)
             StaffPicker(client: client, label: "Broker", none: "No broker", selection: $brokerID)
             Secondary("The broker is a staff member who can read this listing's inquiries. Every view is logged.")
         }

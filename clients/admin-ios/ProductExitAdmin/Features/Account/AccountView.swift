@@ -21,6 +21,7 @@ struct AccountView: View {
             .accessibilityElement(children: .combine)
             Button("Sign out") {
                 RecentSearches(userID: user.id).clear()
+                DocumentButton.discardAll()
                 Task { await env.model.signOut() }
             }
                 .buttonStyle(.brand(.outline))

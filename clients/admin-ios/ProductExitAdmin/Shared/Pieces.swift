@@ -84,9 +84,9 @@ struct FactList: View {
     @ViewBuilder private func value(_ fact: Fact) -> some View {
         let text = Text(fact.value).font(fact.isCode ? .peMono(14) : .peBody)
         if let route = fact.route {
-            NavigationLink(value: route) { text.foregroundStyle(Color.brand).multilineTextAlignment(.leading).frame(minHeight: 28) }
+            NavigationLink(value: route) { text.foregroundStyle(Color.brand).multilineTextAlignment(.leading).frame(minHeight: 44) }
         } else if let url = fact.url {
-            Link(destination: url) { text.foregroundStyle(Color.brand).multilineTextAlignment(.leading).frame(minHeight: 28) }
+            Link(destination: url) { text.foregroundStyle(Color.brand).multilineTextAlignment(.leading).frame(minHeight: 44) }
         } else {
             text.foregroundStyle(Color.peInk).textSelection(.enabled)
         }

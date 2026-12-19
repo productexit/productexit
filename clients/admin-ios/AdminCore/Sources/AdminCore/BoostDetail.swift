@@ -174,6 +174,13 @@ public struct BoostDetail: Decodable, Equatable, Sendable {
     public var spend: Money { Money(cents: spendCents, currency: summary.currency) }
     public var refundFlagged: Money { Money(cents: summary.refundCents, currency: summary.currency) }
     public var refundIssued: Money { Money(cents: summary.refundIssuedCents, currency: summary.currency) }
+    /// The listing as a visitor opens it. The ad's own address would count as a paid visit.
+    public var publicURL: URL? {
+        guard var parts = URLComponents(string: targeting.landingUrl), parts.host != nil, !listingPath.isEmpty else { return nil }
+        parts.path = listingPath
+        parts.query = nil
+        return parts.url
+    }
     public var campaignID: String { external["meta_campaign_id"]?.string ?? "" }
 
     public var endReasonText: String {

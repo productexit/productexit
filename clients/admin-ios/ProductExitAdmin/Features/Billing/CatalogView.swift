@@ -82,7 +82,7 @@ private struct ProductEditor: View {
             InputField(label: "Name", text: $draft.name, limit: 120)
             InputField(label: "Description", text: $draft.description, limit: 500, lines: 2)
             Choices(label: "Kind", options: [.init(value: .oneTime, title: "One-time"), .init(value: .subscription, title: "Subscription")], selection: $draft.kind)
-            InputField(label: "Amount", text: $draft.amount, help: "Such as 29 or 29.99.", keyboard: .decimalPad)
+            InputField(label: "Amount", text: $draft.amount, help: "Such as 29 or 29.99.", keyboard: .numbersAndPunctuation)
             InputField(label: "Currency", text: $draft.currency, help: "Three letters, such as usd.", isCode: true)
             if draft.kind == .subscription {
                 Choices(label: "Interval", options: [.init(value: .month, title: "Monthly"), .init(value: .year, title: "Yearly")], selection: $draft.interval)

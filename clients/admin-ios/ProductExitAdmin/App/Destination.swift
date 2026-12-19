@@ -16,6 +16,7 @@ private struct Destination: View {
     var body: some View {
         switch route {
         case .section(let section): SectionScreen(section: section, env: env)
+        case .waiting(let section, let id): SectionScreen(section: section, env: env, focusID: id)
         case .accountsMatching(let text): UsersView(env: env, text: text)
         case .listingsMatching(let text): ListingsView(env: env, text: text)
         case .listings(let filter): ListingsView(env: env, filter: filter)
@@ -36,6 +37,7 @@ private struct Destination: View {
 private struct SectionScreen: View {
     let section: AdminSection
     let env: AdminEnvironment
+    var focusID: String?
 
     var body: some View {
         switch section {
@@ -44,14 +46,14 @@ private struct SectionScreen: View {
         case .disputes: DisputesView(env: env)
         case .messageReports: MessageReportsView(env: env)
         case .reviewReports: ReviewReportsView(env: env)
-        case .proofOfFunds: ProofOfFundsView(env: env)
-        case .managedSales: ManagedSalesView(env: env)
-        case .dueDiligence: DueDiligenceView(env: env)
+        case .proofOfFunds: ProofOfFundsView(env: env, focusID: focusID)
+        case .managedSales: ManagedSalesView(env: env, focusID: focusID)
+        case .dueDiligence: DueDiligenceView(env: env, focusID: focusID)
         case .valuationLeads: ValuationLeadsView(env: env)
         case .waitlist: WaitlistView(env: env)
-        case .referrals: ReferralsView(env: env)
+        case .referrals: ReferralsView(env: env, focusID: focusID)
         case .kpis: KPIsView(env: env)
-        case .revenue: RevenueView(env: env)
+        case .revenue: RevenueView(env: env, focusID: focusID)
         case .catalog: CatalogView(env: env)
         case .boosts: BoostsView(env: env)
         case .social: SocialPostsView(env: env)

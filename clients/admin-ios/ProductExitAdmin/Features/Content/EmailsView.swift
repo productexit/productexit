@@ -70,6 +70,7 @@ private struct TemplateEditor: View {
     @State private var selection: NSRange
     @State private var preview: EmailPreview?
     @State private var sentTo: String?
+    @State private var isRestored = false
     @State private var confirmation: Confirmation?
     @Environment(\.dismiss) private var dismiss
 
@@ -127,14 +128,16 @@ private struct TemplateEditor: View {
                 Button("Restore default…") {
                     confirmation = Confirmation(title: "Restore the built-in text for “\(template.name)”?", message: "Your edited version is lost.", button: "Restore default", isDestructive: true) { _ in
                         try await EmailsAPI.reset(client, key: template.key)
+                        isRestored = true
                     }
                 }
                 .buttonStyle(.brand(.danger))
             }
         }
         .confirmation($confirmation) {
+            // Also called when it failed, and then the text here must stay.
             await reload()
-            dismiss()
+            if isRestored { dismiss() }
         }
     }
 }
@@ -142,6 +145,7 @@ private struct TemplateEditor: View {
 private struct DeliveriesList: View {
     let client: APIClient
     @State private var template: String?
+    @State private var names: [String: String] = [:]
     @State private var confirmation: Confirmation?
     @State private var result: String?
 
@@ -155,12 +159,6 @@ private struct DeliveriesList: View {
         } content: { page, reload in
             ScreenScroll {
                 Secondary("The latest 100 emails. Failed ones were retried 6 times. A hard bounce or spam complaint is skipped and not sent.")
-                Menu {
-                    Button("All templates") { template = nil }
-                    ForEach(page.names.sorted { $0.value < $1.value }, id: \.key) { key, name in Button(name) { template = key } }
-                } label: {
-                    Label(template.map { page.names[$0] ?? $0 } ?? "All templates", systemImage: "line.3.horizontal.decrease").font(.pe(16, .semibold)).frame(minHeight: 44)
-                }
                 if let result { Notice(result, tone: .good) }
                 if let template, page.deliveries.contains(where: { $0.status == .failed }) {
                     let name = page.names[template] ?? template
@@ -175,8 +173,18 @@ private struct DeliveriesList: View {
                 ForEach(page.deliveries) { card($0, page.names[$0.templateKey] ?? $0.templateKey, reload) }
             }
             .confirmation($confirmation, reload: reload)
+            .onAppear { names = page.names }
         }
         .id(template)
+        .filterBar {
+            Menu {
+                Button("All templates") { template = nil }
+                ForEach(names.sorted { $0.value < $1.value }, id: \.key) { key, name in Button(name) { template = key } }
+            } label: {
+                Label(template.map { names[$0] ?? $0 } ?? "All templates", systemImage: "line.3.horizontal.decrease").font(.pe(16, .semibold)).frame(minHeight: 44)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func card(_ delivery: EmailDelivery, _ name: String, _ reload: @escaping Reload) -> some View {

@@ -52,7 +52,30 @@ public struct ReferralReward: Decodable, Equatable, Identifiable, Sendable {
     public var amount: Money { Money(cents: amountCents, currency: currency) }
 }
 
+public struct ReferralsPage: Equatable, Sendable {
+    /// Nil when it didn't load.
+    public let flagged: [FlaggedReferral]?
+    public let rewards: [ReferralReward]?
+    /// What didn't load, and why.
+    public let problem: String?
+}
+
 public enum ReferralsAPI {
+    /// Both lists. One failing doesn't hide the other.
+    public static func page(_ client: APIClient) async throws -> ReferralsPage {
+        async let flaggedResult = result { try await flagged(client) }
+        async let rewardsResult = result { try await rewardsToPay(client) }
+        let (flagged, rewards) = await (flaggedResult, rewardsResult)
+        var problem: String?
+        switch (flagged, rewards) {
+        case (.success, .success): break
+        case (.failure(let error), .success): problem = "Flagged referrals didn't load. \(error.userMessage)"
+        case (.success, .failure(let error)): problem = "Rewards didn't load. \(error.userMessage)"
+        case (.failure(let error), .failure): throw error
+        }
+        return ReferralsPage(flagged: try? flagged.get(), rewards: try? rewards.get(), problem: problem)
+    }
+
     /// It's genuine.
     public static func clear(_ client: APIClient, id: String) async throws {
         try await client.send(.post, "/api/v1/admin/referrals/\(id)/clear")

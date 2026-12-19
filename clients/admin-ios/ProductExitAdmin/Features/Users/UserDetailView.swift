@@ -219,7 +219,7 @@ private struct ReferralShareEditor: View {
             Text(user.displayName).headingStyle().foregroundStyle(Color.peInk)
             InputField(
                 label: "Share of the success fee (%)", text: $text, prompt: FormParsing.text(basisPoints: user.referralDefaultBps),
-                help: "From 0 to 100, with up to two decimals.", keyboard: .decimalPad
+                help: "From 0 to 100, with up to two decimals.", keyboard: .numbersAndPunctuation
             )
             Secondary("A change applies to rewards earned from now on. Rewards already earned keep their amount.")
         }

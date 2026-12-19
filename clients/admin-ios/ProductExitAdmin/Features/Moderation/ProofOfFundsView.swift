@@ -5,6 +5,7 @@ import SwiftUI
 /// Statements buyers uploaded. Set a tier from one, or reject it.
 struct ProofOfFundsView: View {
     let env: AdminEnvironment
+    var focusID: String?
 
     var body: some View {
         LoadedList(
@@ -13,12 +14,12 @@ struct ProofOfFundsView: View {
                 .init(value: ProofStatus?.some(.pending), title: "Pending"), .init(value: .some(.verified), title: "Verified"),
                 .init(value: .some(.rejected), title: "Rejected"), .init(value: .some(.expired), title: "Expired"), .init(value: nil, title: "All"),
             ],
-            initial: .some(.pending), empty: { _ in "Nothing in this queue" },
+            initial: .some(.pending), focusID: focusID, empty: { _ in "Nothing in this queue" },
             load: { [client = env.client] in try await ProofsAPI.list(client, status: $0) }
         ) {
             Secondary("Set a tier from the statement, or reject it. The file is removed 30 days after you decide.")
-        } row: { proof, reload in
-            ProofCard(client: env.client, proof: proof, reload: reload)
+        } row: { proof, actions in
+            ProofCard(client: env.client, proof: proof, actions: actions)
         }
     }
 }
@@ -26,9 +27,7 @@ struct ProofOfFundsView: View {
 private struct ProofCard: View {
     let client: APIClient
     let proof: ProofOfFunds
-    let reload: Reload
-    @State private var isVerifying = false
-    @State private var confirmation: Confirmation?
+    let actions: ListActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -53,19 +52,17 @@ private struct ProofCard: View {
                 }
                 HStack(spacing: 12) {
                     Button("Reject…") {
-                        confirmation = Confirmation(
+                        actions.confirm(Confirmation(
                             title: "Reject \(proof.displayName)'s proof of funds", message: "They see the reason.", button: "Reject", isDestructive: true,
                             reason: .init(label: "Reason", limit: 500, lines: 2)
-                        ) { try await ProofsAPI.reject(client, id: proof.id, reason: $0.reason) }
+                        ) { try await ProofsAPI.reject(client, id: proof.id, reason: $0.reason) })
                     }
                     .buttonStyle(.brand(.danger))
-                    Button("Verify…") { isVerifying = true }.buttonStyle(.brand)
+                    Button("Verify…") { actions.edit(VerifyProofEditor(client: client, proof: proof, reload: actions.reload)) }.buttonStyle(.brand)
                 }
             }
         }
         .card(padding: 16)
-        .confirmation($confirmation, reload: reload)
-        .sheet(isPresented: $isVerifying) { VerifyProofEditor(client: client, proof: proof, reload: reload) }
     }
 }
 

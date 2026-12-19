@@ -11,9 +11,6 @@ struct SocialPostsView: View {
     var body: some View {
         LoadedScreen("Social posts") { [client = env.client, status] in try await SocialAPI.list(client, status: status) } content: { view, reload in
             ScreenScroll {
-                FilterChips(
-                    label: "Status", options: [.init(value: nil, title: "All")] + SocialPostStatus.allCases.map { .init(value: $0, title: $0.title) }, selection: $status
-                )
                 SectionCard(title: view.summary, detail: "Posts are built only from what a visitor without an NDA can see.") {
                     ForEach(Array(view.networks.enumerated()), id: \.offset) { _, network in ValueRow(label: network.network.label, value: network.state) }
                     Secondary("Removed and opted-out listings, and listings whose NDA now hides what a post showed, are taken down whether or not posting is on.")
@@ -24,12 +21,15 @@ struct SocialPostsView: View {
             .confirmation($confirmation, reload: reload)
         }
         .id(status)
+        .filterBar {
+            FilterChips(label: "Status", options: [.init(value: nil, title: "All")] + SocialPostStatus.allCases.map { .init(value: $0, title: $0.title) }, selection: $status)
+        }
     }
 
     private func card(_ post: SocialPost) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let id = post.listingId {
-                NavigationLink(value: AdminRoute.listing(id)) { Text(post.name).font(.pe(17, .semibold)).foregroundStyle(Color.brand).frame(minHeight: 28) }
+                NavigationLink(value: AdminRoute.listing(id)) { Text(post.name).font(.pe(17, .semibold)).foregroundStyle(Color.brand).frame(minHeight: 44) }
             } else {
                 Text(post.name).font(.pe(17, .semibold)).foregroundStyle(Color.peInk)
             }

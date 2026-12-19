@@ -10,6 +10,7 @@ struct DocumentButton: View {
     @State private var file: URL?
     @State private var isLoading = false
     @State private var error: String?
+    @State private var hasLeft = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -21,7 +22,11 @@ struct DocumentButton: View {
         }
         .quickLookPreview($file)
         .onChange(of: file) { old, new in if let old, new == nil { Self.discard(old) } }
-        .onDisappear { if let file { Self.discard(file) } }
+        .onAppear { hasLeft = false }
+        .onDisappear {
+            hasLeft = true
+            if let file { Self.discard(file) }
+        }
     }
 
     private func open() {
@@ -31,7 +36,8 @@ struct DocumentButton: View {
         Task {
             defer { isLoading = false }
             do {
-                file = try Self.store(await load(), as: filename)
+                let data = try await load()
+                if !hasLeft { file = try Self.store(data, as: filename) }
             } catch is CancellationError {
             } catch {
                 self.error = error.userMessage
@@ -41,7 +47,7 @@ struct DocumentButton: View {
 
     /// Its own folder, so the name shown is the file's own.
     static func store(_ data: Data, as name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "documents/\(UUID().uuidString)")
+        let folder = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = (name as NSString).lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: "./"))
         var url = folder.appending(path: safe.isEmpty ? "document" : safe)
@@ -50,6 +56,11 @@ struct DocumentButton: View {
         try data.write(to: url, options: .completeFileProtection)
         return url
     }
+
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "documents")
+
+    /// For anything left behind when the app was closed with a file open. Call at launch and at sign-out.
+    static func discardAll() { try? FileManager.default.removeItem(at: folder) }
 
     private static func fileExtension(of data: Data) -> String? {
         if data.starts(with: Array("%PDF-".utf8)) { return "pdf" }

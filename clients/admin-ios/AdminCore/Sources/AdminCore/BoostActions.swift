@@ -121,6 +121,11 @@ public struct BoostStatsDraft: Equatable, Sendable {
             self.spend = spend
         }
 
+        /// By what is in it, to the day.
+        public static func == (a: Day, b: Day) -> Bool {
+            (a.day.calendarDay, a.impressions, a.reach, a.clicks, a.spend) == (b.day.calendarDay, b.impressions, b.reach, b.clicks, b.spend)
+        }
+
         public var parsed: BoostStatsDay? {
             guard let impressions = FormParsing.wholeNumber(impressions), let reach = FormParsing.wholeNumber(reach),
                   let clicks = FormParsing.wholeNumber(clicks), let spend = FormParsing.cents(spend, currency: "USD") else { return nil }

@@ -27,7 +27,7 @@ private struct Make {
          "lastSyncedAt":null,"daily":[{"day":"2026-12-03","impressions":10,"reach":8,"clicks":2,"spendCents":150,"source":"manual"}],"during":null,"refundCents":0,"refundReason":"","refundFlaggedAt":null,
          "refundIssuedAt":null,"refundIssuedCents":0,"createdAt":"2026-12-01T10:00:00Z","sellerId":"s","sellerName":"Sam","listingName":"App","listingStatus":"published","listingPath":"/listings/x",
          "staffApprover":"","fulfilment":"\(fulfilment)","external":{"meta_campaign_id":"123","n":1},"boostAgain":"","tab":"to_review",
-         "targeting":{"countries":["US"],"ageMin":25,"interests":[],"removedCountries":["IR"],"specialAdCategory":null,"landingUrl":"https://x.test","campaignName":"PE","lifetimeBudgetText":"$60"},
+         "targeting":{"countries":["US"],"ageMin":25,"interests":[],"removedCountries":["IR"],"specialAdCategory":null,"landingUrl":"https://x.test/listings/x?src=boost","campaignName":"PE","lifetimeBudgetText":"$60"},
          "history":[{"action":"boost.approved","actorName":"","data":{"note":"ok"},"at":"2026-12-01T10:00:00Z"}],"tasks":[],"canAct":\(canAct),"meta":\(meta),"copyWarnings":[]}
         """)
     }
@@ -110,6 +110,7 @@ struct BoostActionsTests {
     @Test func detailDecodes() throws {
         let boost = try Make(meta: (false, false, false)).detail()
         #expect(boost.campaignID == "123")
+        #expect(boost.publicURL?.absoluteString == "https://x.test/listings/x") // Not the ad's address, which counts a paid visit.
         #expect(boost.meta?.isBeingApplied == true)
         #expect(boost.history[0].note == "ok")
         #expect(boost.creative.changes == ["Headline"])
@@ -128,6 +129,16 @@ struct BoostStatsDraftTests {
         #expect((try? draft.parse())?.lifetimeReach == nil)
         draft.lifetimeReach = "x"
         #expect(throws: BoostStatsDraft.Problem.self) { try draft.parse() }
+    }
+
+    /// A form nobody has typed in has nothing to lose.
+    @Test func anUntouchedFormIsUnchanged() {
+        #expect(BoostStatsDraft(day: now, lifetimeReach: 9) == BoostStatsDraft(day: now.addingTimeInterval(5), lifetimeReach: 9))
+        var typed = BoostStatsDraft(day: now, lifetimeReach: 9)
+        typed.days[0].clicks = "1"
+        #expect(typed != BoostStatsDraft(day: now, lifetimeReach: 9))
+        typed = BoostStatsDraft(day: now.addingTimeInterval(-86_400), lifetimeReach: 9)
+        #expect(typed != BoostStatsDraft(day: now, lifetimeReach: 9))
     }
 
     /// The server keeps one row for a day, so a second would silently win.

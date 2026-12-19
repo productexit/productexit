@@ -5,24 +5,24 @@ import SwiftUI
 /// Flagged referrals to clear or void, and the rewards to pay.
 struct ReferralsView: View {
     let env: AdminEnvironment
+    var focusID: String?
     @State private var confirmation: Confirmation?
 
-    private struct Page: Sendable { let flagged: [FlaggedReferral]; let rewards: [ReferralReward] }
-
     var body: some View {
-        LoadedScreen("Referrals") { [client = env.client] in
-            async let flagged = ReferralsAPI.flagged(client)
-            async let rewards = ReferralsAPI.rewardsToPay(client)
-            return try await Page(flagged: flagged, rewards: rewards)
-        } content: { page, reload in
+        LoadedScreen("Referrals") { [client = env.client] in try await ReferralsAPI.page(client) } content: { page, reload in
             ScreenScroll {
                 Secondary("Check flagged referrals before they earn anything. Pay approved rewards by bank or PayPal, then record the reference.")
-                heading("Ready to pay", page.rewards.count)
-                if page.rewards.isEmpty { Secondary("No approved rewards waiting.") }
-                ForEach(page.rewards) { reward($0) }
-                heading("Flagged", page.flagged.count)
-                if page.flagged.isEmpty { Secondary("Nothing waiting.") }
-                ForEach(page.flagged) { flagged($0) }
+                if let problem = page.problem { Notice(problem, title: "Part of this didn't load", tone: .warning) }
+                if let rewards = page.rewards {
+                    heading("Ready to pay", rewards.count)
+                    if rewards.isEmpty { Secondary("No approved rewards waiting.") }
+                    ForEach(rewards.leading(with: focusID)) { reward($0).focused($0.id == focusID) }
+                }
+                if let referrals = page.flagged {
+                    heading("Flagged", referrals.count)
+                    if referrals.isEmpty { Secondary("Nothing waiting.") }
+                    ForEach(referrals.leading(with: focusID)) { flagged($0).focused($0.id == focusID) }
+                }
             }
             .confirmation($confirmation, reload: reload)
         }

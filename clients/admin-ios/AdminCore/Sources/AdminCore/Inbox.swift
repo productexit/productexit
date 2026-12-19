@@ -64,8 +64,11 @@ public struct InboxItem: Identifiable, Equatable, Sendable {
     public let detail: String
     public let waitingSince: Date?
     public let route: AdminRoute
+    /// The item this one repeats, if that is listed.
+    let sameAs: String?
 
-    init(_ kind: InboxKind, _ id: String, title: String, detail: String, since: Date?, route: AdminRoute) {
+    init(_ kind: InboxKind, _ id: String, title: String, detail: String, since: Date?, route: AdminRoute, sameAs: String? = nil) {
+        self.sameAs = sameAs
         self.id = "\(kind)-\(id)"
         self.kind = kind
         self.title = title
@@ -102,13 +105,18 @@ public enum InboxAPI {
     public static func load(_ client: APIClient, role: PlatformRole) async throws -> InboxSnapshot {
         async let queues: StaffQueues? = try? client.get(StaffQueues.path)
         let kinds = InboxKind.allCases.filter { role == .admin || !$0.isAdminOnly }
-        let results = await withTaskGroup(of: (InboxKind, Result<[InboxItem], any Error>).self) { group in
+        var results = await withTaskGroup(of: (InboxKind, Result<[InboxItem], any Error>).self) { group in
             for kind in kinds {
                 group.addTask {
                     do { return (kind, .success(try await items(kind, client))) } catch { return (kind, .failure(error)) }
                 }
             }
             return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        // A refund, and a new ad to review, also open a staff task. Show the boost, not both.
+        if case .success(let tasks)? = results[.staffTask] {
+            let listed = [InboxKind.boostRefund, .boostReview].flatMap { (try? results[$0]?.get()) ?? [] }.map(\.id)
+            results[.staffTask] = .success(tasks.filter { $0.sameAs == nil || !listed.contains($0.sameAs!) })
         }
         try Task.checkCancellation()
 
@@ -163,28 +171,30 @@ public enum InboxAPI {
             }
         case .dueDiligence:
             try await DueDiligenceAPI.list(client, status: .requested).map {
-                InboxItem(kind, $0.id, title: $0.reference, detail: "\($0.buyerName) · \($0.sellerConsentedAt == nil ? "waiting for the seller to allow access" : "ready to assign")", since: $0.createdAt, route: .section(.dueDiligence))
+                InboxItem(kind, $0.id, title: $0.reference, detail: "\($0.buyerName) · \($0.sellerConsentedAt == nil ? "waiting for the seller to allow access" : "ready to assign")", since: $0.createdAt, route: .waiting(.dueDiligence, id: $0.id))
             }
         case .proofOfFunds:
             try await ProofsAPI.list(client, status: .pending).map {
-                InboxItem(kind, $0.id, title: $0.displayName, detail: $0.email, since: $0.createdAt, route: .section(.proofOfFunds))
+                InboxItem(kind, $0.id, title: $0.displayName, detail: $0.email, since: $0.createdAt, route: .waiting(.proofOfFunds, id: $0.id))
             }
         case .flaggedReferral:
             try await ReferralsAPI.flagged(client).map {
-                InboxItem(kind, $0.id, title: "\($0.referredName), referred by \($0.referrerName)", detail: $0.reasons.joined(separator: ", "), since: $0.createdAt, route: .section(.referrals))
+                InboxItem(kind, $0.id, title: "\($0.referredName), referred by \($0.referrerName)", detail: $0.reasons.joined(separator: ", "), since: $0.createdAt, route: .waiting(.referrals, id: $0.id))
             }
         case .rewardToPay:
             try await ReferralsAPI.rewardsToPay(client).map {
-                InboxItem(kind, $0.id, title: "\($0.amount.formatted()) to \($0.referrerName)", detail: "For SLB-\($0.dealNumber)", since: $0.availableAt, route: .section(.referrals))
+                InboxItem(kind, $0.id, title: "\($0.amount.formatted()) to \($0.referrerName)", detail: "For SLB-\($0.dealNumber)", since: $0.availableAt, route: .waiting(.referrals, id: $0.id))
             }
         case .managedLead:
             try await ManagedSalesAPI.leads(client, status: .new).map {
-                InboxItem(kind, $0.id, title: $0.name, detail: "\($0.sellerName) · \($0.askingPrice)", since: $0.createdAt, route: .section(.managedSales))
+                InboxItem(kind, $0.id, title: $0.name, detail: "\($0.sellerName) · \($0.askingPrice)", since: $0.createdAt, route: .waiting(.managedSales, id: $0.id))
             }
         case .staffTask:
             try await StaffTasksAPI.open(client).map {
-                InboxItem(kind, $0.id, title: $0.kind.label, detail: [$0.listingName, $0.sellerName].filter { !$0.isEmpty }.joined(separator: " · "), since: $0.createdAt,
-                          route: $0.boostId.map(AdminRoute.boost) ?? .section(.revenue))
+                let repeats: InboxKind? = $0.kind == .boostRefund ? .boostRefund : $0.kind == .boostReview ? .boostReview : nil
+                let sameAs = $0.boostId.flatMap { id in repeats.map { "\($0)-\(id)" } }
+                return InboxItem(kind, $0.id, title: $0.kind.label, detail: [$0.listingName, $0.sellerName].filter { !$0.isEmpty }.joined(separator: " · "), since: $0.createdAt,
+                          route: $0.boostId.map(AdminRoute.boost) ?? .waiting(.revenue, id: $0.id), sameAs: sameAs)
             }
         }
     }

@@ -142,7 +142,7 @@ private struct StatsEditor: View {
                         InputField(label: "Impressions", text: $day.impressions, keyboard: .numberPad)
                         InputField(label: "Reach", text: $day.reach, keyboard: .numberPad)
                         InputField(label: "Link clicks", text: $day.clicks, keyboard: .numberPad)
-                        InputField(label: "Spend ($)", text: $day.spend, keyboard: .decimalPad)
+                        InputField(label: "Spend ($)", text: $day.spend, keyboard: .numbersAndPunctuation)
                         if draft.days.count > 1 {
                             Button("Remove this day", role: .destructive) { draft.days.removeAll { $0.id == day.id } }.frame(minHeight: 44)
                         }

@@ -27,10 +27,11 @@ public enum AdminSearch {
             isPartial: listingPage == nil || (role == .admin && userPage == nil)
         )
     }
+}
 
-    private static func result<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, any Error> {
-        do { return .success(try await work()) } catch { return .failure(error) }
-    }
+/// Holds on to an error, so one part of a screen can fail alone.
+func result<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, any Error> {
+    do { return .success(try await work()) } catch { return .failure(error) }
 }
 
 /// What this person searched for lately, on this device. Forgotten at sign-out.

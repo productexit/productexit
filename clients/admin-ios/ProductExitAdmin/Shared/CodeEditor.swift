@@ -42,9 +42,8 @@ struct CodeEditor: UIViewRepresentable {
         init(parent: CodeEditor) { self.parent = parent }
         func textViewDidChange(_ view: UITextView) { parent.text = view.text }
         func textViewDidChangeSelection(_ view: UITextView) {
-            let range = view.selectedRange
-            // Setting the text moves the cursor too, in the middle of a view update.
-            if parent.selection != range { DispatchQueue.main.async { self.parent.selection = range } }
+            // Setting the text moves the cursor too, in the middle of a view update. So read it afterwards.
+            DispatchQueue.main.async { if self.parent.selection != view.selectedRange { self.parent.selection = view.selectedRange } }
         }
     }
 }

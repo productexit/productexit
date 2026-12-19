@@ -5,15 +5,17 @@ import SwiftUI
 /// What each product has earned, refunds owed, and follow-ups staff still owe sellers.
 struct RevenueView: View {
     let env: AdminEnvironment
+    var focusID: String?
     @State private var boostDays = 30
+    @State private var confirmation: Confirmation?
 
     var body: some View {
-        LoadedScreen("Revenue") { [client = env.client, boostDays] in try await BillingReportAPI.load(client, boostDays: boostDays) } content: { report, reload in
+        LoadedScreen("Revenue", key: boostDays) { [client = env.client, boostDays] in try await BillingReportAPI.load(client, boostDays: boostDays) } content: { report, reload in
             ScreenScroll {
-                let open = report.tasks.filter { $0.status != .done }
+                let open = report.tasks.filter { $0.status != .done }.leading(with: focusID)
                 if !open.isEmpty {
                     heading("Staff tasks (\(open.count) open)")
-                    ForEach(open) { TaskCard(client: env.client, task: $0, reload: reload) }
+                    ForEach(open) { TaskCard(client: env.client, task: $0) { confirmation = $0 } .focused($0.id == focusID) }
                 }
                 if !report.refundsDue.isEmpty { refunds(report.refundsDue) }
                 heading("Revenue by product")
@@ -31,11 +33,11 @@ struct RevenueView: View {
                 let done = report.tasks.filter { $0.status == .done }
                 if !done.isEmpty {
                     heading("Finished tasks")
-                    ForEach(done) { TaskCard(client: env.client, task: $0, reload: reload) }
+                    ForEach(done) { TaskCard(client: env.client, task: $0) { confirmation = $0 } .focused($0.id == focusID) }
                 }
             }
+            .confirmation($confirmation, reload: reload)
         }
-        .id(boostDays)
     }
 
     private func heading(_ text: String) -> some View {
@@ -73,8 +75,8 @@ struct TaskCard: View {
     var canAct = true
     /// False on the boost's own page.
     var linksToBoost = true
-    let reload: Reload
-    @State private var confirmation: Confirmation?
+    /// Asks on the screen, because finishing a task moves its card.
+    let confirm: (Confirmation) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -92,15 +94,14 @@ struct TaskCard: View {
             }
             if task.status != .done, canAct {
                 Button("Mark done…") {
-                    confirmation = Confirmation(
+                    confirm(Confirmation(
                         title: "Mark “\(task.kind.label)” as done?", message: task.detail, button: "Mark done",
                         reason: .init(label: "Note (optional)", limit: 2000, isRequired: false, lines: 2)
-                    ) { try await StaffTasksAPI.complete(client, id: task.id, note: $0.reason) }
+                    ) { try await StaffTasksAPI.complete(client, id: task.id, note: $0.reason) })
                 }
                 .buttonStyle(.brand)
             }
         }
         .card(padding: 16)
-        .confirmation($confirmation, reload: reload)
     }
 }

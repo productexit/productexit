@@ -30,17 +30,32 @@ struct LoadedScreen<Value: Sendable, Content: View>: View {
     private let title: String
     private let refreshesOnReturn: Bool
     private let content: (Value, @escaping Reload) -> Content
+    private let key: AnyHashable?
+    private let load: @Sendable () async throws -> Value
+    @State private var source: Source
     @State private var loader: Loader<StaffResult<Value>>
 
-    /// - Parameter refreshesOnReturn: false where the server logs every view.
+    /// The latest `load`: the one this screen was made with doesn't know about a choice made since.
+    @MainActor private final class Source {
+        var load: @Sendable () async throws -> Value
+        init(_ load: @escaping @Sendable () async throws -> Value) { self.load = load }
+    }
+
+    /// - Parameters:
+    ///   - refreshesOnReturn: false where the server logs every view.
+    ///   - key: loads again when it changes, keeping what is on screen until the answer comes.
     init(
-        _ title: String, refreshesOnReturn: Bool = true, load: @escaping @Sendable () async throws -> Value,
+        _ title: String, refreshesOnReturn: Bool = true, key: AnyHashable? = nil, load: @escaping @Sendable () async throws -> Value,
         @ViewBuilder content: @escaping (Value, @escaping Reload) -> Content
     ) {
         self.title = title
         self.refreshesOnReturn = refreshesOnReturn
         self.content = content
-        _loader = State(initialValue: Loader { try await .from(load) })
+        self.key = key
+        self.load = load
+        let source = Source(load)
+        _source = State(initialValue: source)
+        _loader = State(initialValue: Loader { try await .from(source.load) })
     }
 
     var body: some View {
@@ -63,6 +78,10 @@ struct LoadedScreen<Value: Sendable, Content: View>: View {
             if let error = loader.reloadError { ReloadErrorBanner(message: error) }
         }
         .screenTitle(title)
+        .onChange(of: key) {
+            source.load = load
+            Task { await loader.load() }
+        }
         .task { if refreshesOnReturn { await loader.load() } else { await loader.loadIfNeeded() } }
     }
 }

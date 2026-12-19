@@ -131,4 +131,15 @@ struct PeopleTests {
         #expect(try await ReferralsAPI.flagged(referrals.client)[0].referredUserId == "b")
         #expect(throws: DecodingError.self) { try decode(#"{"ID":"x"}"#, as: ServiceRequest.self) }
     }
+
+    /// Rewards can still be paid while the other list is down.
+    @Test func halfOfReferralsIsEnough() async throws {
+        let flaggedDown = FakeAPI { $0.path == "/admin/referrals" ? .error(500, "INTERNAL", "Down.") : .ok(#"{"items":[]}"#) }
+        let page = try await ReferralsAPI.page(flaggedDown.client)
+        #expect(page.flagged == nil && page.rewards == [])
+        #expect(page.problem == "Flagged referrals didn't load. Down.")
+        await #expect(throws: APIError.self) { try await ReferralsAPI.page(FakeAPI { _ in .error(500, "INTERNAL") }.client) }
+        let error = await #expect(throws: APIError.self) { try await ReferralsAPI.page(FakeAPI { _ in .error(403, "MFA_REQUIRED") }.client) }
+        #expect(error?.code == .mfaRequired)
+    }
 }

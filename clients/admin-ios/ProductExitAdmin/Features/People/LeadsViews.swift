@@ -59,20 +59,41 @@ struct ExportButton: View {
     let filename: String
     let load: @MainActor () async throws -> Data
     @State private var file: URL?
-    @State private var runner = ActionRunner()
+    @State private var isLoading = false
+    @State private var error: String?
+    @State private var hasLeft = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let file {
                 ShareLink(item: file) { Label("Share \(filename)", systemImage: "square.and.arrow.up") }.buttonStyle(.brand(.outline))
             } else {
-                Button(runner.isRunning ? "Preparing…" : title) {
-                    Task { await runner.run { file = try DocumentButton.store(await load(), as: filename) } }
-                }
+                Button(isLoading ? "Preparing…" : title, action: export)
                 .buttonStyle(.brand(.outline))
             }
-            if let error = runner.error { ErrorText(error) }
+            if let error { ErrorText(error) }
         }
-        .onDisappear { if let file { DocumentButton.discard(file); self.file = nil } }
+        .onAppear { hasLeft = false }
+        .onDisappear {
+            hasLeft = true
+            if let file { DocumentButton.discard(file) }
+            file = nil
+        }
+    }
+
+    private func export() {
+        guard !isLoading else { return }
+        isLoading = true
+        error = nil
+        Task {
+            defer { isLoading = false }
+            do {
+                let data = try await load()
+                if !hasLeft { file = try DocumentButton.store(data, as: filename) }
+            } catch is CancellationError {
+            } catch {
+                self.error = error.userMessage
+            }
+        }
     }
 }

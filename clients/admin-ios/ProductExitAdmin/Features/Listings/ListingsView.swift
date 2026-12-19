@@ -23,11 +23,9 @@ struct ListingsView: View {
             fetch: { [client = env.client, filter] in try await StaffListingsAPI.page(client, filter: filter, text: $0, cursor: $1) }
         ) {
             FilterChips(
-                label: "Filter listings",
-                options: [.init(value: ListingFilter(), title: "All"), .init(value: ListingFilter(flagged: true), title: "Flagged")]
-                    + Self.statuses.map { .init(value: ListingFilter(status: $0), title: $0.label) },
-                selection: $filter
+                label: "Status", options: [.init(value: nil, title: "Any status")] + Self.statuses.map { .init(value: $0, title: $0.label) }, selection: $filter.status
             )
+            Toggle("Flagged only", isOn: $filter.flagged).font(.peBody).tint(.brandFill)
         } row: {
             ListingRow(listing: $0)
         }

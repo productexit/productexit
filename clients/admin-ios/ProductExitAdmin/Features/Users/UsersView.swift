@@ -14,11 +14,12 @@ struct UsersView: View {
             count: { $0 == 1 ? "1 account" : "\($0.formatted()) accounts" },
             fetch: { [client = env.client, filter] in try await StaffUsersAPI.page(client, filter: filter, text: $0, cursor: $1) }
         ) {
-            FilterChips(label: "Filter accounts", options: [
-                .init(value: UserFilter(), title: "All"), .init(value: UserFilter(role: .admin), title: "Admins"),
-                .init(value: UserFilter(role: .support), title: "Support"), .init(value: UserFilter(role: .user), title: "Users"),
-                .init(value: UserFilter(isSuspended: false), title: "Active"), .init(value: UserFilter(isSuspended: true), title: "Suspended"),
-            ], selection: $filter)
+            FilterChips(label: "Role", options: [
+                .init(value: nil, title: "Any role"), .init(value: .user, title: "Users"), .init(value: .support, title: "Support"), .init(value: .admin, title: "Admins"),
+            ], selection: $filter.role)
+            FilterChips(label: "Status", options: [
+                .init(value: nil, title: "Any status"), .init(value: false, title: "Active"), .init(value: true, title: "Suspended"),
+            ], selection: $filter.isSuspended)
         } row: {
             UserRow(user: $0)
         }

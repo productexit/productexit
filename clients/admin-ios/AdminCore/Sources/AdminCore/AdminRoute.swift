@@ -4,6 +4,8 @@ import ProductExitKit
 /// Somewhere to go. Every tab can reach every route.
 public enum AdminRoute: Hashable, Sendable {
     case section(AdminSection)
+    /// A section with one thing in it to deal with now.
+    case waiting(AdminSection, id: String)
     case listings(ListingFilter)
     case listing(String)
     case user(String)

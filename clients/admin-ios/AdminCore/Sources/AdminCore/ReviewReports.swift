@@ -28,6 +28,26 @@ public struct ReportedReview: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public enum ReviewReportsAPI {
+    /// Open or closed.
+    public static func find(_ client: APIClient, id: String) async throws -> ReportedReview {
+        for status in ReportStatus.allCases {
+            if let report = try await list(client, status: status).first(where: { $0.id == id }) { return report }
+        }
+        throw APIError.gone("This report is no longer listed.")
+    }
+
+    public static func dismiss(_ client: APIClient, id: String) async throws {
+        try await client.send(.post, "/api/v1/admin/reviews/\(id)/dismiss-reports")
+    }
+
+    public static func hide(_ client: APIClient, id: String, reason: String) async throws {
+        try await client.send(.post, "/api/v1/admin/reviews/\(id)/hide", body: ["reason": reason])
+    }
+
+    public static func unhide(_ client: APIClient, id: String) async throws {
+        try await client.send(.post, "/api/v1/admin/reviews/\(id)/unhide")
+    }
+
     public static func list(_ client: APIClient, status: ReportStatus) async throws -> [ReportedReview] {
         struct Answer: Decodable { let reviews: [ReportedReview] }
         return try await client.get("/api/v1/admin/review-reports", query: .present(("status", status.rawValue)), as: Answer.self).reviews

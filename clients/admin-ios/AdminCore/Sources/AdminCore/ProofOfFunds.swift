@@ -41,6 +41,18 @@ public struct ProofOfFunds: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public enum ProofsAPI {
+    public static func document(_ client: APIClient, id: String) async throws -> Data {
+        try await client.data(.get, "/api/v1/admin/proof-of-funds/\(id)/document")
+    }
+
+    public static func verify(_ client: APIClient, id: String, tier: ProofTier) async throws {
+        try await client.send(.post, "/api/v1/admin/proof-of-funds/\(id)/review", body: ["decision": "verified", "tier": tier.rawValue])
+    }
+
+    public static func reject(_ client: APIClient, id: String, reason: String) async throws {
+        try await client.send(.post, "/api/v1/admin/proof-of-funds/\(id)/review", body: ["decision": "rejected", "reason": reason])
+    }
+
     public static func list(_ client: APIClient, status: ProofStatus?) async throws -> [ProofOfFunds] {
         struct Answer: Decodable { let proofs: [ProofOfFunds] }
         return try await client.get("/api/v1/admin/proof-of-funds", query: .present(("status", status?.rawValue)), as: Answer.self).proofs

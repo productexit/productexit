@@ -99,12 +99,7 @@ struct BotCheckView: View {
     }
 
     private func retry(_ action: @escaping () -> Void) -> some View {
-        Button("Try the bot check again", action: action)
-            .font(.pe(16, .semibold))
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.brand)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+        LinkButton("Try the bot check again", action: action)
     }
 }
 

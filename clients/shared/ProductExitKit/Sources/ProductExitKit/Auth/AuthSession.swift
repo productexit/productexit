@@ -136,16 +136,8 @@ public actor AuthSession {
     }
 
     public func signIn(_ challenge: MFAChallenge, with factor: SecondFactor) async throws -> User {
-        struct Body: Encodable {
-            let mfaToken: String
-            var code: String?
-            var recoveryCode: String?
-        }
-        var body = Body(mfaToken: challenge.token)
-        switch factor {
-        case .code(let code): body.code = code.filter { !$0.isWhitespace }
-        case .recoveryCode(let code): body.recoveryCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        var body = factor.fields
+        body["mfaToken"] = challenge.token
         let request = try builder.request(.post, Self.mfaPath, body: body)
         guard case .signedIn(let user) = try await startSession(request) else {
             throw APIError.decoding("Expected a session.")

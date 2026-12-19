@@ -1517,7 +1517,9 @@ paths:
     patch:
       summary: Update the current user's profile
       description: |
-        Changing `email` needs `currentPassword`. It clears `emailVerified`,
+        Changing `email` needs `currentPassword` and, with two-factor on, a
+        fresh code (`403 MFA_STEP_UP_REQUIRED`). Sending the address the
+        account already has needs neither. A change clears `emailVerified`,
         emails a confirmation link to the new address and a notice to the old
         one. Fails with `409 EMAIL_TAKEN` when another account has the address,
         and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
@@ -1538,6 +1540,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/UserResponse" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/me/verify-email/resend:
     post:

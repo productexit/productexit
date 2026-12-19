@@ -3553,7 +3553,9 @@ export interface paths {
         head?: never;
         /**
          * Update the current user's profile
-         * @description Changing `email` needs `currentPassword`. It clears `emailVerified`,
+         * @description Changing `email` needs `currentPassword` and, with two-factor on, a
+         *     fresh code (`403 MFA_STEP_UP_REQUIRED`). Sending the address the
+         *     account already has needs neither. A change clears `emailVerified`,
          *     emails a confirmation link to the new address and a notice to the old
          *     one. Fails with `409 EMAIL_TAKEN` when another account has the address,
          *     and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
@@ -3584,6 +3586,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };

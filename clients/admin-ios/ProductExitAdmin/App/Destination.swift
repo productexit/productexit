@@ -18,6 +18,7 @@ private struct Destination: View {
         case .section(let section): SectionScreen(section: section, env: env)
         case .listings(let filter): ListingsView(env: env, filter: filter)
         case .listing(let id): ListingDetailView(env: env, id: id)
+        case .dispute(let id): DisputeDetailView(env: env, id: id)
         default: Unbuilt(title: "")
         }
     }
@@ -31,6 +32,7 @@ private struct SectionScreen: View {
         switch section {
         case .listings: ListingsView(env: env)
         case .accounts: UsersView(env: env)
+        case .disputes: DisputesView(env: env)
         default: Unbuilt(title: section.title)
         }
     }

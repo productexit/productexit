@@ -59,9 +59,9 @@ xcrun devicectl device install app --device <name or id> build/Build/Products/De
 xcrun devicectl device process launch --console --device <name or id> com.productexit.admin
 ```
 
-A release build needs the production address: https, host only. Set `PE_API_BASE_URL` in `Config/Release.xcconfig`, or
-add `PE_API_BASE_URL=https://example.com` to the command. Without one the build fails
-(`Scripts/check-api-url.sh`). Plain http works in debug builds only.
+A release build (`-configuration Release`) talks to the live site, `https://productexit.com`, set as `PE_API_BASE_URL` in
+`Config/Release.xcconfig`. **What you do in it is real.** It must be https and host only (`Scripts/check-api-url.sh`); plain
+http works in debug builds only.
 
 Against production the sign-in form also shows Cloudflare's bot check (Turnstile), in a small web view under the
 API's own origin.

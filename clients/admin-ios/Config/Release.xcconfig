@@ -1,8 +1,8 @@
 #include "Shared.xcconfig"
 
-// The production API: https, host only, no path. Left empty on purpose, because a release build has no safe default.
-// Set it here once it is decided, or pass it to xcodebuild: PE_API_BASE_URL=https://example.com
-// `//` starts a comment in this file, so here it is written https:/$()/example.com
-PE_API_BASE_URL =
+// The production API: https, host only, no path.
+// To build for another server, pass it to xcodebuild: PE_API_BASE_URL=https://example.com
+// `//` starts a comment in this file, so it is written https:/$()/example.com
+PE_API_BASE_URL = https:/$()/productexit.com
 
 INFOPLIST_FILE = Config/Info-Release.plist

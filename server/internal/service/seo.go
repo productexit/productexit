@@ -140,7 +140,7 @@ type pageMeta struct {
 	Image       string // absolute URL
 	NoIndex     bool
 	JSONLD      []any
-	Noscript    string // HTML summary for crawlers that don't run scripts
+	Noscript    string // the page's text and links as HTML, for crawlers that don't run scripts (seo_body.go)
 	ListingID   *uuid.UUID
 }
 
@@ -214,11 +214,16 @@ func (s *SEOService) render(ctx context.Context, rawPath string) (SEOPage, error
 
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
 	if page, ok := fixedPages[path]; ok {
-		return fixedMeta(path, page), "", nil
+		m := fixedMeta(path, page)
+		if path == "/help" {
+			m.Noscript += guideLinks(slices.DeleteFunc(slices.Clone(s.guides.List()), func(g guides.Guide) bool { return !slices.Contains(g.Tags, "help") }))
+		}
+		return m, "", nil
 	}
 	switch {
 	case path == "/":
-		return pageMeta{Status: http.StatusOK, Title: "Product Exit: buy and sell software and SaaS businesses", Description: defaultDescription, Path: "/"}, "", nil
+		m, err := s.homeMeta(ctx)
+		return m, "", err
 	case strings.HasPrefix(path, "/listings/"):
 		return s.listingMeta(ctx, strings.TrimPrefix(path, "/listings/"), path)
 	case strings.HasPrefix(path, "/u/"):
@@ -228,7 +233,10 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	case strings.HasPrefix(path, "/legal/"):
 		return legalMeta(path), "", nil
 	case path == "/sold":
-		return soldIndexMeta(), "", nil
+		m := soldIndexMeta()
+		links, err := s.soldLinks(ctx)
+		m.Noscript += links
+		return m, "", err
 	case strings.HasPrefix(path, "/sold/stories/"):
 		return s.storyMeta(ctx, strings.TrimPrefix(path, "/sold/stories/"), path)
 	case strings.HasPrefix(path, "/sold/"):
@@ -346,10 +354,9 @@ func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 			map[string]any{"@type": "ListItem", "position": 3, "name": d.Name, "item": url},
 		},
 	}
-	noscript := "<h1>" + html.EscapeString(d.Name) + "</h1><p>" + html.EscapeString(desc) + "</p>"
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: d.Path, Image: image,
-		NoIndex: d.Status == models.ListingEnded, JSONLD: []any{product, crumbs}, Noscript: noscript,
+		NoIndex: d.Status == models.ListingEnded, JSONLD: []any{product, crumbs}, Noscript: listingBody(d, desc),
 	}
 }
 
@@ -440,9 +447,12 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 	}
 	var noscript strings.Builder
 	noscript.WriteString("<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1>")
-	for _, p := range paras {
-		noscript.WriteString("<p>" + html.EscapeString(p) + "</p>")
+	noscript.WriteString(paragraphsHTML(paras))
+	links, err := s.listingLinks(ctx, slug)
+	if err != nil {
+		return pageMeta{}, "", err
 	}
+	noscript.WriteString(links)
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: path,
 		Noscript: noscript.String(),
@@ -533,13 +543,9 @@ func (s *SEOService) storyMeta(ctx context.Context, ref, path string) (pageMeta,
 func guidesIndexMeta(list []guides.Guide) pageMeta {
 	title := "Guides to buying and selling software and SaaS · Product Exit"
 	desc := "Practical guides on valuing, preparing, structuring and handing over a software business."
-	var items strings.Builder
-	for _, g := range list {
-		items.WriteString("<li>" + html.EscapeString(g.Title) + "</li>")
-	}
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: "/guides",
-		Noscript: "<h1>Guides to buying and selling software and SaaS</h1><p>" + html.EscapeString(desc) + "</p><ul>" + items.String() + "</ul>",
+		Noscript: "<h1>Guides to buying and selling software and SaaS</h1><p>" + html.EscapeString(desc) + "</p>" + guideLinks(list),
 	}
 }
 
@@ -555,10 +561,14 @@ func (s *SEOService) guideMeta(slug, path string) (pageMeta, string, error) {
 	desc := clip(g.Description, 200)
 	d := g.Date
 	url := s.opts.Origin + path
+	body, err := guideBody(g)
+	if err != nil {
+		return pageMeta{}, "", err
+	}
 	return pageMeta{
 		Status: http.StatusOK, Title: g.Title + " · Product Exit", Description: desc, Path: path,
 		JSONLD:   []any{articleLD(g.Title, desc, &d, g.Author, url, g.Tags)},
-		Noscript: "<h1>" + html.EscapeString(g.Title) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+		Noscript: body,
 	}, "", nil
 }
 

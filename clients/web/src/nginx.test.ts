@@ -69,7 +69,7 @@ describe('nginx.conf', () => {
     },
   )
 
-  it.each(['/forgot-password', '/dashboard', '/team/join'])('keeps %s out of search engines', (path) => {
+  it.each(['/login', '/signup', '/forgot-password', '/dashboard', '/team/join'])('keeps %s out of search engines', (path) => {
     expect(block(locationFor(path)!)).toContain('X-Robots-Tag "noindex"')
   })
 

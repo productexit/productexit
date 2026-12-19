@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/productexit/productexit/server/content"
+	"github.com/productexit/productexit/server/internal/guides"
 	"github.com/productexit/productexit/server/internal/models"
 )
 
@@ -150,8 +152,19 @@ func TestSEORespectsNDAMask(t *testing.T) {
 		if hasSection(hidden, models.NDASectionFinancials) && mode != "none" && strings.Contains(page.HTML, "MRR") {
 			t.Errorf("hidden=%v: MRR leaked", hidden)
 		}
-		if strings.Contains(page.HTML, "Detailed secret sauce") {
-			t.Errorf("hidden=%v: the description is never part of the meta", hidden)
+		descriptionHidden := mode != "none" && hasSection(hidden, models.NDASectionDescription)
+		if strings.Contains(page.HTML, "Detailed secret sauce") == descriptionHidden {
+			t.Errorf("hidden=%v: the description must show only while the NDA doesn't hide it", hidden)
+		}
+		// The links on the home and category pages are masked too.
+		for _, index := range []string{"/", "/c/finance"} {
+			page, err := seo.Render(ctx, index)
+			if err != nil || !strings.Contains(page.HTML, `<a href="`+path+`">`) {
+				t.Errorf("hidden=%v: %s doesn't link %s (%v)", hidden, index, path, err)
+			}
+			if identityHidden && strings.Contains(strings.ToLower(page.HTML), "mysteryco") {
+				t.Errorf("hidden=%v: %s leaked the real name", hidden, index)
+			}
 		}
 		// The sitemap announces the same canonical address.
 		sm, err := seo.Sitemap(ctx, "listings")
@@ -379,5 +392,57 @@ func TestSitemapIndexIsHonest(t *testing.T) {
 	// Search Console reports a sitemap with no <url> as an error.
 	if strings.Contains(got, "sold.xml") {
 		t.Errorf("an empty section should be left out:\n%s", got)
+	}
+}
+
+// Crawlers find listings from links in the first response, without running the
+// app; drafts and listings in early access are not among them.
+func TestSEOIndexPagesLinkPublicListings(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	id, name := seoListing(t, pool, "Linkedco", "published")
+	draftID, _ := seoListing(t, pool, "Draftco", "draft")
+	earlyID, _ := seoListing(t, pool, "Earlyco", "published")
+	exec(t, pool, `UPDATE listings SET public_at = now() + interval '1 day' WHERE id = $1`, earlyID)
+	for _, index := range []string{"/", "/c/finance"} {
+		page, err := seo.Render(ctx, index)
+		if err != nil || page.Status != 200 {
+			t.Fatalf("%s: %v %d", index, err, page.Status)
+		}
+		if want := `<a href="` + models.ListingPath(id, name, false) + `">`; !strings.Contains(page.HTML, want) {
+			t.Errorf("%s lacks %q", index, want)
+		}
+		for _, hidden := range []uuid.UUID{draftID, earlyID} {
+			if strings.Contains(page.HTML, models.ListingShortID(hidden)) {
+				t.Errorf("%s links a listing that isn't public", index)
+			}
+		}
+	}
+	if other, err := seo.Render(ctx, "/c/agriculture"); err != nil || strings.Contains(other.HTML, models.ListingShortID(id)) {
+		t.Errorf("another category links the listing (%v)", err)
+	}
+}
+
+func TestSEOGuideText(t *testing.T) {
+	list, err := guides.Load(content.Guides, "guides")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seo := newSEO(t, nil)
+	seo.guides = NewGuideService(list)
+	page, err := seo.Render(context.Background(), "/guides/contacting-support")
+	if err != nil || !strings.Contains(page.HTML, `<a href="/guides/disputes">Disputes</a>`) {
+		t.Errorf("the guide's text and links are missing (%v)", err)
+	}
+	for _, index := range []string{"/guides", "/help"} {
+		page, err := seo.Render(context.Background(), index)
+		if err != nil || !strings.Contains(page.HTML, `<a href="/guides/contacting-support">`) {
+			t.Errorf("%s doesn't link the guides (%v)", index, err)
+		}
+	}
+	body, err := guideBody(guides.Guide{Title: "T", Body: "Hi </noscript><script>alert(1)</script>"})
+	if err != nil || strings.Contains(body, "<script>") || strings.Contains(body, "</noscript>") {
+		t.Errorf("raw HTML in a guide must be dropped: %q (%v)", body, err)
 	}
 }

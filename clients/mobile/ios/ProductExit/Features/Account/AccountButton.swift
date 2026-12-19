@@ -35,22 +35,27 @@ struct AccountButton: View {
     }
 }
 
-/// The person's photo, or their initials. Decorative: the name is always beside it.
+/// Someone's photo, or their initials. Decorative: the name is always beside it.
 struct ProfileAvatar: View {
-    let user: User
+    private let name: String
+    private let photo: String
     @ScaledMetric private var size: CGFloat
     private let baseSize: CGFloat
     @Environment(\.apiBaseURL) private var baseURL
 
-    init(user: User, size: CGFloat) {
-        self.user = user
+    init(user: User, size: CGFloat) { self.init(name: user.displayName, photo: user.avatarUrl, size: size) }
+
+    /// - Parameter photo: the address the server gives, or empty.
+    init(name: String, photo: String, size: CGFloat) {
+        self.name = name
+        self.photo = photo
         baseSize = size
         _size = ScaledMetric(wrappedValue: size)
     }
 
     var body: some View {
         Group {
-            if !user.avatarUrl.isEmpty, let url = URL(string: user.avatarUrl, relativeTo: baseURL) {
+            if !photo.isEmpty, let url = URL(string: photo, relativeTo: baseURL) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { initials }
                 }
@@ -63,5 +68,5 @@ struct ProfileAvatar: View {
         .accessibilityHidden(true)
     }
 
-    private var initials: some View { InitialsAvatar(user.displayName, size: baseSize) }
+    private var initials: some View { InitialsAvatar(name, size: baseSize) }
 }

@@ -1,10 +1,16 @@
 # Product Exit for iOS
 
 The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
-Browse is real and works signed out, and so are signup, login, asking for a password reset, confirming an email address,
-agreeing to updated terms, and the account behind the photo at the top of every tab: profile, email, password, two-factor,
-identity, email settings, a copy of their data, deletion and help. Saved, Inbox, Deals, Sell and a listing's own page are
-placeholders.
+
+| | In the app now | For the rest |
+|---|---|---|
+| **Browse** | Real, and works signed out. A listing's own page has only what its card has | The website |
+| **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
+| **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
+| **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
+
+People can be unblocked in Account, and blocked on the website for now: `BlockAction` is ready for the conversations and
+profiles of stage 2.
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -63,13 +69,16 @@ Config/                    build settings, Info.plist keys, the API address chec
 ProductExit/               the app; Xcode picks up new files here by itself
   App/                     launch and tabs
   Shared/                  SignedInContent (asks for sign-in), NotInTheAppYet, FormScreen, SearchPicker, BrowserSheet,
-                           ShareSheet, and covers for secrets
+                           ShareSheet, BlockAction, and covers for secrets
   Features/<domain>/       one folder per domain
 MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
 ../../shared/ProductExitKit  API client, session, sign-in form, money, brand; shared with the admin app
 ```
 
 Debug and Release have separate Info.plists because only Debug may use plain http, and only on the local network.
+
+[docs/phone-checklist.md](docs/phone-checklist.md) is what to try on a phone before calling stage 1 done: nothing
+about how the app looks, sounds or moves has a test.
 
 ## Links that open the app
 
@@ -106,6 +115,10 @@ from the top. Leave out what doesn't work yet.
   `SecretPasteboard`, and make their types `Secret`, so they never print.
 - Another company's page opens in `BrowserSheet`, which refuses every host but the ones you name. Stripe's identity page
   works once: never store or log its address. When it closes, the server is asked how it went.
+- `BlockAction(userID:name:)` is a person's "More" menu: Report, if you give it one, and Block or Unblock. Put it in a
+  toolbar, pass a conversation's `blockedByMe` as `isBlocked`, and read the screen again in `onChange`. Don't put it
+  inside another menu, whose items are gone before they can ask. When the first screen has it, change what
+  `BlockedPeopleView` says when empty.
 - `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
 
 ## Add a screen
@@ -128,6 +141,8 @@ error message: `AccountNotices` hears of them and opens the right sheet, above a
 again, so leave the form as it was for another tap.
 
 To try that against a local server, run `SKIP_EMAIL_VERIFICATION=false make dev`.
+
+`USER_BLOCKED` needs nothing at all: show the error's `userMessage`, and don't guess who blocked whom.
 
 Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
 `LegalDocumentView(client:kind:)` shows any legal document.

@@ -5,7 +5,7 @@ import SwiftUI
 /// What Account leads to. Each is at most two taps away.
 enum AccountPage: Hashable {
     case profile, email, identity
-    case password, twoFactor, twoFactorSetup, twoFactorChange(TwoFactorChange.Kind)
+    case password, twoFactor, twoFactorSetup, twoFactorChange(TwoFactorChange.Kind), blocked
     case notifications, data, delete
     case help, legal(LegalKind)
 }
@@ -121,11 +121,12 @@ private struct AccountHome: View {
                 }
                 AccountRow("Identity", systemImage: "person.text.rectangle", value: IdentityCheck.label(user.kycStatus), page: .identity)
             }
-            Section("Security") {
+            Section("Security and privacy") {
                 AccountRow("Password", systemImage: "key", page: .password)
                 AccountRow(
                     "Two-factor", systemImage: "lock.shield", value: TwoFactorStatus.label(twoFactor.state), page: .twoFactor
                 )
+                AccountRow("Blocked people", systemImage: "hand.raised", page: .blocked)
             }
             Section("Preferences") {
                 AccountRow("Emails and currency", systemImage: "bell", value: settings.summary, page: .notifications)
@@ -184,6 +185,7 @@ private struct AccountHome: View {
                 path = [.twoFactor]
                 Task { await twoFactor.load() }
             }
+        case .blocked: BlockedPeopleView(session: session)
         case .notifications: NotificationSettingsView(settings: settings)
         case .data: YourDataView(session: session, user: user)
         case .delete: DeleteAccountView(session: session, email: user.email)

@@ -96,6 +96,8 @@ struct HomeView: View {
 | `ServerEnum` | `enum Status: String, ServerEnum { case open, closed, unknown }`: values it doesn't know become `.unknown` |
 | `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens. `SignInView(…, email:footer:)` shares the typed email and adds links under the form |
 | `LabeledField`, `SubmitButton`, `LinkButton`, `NoticeView`, `ProblemText` | Parts of a form |
+| `SecondFactorForm` | Asks for an authenticator or recovery code. Send the `SecondFactor` it gives as `factor.fields` |
+| `.brandHeader(suffix:trailing:)` | The logo bar above a tab's first screen, with a button at its end if you give one |
 | `Color.brand`, `.brandFill`, `.brandPressed`, `.brandInk`, `.brandTint`, `.buttonStyle(.brand)` | Look |
 
 Paths are plain and unencoded (`"/api/v1/listings/\(id)"`); query items are separate and may repeat. Dates decode with

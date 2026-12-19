@@ -22,16 +22,21 @@ public final class EmailChangeForm {
     public private(set) var needsName: Bool
 
     @ObservationIgnored private let session: SessionModel
-    /// The address when the form opened.
-    @ObservationIgnored private let oldEmail: String?
+    @ObservationIgnored private let api: AccountAPI
+    /// Who opened the form, with the address they had then.
+    @ObservationIgnored private let opener: User?
 
     public init(session: SessionModel) {
         self.session = session
-        oldEmail = session.user?.email
+        api = AccountAPI(client: session.client)
+        opener = session.user
         needsName = session.user.map(Self.lacksName) ?? true
         firstName = session.user?.firstName ?? ""
         lastName = session.user?.lastName ?? ""
     }
+
+    /// Worth asking about before it is lost.
+    public var hasEntries: Bool { !email.trimmed.isEmpty || !password.isEmpty }
 
     public var firstProblem: Field? { Field.allCases.first { problems[$0] != nil } }
     /// What VoiceOver says when a try fails.
@@ -42,7 +47,7 @@ public final class EmailChangeForm {
 
     /// Picks up a name they have since given on the website. Call when the form appears.
     public func load() async {
-        guard needsName, let user = try? await latestUser(), !Self.lacksName(user), firstName.isEmpty, lastName.isEmpty else { return }
+        guard needsName, let user = try? await api.user(), user.id == opener?.id, !Self.lacksName(user), firstName.isEmpty, lastName.isEmpty else { return }
         (firstName, lastName) = (user.firstName, user.lastName)
         needsName = false
     }
@@ -53,26 +58,25 @@ public final class EmailChangeForm {
         isWorking = true
         defer { isWorking = false }
         notice = nil
+        guard let opener, current.id == opener.id else {
+            notice = APIError.sessionChanged.message // what they typed is about someone else's account
+            return false
+        }
         let email = EmailAddress.cleaned(email)
         // An earlier try worked, and its answer was lost.
-        if let oldEmail, current.email != oldEmail, email.lowercased() == current.email.lowercased() {
+        if current.email != opener.email, email.lowercased() == current.email.lowercased() {
             problems = [:]
             password = ""
             return true
         }
         problems = check(email, current: current.email)
         guard problems.isEmpty else { return false }
-        struct Body: Encodable {
-            let firstName, lastName, email, currentPassword, about: String
-            let expertise: [String]
-        }
         do {
             // Everything that isn't asked here goes back as it is now.
-            let user = try await latestUser()
+            let user = try await api.user()
             guard user.id == current.id else { throw APIError.sessionChanged }
-            try await session.client.send(.patch, "/api/v1/me", body: Body(
-                firstName: needsName ? trimmed(firstName) : user.firstName, lastName: needsName ? trimmed(lastName) : user.lastName,
-                email: email, currentPassword: password, about: user.about, expertise: user.expertise
+            try await api.save(ProfileUpdate(
+                user, firstName: needsName ? firstName : nil, lastName: needsName ? lastName : nil, email: email, password: password
             ))
             await session.refreshUser()
         } catch is CancellationError {
@@ -92,25 +96,13 @@ public final class EmailChangeForm {
     // MARK: Plumbing
 
     private static func lacksName(_ user: User) -> Bool { user.firstName.isEmpty || user.lastName.isEmpty }
-    private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func latestUser() async throws -> User {
-        struct Answer: Decodable { let user: User }
-        let answer: Answer = try await session.client.get("/api/v1/me")
-        return answer.user
-    }
 
     private func check(_ email: String, current: String) -> [Field: String] {
         var problems: [Field: String] = [:]
         problems[.email] = EmailAddress.problem(with: email)
             ?? (email.lowercased() == current.lowercased() ? "This is already your address." : nil)
         if needsName {
-            if trimmed(firstName).isEmpty { problems[.firstName] = "Enter your first name." }
-            if trimmed(lastName).isEmpty {
-                problems[.lastName] = "Enter your last name."
-            } else if "\(trimmed(firstName)) \(trimmed(lastName))".unicodeScalars.count > 80 {
-                problems[.lastName] = "Use at most 80 characters for your first and last name together."
-            }
+            (problems[.firstName], problems[.lastName]) = ProfileUpdate.nameProblems(first: firstName, last: lastName)
         }
         if password.isEmpty { problems[.password] = "Enter your password." }
         return problems

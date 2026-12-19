@@ -64,7 +64,11 @@ public final class EmailConfirmation {
         isPresented = true
     }
 
-    public func close() { isPresented = false }
+    public func close() {
+        isPresented = false
+        // The link worked, and the account couldn't be read since: the banner must not stay.
+        if isConfirmed, isNeeded { Task { await check() } }
+    }
 
     /// The server refused something because the address isn't confirmed.
     func refused() async {
@@ -75,11 +79,11 @@ public final class EmailConfirmation {
     }
 
     /// Reads the account every few seconds until the address is confirmed, for someone who does that on another device.
-    /// Run it while the sheet is open.
+    /// After a link has worked too, until the account says so. Run it while the sheet is open.
     public func watch() async { await watch { try await Task.sleep(for: $0) } }
 
     func watch(sleep: @MainActor (Duration) async throws -> Void) async {
-        while !isConfirmed {
+        while !isConfirmed || isNeeded {
             guard (try? await sleep(.seconds(10))) != nil, !Task.isCancelled else { return }
             await check()
         }
@@ -89,7 +93,7 @@ public final class EmailConfirmation {
     func check() async {
         guard let user = await latestUser(), user.emailVerified, isPresented else { return }
         switch step {
-        case .waiting, .expired: step = .confirmed(user.email)
+        case .waiting, .expired, .confirmed(nil): step = .confirmed(user.email)
         case .confirming, .confirmed, .wrongAccount, .failed: break
         }
     }
@@ -177,9 +181,12 @@ public final class EmailConfirmation {
         guard session.user?.id == id, self.token == nil || self.token == token else { return await proceed() }
 
         guard let failure else {
-            let confirmed = await latestUser()?.email
+            var user = await latestUser()
+            if user == nil, session.user?.id == id { user = await latestUser() } // once more, or the banner would stay
             // Meanwhile somebody else may have signed in, or another link been opened.
-            if session.user?.id == id, step == .confirming, !isConfirming { step = .confirmed(confirmed) }
+            guard session.user?.id == id, step == .confirming, !isConfirming else { return }
+            // Any other address isn't the one that was confirmed.
+            step = .confirmed(user?.emailVerified == true ? user?.email : nil)
             return
         }
         if isSpent {

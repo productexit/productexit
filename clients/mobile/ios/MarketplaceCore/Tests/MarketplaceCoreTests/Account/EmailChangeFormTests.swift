@@ -95,6 +95,17 @@ struct EmailChangeFormTests {
         #expect(form.problems.isEmpty && sent.count == count)
     }
 
+    /// Someone else's address must never count as this form's success, nor their profile take these names.
+    @Test func itIsNoGoodOnceSomeoneElseHasSignedIn() async {
+        await fillIn()
+        await session.signOut()
+        await server.signIn("u2", to: session)
+        server[mePath] = .me("u2", email: "new@x.test")
+        await session.refreshUser()
+        #expect(await !form.submit())
+        #expect(form.notice != nil && sent.isEmpty)
+    }
+
     private func fillIn() async {
         await form.load()
         form.email = "new@x.test"

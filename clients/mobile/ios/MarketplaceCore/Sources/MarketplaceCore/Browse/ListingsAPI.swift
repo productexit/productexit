@@ -7,13 +7,19 @@ public final class ListingsAPI {
     public static let pageSize = 24
 
     private let client: APIClient
-    private let preferredCurrency: String?
-    /// What to ask prices in. Nil until the server has said which it supports.
-    private var currency: String??
+    private let deviceCurrency: String?
+    private let chosenCurrency: @MainActor () -> String?
+    /// What the server converts prices to. Nil until it has said.
+    private var supported: [String]?
 
-    public init(client: APIClient, preferredCurrency: String? = Locale.current.currency?.identifier) {
+    /// - Parameter chosenCurrency: what they chose in their account to see prices in, if they did.
+    public init(
+        client: APIClient, preferredCurrency: String? = Locale.current.currency?.identifier,
+        chosenCurrency: @escaping @MainActor () -> String? = { nil }
+    ) {
         self.client = client
-        self.preferredCurrency = preferredCurrency
+        deviceCurrency = preferredCurrency
+        self.chosenCurrency = chosenCurrency
     }
 
     public func page(text: String, offset: Int) async throws -> ListingPage {
@@ -33,16 +39,16 @@ public final class ListingsAPI {
 
     /// The person's currency, if the server converts to it: it refuses a search that names any other.
     private func displayCurrency() async throws -> String? {
-        if let currency { return currency }
-        guard let preferredCurrency else { return nil }
-        do {
-            let settings: Settings = try await client.get("/api/v1/settings")
-            let found = settings.supportedCurrencies.contains(preferredCurrency) ? preferredCurrency : nil
-            currency = .some(found)
-            return found
-        } catch let error as APIError where !error.isNetwork {
-            return nil // Converted prices are a nicety. Ask again with the next page.
+        guard let wanted = chosenCurrency() ?? deviceCurrency else { return nil }
+        if supported == nil {
+            do {
+                let settings: Settings = try await client.get("/api/v1/settings")
+                supported = settings.supportedCurrencies
+            } catch let error as APIError where !error.isNetwork {
+                return nil // Converted prices are a nicety. Ask again with the next page.
+            }
+            // Without a connection the search would fail too, after a second timeout.
         }
-        // Without a connection the search would fail too, after a second timeout.
+        return supported?.contains(wanted) == true ? wanted : nil
     }
 }

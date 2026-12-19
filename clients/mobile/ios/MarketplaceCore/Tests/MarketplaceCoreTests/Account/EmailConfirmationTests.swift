@@ -29,6 +29,7 @@ struct EmailConfirmationTests {
     private func logIn(_ id: String = "u1") async {
         server["/api/v1/auth/login"] = .signedIn(id)
         server[mePath] = .me(id)
+        server.after(verifyPath, mePath, answers: .me(id, verified: true))
         await session.signIn(email: "a@x.test", password: "pw")
         prompt.sessionChanged()
         await notices.sessionChanged()
@@ -84,6 +85,7 @@ struct EmailConfirmationTests {
     @Test func theLinkCanArriveBeforeTheAppHeardOfTheSignIn() async {
         server["/api/v1/auth/login"] = .signedIn
         await session.signIn(email: "a@x.test", password: "pw")
+        server[mePath] = .me(verified: true)
         await open()
         await notices.sessionChanged()
         #expect(confirmation.isPresented && confirmation.step == .confirmed("a@x.test"))
@@ -230,16 +232,42 @@ struct EmailConfirmationTests {
     /// They changed it on the website since the app last read the account.
     @Test func itNamesTheAddressThatWasConfirmed() async {
         await logIn()
-        server[mePath] = .me(email: "new@x.test", verified: true)
+        server.after(verifyPath, mePath, answers: .me(email: "new@x.test", verified: true))
         await open()
         #expect(confirmation.step == .confirmed("new@x.test"))
     }
 
     @Test func itNamesNoAddressRatherThanAWrongOne() async {
         await logIn()
-        server[mePath] = .error(500, "INTERNAL", "Oops")
+        server.after(verifyPath, mePath, answers: .error(500, "INTERNAL", "Oops"))
         await open()
         #expect(confirmation.step == .confirmed(nil))
+    }
+
+    /// The link confirmed an address, and the account has since got another one that isn't confirmed.
+    @Test func itNamesNoAddressThatIsNotConfirmed() async {
+        await logIn()
+        server.after(verifyPath, mePath, answers: .me(email: "new@x.test"))
+        await open()
+        #expect(confirmation.step == .confirmed(nil) && confirmation.isNeeded)
+    }
+
+    /// The banner goes even when the account couldn't be read just after the link worked.
+    @Test(arguments: [true, false])
+    func itReadsTheAccountAgainUntilItSaysConfirmed(staysOpen: Bool) async {
+        await logIn()
+        server.after(verifyPath, mePath, answers: .error(500, "INTERNAL", "Oops"))
+        await open()
+        #expect(confirmation.isNeeded && confirmation.step == .confirmed(nil))
+        server[mePath] = .me(verified: true)
+        if staysOpen {
+            await confirmation.watch { _ in }
+            #expect(confirmation.step == .confirmed("a@x.test"))
+        } else {
+            confirmation.close()
+            while confirmation.isNeeded { await Task.yield() }
+        }
+        #expect(!confirmation.isNeeded)
     }
 
     /// Tapped twice, or the answer to the first try was lost.

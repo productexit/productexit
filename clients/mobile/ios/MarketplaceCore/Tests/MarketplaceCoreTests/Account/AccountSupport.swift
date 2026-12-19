@@ -12,6 +12,8 @@ final class FakeServer: HTTPTransport {
         var held: Set<String> = []
         var patchReply: HTTPResponse?
         var afterPatch: HTTPResponse?
+        var results: [String: (path: String, reply: HTTPResponse)] = [:]
+        var methods: [String: HTTPResponse] = [:]
     }
     private let state = Mutex(State())
 
@@ -44,6 +46,12 @@ final class FakeServer: HTTPTransport {
         set { state.withLock { $0.afterPatch = newValue } }
     }
 
+    /// What one method answers, when not the same as the others. As in "PUT /api/v1/me/settings".
+    func answer(_ request: String, with reply: HTTPResponse?) { state.withLock { $0.methods[request] = reply } }
+
+    /// Once `path` has been answered with success, `other` answers `reply`.
+    func after(_ path: String, _ other: String, answers reply: HTTPResponse) { state.withLock { $0.results[path] = (other, reply) } }
+
     /// Requests to a path wait, after they are counted, until `release`.
     func hold(_ path: String) { state.withLock { _ = $0.held.insert(path) } }
     func release(_ path: String) { state.withLock { _ = $0.held.remove(path) } }
@@ -64,7 +72,9 @@ final class FakeServer: HTTPTransport {
                 if let after = $0.afterPatch { $0.replies[path] = after }
                 if let reply = $0.patchReply { return reply }
             }
-            return $0.replies[path] ?? .error(404, "NOT_FOUND", "Not found.")
+            let reply = $0.methods["\(request.httpMethod ?? "") \(path)"] ?? $0.replies[path] ?? .error(404, "NOT_FOUND", "Not found.")
+            if reply.status < 300, let result = $0.results[path] { $0.replies[result.path] = result.reply }
+            return reply
         }
     }
 
@@ -107,6 +117,23 @@ extension HTTPResponse {
 
     private static func user(_ id: String, email: String = "a@x.test", verified: Bool = false, profile: String = "") -> String {
         #"{"id":"\#(id)","email":"\#(email)","displayName":"A","platformRole":"user","emailVerified":\#(verified)\#(profile)}"#
+    }
+}
+
+extension FakeServer {
+    /// Someone signed in, and the session they are signed in to. `profile` is more JSON fields of their account.
+    @MainActor func signedIn(_ id: String = "u1", profile: String = "") async -> SessionModel {
+        let session = session()
+        await signIn(id, to: session, profile: profile)
+        return session
+    }
+
+    @MainActor func signIn(_ id: String, to session: SessionModel, profile: String = "") async {
+        self["/api/v1/auth/login"] = .signedIn(id)
+        self["/api/v1/auth/logout"] = HTTPResponse(status: 204)
+        self["/api/v1/me"] = .me(id, profile: profile)
+        await session.signIn(email: "a@x.test", password: "pw")
+        await session.refreshUser()
     }
 }
 

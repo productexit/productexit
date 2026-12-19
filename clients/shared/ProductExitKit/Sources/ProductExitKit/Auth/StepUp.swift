@@ -100,8 +100,8 @@ extension APIClient {
 }
 
 extension SecondFactor {
-    /// As the server takes it. Codes are often pasted or typed with spaces.
-    var fields: [String: String] {
+    /// The JSON body the server takes it in. Codes are often pasted or typed with spaces.
+    public var fields: [String: String] {
         switch self {
         case .code(let code): ["code": code.filter { !$0.isWhitespace }]
         case .recoveryCode(let code): ["recoveryCode": code.filter { !$0.isWhitespace }]

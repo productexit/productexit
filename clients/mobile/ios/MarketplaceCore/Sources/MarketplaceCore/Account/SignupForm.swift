@@ -196,16 +196,7 @@ public final class SignupForm {
 extension APIError {
     /// Whether the server may have made the account and only its answer was lost: see `SessionModel.signUp`.
     fileprivate var mayHaveCreatedAccount: Bool {
-        switch self {
-        case .response(let response):
-            // These come from the bot check, before anything is created.
-            response.status >= 500 && response.code != "BAD_GATEWAY" && response.code != .unavailable
-        case .network(let error):
-            // With these it was never sent.
-            ![.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
-                .contains(error.code)
-        case .decoding, .storage, .sessionChanged: true
-        case .invalidRequest: false
-        }
+        // These come from the bot check, before anything is created.
+        mayHaveWorked && code != "BAD_GATEWAY" && code != .unavailable
     }
 }

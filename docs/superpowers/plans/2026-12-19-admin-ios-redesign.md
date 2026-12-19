@@ -38,6 +38,8 @@ Paths below: `Core/` = `clients/admin-ios/AdminCore/Sources/AdminCore/`, `CoreTe
 
 ### Task 1: Step-up and uploads in ProductExitKit
 
+> **Offered to the marketplace app's session** (worktree `productexit-marketplace-ios`, branch `feat/marketplace-ios`), which needs the same two features. Check with it before starting: if it has built them, merge its commit, adopt its final names in later tasks, and run the kit tests instead of writing this again.
+
 **Files:** Modify `Kit/API/APIClient.swift`, `Kit/API/RequestBuilder.swift`, `Kit/API/APIError.swift` (comment). Create `Kit/Auth/StepUp.swift`. Test `Tests/ProductExitKitTests/StepUpTests.swift`, `UploadTests.swift`.
 
 **Produces:**

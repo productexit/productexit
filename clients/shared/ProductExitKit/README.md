@@ -84,7 +84,8 @@ struct HomeView: View {
 | | |
 |---|---|
 | `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `signOut()`, `reject(message:)` |
-| `APIClient` | `get` / `post` / `put` / `patch` / `delete` (typed), `request`, `send` (no content), `data` (files) |
+| `APIClient` | `get` / `post` / `put` / `patch` / `delete` (typed), `request`, `send` (no content), `data` (files), `upload` (forms with files) |
+| `.stepUpPrompt(client:)` | On the signed-in root: asks for a fresh code on `MFA_STEP_UP_REQUIRED`, then sends the request again. Or set your own with `client.stepUp.setPrompt` and `client.confirmStepUp` |
 | `APIError` | `.response(Response)`, `.network`, `.decoding`, `.invalidRequest`, `.storage`, `.sessionChanged`; and `status`, `code`, `message`, `missing`, `retryAfter`. Cancelled requests throw `CancellationError` |
 | `APIErrorCode` | `.mfaRequired`, `.mfaStepUpRequired`, `.emailNotVerified`, `.rateLimited`…, or any string: `error.code == "PURCHASE_REQUIRED"` |
 | `AuthSession` | The actor underneath. Apps need only `SessionModel` |
@@ -108,7 +109,3 @@ In `AuthSession`, whose comment explains how they hold across awaits. Don't work
 - A sign-in or sign-out beats a refresh in flight, and no request is ever retried as a different person.
 
 iOS keeps Keychain items when an app is deleted, so reinstalling can restore a sign-in.
-
-## Not built
-
-The step-up prompt for `MFA_STEP_UP_REQUIRED`.

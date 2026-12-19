@@ -31,7 +31,7 @@ public struct Money: Hashable, Sendable {
     }
 
     /// Minor-unit digits from ISO 4217, which is what the web's Intl uses. A table, so it can't vary with the OS.
-    static func fractionDigits(_ currency: String) -> Int {
+    public static func fractionDigits(_ currency: String) -> Int {
         switch currency {
         case "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV",
              "XAF", "XOF", "XPF": 0

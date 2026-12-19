@@ -19,7 +19,7 @@ public struct APIErrorCode: RawRepresentable, Hashable, Sendable, ExpressibleByS
     public static let accountSuspended: Self = "ACCOUNT_SUSPENDED"
     /// A staff account must turn on two-factor before it can use admin routes.
     public static let mfaRequired: Self = "MFA_REQUIRED"
-    /// The action needs a fresh code. The prompt for one is not built yet.
+    /// The action needs a fresh code. Thrown only when nobody gave one: see `APIClient.stepUp`.
     public static let mfaStepUpRequired: Self = "MFA_STEP_UP_REQUIRED"
     public static let mfaInvalidCode: Self = "MFA_INVALID_CODE"
     public static let mfaChallengeExpired: Self = "MFA_CHALLENGE_EXPIRED"

@@ -1702,7 +1702,8 @@ paths:
         other session. The refresh cookie on this request stays valid. A new
         password found in a known breach fails with 400 `PASSWORD_BREACHED`.
         Ten wrong passwords an hour, shared with changing the email and
-        deleting the account, then `429 RATE_LIMITED`.
+        deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a
+        reset or another change replaced the password while this one ran.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1715,6 +1716,7 @@ paths:
           description: Password updated. Other sessions are signed out.
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/me/avatar:
     post:
       summary: Upload a profile photo (JPEG, PNG, or WebP, up to 2 MB)

@@ -607,10 +607,19 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 		keepHash = auth.HashRefreshToken(keepRefresh)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The password was checked before this transaction. If a reset or another
+		// change has replaced it since, the caller no longer knows the password.
+		locked, err := repos.LockUser(ctx, tx, userID)
+		if errors.Is(err, repos.ErrNotFound) {
+			return apierr.Unauthorized("Account not found.")
+		}
+		if err != nil {
+			return err
+		}
+		if locked.PasswordHash != user.PasswordHash {
+			return apierr.Conflict("Your password was just changed. Try again with the new one.")
+		}
 		if err := repos.UpdatePasswordHash(ctx, tx, userID, hash); err != nil {
-			if errors.Is(err, repos.ErrNotFound) {
-				return apierr.Unauthorized("Account not found.")
-			}
 			return err
 		}
 		return repos.RevokeOtherRefreshTokens(ctx, tx, userID, keepHash)

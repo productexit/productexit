@@ -27,12 +27,15 @@ private struct BoostContent: View {
 
     var body: some View {
         ScreenScroll {
+            // What there is to decide comes first.
+            let isDeciding = boost.available().contains(.approve)
+            if isDeciding { ad }
             header
             if !boost.copyWarnings.isEmpty { Notice(boost.copyWarnings.joined(separator: "\n"), title: "Check the copy", tone: .warning) }
             if summary.refundFlaggedAt != nil || boost.refundIssuedAt != nil { refund }
             if let meta = boost.meta { MetaCard(boost: boost, meta: meta) }
             ForEach(boost.tasks) { TaskCard(client: env.client, task: $0, canAct: boost.canAct, linksToBoost: false, reload: reload) }
-            ad
+            if !isDeciding { ad }
             if summary.startsAt != nil { BoostResults(boost: boost) }
             targeting
             SectionCard(title: "History") {

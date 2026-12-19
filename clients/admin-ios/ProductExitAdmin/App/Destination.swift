@@ -16,11 +16,14 @@ private struct Destination: View {
     var body: some View {
         switch route {
         case .section(let section): SectionScreen(section: section, env: env)
+        case .accountsMatching(let text): UsersView(env: env, text: text)
+        case .listingsMatching(let text): ListingsView(env: env, text: text)
         case .listings(let filter): ListingsView(env: env, filter: filter)
         case .listing(let id): ListingDetailView(env: env, id: id)
         case .dispute(let id): DisputeDetailView(env: env, id: id)
         case .messageReport(let id): MessageReportView(env: env, id: id)
         case .reviewReport(let id): ReviewReportView(env: env, id: id)
+        case .user(let id): UserDetailView(env: env, id: id)
         default: Unbuilt(title: "")
         }
     }

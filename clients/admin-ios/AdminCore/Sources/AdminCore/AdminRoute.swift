@@ -7,6 +7,9 @@ public enum AdminRoute: Hashable, Sendable {
     case listings(ListingFilter)
     case listing(String)
     case user(String)
+    /// The whole list, already searched.
+    case accountsMatching(String)
+    case listingsMatching(String)
     case dispute(String)
     case messageReport(String)
     case reviewReport(String)

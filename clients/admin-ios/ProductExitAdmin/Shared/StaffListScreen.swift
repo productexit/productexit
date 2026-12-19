@@ -15,12 +15,12 @@ struct StaffListScreen<Item: Identifiable & Sendable, Filters: View, Row: View>:
     private let filters: Filters
     private let row: (Item) -> Row
     @State private var search: StaffSearch<Item>
-    @State private var text = ""
+    @State private var text: String
     @State private var seenChanges = 0
     @Environment(ChangeLog.self) private var changes
 
     init(
-        title: String, prompt: String? = nil, scope: String = "", count: @escaping (Int) -> String = { "\($0.formatted()) in all" },
+        title: String, prompt: String? = nil, text: String = "", scope: String = "", count: @escaping (Int) -> String = { "\($0.formatted()) in all" },
         fetch: @escaping StaffSearch<Item>.Fetch, @ViewBuilder filters: () -> Filters = { EmptyView() },
         @ViewBuilder row: @escaping (Item) -> Row
     ) {
@@ -31,6 +31,7 @@ struct StaffListScreen<Item: Identifiable & Sendable, Filters: View, Row: View>:
         self.fetch = fetch
         self.filters = filters()
         self.row = row
+        _text = State(initialValue: text)
         _search = State(initialValue: StaffSearch(fetch: fetch))
     }
 
@@ -39,7 +40,7 @@ struct StaffListScreen<Item: Identifiable & Sendable, Filters: View, Row: View>:
     var body: some View {
         // One scroll view whatever the state, so the search field keeps its focus.
         ScreenScroll {
-            if prompt != nil { field }
+            if let prompt { SearchBox(prompt: prompt, text: $text) }
             filters
             results
         }
@@ -54,31 +55,6 @@ struct StaffListScreen<Item: Identifiable & Sendable, Filters: View, Row: View>:
             if seenChanges != changes.count, search.state.value != nil { await search.reload() }
             seenChanges = changes.count
         }
-    }
-
-    private var field: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.peTextMuted).accessibilityHidden(true)
-            TextField(prompt ?? "", text: $text)
-                .font(.peBody)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Color.peTextMuted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.leading, 12)
-        .frame(minHeight: 48)
-        .background(Color.peSurface, in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.peBorderStrong) }
     }
 
     @ViewBuilder private var results: some View {

@@ -5,10 +5,12 @@ import SwiftUI
 /// Every listing in every state, under the seller's own names.
 struct ListingsView: View {
     let env: AdminEnvironment
+    private let text: String
     @State private var filter: ListingFilter
 
-    init(env: AdminEnvironment, filter: ListingFilter = ListingFilter()) {
+    init(env: AdminEnvironment, filter: ListingFilter = ListingFilter(), text: String = "") {
         self.env = env
+        self.text = text
         _filter = State(initialValue: filter)
     }
 
@@ -16,7 +18,7 @@ struct ListingsView: View {
 
     var body: some View {
         StaffListScreen(
-            title: "Listings", prompt: "Product, seller, email, or listing id",
+            title: "Listings", prompt: "Product, seller, email, or listing id", text: text,
             scope: "\(filter.status?.rawValue ?? "any") \(filter.flagged)",
             fetch: { [client = env.client, filter] in try await StaffListingsAPI.page(client, filter: filter, text: $0, cursor: $1) }
         ) {

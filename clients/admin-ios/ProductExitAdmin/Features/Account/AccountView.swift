@@ -19,7 +19,10 @@ struct AccountView: View {
             }
             .card()
             .accessibilityElement(children: .combine)
-            Button("Sign out") { Task { await env.model.signOut() } }
+            Button("Sign out") {
+                RecentSearches(userID: user.id).clear()
+                Task { await env.model.signOut() }
+            }
                 .buttonStyle(.brand(.outline))
         }
         .brandHeader(suffix: "Admin")

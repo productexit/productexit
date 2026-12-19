@@ -14,18 +14,28 @@ public struct StaffUser: Decodable, Equatable, Identifiable, Sendable {
     public var isSuspended: Bool { suspendedAt != nil }
 }
 
+public struct UserFilter: Hashable, Sendable {
+    public var role: PlatformRole?
+    /// Nil for either.
+    public var isSuspended: Bool?
+
+    public init(role: PlatformRole? = nil, isSuspended: Bool? = nil) {
+        self.role = role
+        self.isSuspended = isSuspended
+    }
+}
+
 public enum StaffUsersAPI {
     public static let pageSize = 50
 
     /// - Parameter cursor: an offset.
-    public static func page(_ client: APIClient, text: String, cursor: String?) async throws -> StaffPage<StaffUser> {
+    public static func page(_ client: APIClient, filter: UserFilter = UserFilter(), text: String, cursor: String?) async throws -> StaffPage<StaffUser> {
         struct Answer: Decodable { let users: [StaffUser]; let total: Int }
         let offset = cursor.flatMap { Int($0) } ?? 0
-        var query = [
-            URLQueryItem(name: "limit", value: String(pageSize)), URLQueryItem(name: "offset", value: String(offset)),
-        ]
-        if !text.isEmpty { query.append(URLQueryItem(name: "q", value: text)) }
-        let answer: Answer = try await client.get("/api/v1/admin/users", query: query)
+        let answer: Answer = try await client.get("/api/v1/admin/users", query: .present(
+            ("limit", String(pageSize)), ("offset", String(offset)), ("q", text), ("role", filter.role?.rawValue),
+            ("status", filter.isSuspended.map { $0 ? "suspended" : "active" })
+        ))
         let next = offset + answer.users.count
         let isLast = answer.users.isEmpty || next >= answer.total
         return StaffPage(items: answer.users, next: isLast ? nil : String(next), total: answer.total)

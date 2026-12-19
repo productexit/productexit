@@ -16,7 +16,7 @@ struct MainTabs: View {
     var body: some View {
         TabView {
             Tab("Inbox", systemImage: "tray") { AdminStack(env: env) { InboxView(env: env) } }
-            Tab("Search", systemImage: "magnifyingglass") { AdminStack(env: env) { ListingsView(env: env) } }
+            Tab("Search", systemImage: "magnifyingglass") { AdminStack(env: env) { SearchView(env: env) } }
             Tab("Browse", systemImage: "square.grid.2x2") { AdminStack(env: env) { BrowseView(env: env) } }
             Tab("Account", systemImage: "person.crop.circle") { AdminStack(env: env) { AccountView(env: env) } }
         }

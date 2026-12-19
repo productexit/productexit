@@ -41,7 +41,7 @@ struct DeleteAccountView: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForgotPasswordLink(client: client, email: email)
-                    Text("Resetting it signs you out. Log in with the new one, then come back here to delete your account.")
+                    Text("Resetting it logs you out here and turns off two-factor. Log in with the new one, then come back here to delete your account.")
                         .font(.peSmall)
                         .foregroundStyle(Color.peTextSecondary)
                 }

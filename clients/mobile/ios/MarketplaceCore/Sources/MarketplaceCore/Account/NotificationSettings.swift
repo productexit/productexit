@@ -89,8 +89,11 @@ public final class NotificationSettings {
     @ObservationIgnored private var saved: AccountSettings?
     /// What they changed and the server doesn't have yet.
     @ObservationIgnored private var changes: [PartialKeyPath<AccountSettings>: Change] = [:]
-    /// Goes up with every load and every save, so that an answer from before a newer one is dropped.
+    /// Goes up with every load and every save.
     @ObservationIgnored private var latest = 0
+    /// The newest load or save that is on screen. An answer to an older one is dropped; one to a newer one that was then
+    /// cancelled is not missed.
+    @ObservationIgnored private var settled = 0
 
     private struct Change {
         /// So that changing the same one again isn't taken for saved.
@@ -108,7 +111,7 @@ public final class NotificationSettings {
     public func sessionChanged() async {
         guard session.user?.id != userID else { return }
         userID = session.user?.id
-        latest += 1
+        settle()
         state = .loading
         saved = nil
         changes = [:]
@@ -128,14 +131,15 @@ public final class NotificationSettings {
         if case .failed = state { state = .loading }
         do {
             let settings = try await api.settings()
-            guard mine == latest else { return }
+            guard mine > settled else { return }
+            settled = mine
             saved = settings
             reloadError = nil
             show() // with what they are changing just now
         } catch is CancellationError {
             return
         } catch {
-            guard mine == latest else { return }
+            guard mine > settled else { return }
             if state.value == nil { state = .failed(message: error.userMessage) } else { reloadError = error.userMessage }
             return
         }
@@ -156,6 +160,12 @@ public final class NotificationSettings {
 
     // MARK: Plumbing
 
+    /// Drops the answers of every load on its way.
+    private func settle() {
+        latest += 1
+        settled = latest
+    }
+
     /// Saving replaces all ten, so it starts from what the server has at that moment: they may have changed another one on
     /// the website or in an email since.
     private func save(_ sent: [PartialKeyPath<AccountSettings>: Change], of id: String) async {
@@ -174,7 +184,7 @@ public final class NotificationSettings {
             if error.mayHaveWorked, let now = try? await api.settings() { answer = now }
         }
         guard id == userID else { return }
-        latest += 1 // a load on its way may tell of before this
+        settle() // a load on its way may tell of before this
         if let answer {
             saved = answer
             reloadError = nil

@@ -20,7 +20,10 @@ struct ChangePasswordView: View {
             PageTitle("Change your password", subtitle: "You stay logged in here. Every other device is signed out.")
             VStack(alignment: .leading, spacing: 16) {
                 field("Current password", .current, text: $form.current, type: .password) { focus = .new }
-                ForgotPasswordLink(client: client, email: email)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForgotPasswordLink(client: client, email: email)
+                    Text("Resetting it logs you out here and turns off two-factor.").font(.peSmall).foregroundStyle(Color.peTextSecondary)
+                }
                 field("New password", .new, text: $form.new, type: .newPassword, hint: "At least 12 characters.") { focus = .repeated }
                 field("New password again", .repeated, text: $form.repeated, type: .newPassword, next: submit)
                 if let notice = form.notice { NoticeView(text: notice) }

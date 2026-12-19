@@ -108,6 +108,35 @@ struct NotificationSettingsTests {
         #expect(model.state.value?.notifyOffers == false && model.isSaved)
     }
 
+    /// The app comes to the front while the first load is out, and that second load is cancelled.
+    @Test func aCancelledLoadLeavesTheOneBeforeItToAnswer() async {
+        let model = NotificationSettings(session: session)
+        server.hold(path)
+        let reads = server.requests(to: path).count
+        let first = Task { await model.sessionChanged() }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        let second = Task { await model.load() }
+        while server.requests(to: path).count == reads + 1 { await Task.yield() }
+        second.cancel()
+        await second.value
+        server.release(path)
+        await first.value
+        #expect(model.state.value?.notifyOffers == true)
+    }
+
+    /// Two loads at once, and the older answer comes last.
+    @Test func anOlderAnswerNeverReplacesANewerOne() async {
+        server.holdNextReply(to: path)
+        let reads = server.requests(to: path).count
+        let older = Task { await model.load() }
+        while server.requests(to: path).count == reads { await Task.yield() }
+        server[path] = settings(offers: false)
+        await model.load()
+        server.releaseReply(to: path)
+        await older.value
+        #expect(model.state.value?.notifyOffers == false)
+    }
+
     @Test func twoQuickChangesBothStick() async {
         server.hold(path)
         let reads = server.requests(to: path).count

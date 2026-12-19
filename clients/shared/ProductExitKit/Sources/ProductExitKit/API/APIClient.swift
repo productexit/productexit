@@ -3,11 +3,14 @@ import Foundation
 /// Makes API requests as whoever is signed in, or anonymously when nobody is.
 ///
 /// A 401 refreshes the session once and sends the request once more, never as a different person.
+/// When the server wants a fresh second factor, `stepUp` asks for one and the request is sent once more.
 /// Everything throws `APIError`, or `CancellationError` when the calling task was cancelled.
 public final class APIClient: Sendable {
     private let builder: RequestBuilder
     private let transport: any HTTPTransport
     private let session: AuthSession
+    /// Set its prompt, or use `.stepUpPrompt(client:)`.
+    public let stepUp = StepUpGate()
 
     /// Pass the same transport and configuration the session uses.
     public init(configuration: APIConfiguration, session: AuthSession, transport: any HTTPTransport = URLSessionTransport()) {
@@ -70,8 +73,44 @@ public final class APIClient: Sendable {
         guard !AuthSession.cookiePaths.contains(path) else {
             throw APIError.invalidRequest("\(path) writes the refresh token: use AuthSession.")
         }
-        let request = try builder.request(method, path, query: query, body: body)
-        var credential = try await session.credential()
+        return try await answer(to: builder.request(method, path, query: query, body: body), path: path)
+    }
+
+    /// Sends one file as a form.
+    public func upload(_ path: String, field: String, file: UploadFile) async throws {
+        _ = try await upload(path, form: MultipartForm(field: field, files: [file]))
+    }
+
+    /// Sends text fields and files as a form, and reads the answer.
+    public func upload<T: Decodable>(
+        _ path: String, fields: [String: String] = [:], field: String, files: [UploadFile], as type: T.Type = T.self
+    ) async throws -> T {
+        try Self.decode(T.self, from: await upload(path, form: MultipartForm(fields: fields, field: field, files: files)))
+    }
+
+    private func upload(_ path: String, form: MultipartForm) async throws -> Data {
+        var request = try builder.request(.post, path)
+        request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.body
+        return try await answer(to: request, path: path)
+    }
+
+    private func answer(to request: URLRequest, path: String) async throws -> Data {
+        let credential = try await session.credential()
+        do {
+            return try await attempt(request, path: path, as: credential)
+        } catch let refusal as APIError where refusal.code == .mfaStepUpRequired && path != Self.stepUpPath {
+            guard let credential else { throw refusal }
+            guard await stepUp.confirm() else { throw refusal }
+            try Task.checkCancellation()
+            // Anything may have happened while the prompt was open.
+            guard let now = try await session.credential(), now.userID == credential.userID else { throw APIError.sessionChanged }
+            return try await attempt(request, path: path, as: now)
+        }
+    }
+
+    private func attempt(_ request: URLRequest, path: String, as first: AuthSession.Credential?) async throws -> Data {
+        var credential = first
         var response = try await transport.answer(request.authorized(by: credential))
 
         if response.status == 401, let rejected = credential, !path.hasPrefix("/api/v1/auth/"),

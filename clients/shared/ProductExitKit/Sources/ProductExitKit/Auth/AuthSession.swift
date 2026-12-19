@@ -3,7 +3,9 @@ import Foundation
 /// Who is signed in, and the only code that touches the refresh token.
 ///
 /// How it stays correct across awaits (an actor lets other calls in at each one):
-/// - Every request that writes the refresh cookie runs inside `gate`, one at a time, in a task of its own.
+/// - The refresh token goes to `/api/v1/auth/*` and to one other place, `POST /api/v1/me/password`: the server ends
+///   every session but the one whose cookie comes with a password change.
+/// - Every request that carries or writes the refresh cookie runs inside `gate`, one at a time, in a task of its own.
 ///   Cancelling the caller (a view going away) can't abandon a rotation half way.
 /// - `epoch` counts sign-ins and sign-outs. A refresh remembers the epoch it was asked for in, and after
 ///   every await does nothing if it has moved on.
@@ -53,7 +55,10 @@ public actor AuthSession {
     static let mfaPath = "/api/v1/auth/login/mfa"
     static let refreshPath = "/api/v1/auth/refresh"
     static let logoutPath = "/api/v1/auth/logout"
-    static let cookiePaths: Set<String> = [loginPath, mfaPath, refreshPath, logoutPath, "/api/v1/auth/signup"]
+    static let signupPath = "/api/v1/auth/signup"
+    static let passwordPath = "/api/v1/me/password"
+    /// Requests that carry or write the refresh token. Only this actor may send them.
+    static let cookiePaths: Set<String> = [loginPath, mfaPath, refreshPath, logoutPath, signupPath, passwordPath]
 
     private let builder: RequestBuilder
     private let transport: any HTTPTransport
@@ -145,6 +150,17 @@ public actor AuthSession {
         return user
     }
 
+    /// Creates an account and signs in to it.
+    ///
+    /// After `.network` the account may exist all the same: trying again then says the email is taken, and logging in works.
+    public func signUp(_ signup: Signup) async throws -> User {
+        let request = try builder.request(.post, Self.signupPath, body: signup)
+        guard case .signedIn(let user) = try await startSession(request) else {
+            throw APIError.decoding("Expected a session.")
+        }
+        return user
+    }
+
     private func startSession(_ request: URLRequest) async throws -> SignInResult {
         let signOutsAtStart = signOuts
         return try await Task {
@@ -205,6 +221,63 @@ public actor AuthSession {
             return .offline(.network(URLError(.unknown)))
         }
         return current.map { .signedIn($0.user) } ?? .signedOut(message: lastMessage)
+    }
+
+    // MARK: The signed-in person
+
+    /// Changes the password. This session stays signed in; the server ends all the others.
+    ///
+    /// One attempt. Every refusal is thrown, `MFA_STEP_UP_REQUIRED` included: `SessionModel.changePassword` asks for
+    /// the code and tries again. No failure here signs the person out, unless the server says the session is over.
+    ///
+    /// **After `.network`, or a status of 500 or more, the password may have changed all the same**: the answer was lost,
+    /// not necessarily the request. The session is kept either way. Say so, because a second try with the old password
+    /// is then refused as wrong.
+    public func changePassword(current: String, new: String) async throws {
+        try await changePassword(current: current, new: new, as: self.current?.user.id)
+    }
+
+    /// - Parameter userID: whose password. Nothing is sent when somebody else is signed in.
+    func changePassword(current old: String, new: String, as userID: String?) async throws {
+        guard let userID, current?.user.id == userID else { throw APIError.sessionChanged }
+        let body = ["currentPassword": old, "newPassword": new]
+        let startEpoch = epoch
+        try await Task {
+            try await gate.run { try await self.changePasswordInGate(body, epoch: startEpoch) }
+        }.value
+    }
+
+    private func changePasswordInGate(_ body: [String: String], epoch startEpoch: Int) async throws {
+        // Always refresh first. If an earlier refresh's answer was lost, the saved token has been replaced on the
+        // server; sent as it is, it would keep no session, and the next refresh would sign the person out.
+        guard try await refreshInGate(epoch: startEpoch) == .refreshed,
+              let credential = currentCredential, let token = try token()
+        else { throw APIError.sessionChanged }
+
+        let request = try cookieRequest(Self.passwordPath, token: token, body: body).authorized(by: credential)
+        let response: HTTPResponse
+        do {
+            response = try await transport.answer(request)
+        } catch is CancellationError {
+            throw APIError.network(URLError(.cancelled))
+        }
+        guard response.isSuccess else {
+            let error = APIError(response)
+            if error.code == .accountSuspended { accountSuspended(credential, message: error.message) }
+            throw error
+        }
+    }
+
+    /// Takes in a newer copy of the signed-in person.
+    /// - Parameter version: the snapshot's when the copy was asked for.
+    /// - Returns: false when the session has changed since, so the copy may be out of date or somebody else.
+    func update(_ user: User, since version: Int) -> Bool {
+        guard let session = current, version == self.version, session.user.id == user.id else { return false }
+        if session.user != user {
+            current = Session(user: user, accessToken: session.accessToken, accessTokenExpiresAt: session.accessTokenExpiresAt)
+            announce()
+        }
+        return true
     }
 
     // MARK: Sign out
@@ -362,9 +435,9 @@ public actor AuthSession {
         }
     }
 
-    /// The only place the refresh token is put on a request, and only for the auth paths above.
-    private func cookieRequest(_ path: String, token: String) throws -> URLRequest {
-        var request = try builder.request(.post, path)
+    /// The only place the refresh token is put on a request, and only for refresh, logout and the password change.
+    private func cookieRequest(_ path: String, token: String, body: [String: String]? = nil) throws -> URLRequest {
+        var request = try builder.request(.post, path, body: body)
         request.setValue("\(RefreshCookie.name)=\(token)", forHTTPHeaderField: "Cookie")
         return request
     }

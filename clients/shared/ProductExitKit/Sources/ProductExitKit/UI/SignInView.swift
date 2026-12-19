@@ -93,7 +93,7 @@ private struct PasswordForm: View {
                     .onSubmit(submit)
                     .accessibilityLabel("Password")
             }
-            BotCheckView(check: botCheck, client: model.client)
+            BotCheckView(check: botCheck, client: model.client, action: .login)
             SubmitButton(title: "Log in", isWorking: model.isWorking, action: submit)
         }
         .task { await botCheck.load(from: model.client) }

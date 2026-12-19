@@ -18,7 +18,7 @@ public final class SessionModel {
     public private(set) var phase = Phase.restoring
     /// What went wrong with the last sign-in attempt.
     public private(set) var errorMessage: String?
-    /// A sign-in is in progress.
+    /// A sign-in or signup is in progress.
     public private(set) var isWorking = false
 
     public let client: APIClient
@@ -104,6 +104,22 @@ public final class SessionModel {
         }
     }
 
+    /// Creates an account and signs in to it: `phase` becomes `.signedIn`. Throws what went wrong rather than setting
+    /// `errorMessage`, so a form can act on it.
+    ///
+    /// Throws `CancellationError`, and sends nothing, while another sign-in or signup is in progress. After
+    /// `APIError.network` the account may exist all the same: see `AuthSession.signUp`.
+    public func signUp(_ signup: Signup) async throws {
+        guard user == nil else { throw APIError.sessionChanged }
+        guard !isWorking else { throw CancellationError() }
+        isWorking = true
+        defer { isWorking = false }
+        errorMessage = nil
+        begin()
+        _ = try await session.signUp(signup)
+        apply(await session.snapshot)
+    }
+
     /// The second step, while `phase` is `.mfaRequired`.
     public func submit(_ factor: SecondFactor) async {
         guard phase == .mfaRequired, let challenge else { return }
@@ -120,6 +136,28 @@ public final class SessionModel {
         challenge = nil
         errorMessage = nil
         phase = .signedOut(message: nil)
+    }
+
+    /// Changes the password and stays signed in here; the server signs out every other device. Asks for a fresh
+    /// two-factor code when the server wants one.
+    ///
+    /// **After `APIError.network`, or a `status` of 500 or more, the password may have changed all the same.** Tell the
+    /// person so: if it did, trying again says the current password is wrong. Any other error means it didn't change.
+    public func changePassword(current: String, new: String) async throws {
+        guard let user else { throw APIError.sessionChanged }
+        try await client.changePassword(current: current, new: new, as: user.id)
+    }
+
+    /// Reads the person again, such as after they confirm their email or edit their profile. On failure nothing changes.
+    public func refreshUser() async {
+        struct Answer: Decodable, Sendable { let user: User }
+        // Twice at most: a refresh meanwhile may have brought a newer copy than this answer.
+        for _ in 0..<2 {
+            let before = await session.snapshot
+            guard before.user != nil, let answer: Answer = try? await client.get("/api/v1/me") else { return }
+            if await session.update(answer.user, since: before.version) { break }
+        }
+        apply(await session.snapshot)
     }
 
     public func signOut() async { await signOut(message: nil) }

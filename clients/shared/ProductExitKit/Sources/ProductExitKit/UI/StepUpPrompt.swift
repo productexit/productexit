@@ -19,6 +19,7 @@ final class StepUpModel {
 
     /// Cancelling the caller closes the question.
     func ask() async -> Bool {
+        guard !Task.isCancelled else { return false } // or it would close somebody else's question
         answer(false)
         asked += 1
         let mine = asked

@@ -249,6 +249,23 @@ import Testing
         #expect(await !answer)
     }
 
+    @Test func aCallerCancelledBeforeAskingLeavesTheOpenQuestionAlone() async {
+        let model = model { _ in }
+        async let open = model.ask()
+        await eventually("asked") { model.isPresented }
+        let question = model.question
+        let late = Task {
+            while !Task.isCancelled { await Task.yield() }
+            return await model.ask()
+        }
+        late.cancel()
+        #expect(await !late.value)
+        #expect(model.question == question)
+        await model.submit(.code("123456"))
+        model.cancel()
+        #expect(await open)
+    }
+
     /// The second question's code may still be wrong when the first one's answer arrives.
     @Test(arguments: [true, false]) func aLateAnswerNeverReachesANewerQuestion(accepted: Bool) async {
         let calls = Counter(), gate = Gate()

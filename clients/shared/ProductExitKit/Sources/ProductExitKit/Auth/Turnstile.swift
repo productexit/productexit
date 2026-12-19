@@ -1,6 +1,11 @@
 import Foundation
 
-/// Cloudflare's bot check, which the server may require at sign-in. It is a web page: `BotCheckView` shows it.
+/// What the bot check is for. The server refuses a token made for something else.
+public enum BotCheckAction: String, Sendable {
+    case login, signup
+}
+
+/// Cloudflare's bot check, which the server may require at sign-in and signup. It is a web page: `BotCheckView` shows it.
 enum Turnstile {
     /// The public key of the bot check, or nil when the server has none.
     static func siteKey(from client: APIClient) async throws -> String? {
@@ -34,7 +39,7 @@ enum Turnstile {
 
     /// Load this with the server's origin as its base URL: Cloudflare checks the host against the key's.
     /// - Parameter siteKey: from `siteKey(from:)`.
-    static func html(siteKey: String) -> String {
+    static func html(siteKey: String, action: BotCheckAction) -> String {
         """
         <!doctype html>
         <html lang="en"><head><meta charset="utf-8">
@@ -47,7 +52,7 @@ enum Turnstile {
         }
         function ready() {
           turnstile.render('#widget', {
-            sitekey: '\(siteKey)', action: 'login', size: 'flexible', theme: 'light',
+            sitekey: '\(siteKey)', action: '\(action.rawValue)', size: 'flexible', theme: 'light',
             callback: function (token) { post('token', token); },
             'expired-callback': function () { post('expired'); },
             'error-callback': function () { post('failed'); }

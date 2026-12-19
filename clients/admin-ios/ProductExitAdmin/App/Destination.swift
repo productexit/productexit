@@ -26,6 +26,8 @@ private struct Destination: View {
         case .user(let id): UserDetailView(env: env, id: id)
         case .managedListing(let id): ManagedListingView(env: env, id: id)
         case .entitlements(let userID, let name): EntitlementsView(env: env, userID: userID, name: name)
+        case .boosts(let tab): BoostsView(env: env, tab: tab)
+        case .boost(let id): BoostDetailView(env: env, id: id)
         default: Unbuilt(title: "")
         }
     }
@@ -51,6 +53,7 @@ private struct SectionScreen: View {
         case .kpis: KPIsView(env: env)
         case .revenue: RevenueView(env: env)
         case .catalog: CatalogView(env: env)
+        case .boosts: BoostsView(env: env)
         default: Unbuilt(title: section.title)
         }
     }

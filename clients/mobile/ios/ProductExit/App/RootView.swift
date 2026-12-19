@@ -2,23 +2,26 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
-/// The tabs, and the one sign-in sheet they share. Also where the app hears of links and of coming to the foreground.
+/// The tabs, and what they share: the account behind the photo, and the one sign-in sheet. Also where the app hears of links and of coming to the foreground.
 /// Signing in is never required to open the app.
 struct RootView: View {
-    private enum AppTab: Hashable { case browse, watchlist, messages, studio, account }
+    private enum AppTab: Hashable { case browse, saved, inbox, deals, sell }
 
     private let session: SessionModel
     private let notices: AccountNotices
     private let noticesWindow: AccountNoticesWindow
+    private let settings: NotificationSettings
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.apiBaseURL) private var baseURL
     @State private var tab = AppTab.browse
     @State private var signIn: SignInPrompt
+    @State private var isAccountOpen = false
 
-    init(session: SessionModel, notices: AccountNotices, noticesWindow: AccountNoticesWindow) {
+    init(session: SessionModel, notices: AccountNotices, noticesWindow: AccountNoticesWindow, settings: NotificationSettings) {
         self.session = session
         self.notices = notices
         self.noticesWindow = noticesWindow
+        self.settings = settings
         _signIn = State(initialValue: SignInPrompt(session: session))
     }
 
@@ -29,13 +32,16 @@ struct RootView: View {
             }
             tabs
         }
-        .environment(signIn)
-        .sheet(isPresented: $signIn.isPresented, onDismiss: signIn.dismissed) {
-            AuthSheet(prompt: signIn, session: session)
-                .environment(session)
+        .environment(\.isAccountOpen, $isAccountOpen)
+        .signInSheet(signIn, session: session, isHere: !isAccountOpen)
+        .sheet(isPresented: $isAccountOpen) {
+            AccountView(notices: notices, settings: settings)
+                .signInSheet(signIn, session: session, isHere: true) // a view can't present over its own sheet
         }
+        .environment(signIn)
         .stepUpPrompt(client: session.client)
         .onChange(of: session.user?.id) { signIn.sessionChanged() }
+        .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }
         .onChange(of: session.phase, initial: true) { Task { await notices.sessionChanged() } }
         .onChange(of: notices.current, initial: true) { noticesWindow.update() }
         .onChange(of: scenePhase) {
@@ -52,20 +58,12 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $tab) {
             Tab("Browse", systemImage: "magnifyingglass", value: AppTab.browse) {
-                BrowseView(client: session.client)
+                BrowseView(client: session.client, settings: settings)
             }
-            Tab("Watchlist", systemImage: "heart", value: AppTab.watchlist) {
-                WatchlistView()
-            }
-            Tab("Messages", systemImage: "bubble.left.and.bubble.right", value: AppTab.messages) {
-                MessagesView()
-            }
-            Tab("Studio", systemImage: "storefront", value: AppTab.studio) {
-                StudioView()
-            }
-            Tab("Account", systemImage: "person.crop.circle", value: AppTab.account) {
-                AccountView()
-            }
+            Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView() }
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView() }
+            Tab("Deals", systemImage: "signature", value: AppTab.deals) { DealsView() }
+            Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }
         }
         .tabViewStyle(.sidebarAdaptable)
     }

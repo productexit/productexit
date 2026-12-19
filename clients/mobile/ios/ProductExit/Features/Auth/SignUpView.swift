@@ -51,7 +51,14 @@ struct SignUpView: View {
         }
         .navigationDestination(item: $destination) { destination in
             switch destination {
-            case .country: CountryPicker(selection: $form.country)
+            case .country:
+                SearchPicker(
+                    title: "Country of residence", prompt: "Search countries", noMatches: "No country has that name. Try other words.",
+                    selection: form.country, name: \.name
+                ) { text in
+                    Countries.sections(matching: text, region: Locale.current.region?.identifier)
+                        .map { .init(title: $0.title, items: $0.countries) }
+                } select: { form.country = $0 }
             case .document(let document):
                 // The version they are asked to agree to, even if a newer one starts meanwhile.
                 LegalDocumentView(client: client, kind: document.kind, version: document.version)
@@ -230,54 +237,5 @@ private struct FormFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         content.focused(keyboard, equals: field).accessibilityFocused(spoken, equals: field)
-    }
-}
-
-private struct CountryPicker: View {
-    @Binding var selection: Country?
-    @State private var text = ""
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let sections = Countries.sections(matching: text, region: Locale.current.region?.identifier)
-        ScrollViewReader { scroller in
-            List(sections) { section in
-                Section(section.title) {
-                    // With the section, as the suggested country is in both.
-                    ForEach(section.countries) { row($0).id("\(section.id) \($0.code)") }
-                }
-            }
-            .listStyle(.plain)
-            .overlay {
-                if sections.isEmpty {
-                    MessageView(title: "No matches", message: "No country has that name. Try other words.", systemImage: "magnifyingglass")
-                }
-            }
-            .onAppear {
-                if let selection, let all = sections.last { scroller.scrollTo("\(all.id) \(selection.code)", anchor: .center) }
-            }
-        }
-        .font(.peBody)
-        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search countries")
-        .autocorrectionDisabled()
-        .navigationTitle("Country of residence")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func row(_ country: Country) -> some View {
-        Button {
-            selection = country
-            dismiss()
-        } label: {
-            HStack {
-                Text(country.name).foregroundStyle(Color.peInk).frame(maxWidth: .infinity, alignment: .leading)
-                if country == selection {
-                    Image(systemName: "checkmark").foregroundStyle(Color.brand).accessibilityHidden(true)
-                }
-            }
-            .frame(minHeight: 32) // 44 and more with the row's own margins
-            .contentShape(.rect)
-        }
-        .accessibilityAddTraits(country == selection ? .isSelected : [])
     }
 }

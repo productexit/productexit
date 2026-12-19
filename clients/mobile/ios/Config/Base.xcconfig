@@ -20,6 +20,7 @@ GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = Config/Info-$(CONFIGURATION).plist
 INFOPLIST_KEY_CFBundleDisplayName = Product Exit
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.business
+INFOPLIST_KEY_NSCameraUsageDescription = Product Exit uses the camera when you take a picture for your profile photo.
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

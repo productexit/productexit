@@ -23,7 +23,10 @@ struct ConfirmEmailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", action: confirmation.close) } }
             .navigationDestination(isPresented: $isChangingEmail) {
-                ChangeEmailView(confirmation: confirmation, session: session)
+                ChangeEmailView(session: session) {
+                    confirmation.emailSent()
+                    announce(confirmation.sendResult)
+                }
             }
         }
         .font(.peBody)
@@ -99,98 +102,6 @@ struct ConfirmEmailView: View {
         VStack(alignment: .leading, spacing: 4) {
             LinkButton("Wrong address? Change it") { isChangingEmail = true }
             LinkButton("Sign out") { Task { await session.signOut() } }
-        }
-    }
-}
-
-private struct ChangeEmailView: View {
-    let confirmation: EmailConfirmation
-    let session: SessionModel
-
-    @State private var form: EmailChangeForm
-    @FocusState private var focus: EmailChangeForm.Field?
-    @Environment(\.dismiss) private var dismiss
-
-    init(confirmation: EmailConfirmation, session: SessionModel) {
-        self.confirmation = confirmation
-        self.session = session
-        _form = State(initialValue: EmailChangeForm(session: session))
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                PageTitle("Change your email", subtitle: "We'll send a link to the new address, and tell the old one.")
-                fields
-            }
-            .frame(maxWidth: 480, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color.peSurface.ignoresSafeArea())
-        .interactiveDismissDisabled(form.isWorking || !form.password.isEmpty)
-        .task { await form.load() }
-    }
-
-    private var fields: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            LabeledField("New email", problem: form.problems[.email]) {
-                TextField("", text: $form.email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .onSubmit { focus = form.needsName ? .firstName : .password }
-                    .focused($focus, equals: .email)
-                    .accessibilityLabel(forField: "New email", problem: form.problems[.email])
-            }
-            if form.needsName {
-                Text("Your account doesn't have your name yet, and can't be saved without it. Other people will see it in place of your display name.")
-                    .font(.peSmall)
-                    .foregroundStyle(Color.peTextSecondary)
-                name("First name", .firstName, text: $form.firstName, type: .givenName, next: .lastName)
-                name("Last name", .lastName, text: $form.lastName, type: .familyName, next: .password)
-            }
-            LabeledField("Password", problem: form.problems[.password]) {
-                SecureField("", text: $form.password)
-                    .textContentType(.password)
-                    .submitLabel(.go)
-                    .onSubmit(submit)
-                    .focused($focus, equals: .password)
-                    .accessibilityLabel(forField: "Password", problem: form.problems[.password])
-            }
-            if let notice = form.notice { NoticeView(text: notice) }
-            SubmitButton(title: "Change email", isWorking: form.isWorking, action: submit)
-        }
-    }
-
-    private func name(
-        _ label: String, _ field: EmailChangeForm.Field, text: Binding<String>, type: UITextContentType, next: EmailChangeForm.Field
-    ) -> some View {
-        LabeledField(label, problem: form.problems[field]) {
-            TextField("", text: text)
-                .textContentType(type)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .submitLabel(.next)
-                .onSubmit { focus = next }
-                .focused($focus, equals: field)
-                .accessibilityLabel(forField: label, problem: form.problems[field])
-        }
-    }
-
-    private func submit() {
-        Task {
-            if await form.submit() {
-                confirmation.emailSent()
-                dismiss()
-                if let result = confirmation.sendResult { AccessibilityNotification.Announcement(result).post() }
-            } else {
-                focus = form.firstProblem
-                if let announcement = form.announcement { AccessibilityNotification.Announcement(announcement).post() }
-            }
         }
     }
 }

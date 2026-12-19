@@ -1,8 +1,10 @@
 # Product Exit for iOS
 
 The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
-Browse is real and works signed out, and so are signup, login, asking for a password reset, confirming an email address
-and agreeing to updated terms. Watchlist, Messages, Studio and a listing's own page are placeholders.
+Browse is real and works signed out, and so are signup, login, asking for a password reset, confirming an email address,
+agreeing to updated terms, and the account behind the photo at the top of every tab: profile, email, password, two-factor,
+identity, email settings, a copy of their data, deletion and help. Saved, Inbox, Deals, Sell and a listing's own page are
+placeholders.
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -60,7 +62,8 @@ xcrun devicectl device process launch --console --device "$PHONE" com.productexi
 Config/                    build settings, Info.plist keys, the API address check
 ProductExit/               the app; Xcode picks up new files here by itself
   App/                     launch and tabs
-  Shared/                  SignedInContent (asks for sign-in), NotBuiltYet
+  Shared/                  SignedInContent (asks for sign-in), NotInTheAppYet, FormScreen, SearchPicker, BrowserSheet,
+                           ShareSheet, and covers for secrets
   Features/<domain>/       one folder per domain
 MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
 ../../shared/ProductExitKit  API client, session, sign-in form, money, brand; shared with the admin app
@@ -90,6 +93,21 @@ The app has one window, on iPad too: `UIApplicationSupportsMultipleScenes` is fa
 `AccountNotices` are shared by the whole app, so with two windows one could open where nobody is looking. Settle that
 before allowing more.
 
+## The account sheet
+
+`AccountView` is one sheet over the tabs, laid out like iOS Settings; `AccountPage` lists what it leads to. `.tabHeader()`
+puts the photo that opens it above a tab. A new page gets a case there and a row with its current state, at most two taps
+from the top. Leave out what doesn't work yet.
+
+- A view can't present over its own sheet, so `.signInSheet(_:session:isHere:)` is on both the tabs and the account, and
+  only the one in front shows it. Another sheet from `RootView` needs the same.
+- `.asksBeforeLeaving(hasChanges)` on a pushed form asks before typing is lost. Settings save at once instead.
+- Two-factor keys and recovery codes stay in memory. Wrap what shows them in `.coveredInAppSwitcher()`, copy them with
+  `SecretPasteboard`, and make their types `Secret`, so they never print.
+- Another company's page opens in `BrowserSheet`, which refuses every host but the ones you name. Stripe's identity page
+  works once: never store or log its address. When it closes, the server is asked how it went.
+- `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
+
 ## Add a screen
 
 Copy Browse. For the watchlist, say:
@@ -97,7 +115,7 @@ Copy Browse. For the watchlist, say:
 1. **Model and endpoint** in `MarketplaceCore/Sources/MarketplaceCore/Watchlist/`: a `Decodable` struct with only the
    fields you use (`ServerEnum` for enums), checked against `server/api/openapi.yaml`.
 2. **Wording and rules** there too, as plain functions like `ListingPresentation`, with tests in `MarketplaceCoreTests/Watchlist/`.
-3. **View** in `ProductExit/Features/Watchlist/`: `Loader` and `LoadableView` for one thing, or a model like
+3. **View** in `ProductExit/Features/Saved/`: `Loader` and `LoadableView` for one thing, or a model like
    `ListingSearch` for pages. Keep it inside `SignedInContent` if it needs an account, which also gives each person
    fresh state.
 

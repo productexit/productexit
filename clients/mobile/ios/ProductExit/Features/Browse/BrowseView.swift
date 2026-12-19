@@ -9,8 +9,11 @@ struct BrowseView: View {
     @State private var text = ""
     @State private var path: [Listing] = []
 
-    init(client: APIClient) {
-        let api = ListingsAPI(client: client)
+    private let settings: NotificationSettings
+
+    init(client: APIClient, settings: NotificationSettings) {
+        self.settings = settings
+        let api = ListingsAPI(client: client, chosenCurrency: { settings.displayCurrency })
         _search = State(initialValue: ListingSearch { try await api.page(text: $0, offset: $1) })
     }
 
@@ -31,13 +34,14 @@ struct BrowseView: View {
             }
             .refreshable { await search.refresh() }
             .scrollDismissesKeyboard(.immediately)
-            .brandHeader()
+            .tabHeader()
             .navigationTitle("Browse") // for the back button
             .navigationDestination(for: Listing.self) { ListingDetailView(listing: $0) }
         }
         .task(id: SearchKey(text: text, personID: session.user?.id)) {
             await search.show(text, personID: session.user?.id)
         }
+        .onChange(of: settings.displayCurrency) { Task { await search.refresh() } }
         .onChange(of: session.user?.id) { old, _ in
             // They may have been looking at something only they can see.
             if old != nil { path = [] }

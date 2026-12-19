@@ -31,10 +31,18 @@ struct AuthSheet: View {
                 }
         }
         .onChange(of: session.isWorking) { if !session.isWorking { prompt.workEnded() } }
-        .onChange(of: prompt.timesAsked) {
-            if let reason = prompt.reason { AccessibilityNotification.Announcement(reason).post() }
+        .onChange(of: prompt.timesAsked) { sayReason() }
+        .task {
+            // While the sheet opens, VoiceOver says its title and drops anything else.
+            if prompt.reason != nil, (try? await Task.sleep(for: .seconds(1))) != nil { sayReason() }
         }
         .interactiveDismissDisabled(session.isWorking || form.hasEntries)
+    }
+
+    private func sayReason() {
+        guard var reason = prompt.reason.map({ AttributedString($0) }) else { return }
+        reason.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(reason).post()
     }
 
     @ViewBuilder
@@ -61,6 +69,18 @@ struct AuthSheet: View {
             case .signup:
                 SignUpView(form: form, client: session.client) { prompt.show(.login) }
             }
+        }
+    }
+}
+
+extension View {
+    /// Shows the sheet while `prompt` asks for it.
+    /// - Parameter isHere: false while another sheet is up, which must then show it itself.
+    func signInSheet(_ prompt: SignInPrompt, session: SessionModel, isHere: Bool) -> some View {
+        let isPresented = Binding(get: { prompt.isPresented && isHere }, set: { prompt.isPresented = $0 })
+        return sheet(isPresented: isPresented, onDismiss: prompt.dismissed) {
+            AuthSheet(prompt: prompt, session: session)
+                .environment(session)
         }
     }
 }

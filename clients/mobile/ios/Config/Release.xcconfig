@@ -1,0 +1,9 @@
+#include "Base.xcconfig"
+
+// No default on purpose: pass PE_RELEASE_API_BASE_URL=https://... when building.
+PE_API_BASE_URL = $(PE_RELEASE_API_BASE_URL)
+
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+SWIFT_COMPILATION_MODE = wholemodule
+SWIFT_OPTIMIZATION_LEVEL = -O
+VALIDATE_PRODUCT = YES

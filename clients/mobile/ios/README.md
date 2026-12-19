@@ -1,0 +1,81 @@
+# Product Exit for iOS
+
+The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
+Browse is real and works signed out. Watchlist, Messages, Studio and a listing's own page are placeholders.
+
+It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
+
+## First run on your phone
+
+1. **Your settings.** `Config/Local.xcconfig` is yours alone; git ignores it.
+
+   ```sh
+   cd clients/mobile/ios
+   cp Config/Local.xcconfig.example Config/Local.xcconfig
+   ```
+
+   - `DEVELOPMENT_TEAM`: your 10-character team id. It must be allowed to register `com.productexit.app`.
+   - `PE_DEBUG_API_BASE_URL`: the API on this Mac. Use its name (`scutil --get LocalHostName`, plus `.local`) or
+     its address (`ipconfig getifaddr en0`), because on a phone `localhost` is the phone. `//` starts a comment in
+     an `.xcconfig`, so write `http:/$()/my-mac.local:8080`.
+
+2. **The phone.** Plug it in, trust the Mac, and turn on Settings > Privacy & Security > Developer Mode.
+   Put it on the same Wi-Fi as the Mac.
+3. **The server.** Run `make dev` at the repository root. Check it from the phone's Safari:
+   `http://my-mac.local:8080/api/v1/listings` should show JSON.
+4. **Run.** Open `ProductExit.xcodeproj`, choose your phone, press Run. Allow local network access when asked; if
+   you missed it, it's in Settings > Privacy & Security > Local Network.
+
+Demo sign-in: `priya@productexit.invalid` / `productexit-demo`. Against production the sign-in form also
+shows Cloudflare's bot check (Turnstile), in a small web view under the API's own origin.
+
+## Commands
+
+| Task | Command (in `clients/mobile/ios`) |
+|---|---|
+| Tests, on the Mac | `cd MarketplaceCore && swift test` |
+| Compile only (needs no team) | `xcodebuild -project ProductExit.xcodeproj -scheme ProductExit -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` |
+| Compile Release | the same, with `-configuration Release PE_RELEASE_API_BASE_URL=https://example.com` |
+
+Without `Local.xcconfig`, add `PE_DEBUG_API_BASE_URL=http://my-mac.local:8080` to compile. A build whose address is
+missing or can't work stops with an explanation; for Release that means anything but https.
+
+To run from the command line, find the phone with `xcrun devicectl list devices`, then:
+
+```sh
+PHONE=<identifier>
+xcodebuild -project ProductExit.xcodeproj -scheme ProductExit -destination "id=$PHONE" \
+  -derivedDataPath .build/xcode -allowProvisioningUpdates build
+xcrun devicectl device install app --device "$PHONE" .build/xcode/Build/Products/Debug-iphoneos/ProductExit.app
+xcrun devicectl device process launch --console --device "$PHONE" com.productexit.app
+```
+
+`-allowProvisioningUpdates` lets Xcode register the app and the phone with your team.
+
+## Layout
+
+```
+Config/                    build settings, Info.plist keys, the API address check
+ProductExit/               the app; Xcode picks up new files here by itself
+  App/                     launch, tabs, the sign-in sheet
+  Shared/                  SignedInContent (asks for sign-in), NotBuiltYet
+  Features/<domain>/       one folder per domain
+MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
+../../shared/ProductExitKit  API client, session, sign-in form, money, brand; shared with the admin app
+```
+
+Debug and Release have separate Info.plists because only Debug may use plain http, and only on the local network.
+
+## Add a screen
+
+Copy Browse. For the watchlist, say:
+
+1. **Model and endpoint** in `MarketplaceCore/Sources/MarketplaceCore/Watchlist/`: a `Decodable` struct with only the
+   fields you use (`ServerEnum` for enums), checked against `server/api/openapi.yaml`.
+2. **Wording and rules** there too, as plain functions like `ListingPresentation`, with tests in `MarketplaceCoreTests/Watchlist/`.
+3. **View** in `ProductExit/Features/Watchlist/`: `Loader` and `LoadableView` for one thing, or a model like
+   `ListingSearch` for pages. Keep it inside `SignedInContent` if it needs an account, which also gives each person
+   fresh state.
+
+`@Environment(SessionModel.self)` gives any view the session and its `client`. ProductExitKit's README has the rest.
+Never hide or decide on the phone what the server enforces, such as what an NDA hides.

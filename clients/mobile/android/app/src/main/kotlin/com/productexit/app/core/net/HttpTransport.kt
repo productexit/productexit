@@ -1,0 +1,92 @@
+package com.productexit.app.core.net
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.coroutines.executeAsync
+
+internal val JSON_MEDIA = "application/json".toMediaType()
+
+/** A complete answer. Not a data class, so a body holding tokens can't end up in a log line. */
+class HttpReply(val status: Int, val body: String, private val retryAfter: String?) {
+    val isSuccessful get() = status in 200..299
+
+    fun <T> decode(type: DeserializationStrategy<T>): T = try {
+        WireJson.decodeFromString(type, body)
+    } catch (_: SerializationException) {
+        throw ApiException.BadResponse()
+    } catch (_: IllegalArgumentException) {
+        throw ApiException.BadResponse()
+    }
+
+    fun toException(): ApiException.Http {
+        val error = try {
+            WireJson.decodeFromString(ErrorBody.serializer(), body).error
+        } catch (_: IllegalArgumentException) {
+            // Not from the API itself: a proxy's error page, for example.
+            return ApiException.Http(status, ErrorCode.UNKNOWN, "Something went wrong (error $status). Try again.")
+        }
+        if (error.code == ErrorCode.MFA_STEP_UP_REQUIRED) return ApiException.StepUpRequired(error.message)
+        val wait = retryAfter?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        return ApiException.Http(status, error.code, error.message, error.missing.orEmpty(), wait)
+    }
+}
+
+/** Sends requests to the one configured API host. It knows nothing about sessions. */
+class HttpTransport(
+    private val client: OkHttpClient,
+    private val baseUrl: HttpUrl,
+    private val userAgent: String,
+) {
+    /** A request to [path] on the API host. A path can never point at another host. */
+    fun request(path: String, query: List<Pair<String, String>> = emptyList()): Request.Builder {
+        require(path.startsWith("/api/")) { "API paths start with /api/" }
+        val url = baseUrl.newBuilder().encodedPath(path)
+            .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
+            .build()
+        return Request.Builder().url(url)
+            // Sent explicitly: the server counts OkHttp's own user agent as a bot.
+            .header("User-Agent", userAgent)
+            .header("Accept", "application/json")
+    }
+
+    /** [onHeaders] runs before the body is read, so it happens even if the connection drops there. */
+    suspend fun exchange(
+        request: Request,
+        timeout: Duration = 30.seconds,
+        onHeaders: suspend (Response) -> Unit = {},
+    ): HttpReply {
+        val call = client.newCall(request)
+        call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+        return try {
+            call.executeAsync().use { response ->
+                onHeaders(response)
+                val body = withContext(Dispatchers.IO) { response.body.string() }
+                HttpReply(response.code, body, response.header("Retry-After"))
+            }
+        } catch (e: IOException) {
+            throw ApiException.Network(e)
+        }
+    }
+
+    companion object {
+        fun client(): OkHttpClient = OkHttpClient.Builder()
+            // The refresh cookie is handled by hand (AuthApi), never by the HTTP stack.
+            .cookieJar(CookieJar.NO_COOKIES)
+            // A redirect could carry that cookie to another host. The API never redirects.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+}

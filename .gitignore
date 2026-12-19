@@ -26,3 +26,18 @@ playwright-report/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# iOS (clients/admin-ios, clients/mobile/ios, clients/shared)
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+
+# Android (clients/mobile/android)
+.gradle/
+.kotlin/
+local.properties
+clients/mobile/android/**/build/
+*.jks
+*.keystore

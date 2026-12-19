@@ -1,0 +1,254 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		5E000000000000000000001E /* ProductExitKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5E000000000000000000001C /* ProductExitKit */; };
+		5E000000000000000000001F /* MarketplaceCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5E000000000000000000001D /* MarketplaceCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		5E0000000000000000000005 /* ProductExit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ProductExit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E000000000000000000000F /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		5E000000000000000000000A /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Base.xcconfig"; sourceTree = "<group>"; };
+		5E0000000000000000000008 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Debug.xcconfig"; sourceTree = "<group>"; };
+		5E0000000000000000000009 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Release.xcconfig"; sourceTree = "<group>"; };
+		5E000000000000000000000B /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Local.xcconfig.example"; sourceTree = "<group>"; };
+		5E000000000000000000000C /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
+		5E000000000000000000000D /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
+		5E000000000000000000000E /* check-api-url.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "check-api-url.sh"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5E0000000000000000000006 /* ProductExit */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ProductExit;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5E0000000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E000000000000000000001E /* ProductExitKit in Frameworks */,
+				5E000000000000000000001F /* MarketplaceCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		5E0000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				5E000000000000000000000F /* README.md */,
+				5E0000000000000000000006 /* ProductExit */,
+				5E0000000000000000000007 /* Config */,
+				5E0000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5E0000000000000000000007 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				5E000000000000000000000A /* Base.xcconfig */,
+				5E0000000000000000000008 /* Debug.xcconfig */,
+				5E0000000000000000000009 /* Release.xcconfig */,
+				5E000000000000000000000B /* Local.xcconfig.example */,
+				5E000000000000000000000C /* Info-Debug.plist */,
+				5E000000000000000000000D /* Info-Release.plist */,
+				5E000000000000000000000E /* check-api-url.sh */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		5E0000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5E0000000000000000000005 /* ProductExit.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5E0000000000000000000002 /* ProductExit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5E0000000000000000000015 /* Build configuration list for PBXNativeTarget "ProductExit" */;
+			buildPhases = (
+				5E0000000000000000000010 /* Check the API address */,
+				5E0000000000000000000011 /* Sources */,
+				5E0000000000000000000012 /* Frameworks */,
+				5E0000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5E0000000000000000000006 /* ProductExit */,
+			);
+			name = ProductExit;
+			packageProductDependencies = (
+				5E000000000000000000001C /* ProductExitKit */,
+				5E000000000000000000001D /* MarketplaceCore */,
+			);
+			productName = ProductExit;
+			productReference = 5E0000000000000000000005 /* ProductExit.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5E0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 5E0000000000000000000014 /* Build configuration list for PBXProject "ProductExit" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 5E0000000000000000000003;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5E000000000000000000001A /* XCLocalSwiftPackageReference "../../shared/ProductExitKit" */,
+				5E000000000000000000001B /* XCLocalSwiftPackageReference "MarketplaceCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5E0000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5E0000000000000000000002 /* ProductExit */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5E0000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5E0000000000000000000010 /* Check the API address */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Config/check-api-url.sh",
+			);
+			name = "Check the API address";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec /bin/sh \"$SRCROOT/Config/check-api-url.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5E0000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5E0000000000000000000016 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5E0000000000000000000008 /* Debug.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		5E0000000000000000000017 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5E0000000000000000000009 /* Release.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		5E0000000000000000000018 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		5E0000000000000000000019 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5E0000000000000000000014 /* Build configuration list for PBXProject "ProductExit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E0000000000000000000016 /* Debug */,
+				5E0000000000000000000017 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5E0000000000000000000015 /* Build configuration list for PBXNativeTarget "ProductExit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E0000000000000000000018 /* Debug */,
+				5E0000000000000000000019 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5E000000000000000000001A /* XCLocalSwiftPackageReference "../../shared/ProductExitKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../shared/ProductExitKit;
+		};
+		5E000000000000000000001B /* XCLocalSwiftPackageReference "MarketplaceCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = MarketplaceCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5E000000000000000000001C /* ProductExitKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5E000000000000000000001A /* XCLocalSwiftPackageReference "../../shared/ProductExitKit" */;
+			productName = ProductExitKit;
+		};
+		5E000000000000000000001D /* MarketplaceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5E000000000000000000001B /* XCLocalSwiftPackageReference "MarketplaceCore" */;
+			productName = MarketplaceCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 5E0000000000000000000001 /* Project object */;
+}

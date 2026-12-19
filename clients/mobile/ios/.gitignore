@@ -1,0 +1,7 @@
+# Your team and API address. Copy Config/Local.xcconfig.example.
+Config/Local.xcconfig
+
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate

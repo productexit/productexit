@@ -1,0 +1,15 @@
+// Copy to Local.xcconfig (git-ignored) and fill in both values:
+//
+//     cp Config/Local.xcconfig.example Config/Local.xcconfig
+
+// Your Apple developer team id: ten letters and digits. Xcode > Settings > Accounts shows your teams.
+DEVELOPMENT_TEAM =
+
+// Where `make dev` is running, as the phone sees it: your Mac's name or its address on the Wi-Fi.
+// On the phone, localhost is the phone. Find yours with:
+//
+//     scutil --get LocalHostName      then add .local
+//     ipconfig getifaddr en0
+//
+// Keep the $(): `//` starts a comment in this file, so http:// would be cut to "http:".
+PE_DEBUG_API_BASE_URL = http:/$()/YOUR-MAC.local:8080

@@ -780,14 +780,21 @@ func (s *DataRoomService) AskOnDeal(ctx context.Context, userID, dealID uuid.UUI
 	if err != nil {
 		return models.DataRoom{}, err
 	}
-	if _, err := s.Ask(ctx, userID, productID, folderID, question); err != nil {
+	if _, err := s.ask(ctx, userID, productID, folderID, question, true); err != nil {
 		return models.DataRoom{}, err
 	}
 	return s.Deal(ctx, userID, dealID)
 }
 
-// Ask adds a due-diligence question. Only the buyer of an active due-diligence deal can ask.
+// Ask adds a due-diligence question from outside the deal room. Only the buyer
+// of an active due-diligence deal can ask.
 func (s *DataRoomService) Ask(ctx context.Context, userID, productID uuid.UUID, folderID *uuid.UUID, question string) (models.DataRoom, error) {
+	return s.ask(ctx, userID, productID, folderID, question, false)
+}
+
+// ask adds the question. A block between the two people stops one asked on the
+// listing, but not one asked in the deal room: open deals go on.
+func (s *DataRoomService) ask(ctx context.Context, userID, productID uuid.UUID, folderID *uuid.UUID, question string, inDeal bool) (models.DataRoom, error) {
 	if err := s.mutate(ctx, userID); err != nil {
 		return models.DataRoom{}, err
 	}
@@ -812,6 +819,11 @@ func (s *DataRoomService) Ask(ctx context.Context, userID, productID uuid.UUID, 
 			return apierr.Validation("You can ask due-diligence questions once a letter of intent is signed and diligence is underway.")
 		}
 		dealID = id
+		if !inDeal {
+			if err := requireNotBlocked(ctx, tx, userID, owner); err != nil {
+				return err
+			}
+		}
 		if folderID != nil {
 			folder, err := folderOwned(ctx, tx, productID, *folderID)
 			if err != nil {

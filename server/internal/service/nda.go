@@ -161,6 +161,9 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 		if err != nil {
 			return err
 		}
+		if err := requireNotBlocked(ctx, tx, signerID, g.SellerID); err != nil {
+			return err
+		}
 		parties := NDAParties{
 			Discloser: g.SellerName, Recipient: signedName, ListingID: listingID.String(),
 			ListingURL: s.listingURL(listingID), Date: now.Format("January 2, 2006"),

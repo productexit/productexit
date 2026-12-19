@@ -339,6 +339,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Categories:        categorySvc,
 			Legal:             service.NewLegalService(pool),
 			Watch:             watchSvc,
+			Blocks:            service.NewBlockService(pool),
 			Analytics:         analytics,
 			MFA:               mfaSvc,
 			Account:           accountSvc,

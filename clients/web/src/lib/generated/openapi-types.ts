@@ -4555,6 +4555,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the caller has blocked, newest first
+         * @description Never says who has blocked the caller.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blocked people */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            blocks: components["schemas"]["BlockedPerson"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/blocks/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Block someone
+         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open deals go on, and pending offers can still be accepted, declined or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blocked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /**
+         * Unblock someone
+         * @description Idempotent. Contact stays refused if the other person has blocked the caller.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Not blocked by the caller */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/conversations": {
         parameters: {
             query?: never;
@@ -4710,6 +4818,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };
@@ -11698,6 +11807,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -15754,6 +15864,18 @@ export interface components {
             displayName: string;
             avatarUrl: string;
         };
+        BlockedPerson: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @description Empty when there is no photo */
+            avatarUrl: string;
+            /**
+             * Format: date-time
+             * @description When the caller blocked them
+             */
+            createdAt: string;
+        };
         ConversationSummary: {
             /** Format: uuid */
             id: string;
@@ -15773,6 +15895,8 @@ export interface components {
             unreadCount: number;
         };
         Conversation: components["schemas"]["ConversationSummary"] & {
+            /** @description Whether the caller blocked the other person. False when only the other person blocked the caller. */
+            blockedByMe: boolean;
             messages: components["schemas"]["ChatMessage"][];
             /** @description The buyer, when the caller is the seller. Null for the buyer. Never includes an email. */
             buyer: components["schemas"]["BuyerSummary"] | null;
@@ -15791,7 +15915,7 @@ export interface components {
         ErrorResponse: {
             error: {
                 /**
-                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
+                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified. USER_BLOCKED (403) is returned when the caller or the other person has blocked the other; it doesn't say which.
                  * @example UNAUTHORIZED
                  */
                 code: string;

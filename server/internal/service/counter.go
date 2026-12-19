@@ -164,6 +164,9 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if err := requireNotBlocked(ctx, tx, offer.BuyerID, listing.SellerID); err != nil {
+			return err
+		}
 		if listing.ListingType == models.ListingTypeAuction && listing.Status == models.ListingPublished {
 			return apierr.Conflict("Counter-offers aren't available while an auction is live.")
 		}
@@ -248,6 +251,9 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}
 		top, err := repos.TopBid(ctx, tx, listing.ID)
 		if err != nil {
+			return err
+		}
+		if err := requireNotBlocked(ctx, tx, top.BidderID, sellerID); err != nil {
 			return err
 		}
 		expires, err := offerExpiry(ctx, tx, in.ExpiresInDays)

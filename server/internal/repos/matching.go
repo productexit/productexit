@@ -130,7 +130,8 @@ func ReplaceMatches(ctx context.Context, db DBTX, listingID uuid.UUID, matches m
 
 // invitableSQL is true when match m can be invited now: they have a buyer
 // profile open to invitations, haven't been invited to or acted on this
-// listing, and are under the weekly cap ($2). It expects the listing id as $1.
+// listing, are under the weekly cap ($2), and neither they nor the seller has
+// blocked the other. It expects the listing id as $1.
 // $3 limits it to Pro buyers (true while the listing is in early access) and $4
 // is the Pro plan's grant name.
 var invitableSQL = `m.listing_id = $1
@@ -139,6 +140,8 @@ var invitableSQL = `m.listing_id = $1
 	AND NOT EXISTS (SELECT 1 FROM listing_invitations i WHERE i.listing_id = $1 AND i.buyer_id = m.buyer_id)
 	AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.listing_id = $1 AND o.buyer_id = m.buyer_id)
 	AND NOT EXISTS (SELECT 1 FROM bids b WHERE b.listing_id = $1 AND b.bidder_id = m.buyer_id)
+	AND NOT EXISTS (SELECT 1 FROM listings sl JOIN products sp ON sp.id = sl.product_id
+	                WHERE sl.id = $1 AND ` + blockedSQL("sp.owner_id", "m.buyer_id") + `)
 	AND (SELECT count(*) FROM listing_invitations i
 	     WHERE i.buyer_id = m.buyer_id AND i.created_at > now() - interval '7 days') < $2
 	AND (NOT $3::boolean OR ` + userRightSQL("m.buyer_id", "$4::text") + `)`

@@ -1940,6 +1940,47 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/me/blocks:
+    get:
+      summary: The people the caller has blocked, newest first
+      description: Never says who has blocked the caller.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Blocked people
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [blocks]
+                properties:
+                  blocks: { type: array, items: { $ref: "#/components/schemas/BlockedPerson" } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/blocks/{userId}:
+    put:
+      summary: Block someone
+      description: >
+        Idempotent, and the other person isn't told. While either person has
+        blocked the other, messages, offers, counter-offers, bids, NDA
+        signatures and questions on a listing between them are refused with
+        403 USER_BLOCKED, and neither is invited to the other's listings. Open
+        deals go on, and pending offers can still be accepted, declined or
+        withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "204": { description: Blocked }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Unblock someone
+      description: Idempotent. Contact stays refused if the other person has blocked the caller.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/UserId" }]
+      responses:
+        "204": { description: Not blocked by the caller }
+        "401": { $ref: "#/components/responses/Error" }
   /api/v1/me/conversations:
     get:
       summary: The caller's inbox, newest activity first
@@ -2003,6 +2044,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SentMessage" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /api/v1/conversations/{conversationId}/read:
     post:
@@ -4971,6 +5013,7 @@ paths:
                 required: [offer]
                 properties: { offer: { $ref: "#/components/schemas/OfferRef" } }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/data-room:
@@ -6755,6 +6798,14 @@ components:
         id: { type: string, format: uuid }
         displayName: { type: string }
         avatarUrl: { type: string }
+    BlockedPerson:
+      type: object
+      required: [userId, displayName, avatarUrl, createdAt]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        avatarUrl: { type: string, description: Empty when there is no photo }
+        createdAt: { type: string, format: date-time, description: When the caller blocked them }
     ConversationSummary:
       type: object
       required: [id, listingId, listingName, role, other, lastMessage, lastMessageAt, unreadCount]
@@ -6771,8 +6822,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/ConversationSummary"
         - type: object
-          required: [messages, buyer]
+          required: [messages, buyer, blockedByMe]
           properties:
+            blockedByMe:
+              type: boolean
+              description: Whether the caller blocked the other person. False when only the other person blocked the caller.
             messages:
               type: array
               items: { $ref: "#/components/schemas/ChatMessage" }
@@ -6808,6 +6862,8 @@ components:
                 a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal
                 agreement when the amount is at or above platform_settings.identity_required_amount_cents
                 (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
+                USER_BLOCKED (403) is returned when the caller or the other person has blocked the other;
+                it doesn't say which.
             message: { type: string }
             missing:
               type: array

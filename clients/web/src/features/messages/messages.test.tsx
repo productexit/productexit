@@ -39,7 +39,7 @@ function message(n: number, senderId: string, body: string, extra: Record<string
 }
 
 function thread(messages: ReturnType<typeof message>[]) {
-  return http.get('*/api/v1/conversations/:id', () => HttpResponse.json({ conversation: { ...summary, buyer: null, messages } }))
+  return http.get('*/api/v1/conversations/:id', () => HttpResponse.json({ conversation: { ...summary, buyer: null, blockedByMe: false, messages } }))
 }
 
 describe('asking a seller', () => {

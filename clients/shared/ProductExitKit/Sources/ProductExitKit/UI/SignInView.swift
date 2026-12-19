@@ -86,6 +86,8 @@ private struct PasswordForm: View {
     @State private var ownEmail = ""
     @State private var password = ""
     @State private var botCheck = BotCheck()
+    /// So that a problem isn't said twice.
+    @State private var lastAnnouncement: String?
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
@@ -120,7 +122,8 @@ private struct PasswordForm: View {
         }
         .task { await botCheck.load(from: model.client) }
         .onChange(of: botCheck.problem) { _, problem in
-            if let problem { AccessibilityNotification.Announcement(problem).post() }
+            if let problem, problem != lastAnnouncement { AccessibilityNotification.Announcement(problem).post() }
+            lastAnnouncement = nil
         }
     }
 
@@ -129,7 +132,13 @@ private struct PasswordForm: View {
         // Go to what's missing, so the button needs no disabled state to explain.
         if email.isEmpty { focus = .email; return }
         if password.isEmpty { focus = .password; return }
-        guard !model.isWorking, botCheck.allowsSubmit() else { return }
+        guard !model.isWorking else { return }
+        guard botCheck.allowsSubmit() else {
+            // Every time: the same problem again doesn't count as a change.
+            lastAnnouncement = botCheck.problem
+            if let problem = botCheck.problem { AccessibilityNotification.Announcement(problem).post() }
+            return
+        }
         Task {
             await model.signIn(email: email, password: password, turnstileToken: botCheck.token)
             botCheck.reset() // a token works once

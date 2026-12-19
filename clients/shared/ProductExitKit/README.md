@@ -87,6 +87,7 @@ struct HomeView: View {
 | `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `clearError()`, `signUp(_: Signup)`, `changePassword(current:new:)`, `refreshUser()`, `signOut()`, `reject(message:)` |
 | `APIClient` | `get` / `post` / `put` / `patch` / `delete` (typed), `request`, `send` (no content), `data` (files), `upload` (forms with files) |
 | `.stepUpPrompt(client:)` | On the signed-in root: asks for a fresh code on `MFA_STEP_UP_REQUIRED`, then sends the request again. It closes if they sign out or someone else signs in. Or set your own with `client.stepUp.setPrompt` (or `usePrompt`, from a view's `.task`) and `client.confirmStepUp`; its task is cancelled when it should close |
+| `client.onRefusal { code, userID in }` | Hears of every refused request, for what the whole app handles in one place, such as `.emailNotVerified` |
 | `APIError` | `.response(Response)`, `.network`, `.decoding`, `.invalidRequest`, `.storage`, `.sessionChanged`; and `status`, `code`, `message`, `missing`, `retryAfter`. Cancelled requests throw `CancellationError` |
 | `APIErrorCode` | `.mfaRequired`, `.mfaStepUpRequired`, `.emailNotVerified`, `.rateLimited`…, or any string: `error.code == "PURCHASE_REQUIRED"` |
 | `AuthSession` | The actor underneath. Apps need only `SessionModel` |

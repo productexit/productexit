@@ -31,3 +31,11 @@ case "${host%/}" in
 "" | */* | *\?* | *\#* | *@* | *\ *) fail "The API base URL must be only a scheme, host and port, not '$url'. $how" ;;
 localhost | localhost:* | 127.*) fail "On a phone, '$url' is the phone itself. Use the Mac's .local name or its address on your network. $how" ;;
 esac
+
+# The app opens the website's links on this host: see Release.xcconfig.
+if [ "$CONFIGURATION" = Release ]; then
+	case "$host" in
+	*[!A-Za-z0-9.-]*) fail "A Release build needs a host name with no port or trailing slash, not '$url', because links into the app use it. $how" ;;
+	esac
+	[ "$PE_LINK_HOST" = "$host" ] || fail "PE_LINK_HOST is '$PE_LINK_HOST', but the API is on '$host'. Links into the app need them to be the same."
+fi

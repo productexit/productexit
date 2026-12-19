@@ -1,3 +1,4 @@
+import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
@@ -5,16 +6,24 @@ import SwiftUI
 struct ProductExitApp: App {
     private let configuration: APIConfiguration
     @State private var session: SessionModel
+    @State private var notices: AccountNotices
+    @State private var noticesWindow: AccountNoticesWindow
 
     init() {
         let configuration = APIConfiguration.fromMainBundle()
         self.configuration = configuration
-        _session = State(initialValue: SessionModel(configuration: configuration, keychainService: "com.productexit.app"))
+        let session = SessionModel(configuration: configuration, keychainService: "com.productexit.app")
+        let notices = AccountNotices(session: session)
+        _session = State(initialValue: session)
+        _notices = State(initialValue: notices)
+        _noticesWindow = State(initialValue: AccountNoticesWindow(
+            notices: notices, session: session, baseURL: configuration.baseURL
+        ))
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session)
+            RootView(session: session, notices: notices, noticesWindow: noticesWindow)
                 .environment(session)
                 .environment(\.apiBaseURL, configuration.baseURL)
                 .tint(.brand)

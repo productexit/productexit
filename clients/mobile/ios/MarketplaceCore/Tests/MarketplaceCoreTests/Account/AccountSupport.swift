@@ -9,6 +9,9 @@ final class FakeServer: HTTPTransport {
         var replies: [String: HTTPResponse] = [:]
         var requests: [URLRequest] = []
         var failure: URLError?
+        var held: Set<String> = []
+        var patchReply: HTTPResponse?
+        var afterPatch: HTTPResponse?
     }
     private let state = Mutex(State())
 
@@ -29,16 +32,39 @@ final class FakeServer: HTTPTransport {
         set { state.withLock { $0.failure = newValue } }
     }
 
+    /// What PATCH answers, when not the same as GET.
+    var patchReply: HTTPResponse? {
+        get { state.withLock { $0.patchReply } }
+        set { state.withLock { $0.patchReply = newValue } }
+    }
+
+    /// What GET answers once a PATCH has come.
+    var afterPatch: HTTPResponse? {
+        get { state.withLock { $0.afterPatch } }
+        set { state.withLock { $0.afterPatch = newValue } }
+    }
+
+    /// Requests to a path wait, after they are counted, until `release`.
+    func hold(_ path: String) { state.withLock { _ = $0.held.insert(path) } }
+    func release(_ path: String) { state.withLock { _ = $0.held.remove(path) } }
+    func waitForRequest(to path: String) async { while requests(to: path).isEmpty { await Task.yield() } }
+
     func requests(to path: String) -> [URLRequest] { state.withLock { $0.requests.filter { $0.url?.path == path } } }
     func bodies(to path: String) -> [[String: Any]] {
         requests(to: path).map { (try? JSONSerialization.jsonObject(with: $0.httpBody ?? Data())) as? [String: Any] ?? [:] }
     }
 
     func send(_ request: URLRequest) async throws -> HTTPResponse {
-        try state.withLock {
-            $0.requests.append(request)
+        let path = request.url!.path
+        state.withLock { $0.requests.append(request) }
+        while state.withLock({ $0.held.contains(path) }) { try await Task.sleep(for: .milliseconds(1)) }
+        return try state.withLock {
             if let failure = $0.failure { throw failure }
-            return $0.replies[request.url!.path] ?? .error(404, "NOT_FOUND", "Not found.")
+            if request.httpMethod == "PATCH" {
+                if let after = $0.afterPatch { $0.replies[path] = after }
+                if let reply = $0.patchReply { return reply }
+            }
+            return $0.replies[path] ?? .error(404, "NOT_FOUND", "Not found.")
         }
     }
 
@@ -64,11 +90,24 @@ extension HTTPResponse {
         return .json(#"{"documents":[\#(documents.joined(separator: ","))]}"#)
     }
 
-    static let signedIn = HTTPResponse(
-        status: 201,
-        headers: ["Set-Cookie": "bts_refresh=r1; Path=/api/v1/auth; Expires=Thu, 10 Dec 2099 00:00:00 GMT; HttpOnly"],
-        body: Data(#"{"user":{"id":"u1","email":"a@x.test","displayName":"A","platformRole":"user"},"accessToken":"a1","accessTokenExpiresAt":"2099-01-01T00:00:00Z"}"#.utf8)
-    )
+    static let signedIn = signedIn("u1")
+
+    static func signedIn(_ id: String) -> HTTPResponse {
+        HTTPResponse(
+            status: 201,
+            headers: ["Set-Cookie": "bts_refresh=r1; Path=/api/v1/auth; Expires=Thu, 10 Dec 2099 00:00:00 GMT; HttpOnly"],
+            body: Data(#"{"user":\#(user(id)),"accessToken":"a-\#(id)","accessTokenExpiresAt":"2099-01-01T00:00:00Z"}"#.utf8)
+        )
+    }
+
+    /// `GET /api/v1/me`. `profile` is more JSON fields.
+    static func me(_ id: String = "u1", email: String = "a@x.test", verified: Bool = false, profile: String = "") -> HTTPResponse {
+        .json(#"{"user":\#(user(id, email: email, verified: verified, profile: profile))}"#)
+    }
+
+    private static func user(_ id: String, email: String = "a@x.test", verified: Bool = false, profile: String = "") -> String {
+        #"{"id":"\#(id)","email":"\#(email)","displayName":"A","platformRole":"user","emailVerified":\#(verified)\#(profile)}"#
+    }
 }
 
 /// The top of this repository, for checking against the web's and the server's own files.

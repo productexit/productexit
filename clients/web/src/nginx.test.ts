@@ -5,6 +5,15 @@ const files = import.meta.glob<string>(['../nginx.conf', '../security-headers.co
   import: 'default',
   eager: true,
 })
+// Its folder starts with a dot, which a glob skips unless told otherwise.
+const association = Object.values(
+  import.meta.glob<string>('../public/.well-known/*', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+    exhaustive: true,
+  }),
+)[0]!
 const nginx = files['../nginx.conf']!
 const securityHeaders = files['../security-headers.conf']!
 const app = files['./app.tsx']!
@@ -75,6 +84,32 @@ describe('nginx.conf', () => {
   it('accepts 52 MB uploads on the API', () => {
     const limits = [...nginx.matchAll(/client_max_body_size\s+(\S+);/g)].map((m) => m[1])
     expect(limits).toEqual(['52m', '52m'])
+  })
+})
+
+describe('the iPhone app\'s links', () => {
+  const path = '/.well-known/apple-app-site-association'
+
+  it('serves the association file as JSON, from the file, with no redirect', () => {
+    expect(locationFor(path)).toBe(`= ${path}`)
+    const directives = block(`= ${path}`)
+    expect(directives).toContain('default_type application/json;')
+    expect(directives).toContain('try_files $uri =404;')
+    expect(directives).toContain('include /etc/nginx/snippets/security-headers.conf;')
+    expect(directives).not.toMatch(/return|rewrite|error_page|proxy_pass/)
+  })
+
+  it('gives the app confirmation links that have a token, and nothing else', () => {
+    expect(JSON.parse(association)).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['5HUWV9W4G7.com.productexit.app'],
+            components: [{ '/': '/verify-email', '?': { token: '?*' } }],
+          },
+        ],
+      },
+    })
   })
 })
 

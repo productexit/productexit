@@ -3,6 +3,12 @@
 // No default on purpose: pass PE_RELEASE_API_BASE_URL=https://... when building.
 PE_API_BASE_URL = $(PE_RELEASE_API_BASE_URL)
 
+// Links to the website that open the app. Only here: Debug talks to a .local host, which iOS can't check, and a team
+// without Associated Domains couldn't sign it. The host is the API's: ":file" takes what follows the last slash.
+// check-api-url.sh fails the build when that isn't a plain host name.
+CODE_SIGN_ENTITLEMENTS = ProductExit/ProductExit.entitlements
+PE_LINK_HOST = $(PE_API_BASE_URL:file)
+
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 SWIFT_COMPILATION_MODE = wholemodule
 SWIFT_OPTIMIZATION_LEVEL = -O

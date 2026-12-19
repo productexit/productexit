@@ -5,15 +5,17 @@ import SwiftUI
 /// The one sheet for getting into an account: log in, sign up, or ask for a password reset. The typed email goes along
 /// from one to the next, and what was typed for a new account waits while they look at another.
 struct AuthSheet: View {
+    private let prompt: SignInPrompt
     private let session: SessionModel
     @State private var shown: SignInPrompt.Start
     @State private var form: SignupForm
     @State private var isResettingPassword = false
     @Environment(\.dismiss) private var dismiss
 
-    init(start: SignInPrompt.Start, session: SessionModel) {
+    init(prompt: SignInPrompt, session: SessionModel) {
+        self.prompt = prompt
         self.session = session
-        _shown = State(initialValue: start)
+        _shown = State(initialValue: prompt.start)
         _form = State(initialValue: SignupForm(session: session))
     }
 
@@ -47,7 +49,7 @@ struct AuthSheet: View {
             switch shown {
             case .login:
                 SignInView(
-                    model: session, title: "Log in", subtitle: "Buy and sell software businesses.", email: $form.email
+                    model: session, title: "Log in", subtitle: prompt.reason ?? "Buy and sell software businesses.", email: $form.email
                 ) {
                     VStack(alignment: .leading, spacing: 4) {
                         LinkButton("Forgot password?") { isResettingPassword = true }

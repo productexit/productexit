@@ -91,6 +91,20 @@ struct SignInPromptTests {
         #expect(runs == 1)
     }
 
+    @Test func neverRunsAsSomeoneOtherThanWhoSignedInThroughTheSheet() async {
+        await session.restore()
+        var runs = 0
+        prompt.require { runs += 1 }
+        await logIn()
+        await session.signOut()
+        server["/api/v1/auth/login"] = .signedIn("u2")
+        await session.signIn(email: "b@x.test", password: "pw")
+        #expect(session.user?.id == "u2")
+        prompt.sessionChanged() // the sheet is already closing
+        prompt.dismissed()
+        #expect(runs == 0)
+    }
+
     @Test func aSheetOpenedForSomethingElseForgetsTheAction() async {
         await session.restore()
         var runs = 0

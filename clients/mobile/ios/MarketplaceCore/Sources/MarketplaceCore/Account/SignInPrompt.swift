@@ -11,19 +11,29 @@ public final class SignInPrompt {
     /// The form the sheet opens with. They can switch.
     public private(set) var start = Start.login
 
+    /// Why they are asked to log in, when it isn't their own idea.
+    public private(set) var reason: String?
+
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private var pending: (@MainActor () -> Void)?
-    /// They signed in while the sheet was up, rather than cancelling it.
-    @ObservationIgnored private var hasSignedIn = false
+    /// Who signed in while the sheet was up. Nil when they cancelled it.
+    @ObservationIgnored private var signedInID: String?
 
     public init(session: SessionModel) { self.session = session }
 
     /// Opens the sheet because they asked to log in or sign up.
     public func present(_ start: Start) {
         pending = nil
-        hasSignedIn = false
+        signedInID = nil
+        reason = nil
         self.start = start
         isPresented = true
+    }
+
+    /// Opens the login form and says why. If the sheet is already up, what they were doing there stays.
+    func ask(because reason: String) {
+        if !isPresented { present(.login) }
+        self.reason = reason
     }
 
     /// Runs `action` at once when signed in. Otherwise asks them to sign in first, and runs it after that, or never if
@@ -37,8 +47,8 @@ public final class SignInPrompt {
     /// Call when the person signed in changes: the sheet has done its work.
     public func sessionChanged() {
         // Once they have cancelled, a saved sign-in that turns up while the sheet closes must not bring the action back.
-        guard isPresented, session.user != nil else { return }
-        hasSignedIn = true
+        guard isPresented, let user = session.user else { return }
+        signedInID = user.id
         isPresented = false
     }
 
@@ -48,6 +58,7 @@ public final class SignInPrompt {
         session.clearError()
         let action = pending
         pending = nil
-        if hasSignedIn, session.user != nil { action?() }
+        // Someone else may have signed in while the sheet closed.
+        if let signedInID, session.user?.id == signedInID { action?() }
     }
 }

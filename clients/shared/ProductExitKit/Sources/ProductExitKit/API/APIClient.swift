@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Makes API requests as whoever is signed in, or anonymously when nobody is.
 ///
@@ -11,6 +12,7 @@ public final class APIClient: Sendable {
     private let session: AuthSession
     /// Set its prompt, or use `.stepUpPrompt(client:)`.
     public let stepUp = StepUpGate()
+    private let refusalHandler = Mutex<(@Sendable (APIErrorCode, String) -> Void)?>(nil)
 
     /// Pass the same transport and configuration the session uses.
     public init(configuration: APIConfiguration, session: AuthSession, transport: any HTTPTransport = URLSessionTransport()) {
@@ -21,6 +23,14 @@ public final class APIClient: Sendable {
 
     /// The server's origin.
     var baseURL: URL { builder.configuration.baseURL }
+
+    /// Reports every error the server answers a signed-in person's request with, and that person's id, before the request
+    /// throws it. For refusals that need the same thing from them whatever the screen, such as `.emailNotVerified`.
+    ///
+    /// One handler at a time; nil removes it. Check that they are still signed in: the answer may be late.
+    public func onRefusal(_ handler: (@Sendable (_ code: APIErrorCode, _ userID: String) -> Void)?) {
+        refusalHandler.withLock { $0 = handler }
+    }
 
     // MARK: Typed requests
 
@@ -98,12 +108,12 @@ public final class APIClient: Sendable {
         }
         let credential = try await session.credential()
         do {
-            return try await attempt(request, path: path, as: credential)
+            return try await attempt(request, as: credential)
         } catch let refusal as APIError where refusal.code == .mfaStepUpRequired && path != Self.stepUpPath {
             guard let credential else { throw refusal }
             try await confirm(credential.userID, after: refusal)
             guard let now = try await session.credential(), now.userID == credential.userID else { throw APIError.sessionChanged }
-            return try await attempt(request, path: path, as: now)
+            return try await attempt(request, as: now)
         }
     }
 
@@ -129,11 +139,11 @@ public final class APIClient: Sendable {
         }
     }
 
-    private func attempt(_ request: URLRequest, path: String, as first: AuthSession.Credential?) async throws -> Data {
+    private func attempt(_ request: URLRequest, as first: AuthSession.Credential?) async throws -> Data {
         var credential = first
         var response = try await transport.answer(request.authorized(by: credential))
 
-        if response.status == 401, let rejected = credential, !path.hasPrefix("/api/v1/auth/"),
+        if response.status == 401, let rejected = credential,
            let fresh = try await session.credential(replacing: rejected) {
             try Task.checkCancellation()
             credential = fresh
@@ -142,8 +152,9 @@ public final class APIClient: Sendable {
 
         guard response.isSuccess else {
             let error = APIError(response)
-            if error.code == .accountSuspended, let credential {
-                await session.accountSuspended(credential, message: error.message)
+            if let credential, let code = error.code {
+                if code == .accountSuspended { await session.accountSuspended(credential, message: error.message) }
+                refusalHandler.withLock { $0 }?(code, credential.userID)
             }
             throw error
         }

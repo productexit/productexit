@@ -1,7 +1,8 @@
 # Product Exit for iOS
 
 The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
-Browse is real and works signed out, and so are signup, login and asking for a password reset. Watchlist, Messages, Studio and a listing's own page are placeholders.
+Browse is real and works signed out, and so are signup, login, asking for a password reset, confirming an email address
+and agreeing to updated terms. Watchlist, Messages, Studio and a listing's own page are placeholders.
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -38,7 +39,8 @@ show Cloudflare's bot check (Turnstile), in a small web view under the API's own
 | Compile Release | the same, with `-configuration Release PE_RELEASE_API_BASE_URL=https://example.com` |
 
 Without `Local.xcconfig`, add `PE_DEBUG_API_BASE_URL=http://my-mac.local:8080` to compile. A build whose address is
-missing or can't work stops with an explanation; for Release that means anything but https.
+missing or can't work stops with an explanation; for Release that means anything but `https://` and a host name, with no
+port or trailing slash.
 
 To run from the command line, find the phone with `xcrun devicectl list devices`, then:
 
@@ -66,6 +68,22 @@ MarketplaceCore/           models and logic with no UI, tested on the Mac; a fol
 
 Debug and Release have separate Info.plists because only Debug may use plain http, and only on the local network.
 
+## Links that open the app
+
+A Release build opens the link that confirms an email address (`/verify-email?token=…`) on the API's own host. Without
+the app, or in a Debug build, the website opens as before. Three places must agree:
+
+- `clients/web/public/.well-known/apple-app-site-association`: the app's id, team included, and the links it takes.
+- `ProductExit/ProductExit.entitlements`, in Release only: the host, from `PE_RELEASE_API_BASE_URL`. Signing needs a team
+  with the Associated Domains capability, and the team in the file above.
+- `DeepLink` in MarketplaceCore: what the app does with them.
+
+**It can only be checked once the website change is live**, on a phone with a signed Release build. Apple's servers fetch
+the file, so it must be public: no password, redirect or bot challenge in front of it. First look at
+`https://<host>/.well-known/apple-app-site-association` and at what Apple has:
+`https://app-site-association.cdn-apple.com/a/v1/<host>`. iOS reads it when the app is installed, so reinstall after a
+change. Then tap the link in a real email; typing it into Safari's address bar never opens an app.
+
 ## Add a screen
 
 Copy Browse. For the watchlist, say:
@@ -80,6 +98,12 @@ Copy Browse. For the watchlist, say:
 For one action that needs an account on a screen that doesn't, such as Save on a listing, use
 `@Environment(SignInPrompt.self)`: `prompt.require { save() }` runs it at once when signed in. Otherwise it opens the
 sign-in sheet (`Features/Auth/AuthSheet`), and runs it after they log in or sign up, or never if they cancel.
+
+Requests refused with `EMAIL_NOT_VERIFIED` or `TERMS_REACCEPTANCE_REQUIRED` need nothing from your screen but the usual
+error message: `AccountNotices` hears of them and opens the right sheet, above any sheet of yours. The request isn't sent
+again, so leave the form as it was for another tap.
+
+To try that against a local server, run `SKIP_EMAIL_VERIFICATION=false make dev`.
 
 Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
 `LegalDocumentView(client:kind:)` shows any legal document.

@@ -11,7 +11,7 @@ struct ListingsView: View {
         StaffListScreen(
             title: "Listings", prompt: "Product, seller, email, or listing id",
             count: { "\($0.formatted()) listings" },
-            fetch: { [client = env.client] in try await StaffListingsAPI.page(client, text: $0, cursor: $1) },
+            fetch: { [client = env.client, filter] in try await StaffListingsAPI.page(client, filter: filter, text: $0, cursor: $1) },
             row: ListingRow.init
         )
     }

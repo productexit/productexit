@@ -93,6 +93,32 @@ func RevokeRefreshChain(ctx context.Context, db DBTX, hash string) error {
 	return err
 }
 
+// LiveRefreshTokenID returns the id of a user's token if it can still be used:
+// not rotated, revoked or expired. ErrNotFound otherwise.
+func LiveRefreshTokenID(ctx context.Context, db DBTX, userID uuid.UUID, hash string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `
+		SELECT id FROM refresh_tokens
+		WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()`, hash, userID).Scan(&id)
+	return id, translate(err)
+}
+
+// LiveRefreshChainEnd returns the hash of the live token at the end of a
+// token's rotations, which is the token itself if it was never rotated.
+// ErrNotFound when the session has ended. Hold the user lock.
+func LiveRefreshChainEnd(ctx context.Context, db DBTX, userID, id uuid.UUID) (string, error) {
+	var hash string
+	err := db.QueryRow(ctx, `
+		WITH RECURSIVE chain AS (
+			SELECT id, replaced_by FROM refresh_tokens WHERE id = $1
+			UNION
+			SELECT t.id, t.replaced_by FROM refresh_tokens t JOIN chain c ON t.id = c.replaced_by
+		)
+		SELECT t.token_hash FROM refresh_tokens t JOIN chain c ON c.id = t.id
+		WHERE t.user_id = $2 AND t.replaced_by IS NULL AND t.revoked_at IS NULL`, id, userID).Scan(&hash)
+	return hash, translate(err)
+}
+
 // RevokeAllRefreshTokens revokes every active token for a user and closes all
 // reuse grace, so no earlier token can bring a session back.
 func RevokeAllRefreshTokens(ctx context.Context, db DBTX, userID uuid.UUID) error {

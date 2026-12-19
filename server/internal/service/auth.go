@@ -576,13 +576,25 @@ func (s *AuthService) UpdateAccountSettings(ctx context.Context, userID uuid.UUI
 }
 
 // ChangePassword checks the current password, stores a new one, and signs out
-// every other session. keepRefresh is the raw refresh cookie to leave active.
+// every other session. keepRefresh is the raw refresh cookie of the session to
+// keep. If it was live when the request arrived, a successor rotated from it
+// while this ran is kept instead. A token already spent or revoked keeps
+// nothing, so a stolen session that rotated it first doesn't survive.
 func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, current, next, keepRefresh string) error {
 	if n := utf8.RuneCountInString(next); n < minPasswordLen || n > maxPasswordLen {
 		return apierr.Validation(fmt.Sprintf("Password must be between %d and %d characters.", minPasswordLen, maxPasswordLen))
 	}
 	if next == current {
 		return apierr.Validation("Choose a new password.")
+	}
+	// Before the slow work below, during which a retry may refresh this session.
+	var keepID uuid.UUID
+	if keepRefresh != "" {
+		var err error
+		keepID, err = repos.LiveRefreshTokenID(ctx, s.pool, userID, auth.HashRefreshToken(keepRefresh))
+		if err != nil && !errors.Is(err, repos.ErrNotFound) {
+			return err
+		}
 	}
 	if err := s.checkPasswordBreach(ctx, next); err != nil {
 		return err
@@ -605,16 +617,21 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if err != nil {
 		return err
 	}
-	keepHash := ""
-	if keepRefresh != "" {
-		keepHash = auth.HashRefreshToken(keepRefresh)
-	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := repos.UpdatePasswordHash(ctx, tx, userID, hash); err != nil {
 			if errors.Is(err, repos.ErrNotFound) {
 				return apierr.Unauthorized("Account not found.")
 			}
 			return err
+		}
+		// Updating the user took the lock that rotations wait for.
+		keepHash := ""
+		if keepID != uuid.Nil {
+			var err error
+			keepHash, err = repos.LiveRefreshChainEnd(ctx, tx, userID, keepID)
+			if err != nil && !errors.Is(err, repos.ErrNotFound) {
+				return err
+			}
 		}
 		return repos.RevokeOtherRefreshTokens(ctx, tx, userID, keepHash)
 	})

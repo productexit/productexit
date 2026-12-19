@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -250,6 +253,98 @@ func TestPasswordChangeRevokedTokenDoesNotEndKeptSession(t *testing.T) {
 	// Replaying the revoked token again still leaves that successor alone.
 	f.refused(t, f.other.RefreshToken)
 	f.refresh(t, kept.RefreshToken)
+}
+
+// changePasswordDuring changes the first session's password, sending keep as the
+// refresh cookie. meanwhile runs after the request has started and before it
+// commits: the breach check, part of the slow work, calls it.
+func (f refreshFixture) changePasswordDuring(t *testing.T, keep string, meanwhile func()) {
+	t.Helper()
+	calls := 0
+	hibp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls++
+		meanwhile()
+	}))
+	defer hibp.Close()
+	f.svc.WithBreachChecker(NewBreachCheckerAt(hibp.URL))
+	defer f.svc.WithBreachChecker(nil)
+	if err := f.svc.ChangePassword(context.Background(), f.first.User.ID, refreshPassword, "another-long-pw", keep); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("breach check calls = %d, want 1", calls)
+	}
+}
+
+func TestPasswordChangeKeepsASuccessorMadeMeanwhile(t *testing.T) {
+	// The first answer was lost, and a retry refreshes while that request still runs.
+	for _, rotations := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d rotations", rotations), func(t *testing.T) {
+			f := newRefreshFixture(t)
+			latest := f.first.RefreshToken
+			f.changePasswordDuring(t, f.first.RefreshToken, func() {
+				for range rotations {
+					sess, err := f.svc.Refresh(context.Background(), latest)
+					if err != nil {
+						t.Errorf("refresh meanwhile: %v", err)
+						return
+					}
+					latest = sess.RefreshToken
+				}
+			})
+			if n := f.count(t, "revoked_at IS NULL"); n != 1 {
+				t.Fatalf("live tokens = %d, want only the successor", n)
+			}
+			if n := f.count(t, "grace_nonce IS NOT NULL"); n != 0 {
+				t.Fatalf("reuse still open on %d tokens", n)
+			}
+			f.refresh(t, latest)
+			f.refused(t, f.other.RefreshToken)
+		})
+	}
+}
+
+func TestPasswordChangeKeepsNothingAfterALogoutMeanwhile(t *testing.T) {
+	f := newRefreshFixture(t)
+	f.changePasswordDuring(t, f.first.RefreshToken, func() {
+		if err := f.svc.Logout(context.Background(), f.first.RefreshToken); err != nil {
+			t.Errorf("logout meanwhile: %v", err)
+		}
+	})
+	if n := f.count(t, "revoked_at IS NULL"); n != 0 {
+		t.Fatalf("live tokens = %d, want none", n)
+	}
+}
+
+func TestPasswordChangeKeepsNothingForASpentToken(t *testing.T) {
+	// Someone who stole the token and already rotated it must not stay signed in.
+	f := newRefreshFixture(t)
+	next := f.refresh(t, f.first.RefreshToken)
+	f.changePasswordDuring(t, f.first.RefreshToken, func() {})
+	if n := f.count(t, "revoked_at IS NULL OR grace_nonce IS NOT NULL"); n != 0 {
+		t.Fatalf("usable tokens = %d, want none", n)
+	}
+	f.refused(t, next.RefreshToken)
+}
+
+func TestPasswordChangeKeepsNothingForAnotherUsersToken(t *testing.T) {
+	f, stranger := newRefreshFixture(t), newRefreshFixture(t)
+	f.changePasswordDuring(t, stranger.first.RefreshToken, func() {})
+	if n := f.count(t, "revoked_at IS NULL"); n != 0 {
+		t.Fatalf("live tokens = %d, want none", n)
+	}
+	stranger.refresh(t, stranger.first.RefreshToken)
+	stranger.refresh(t, stranger.other.RefreshToken)
+}
+
+func TestPasswordChangeWithoutACookieRevokesEverything(t *testing.T) {
+	f := newRefreshFixture(t)
+	f.changePasswordDuring(t, "", func() {})
+	if n := f.count(t, "revoked_at IS NULL"); n != 0 {
+		t.Fatalf("live tokens = %d, want none", n)
+	}
+	f.refused(t, f.first.RefreshToken)
+	f.refused(t, f.other.RefreshToken)
 }
 
 func TestRefreshPreMigrationRevocationDoesNotEndOtherSessions(t *testing.T) {

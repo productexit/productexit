@@ -47,6 +47,10 @@ From this folder:
 # Tests, on the Mac
 (cd AdminCore && swift test)
 
+# The same in an optimised build, as the phone gets from -configuration Release. Run it before installing one:
+# the optimiser has broken code that passes above.
+(cd AdminCore && swift test -c release -Xswiftc -enable-testing)
+
 # Check that it compiles, without signing (needs Local.xcconfig for the address)
 xcodebuild -project ProductExitAdmin.xcodeproj -scheme ProductExitAdmin -configuration Debug \
   -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build

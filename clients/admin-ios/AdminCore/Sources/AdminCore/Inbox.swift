@@ -101,17 +101,24 @@ public struct InboxSnapshot: Equatable, Sendable {
 }
 
 public enum InboxAPI {
+    /// One kind's answer. A struct, not a tuple: optimised builds (Xcode 27.3) lost the kind from a tuple here, and
+    /// filed every answer under the first one. `swift test -c release` covers it.
+    private struct Answer: Sendable {
+        let kind: InboxKind
+        let result: Result<[InboxItem], any Error>
+    }
+
     /// Asks every queue this role may read, at once. One that fails doesn't hide the others.
     public static func load(_ client: APIClient, role: PlatformRole) async throws -> InboxSnapshot {
         async let queues: StaffQueues? = try? client.get(StaffQueues.path)
         let kinds = InboxKind.allCases.filter { role == .admin || !$0.isAdminOnly }
-        var results = await withTaskGroup(of: (InboxKind, Result<[InboxItem], any Error>).self) { group in
+        var results = await withTaskGroup(of: Answer.self) { group in
             for kind in kinds {
-                group.addTask {
-                    do { return (kind, .success(try await items(kind, client))) } catch { return (kind, .failure(error)) }
-                }
+                group.addTask { Answer(kind: kind, result: await result { try await items(kind, client) }) }
             }
-            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+            var results: [InboxKind: Result<[InboxItem], any Error>] = [:]
+            for await answer in group { results[answer.kind] = answer.result }
+            return results
         }
         // A refund, and a new ad to review, also open a staff task. Show the boost, not both.
         if case .success(let tasks)? = results[.staffTask] {
@@ -125,13 +132,14 @@ public enum InboxAPI {
         var firstError: (any Error)?
         let queued = await queues
         for kind in kinds {
-            switch results[kind]! {
-            case .success(let found):
+            switch results[kind] {
+            case nil: failed.append(kind)
+            case .success(let found)?:
                 items += found
                 counts[kind] = max(kind.queue.flatMap { queued?[$0] } ?? 0, found.count)
-            case .failure(let error) where (error as? APIError)?.code == .mfaRequired:
+            case .failure(let error)? where (error as? APIError)?.code == .mfaRequired:
                 needsTwoFactor = true
-            case .failure(let error):
+            case .failure(let error)?:
                 failed.append(kind)
                 firstError = firstError ?? error
             }

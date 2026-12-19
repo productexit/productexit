@@ -13124,7 +13124,25 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                referrerId: string;
+                                /** Format: uuid */
+                                referredUserId: string;
+                                status: string;
+                                flags: string[];
+                                /** Format: date-time */
+                                perkGrantedAt: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                referrerName: string;
+                                referredName: string;
+                                referredEmail: string;
+                            }[];
+                        };
                     };
                 };
                 401: components["responses"]["Error"];
@@ -13808,7 +13826,31 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>;
+                        "application/json": {
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                userId: string;
+                                /** Format: uuid */
+                                dealId: string;
+                                /** @enum {string} */
+                                status: "requested" | "in_progress" | "delivered" | "cancelled";
+                                /** Format: uuid */
+                                assigneeId: string | null;
+                                /** Format: date-time */
+                                sellerConsentedAt: string | null;
+                                /** Format: date-time */
+                                deliveredAt: string | null;
+                                /** Format: date-time */
+                                createdAt: string;
+                                notes: string;
+                                buyerName: string;
+                                assigneeName: string;
+                                /** Format: int64 */
+                                dealNumber: number;
+                            }[];
+                        };
                     };
                 };
                 401: components["responses"]["Error"];

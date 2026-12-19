@@ -77,15 +77,15 @@ func trimCurrency(s string) string {
 
 // ServiceRequestRow is one assisted review.
 type ServiceRequestRow struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	DealID            uuid.UUID
-	Status            string
-	AssigneeID        *uuid.UUID
-	SellerConsentedAt *time.Time
-	DeliveredAt       *time.Time
-	CreatedAt         time.Time
-	Notes             string
+	ID                uuid.UUID  `json:"id"`
+	UserID            uuid.UUID  `json:"userId"`
+	DealID            uuid.UUID  `json:"dealId"`
+	Status            string     `json:"status"`
+	AssigneeID        *uuid.UUID `json:"assigneeId"`
+	SellerConsentedAt *time.Time `json:"sellerConsentedAt"`
+	DeliveredAt       *time.Time `json:"deliveredAt"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	Notes             string     `json:"notes"`
 }
 
 const serviceRequestColumns = `id, user_id, deal_id, status, assignee_id, seller_consented_at, delivered_at, created_at, notes`
@@ -234,9 +234,9 @@ func ReviewerForProduct(ctx context.Context, db DBTX, productID, userID uuid.UUI
 // ServiceRequestAdmin is a review as the admin queue shows it.
 type ServiceRequestAdmin struct {
 	ServiceRequestRow
-	BuyerName    string
-	AssigneeName string
-	DealNumber   int64
+	BuyerName    string `json:"buyerName"`
+	AssigneeName string `json:"assigneeName"`
+	DealNumber   int64  `json:"dealNumber"`
 }
 
 // ServiceRequestsAdmin lists reviews by status, oldest first.
@@ -360,7 +360,7 @@ func BrokerInquiries(ctx context.Context, db DBTX, listingID uuid.UUID) ([]Broke
 	if err != nil {
 		return nil, err
 	}
-	var convs []BrokerInquiry
+	convs := []BrokerInquiry{}
 	for rows.Next() {
 		var c BrokerInquiry
 		var id uuid.UUID

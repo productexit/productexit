@@ -36,7 +36,8 @@ often leave it on. **Going online** means turning both back.
 1. Open the app. **You should see** listings, without being asked to log in.
 2. Tap Saved, Inbox, Deals and Sell at the bottom. **You should see** one sentence on each about what will be there, and
    that it's on the website until then.
-3. Tap the round picture at the top right. **You should see** Account, with "Log in" and "Create an account".
+3. Tap the round picture at the top right. **You should see** Account, with "Log in" and "Create an account". If
+   somebody is already logged in there, sign out first.
 4. Tap "Create an account", then scroll down and tap "Create account" with nothing filled in. **You should see** the
    form jump back to the first empty field, with a red message there and under everything else that is missing.
 5. Fill in a name, an email address (a made-up one such as `test1@example.com` will do) and password A. Use the
@@ -54,7 +55,8 @@ often leave it on. **Going online** means turning both back.
     authenticator app opens. Save it there, return to Product Exit, type the 6-digit code and tap "Turn on two-factor".
     **You should see** a list of recovery codes.
 11. Tap Copy, then try to swipe the page down. **You should see** that it won't go away. Paste the codes into Notes:
-    they're there. Tap "I've saved them" and "Yes, I'm done". **You should see** "Two-factor is on".
+    they're there. Return to Product Exit and tap "I've saved them" and "Yes, I'm done". **You should see** "Two-factor
+    is on".
 12. Back in Account, tap your name, change a word and save. **You should see** no request for a code.
 13. Back in Account, tap Password. Enter password A, then password B twice, and tap "Change password". **You should
     see** "Password changed." and still be logged in. No code is asked for, because you entered one a moment ago.
@@ -75,8 +77,9 @@ Start at least ten minutes after the last code you entered. Your password is now
 19. Tap "Forgot password?" below it. **You should see** your email already filled in. Don't send it, go back. **You
     should see** what you typed still there.
 20. On the Mac, log in to the website with your email, **password B** and a code.
-21. On the phone, type password B as the current one and tap "Change password". **You should see** "Password changed."
-    with no code asked for, and still be logged in. It is **password C** from now on.
+21. On the phone, **clear "Current password"**, which still has the wrong one, and type password B there. The other two
+    fields still have password C. Tap "Change password". **You should see** "Password changed." with no code asked for,
+    and still be logged in. It is **password C** from now on.
 22. Reload the website on the Mac. **You should see** that it has logged you out. Log in again with password C and a
     code.
 23. On the website, open `http://localhost:5173/u/00000000-0000-4000-8000-00000000d3e0`, the page of Priya, a made-up
@@ -95,7 +98,7 @@ Start at least ten minutes after the last code you entered. Your password is now
 
 ## Sitting 3: the details
 
-Your password is **C**.
+Your password is **C**, and you're logged in on the phone.
 
 31. Account > your name: type something, then tap Back. **You should see** "Leave without saving?". Tap "Keep editing",
     then try to swipe the sheet down: it stays. Go back and tap "Discard changes".
@@ -103,8 +106,9 @@ Your password is **C**.
     them the right way up. If you like, refuse the camera when iOS asks: **you should see** a way to Settings.
 33. Account > "Emails and currency": flip two switches quickly. **You should see** both stay as you put them, also after
     going back and opening it again, with no old "Saved" left on screen.
-34. Go to the Home Screen. On the website, open `http://localhost:5173/studio/settings` and turn a **different** email
-    off. Return to the app. **You should see** that switch now off too. Flip another one: the first stays off.
+34. Go to the Home Screen. On the Mac, log in to the website again with password C and a code: step 29 logged it out
+    too. There, open `http://localhost:5173/studio/settings` and turn a **different** email off, and save. Return to
+    the app. **You should see** that switch now off too. Flip another one: the first stays off.
 35. Choose another currency under "Show prices in", and look at Browse. **You should see** prices in it, marked
     approximate. If they don't change, the Mac may have no exchange rates yet.
 36. Account > "Help and legal". Tap "Email support". **You should see** your mail app, or "Address copied" if there is
@@ -137,7 +141,8 @@ Your password is **C**.
 
 ## Sitting 4: large text, and by ear
 
-Log in with your own account and password C, and block Priya again on the website as in step 23.
+In the app, log in with your own account, password C and a code. On the Mac, the website is still logged in from step
+34; if not, log in there the same way. Then block Priya again, as in step 23.
 
 47. In iOS Settings > Accessibility > Display & Text Size > Larger Text, turn on the larger sizes and slide to the end.
     In the app, look at Account and every page in it, "Blocked people" too. **You should see** all text in full, with
@@ -154,15 +159,17 @@ it.
     "Priya N. is unblocked."
 51. Change the photo, and on "Adjust your photo" swipe up or down on the picture. **You should hear** ways to move it.
     Double-tap does the one you heard.
-52. At least ten minutes after your last code, go to Password and change it. **You should hear** "Confirm it's you", and
-    not be able to reach anything behind it. Tap Cancel.
+52. At least ten minutes after your last code, open Password. With VoiceOver off, type password C as the current one,
+    and any new password of at least 12 characters twice. Turn VoiceOver on and press "Change password". **You should
+    hear** "Confirm it's you", and not be able to reach anything behind it. Press Cancel: your password is still C.
 53. Sign out, open "Create an account" and press "Create account" with nothing filled in. **You should hear** how many
     things to fix, and the first one. Swipe through the form: the missing country and switches say what is wrong too.
 
 **With an iPad**, if it has the app too:
 
-54. Look at the tabs, Account and the login form, upright and sideways. **You should see** nothing cut off. Try to open
-    a second Product Exit window beside the first. **You should see** that iPadOS doesn't offer one.
+54. Log in there with password C and a code. Look at the tabs, Account, and the login form after signing out, upright
+    and sideways. **You should see** nothing cut off. Try to open a second Product Exit window beside the first. **You
+    should see** that iPadOS doesn't offer one.
 
 # Developer only
 

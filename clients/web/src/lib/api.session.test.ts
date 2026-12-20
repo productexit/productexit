@@ -265,12 +265,12 @@ describe('requests after a 401', () => {
     const stats = countRefreshes()
     let sent = 0
     server.use(
-      http.post('*/api/v1/me/password', () => {
+      http.post('*/api/v1/auth/password', () => {
         sent += 1
         return sent === 1 ? unauthorized() : new HttpResponse(null, { status: 204 })
       }),
     )
-    await a.apiFetch('/api/v1/me/password', z.undefined(), { method: 'POST' })
+    await a.apiFetch('/api/v1/auth/password', z.undefined(), { method: 'POST' })
     expect(stats.calls).toBe(1)
     expect(sent).toBe(2)
   })

@@ -47,13 +47,16 @@ const COOKIE_WRITE_TIMEOUT_MS = 30_000
 /** Longest a Retry-After can keep this tab from refreshing. */
 const MAX_REFRESH_PAUSE_MS = 60_000
 
+/** Under /auth so that the browser sends the refresh cookie, which says which session to keep. */
+export const PASSWORD_PATH = '/api/v1/auth/password'
+
 /** Requests besides refresh that read or replace the refresh cookie. */
 const cookiePaths = new Set([
   '/api/v1/auth/login',
   '/api/v1/auth/login/mfa',
   '/api/v1/auth/signup',
   '/api/v1/auth/logout',
-  '/api/v1/me/password',
+  PASSWORD_PATH,
 ])
 
 /**
@@ -408,7 +411,7 @@ async function authedFetch(path: string, options: ApiFetchOptions, allowStepUp =
   const attempt = () => (cookiePaths.has(path) ? withAuthLock(send) : send())
 
   let res = await attempt()
-  if (res.status === 401 && sentToken && accessToken && !path.startsWith('/api/v1/auth/')) {
+  if (res.status === 401 && sentToken && accessToken && (path === PASSWORD_PATH || !path.startsWith('/api/v1/auth/'))) {
     const userId = sentUserId
     let session: Session | null
     if (currentSession && accessToken !== sentToken) {

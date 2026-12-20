@@ -1705,7 +1705,8 @@ paths:
         Checks the current password, stores the new one, and revokes every
         session except the one whose live refresh cookie comes with this
         request. Browsers don't send the cookie to this path, so the website
-        is signed out too; the iPhone app sends it. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`.
+        is signed out too; the iPhone app sends it. A new password found in a
+        known breach fails with 400 `PASSWORD_BREACHED`.
         Ten wrong passwords an hour, shared with changing the email and
         deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a
         reset or another change replaced the password while this one ran.

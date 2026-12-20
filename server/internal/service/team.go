@@ -120,7 +120,7 @@ func (s *TeamService) Invite(ctx context.Context, ownerID uuid.UUID, rawEmail st
 	if err != nil {
 		return models.TeamInvite{}, err
 	}
-	if strings.EqualFold(owner.Email, email) {
+	if sameEmail(owner.Email, email) {
 		return models.TeamInvite{}, apierr.Validation("That's your own address. Invite someone else.")
 	}
 	raw, hash, err := auth.NewRefreshToken()
@@ -254,7 +254,7 @@ func (s *TeamService) Accept(ctx context.Context, userID uuid.UUID, token string
 		if !inv.Open {
 			return invalid
 		}
-		if !strings.EqualFold(strings.TrimSpace(user.Email), inv.Email) {
+		if !sameEmail(user.Email, inv.Email) {
 			return apierr.New(http.StatusForbidden, CodeTeamInviteEmail,
 				"This invitation was sent to a different email address. Sign in with that address to accept it.")
 		}

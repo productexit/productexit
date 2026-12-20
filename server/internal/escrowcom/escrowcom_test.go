@@ -126,6 +126,10 @@ func TestState(t *testing.T) {
 	if tx.State("other@example.com", "s@example.com").PartiesMatch {
 		t.Fatal("a different buyer must not match")
 	}
+	// ſ folds to s, and is another mailbox.
+	if tx.State("b@example.com", "\u017f@example.com").PartiesMatch {
+		t.Fatal("a lookalike seller must not match")
+	}
 
 	var released Transaction
 	_ = json.Unmarshal([]byte(strings.ReplaceAll(raw, `"status":{"secured":true}`, `"status":{"disbursed_to_beneficiary":true}`)), &released)

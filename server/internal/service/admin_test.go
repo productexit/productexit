@@ -436,7 +436,7 @@ func TestAnonymisedAdminDoesNotCount(t *testing.T) {
 	wantCode(t, err, "CONFLICT")
 }
 
-func TestProfileUpdateClearsVerificationForNewAddress(t *testing.T) {
+func TestProfileUpdateLeavesTheEmailAlone(t *testing.T) {
 	authSvc := newTestAuthService(t)
 	ctx := context.Background()
 	sess, err := authSvc.Signup(ctx, "mover-"+uuid.NewString()+"@example.com", "a-long-password", "Mover")
@@ -447,20 +447,12 @@ func TestProfileUpdateClearsVerificationForNewAddress(t *testing.T) {
 	verifyEmails(t, authSvc, sess.User.ID)
 	profiles := NewProfileService(authSvc.pool, nil, ProfileOptions{})
 
-	same, err := profiles.Update(ctx, sess.User.ID, "Mo", "Ver", strings.ToUpper(sess.User.Email), "", nil)
+	saved, err := profiles.Update(ctx, sess.User.ID, "Mo", "Ver", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same.EmailVerifiedAt == nil {
-		t.Fatal("same address lost its confirmation")
-	}
-	// As if the address changed between ChangeEmail and the profile write.
-	moved, err := profiles.Update(ctx, sess.User.ID, "Mo", "Ver", "other-"+uuid.NewString()+"@example.com", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if moved.EmailVerifiedAt != nil {
-		t.Fatal("new address kept the old confirmation")
+	if saved.Email != sess.User.Email || saved.EmailVerifiedAt == nil || saved.DisplayName != "Mo Ver" {
+		t.Fatalf("saved = %+v", saved)
 	}
 }
 

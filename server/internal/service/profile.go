@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"path"
 	"strconv"
@@ -187,16 +186,14 @@ func (s *ProfileService) Reviews(ctx context.Context, id uuid.UUID, limit int, c
 	return page, nil
 }
 
-// Update saves the owner's profile. The display name becomes "First Last".
-func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, email, about string, expertise []string) (models.User, error) {
-	fields, err := cleanProfile(first, last, email, about, expertise)
+// Update saves the owner's profile. The display name becomes "First Last". It
+// never touches the email address: only AuthService.ChangeEmail may.
+func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, about string, expertise []string) (models.User, error) {
+	fields, err := cleanProfile(first, last, about, expertise)
 	if err != nil {
 		return models.User{}, err
 	}
-	user, err := repos.UpdateProfile(ctx, s.pool, userID, fields.first, fields.last, fields.display, fields.email, fields.about, fields.expertise)
-	if errors.Is(err, repos.ErrConflict) {
-		return models.User{}, apierr.Conflict("An account with that email already exists.")
-	}
+	user, err := repos.UpdateProfile(ctx, s.pool, userID, fields.first, fields.last, fields.display, fields.about, fields.expertise)
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.User{}, apierr.Unauthorized("Account not found.")
 	}
@@ -379,14 +376,13 @@ func checkrHostedURL(raw string) bool {
 }
 
 type profileFields struct {
-	first, last, display, email, about string
-	expertise                          []string
+	first, last, display, about string
+	expertise                   []string
 }
 
-func cleanProfile(first, last, email, about string, expertise []string) (profileFields, error) {
+func cleanProfile(first, last, about string, expertise []string) (profileFields, error) {
 	first = strings.TrimSpace(first)
 	last = strings.TrimSpace(last)
-	email = normalizeEmail(email)
 	about = strings.TrimSpace(about)
 	if first == "" || utf8.RuneCountInString(first) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("First name is required (max %d characters).", maxDisplayNameLen))
@@ -397,9 +393,6 @@ func cleanProfile(first, last, email, about string, expertise []string) (profile
 	display := first + " " + last
 	if utf8.RuneCountInString(display) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("First and last name together must be %d characters or fewer.", maxDisplayNameLen))
-	}
-	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
-		return profileFields{}, apierr.Validation("Enter a valid email address.")
 	}
 	if utf8.RuneCountInString(about) > maxAboutLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("About you must be %d characters or fewer.", maxAboutLen))
@@ -423,7 +416,7 @@ func cleanProfile(first, last, email, about string, expertise []string) (profile
 	if len(cleaned) > maxExpertise {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("List up to %d qualifications.", maxExpertise))
 	}
-	return profileFields{first: first, last: last, display: display, email: email, about: about, expertise: cleaned}, nil
+	return profileFields{first: first, last: last, display: display, about: about, expertise: cleaned}, nil
 }
 
 func cleanWorkLocation(state, city string) (string, string, error) {

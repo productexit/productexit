@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
-import { apiFetch, apiFetchBlob, apiFetchRaw } from '../../lib/api'
+import { apiFetch, apiFetchBlob, apiFetchRaw, PASSWORD_PATH } from '../../lib/api'
 
 export const accountSettingsSchema = z.object({
   notifyOffers: z.boolean(),
@@ -38,7 +38,7 @@ export function useUpdateAccountSettings() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: (input: { currentPassword: string; newPassword: string }) =>
-      apiFetch('/api/v1/me/password', z.undefined(), { method: 'POST', body: input }),
+      apiFetch(PASSWORD_PATH, z.undefined(), { method: 'POST', body: input }),
   })
 }
 

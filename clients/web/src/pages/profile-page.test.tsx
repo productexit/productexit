@@ -361,7 +361,7 @@ describe('profile', () => {
     const password: unknown[] = []
     server.use(
       signedIn,
-      http.post('*/api/v1/me/password', async ({ request }) => {
+      http.post('*/api/v1/auth/password', async ({ request }) => {
         password.push(await request.json())
         return new HttpResponse(null, { status: 204 })
       }),
@@ -395,7 +395,7 @@ describe('profile', () => {
   it('shows a rejected password change', async () => {
     server.use(
       signedIn,
-      http.post('*/api/v1/me/password', () =>
+      http.post('*/api/v1/auth/password', () =>
         HttpResponse.json(
           { error: { code: 'VALIDATION_FAILED', message: 'Current password is incorrect.' } },
           { status: 400 },

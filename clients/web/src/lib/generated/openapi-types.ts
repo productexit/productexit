@@ -367,6 +367,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the current user's password
+         * @description Checks the current password, stores the new one, and revokes every session except the one whose live refresh cookie comes with this request. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a reset or another change replaced the password while this one ran.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PasswordChange"];
+                };
+            };
+            responses: {
+                /** @description Password updated. Other sessions are signed out. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -4035,7 +4080,7 @@ export interface paths {
         put?: never;
         /**
          * Change the current user's password
-         * @description Checks the current password, stores the new one, and revokes every session except the one whose live refresh cookie comes with this request. Browsers don't send the cookie to this path, so the website is signed out too; the iPhone app sends it. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a reset or another change replaced the password while this one ran.
+         * @description Checks the current password, stores the new one, and revokes every session except the one whose live refresh cookie comes with this request. Browsers don't send that cookie to this path, so the website uses `/api/v1/auth/password`; this one stays for installed apps and older tabs. A new password found in a known breach fails with 400 `PASSWORD_BREACHED`. Ten wrong passwords an hour, shared with changing the email and deleting the account, then `429 RATE_LIMITED`. `409 CONFLICT` when a reset or another change replaced the password while this one ran.
          */
         post: {
             parameters: {

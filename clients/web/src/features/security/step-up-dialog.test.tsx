@@ -28,7 +28,7 @@ it('stays open and says how long to wait when codes are limited, and cancelling 
     </QueryClientProvider>,
   )
 
-  const action = apiFetch('/api/v1/me/password', z.undefined(), { method: 'POST', body: {} })
+  const action = apiFetch('/api/v1/auth/password', z.undefined(), { method: 'POST', body: {} })
   const outcome = expect(action).rejects.toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' })
   fireEvent.change(await screen.findByLabelText('Code'), { target: { value: '123456' } })
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))

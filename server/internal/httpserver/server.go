@@ -164,6 +164,9 @@ func NewHandler(d Deps) http.Handler {
 				r.Use(noStore)
 				r.Use(h.requireActive)
 				r.With(h.limitIP("verify_email_ip")).Post("/verify-email", withUser(h.verifyEmail))
+				// Here, not under /me, because browsers send the refresh cookie only
+				// to /auth, and it says which session to keep.
+				r.Post("/password", withUser(h.changePassword))
 			})
 		})
 
@@ -236,6 +239,7 @@ func NewHandler(d Deps) http.Handler {
 			r.Get("/me/notifications", withUser(h.listNotifications))
 			r.Get("/me/notifications/unread-count", withUser(h.unreadNotifications))
 			r.Post("/me/notifications/read", withUser(h.markNotificationsRead))
+			// The older path of /auth/password, for open tabs and installed apps.
 			r.Post("/me/password", withUser(h.changePassword))
 			r.Post("/me/verify-email/resend", withUser(h.resendVerification))
 			r.With(h.limitUser("upload_user")).Post("/me/avatar", withUser(h.uploadAvatar))

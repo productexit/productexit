@@ -693,6 +693,5 @@ func normalizeEmail(email string) string {
 }
 
 // sameEmail reports whether two addresses are one account's. Use it, never
-// strings.EqualFold, which takes ſ for s and K (the kelvin sign) for k in
-// addresses the database keeps apart.
+// strings.EqualFold, which takes ſ for s in addresses the database keeps apart.
 func sameEmail(a, b string) bool { return normalizeEmail(a) == normalizeEmail(b) }

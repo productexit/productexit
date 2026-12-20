@@ -153,9 +153,8 @@ func UpdateAccountSettings(ctx context.Context, db DBTX, id uuid.UUID, s models.
 }
 
 // UpdateProfile saves the profile fields the owner edits. displayName is the
-// first and last name joined, so listings keep showing a single name. A
-// different email clears its confirmation: AuthService.ChangeEmail runs first,
-// but the address can move again between the two writes.
+// first and last name joined, so listings keep showing a single name. It never
+// writes the email: only AuthService.ChangeEmail does, with its checks.
 func UpdateProfile(ctx context.Context, db DBTX, id uuid.UUID, first, last, display, about string, expertise []string) (models.User, error) {
 	if expertise == nil {
 		expertise = []string{}

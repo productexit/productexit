@@ -298,7 +298,9 @@ start clean.
 * Keep `waitlist_mode` on and the site out of search engines: in the Caddyfile
   add `header X-Robots-Tag "noindex"` inside the site block (remove it at go-live).
   Optionally add Caddy `basic_auth` too, with `@webhooks path /api/v1/webhooks/*`
-  and `/api/v1/oauth/*` exempted so partner callbacks still arrive.
+  and `/api/v1/oauth/*` exempted so partner callbacks still arrive. Exempt
+  `/.well-known/apple-app-site-association` as well, or Apple can't read it and
+  links don't open the iPhone app.
 * Use **test credentials only**: Stripe test mode (Billing, Identity, Connect),
   a test GitHub App, Checkr's test key, and the Escrow.com **sandbox**. Because
   `APP_ENV=production`, Escrow.com defaults to the live API: set

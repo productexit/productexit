@@ -14,6 +14,7 @@ struct ListingPage: View {
     @State private var coming: ComingPage?
     @State private var profileID: String?
     @State private var isReporting = false
+    @State private var isAsking = false
 
     private let api: ListingDetailAPI
     private let settings: NotificationSettings
@@ -116,12 +117,17 @@ struct ListingPage: View {
         .sheet(isPresented: $isReporting) {
             ReportListingSheet(form: ListingReportForm(api: api, listingID: listing.id))
         }
+        .sheet(isPresented: $isAsking) {
+            AskSellerSheet(listingID: listing.id, listingName: shown.title, sellerName: listing.seller.displayName, settings: settings)
+        }
     }
 
     private func sections(_ shown: ListingSections, listing: ListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(shown.sections) { section in
-                ListingSectionView(section: section, listing: listing, api: api, coming: $coming) { profileID = $0 }
+                ListingSectionView(section: section, listing: listing, api: api, coming: $coming, openProfile: { profileID = $0 }) {
+                    signInPrompt.require { isAsking = true }
+                }
             }
         }
     }
@@ -137,14 +143,15 @@ private struct ListingSectionView: View {
     let listing: ListingDetail
     let api: ListingDetailAPI
     @Binding var coming: ComingPage?
-    let openProfile: (String) -> Void
+    var openProfile: (String) -> Void = { _ in }
+    var message: () -> Void = {}
 
     var body: some View {
         switch section {
         case .header(let header): ListingHeader(header: header)
         case .earlyAccess(let text): Callout(text: text, systemImage: "clock", tone: .amber)
         case .price(let price): PriceCard(price: price)
-        case .actions(let area): ListingActions(area: area, coming: $coming)
+        case .actions(let area): ListingActions(area: area, coming: $coming, message: message)
         case .gallery(let gallery): Gallery(gallery: gallery, name: listing.name)
         case .metrics(let grid): MetricsGridView(grid: grid)
         case .saasMetrics(let figures): SaaSMetricsView(figures: figures)

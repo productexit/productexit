@@ -27,14 +27,18 @@ public struct LegalText: Sendable {
 
     public let blocks: [Block]
 
-    public init(markdown: String) {
-        guard let text = try? AttributedString(
+    public init(markdown: String) { self.init(markdown: markdown, cleaning: { _ in }) }
+
+    /// - Parameter cleaning: changes the parsed text before it is put into blocks, such as to drop what mustn't show.
+    init(markdown: String, cleaning: (inout AttributedString) -> Void) {
+        guard var text = try? AttributedString(
             markdown: markdown, options: .init(allowsExtendedAttributes: false, interpretedSyntax: .full)
         ) else {
             // Better plain than missing.
             blocks = [Block(id: 0, kind: .paragraph(AttributedString(markdown)), isQuote: false)]
             return
         }
+        cleaning(&text)
         var builder = Builder()
         for (intent, range) in text.runs[\.presentationIntent] {
             builder.add(AttributedString(text[range]), intent?.components ?? [])

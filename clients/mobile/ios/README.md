@@ -4,12 +4,13 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs, messages and watching: the website |
-| **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs and watching: the website |
+| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
+| **Saved, Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
-People can be unblocked in Account, and blocked from their public profile (`BlockAction`) or on the website.
+People can be unblocked in Account, and blocked from a public profile or a conversation's "More" menu (`BlockAction`).
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -119,11 +120,14 @@ from the top. Leave out what doesn't work yet.
   inside another menu, whose items are gone before they can ask. Profiles have it; when conversations do, change what
   `BlockedPeopleView` says when empty.
 - Public pages (`Features/Public`, models in `MarketplaceCore/Public`) work signed out: profiles, recently sold, success
-  stories, guides, the valuation calculator and the weekly digest. `.publicMenu()` on the root of a `NavigationStack` puts
-  `PublicMenu` (Sold, Guides, Valuation, the digest) in its toolbar; `ProfileRoute(userID:)` is someone's profile, for any
-  `NavigationLink`. Both work in a stack whose `path` is typed. `PublicPage(link:host:)` says which website links the app
-  opens itself (`PublicLinks` does it for markdown); the rest open in Safari. A profile's Report emails support: there is
-  no endpoint for reporting a person yet.
+  stories, guides, the valuation calculator and the weekly digest. Browse's header has `PublicMenu` (Sold, Guides,
+  Valuation, the digest), and `.publicMenu()` puts it in a navigation bar's toolbar; `ProfileRoute(userID:)` is someone's profile, for any
+  `NavigationLink`. Both work in a stack whose `path` is typed. `PublicLinkTarget` says where a link on a public page goes
+  (`PublicLinks` does it for markdown): the app's own page, a listing, `ComingNotice` for the rest of the website, Safari
+  for other sites. A profile's Report emails support, signed in or not: there is no endpoint for reporting a person yet.
+- Message attachments are fetched with the person's sign-in and written to a file of their own
+  (`AttachmentFile`, complete file protection) only for Quick Look or for moving to Files, then removed. A thread's
+  listing opens the listing page through `ListingRoute(inApp:)`.
 - `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
 
 ## Add a screen

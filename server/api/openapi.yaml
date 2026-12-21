@@ -4948,7 +4948,7 @@ paths:
                   searches: { type: array, items: { $ref: "#/components/schemas/SavedSearch" } }
         "401": { $ref: "#/components/responses/Error" }
     post:
-      summary: Save a marketplace search (at most 20 per person)
+      summary: Save a marketplace search (free plan up to freeSavedSearchLimit from /settings, else 403 MEMBERSHIP_REQUIRED; members at most 200, else 409)
       description: >
         query uses the same parameter names as GET /listings (q, category,
         billingModel, stage, listingType, techStack, minPriceCents,
@@ -4972,6 +4972,7 @@ paths:
                 properties: { search: { $ref: "#/components/schemas/SavedSearch" } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/me/saved-searches/{searchId}:
     patch:

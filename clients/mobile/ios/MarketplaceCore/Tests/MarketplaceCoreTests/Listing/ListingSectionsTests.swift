@@ -203,6 +203,14 @@ extension ListingSections {
         }
     }
 
+    /// A listing that has left the market for good, as a watched one can be: no offer as if it would work.
+    @Test(arguments: [("sold", ListingStatus.sold), ("withdrawn", .withdrawn), ("removed", .removed)])
+    func aListingNoLongerForSaleTakesNoOffers(raw: String, status: ListingStatus) throws {
+        let page = try sections("fixed-buyer") { $0["status"] = raw }
+        #expect(ListingStatus(rawValue: raw) == status)
+        #expect(page.actions?.offer == .closed("This listing isn't taking offers."))
+    }
+
     @Test func buyerRequirementsAreForBuyersOnly() throws {
         let requirements: [String: Any] = ["requireIdentity": true, "requireProofOfFunds": true, "proofTier": "50k_250k"]
         #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = requirements }.actions?.requirements == ["Verified identity", "Proof of funds ($50k–$250k or above)"])

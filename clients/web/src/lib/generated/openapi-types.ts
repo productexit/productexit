@@ -11627,7 +11627,7 @@ export interface paths {
         };
         put?: never;
         /**
-         * Save a marketplace search (at most 20 per person)
+         * Save a marketplace search (free plan up to freeSavedSearchLimit from /settings, else 403 MEMBERSHIP_REQUIRED; members at most 200, else 409)
          * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, currency, revenueVerified, codeScanPassed), with the metric floors in basis points (maxChurnBps, minNrrBps, minGrowthBps, minMarginBps), and is validated with the same rules. New listings that match are alerted per alertFrequency.
          */
         post: {
@@ -11656,6 +11656,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };

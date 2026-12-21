@@ -70,12 +70,7 @@ extension ListingSections {
             name = s.displayName
             let year = Calendar(identifier: .gregorian).component(.year, from: s.memberSince)
             subtitle = [s.headline, "member since \(year)"].filter { !$0.isEmpty }.joined(separator: " · ")
-            if let average = s.ratingAverage, s.ratingCount > 0 {
-                let stars = average.formatted(.number.precision(.fractionLength(1)).locale(format.locale))
-                rating = "\(stars) (\(s.ratingCount) \(s.ratingCount == 1 ? "review" : "reviews"))"
-            } else {
-                rating = "No reviews yet"
-            }
+            rating = RatingText.summary(average: s.ratingAverage, count: s.ratingCount, locale: format.locale)
             identityVerified = s.identityVerified
             backgroundClear = s.backgroundClear
             avatarPath = s.avatarUrl
@@ -85,5 +80,15 @@ extension ListingSections {
                 d.nonCompeteMonths.map { ("Non-compete", $0 == 0 ? "None" : "\($0) months") },
             ].compactMap { $0 }.map { Figure(label: $0.0, value: $0.1, selfReported: false) }
         }
+    }
+}
+
+/// Someone's reviews in a line, for the seller card and the buyer card alike.
+enum RatingText {
+    /// "4.5 (3 reviews)", or "No reviews yet".
+    static func summary(average: Double?, count: Int, locale: Locale) -> String {
+        guard let average, count > 0 else { return "No reviews yet" }
+        let stars = average.formatted(.number.precision(.fractionLength(1)).locale(locale))
+        return "\(stars) (\(count) \(count == 1 ? "review" : "reviews"))"
     }
 }

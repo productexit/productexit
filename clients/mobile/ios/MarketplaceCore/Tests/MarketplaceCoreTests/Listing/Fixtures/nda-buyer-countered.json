@@ -1,0 +1,203 @@
+{
+    "listing": {
+        "id": "20000002-0000-4000-8000-000000000002",
+        "path": "/listings/formwell-20000002",
+        "status": "published",
+        "plan": "basic",
+        "domainUnverified": false,
+        "name": "Formwell",
+        "logoUrl": "",
+        "images": [],
+        "video": null,
+        "socials": [
+            {
+                "platform": "github",
+                "url": "https://github.com/formwell/web"
+            },
+            {
+                "platform": "x",
+                "url": "https://x.com/formwell"
+            }
+        ],
+        "links": [
+            {
+                "label": "Website",
+                "url": "https://formwell.health"
+            },
+            {
+                "label": "Docs",
+                "url": "https://formwell.health/docs"
+            }
+        ],
+        "tagline": "HIPAA-ready intake form builder for small clinics.",
+        "description": "Formwell gives small clinics HIPAA-ready intake forms with e-signatures, embedded on their own site. A clinic pastes one script tag, picks the forms it needs, and stores signed PDFs in its own record system. Most clinics find it from a post in a practice-management forum.",
+        "saleReason": "I'm going back to full-time clinical work.",
+        "category": "healthcare",
+        "billingModel": "subscription",
+        "stage": "post_revenue",
+        "techStack": [
+            "Rails",
+            "Postgres"
+        ],
+        "listingType": "fixed_price",
+        "askingPriceCents": 15000000,
+        "saleTypesAccepted": [
+            "asset"
+        ],
+        "auction": null,
+        "currency": "USD",
+        "displayPriceCents": null,
+        "publishedAt": "2026-12-13T10:13:01.440578-07:00",
+        "ageMonths": 22,
+        "metrics": {
+            "mrrCents": 480000,
+            "trailingRevenueCents": 480000,
+            "payingCustomers": 41,
+            "churnBps": null,
+            "nrrBps": null,
+            "monthlyCostsCents": 10000,
+            "revenueSource": "stripe",
+            "revenueSyncedAt": "2026-12-20T10:13:01.440578-07:00",
+            "revenueVerifiedUntil": null
+        },
+        "mrrHistory": [
+            {
+                "period": "2026-12-01",
+                "mrrCents": 480000,
+                "verified": true,
+                "revenueCents": 480000,
+                "newMrrCents": null,
+                "expansionMrrCents": null,
+                "contractionMrrCents": null,
+                "churnedMrrCents": null
+            }
+        ],
+        "earlyAccessUntil": null,
+        "proViewer": false,
+        "saasMetrics": [
+            {
+                "key": "arpu",
+                "unit": "cents",
+                "value": 11707,
+                "source": "verified",
+                "na": false
+            }
+        ],
+        "mrrCaveats": [
+            {
+                "source": "stripe",
+                "codes": [
+                    "rebuilt_from_current_subscriptions"
+                ],
+                "note": ""
+            }
+        ],
+        "traction": [],
+        "traffic": null,
+        "verifications": [
+            {
+                "kind": "revenue",
+                "status": "passed",
+                "detail": "Read-only Stripe connection",
+                "verifiedAt": "2026-12-20T10:13:01.440578-07:00"
+            },
+            {
+                "kind": "domain",
+                "status": "passed",
+                "detail": "DNS TXT record",
+                "verifiedAt": "2026-12-13T10:13:01.440578-07:00"
+            }
+        ],
+        "inclusions": [
+            "Full source code (GitHub repo + history)",
+            "formwell.health domain and DNS",
+            "Stripe account with 41 clinic subscriptions",
+            "Heroku app and Postgres database",
+            "14 days of seller support after close"
+        ],
+        "tech": {
+            "commitCount": 3120,
+            "testCoverageBps": 6400,
+            "codeScanPassed": false,
+            "languages": [
+                {
+                    "name": "Ruby",
+                    "shareBps": 7400
+                },
+                {
+                    "name": "HTML",
+                    "shareBps": 1800
+                },
+                {
+                    "name": "JavaScript",
+                    "shareBps": 800
+                }
+            ],
+            "services": [
+                {
+                    "layer": "App",
+                    "service": "Rails on Heroku",
+                    "transfersAs": "App transfer",
+                    "monthlyCostCents": 5000,
+                    "costNote": ""
+                },
+                {
+                    "layer": "Database",
+                    "service": "Heroku Postgres",
+                    "transfersAs": "App transfer",
+                    "monthlyCostCents": 5000,
+                    "costNote": ""
+                },
+                {
+                    "layer": "Payments",
+                    "service": "Stripe Billing",
+                    "transfersAs": "Account ownership transfer",
+                    "monthlyCostCents": null,
+                    "costNote": "% of volume"
+                }
+            ],
+            "code": null
+        },
+        "seller": {
+            "id": "00000000-0000-4000-8000-00000000d3e0",
+            "displayName": "Priya N.",
+            "headline": "Full-stack engineer",
+            "memberSince": "2026-12-21T10:13:01.440578-07:00",
+            "productsSold": 2,
+            "identityVerified": true,
+            "backgroundClear": true,
+            "avatarUrl": "",
+            "ratingAverage": 4.5,
+            "ratingCount": 2
+        },
+        "supportDays": 14,
+        "nonCompeteMonths": 12,
+        "inspectionDays": 7,
+        "viewer": {
+            "isSeller": false,
+            "pendingOffer": {
+                "id": "6f8d059c-276f-4051-8df5-91af573da512",
+                "amountCents": 14500000,
+                "createdAt": "2026-12-21T10:19:03.139221-07:00",
+                "proposedBy": "seller",
+                "awaiting": "buyer",
+                "message": "Meet in the middle?",
+                "expiresAt": "2026-12-26T10:19:03.139438-07:00",
+                "inspectionDays": 14,
+                "supportDays": 30,
+                "termsNote": "Includes the domain.",
+                "round": 2
+            },
+            "dealId": null,
+            "productId": null,
+            "watching": false
+        },
+        "nda": null,
+        "buyerRequirements": {
+            "requireIdentity": false,
+            "requireProofOfFunds": false,
+            "proofTier": ""
+        },
+        "underLoi": false
+    }
+}

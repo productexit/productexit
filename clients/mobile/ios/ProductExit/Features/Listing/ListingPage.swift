@@ -16,10 +16,12 @@ struct ListingPage: View {
 
     private let api: ListingDetailAPI
     private let settings: NotificationSettings
+    private let route: ListingRoute
 
     init(route: ListingRoute, api: ListingDetailAPI, settings: NotificationSettings) {
         self.api = api
         self.settings = settings
+        self.route = route
         // Counted once while the app runs, as the website counts once per tab.
         _page = State(initialValue: ListingPageModel(visitKey: route.shortID, visits: .shared) { counted in
             try await api.load(
@@ -94,6 +96,11 @@ struct ListingPage: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await page.reload() }
+        .environment(\.offerContext, OfferContext(
+            listing: listing, api: OffersAPI(client: session.client),
+            recheck: { [api, route] in OfferStanding(try await api.load(route: route, currency: nil, counted: false).viewer) },
+            reload: page.reload
+        ))
         .navigationTitle(shown.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

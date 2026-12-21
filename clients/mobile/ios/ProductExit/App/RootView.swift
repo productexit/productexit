@@ -63,7 +63,7 @@ struct RootView: View {
             }
             Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView() }
             Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView() }
-            Tab("Deals", systemImage: "signature", value: AppTab.deals) { DealsView() }
+            Tab("Offers", systemImage: "tag", value: AppTab.deals) { DealsView(client: session.client, settings: settings) }
             Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }
         }
         .tabViewStyle(.sidebarAdaptable)

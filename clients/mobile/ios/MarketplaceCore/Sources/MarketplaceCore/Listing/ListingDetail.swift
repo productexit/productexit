@@ -52,6 +52,8 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
     public let supportDays: Int?
     public let nonCompeteMonths: Int?
     public let inspectionDays: Int
+    /// How the seller will sell it. An offer may name a share sale only when it is here.
+    public let saleTypesAccepted: [SaleType]
     /// Nil when signed out.
     public let viewer: Viewer?
     /// Nil when the listing needs no NDA.
@@ -234,6 +236,12 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
         public let amountCents: Int64
         /// Who must answer it.
         public let awaiting: OfferSide
+        public let message: String
+        public let expiresAt: Date?
+        /// What the proposal asks for. Nil keeps the platform's inspection period and the listing's support.
+        public let inspectionDays: Int?
+        public let supportDays: Int?
+        public let termsNote: String
     }
 
     public struct NDA: Decodable, Hashable, Sendable {

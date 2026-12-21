@@ -122,7 +122,7 @@ struct RootView: View {
             Tab("Saved", systemImage: "heart", value: AppNavigator.Tab.saved) { SavedView(client: session.client, settings: settings) }
             Tab("Inbox", systemImage: "tray", value: AppNavigator.Tab.inbox) { InboxView(settings: settings) }
                 .badge(counts.inbox)
-            Tab("Deals", systemImage: "signature", value: AppNavigator.Tab.deals) { DealsView() }
+            Tab("Offers", systemImage: "tag", value: AppNavigator.Tab.deals) { DealsView(client: session.client, settings: settings) }
             Tab("Sell", systemImage: "storefront", value: AppNavigator.Tab.sell) { SellView() }
         }
         .tabViewStyle(.sidebarAdaptable)

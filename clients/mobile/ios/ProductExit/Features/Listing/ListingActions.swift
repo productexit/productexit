@@ -44,9 +44,9 @@ struct ListingActions: View {
         case .bidding:
             AuctionPanel()
         case .pendingOffer(let offer):
-            Callout(text: offer.text, systemImage: "paperplane", tone: .brand)
+            PendingOfferCard(offer: offer, coming: $coming)
         case .offers:
-            EmptyView()
+            OfferButtons()
         }
     }
 }

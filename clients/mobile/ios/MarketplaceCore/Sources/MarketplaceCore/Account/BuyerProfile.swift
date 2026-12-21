@@ -69,6 +69,8 @@ public struct BuyerProfile: Decodable, Equatable, Sendable {
     public let websiteUrl: String
     /// 0 to 100.
     public let completeness: Int
+    /// Offers this buyer has proposed: the first-offer nudge goes once there is one.
+    public let offerCount: Int
     public let proof: ProofState
     public let openToInvitations: Bool
 }

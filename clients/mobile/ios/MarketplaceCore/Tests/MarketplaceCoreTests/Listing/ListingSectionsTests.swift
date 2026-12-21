@@ -24,6 +24,13 @@ func detail(_ name: String, _ change: (inout [String: Any]) -> Void = { _ in }) 
     return try APIJSON.decoder().decode(ListingDetailEnvelope.self, from: JSONSerialization.data(withJSONObject: root)).listing
 }
 
+/// The API's `OfferRef`, as `viewer.pendingOffer`.
+func pendingOffer(_ id: String, _ amountCents: Int64, awaiting: String, message: String = "") -> [String: Any] {
+    ["id": id, "amountCents": amountCents, "createdAt": "2026-12-21T09:00:00-07:00", "proposedBy": awaiting == "seller" ? "buyer" : "seller",
+     "awaiting": awaiting, "message": message, "expiresAt": "2026-12-28T09:00:00-07:00", "inspectionDays": NSNull(),
+     "supportDays": NSNull(), "termsNote": "", "round": awaiting == "seller" ? 1 : 2]
+}
+
 /// When the fixtures were captured.
 let captured = try! Date("2026-12-21T09:30:00-07:00", strategy: .iso8601)
 private let us = Locale(identifier: "en_US")
@@ -191,11 +198,11 @@ extension ListingSections {
             }, .yourDeal(dealID: "d1")),
             ("fixed-buyer", {
                 $0["viewer"] = ["isSeller": false, "watching": true, "productId": NSNull(), "dealId": NSNull(),
-                                "pendingOffer": ["id": "o1", "amountCents": 12_000_000, "awaiting": "seller"]]
+                                "pendingOffer": pendingOffer("o1", 12_000_000, awaiting: "seller")]
             }, .pendingOffer(.init(id: "o1", text: "Your offer of $120,000 is with the seller.", awaiting: .seller))),
             ("fixed-buyer", {
                 $0["viewer"] = ["isSeller": false, "watching": true, "productId": NSNull(), "dealId": NSNull(),
-                                "pendingOffer": ["id": "o2", "amountCents": 12_500_000, "awaiting": "buyer"]]
+                                "pendingOffer": pendingOffer("o2", 12_500_000, awaiting: "buyer")]
             }, .pendingOffer(.init(id: "o2", text: "The seller replied with $125,000. It's your turn to answer.", awaiting: .buyer))),
         ]
         for (name, change, offer) in cases {

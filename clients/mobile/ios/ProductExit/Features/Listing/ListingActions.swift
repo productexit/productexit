@@ -37,12 +37,8 @@ struct ListingActions: View {
             Callout(text: text, systemImage: "hourglass", tone: .orange)
         case .closed(let text):
             Callout(text: text, systemImage: "flag.checkered", tone: .neutral)
-        case .bidding(let minimum, let standing):
-            VStack(alignment: .leading, spacing: 6) {
-                if let standing { Text(standing).font(.pe(16, .semibold)).foregroundStyle(Color.peInk) }
-                Text(minimum).font(.peSmall).foregroundStyle(Color.peTextSecondary)
-            }
-            .accessibilityElement(children: .combine)
+        case .bidding:
+            AuctionPanel()
         case .pendingOffer(let offer):
             Callout(text: offer.text, systemImage: "paperplane", tone: .brand)
         case .offers:

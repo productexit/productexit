@@ -1,0 +1,196 @@
+import MarketplaceCore
+import ProductExitKit
+import SwiftUI
+
+/// What the bidding panel needs from the page: the listing as last read, and a way to read it again (`view=0`).
+struct AuctionPanelContext {
+    let listing: ListingDetail
+    /// Reads the listing again and returns it, or nil when that failed.
+    let reload: @MainActor () async -> ListingDetail?
+}
+
+extension EnvironmentValues {
+    /// Set by `ListingPage` around its sections, for the action area's bidding case.
+    @Entry var auctionPanel: AuctionPanelContext?
+}
+
+/// Bidding on a live auction, in the listing's action area: time left, how the viewer's bid stands, the bid field
+/// with the server's minimum, the terms to acknowledge, a confirmation, and the website's notes. The price card above
+/// has the current bid, the bid count and the reserve; the bid history below has the last 20 bids by alias.
+struct AuctionPanel: View {
+    @Environment(\.auctionPanel) private var context
+    @Environment(SessionModel.self) private var session
+
+    var body: some View {
+        if let context {
+            AuctionBidForm(listing: context.listing, api: BidsAPI(client: session.client), reload: context.reload)
+        }
+    }
+}
+
+private struct AuctionBidForm: View {
+    let listing: ListingDetail
+    @State private var bidding: Bidding
+    @State private var isReadingTerms = false
+    @FocusState private var isAmountFocused: Bool
+    @AccessibilityFocusState private var spoken: Spoken?
+    @Environment(SessionModel.self) private var session
+    @Environment(SignInPrompt.self) private var signInPrompt
+    @Environment(\.scenePhase) private var scenePhase
+
+    private enum Spoken: Hashable { case amount, acknowledgement, result }
+
+    init(listing: ListingDetail, api: BidsAPI, reload: @escaping @MainActor () async -> ListingDetail?) {
+        self.listing = listing
+        _bidding = State(initialValue: Bidding(listing: listing, api: api, reload: reload))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            countdown
+            if let standing = bidding.standing {
+                Callout(text: standing, systemImage: bidding.viewerStatus == .leading ? "crown" : "arrow.up.circle", tone: bidding.viewerStatus == .leading ? .brand : .orange)
+            }
+            if let result = bidding.result {
+                SuccessLabel(result).accessibilityFocused($spoken, equals: .result)
+            }
+            amountField
+            acknowledgement
+            if let notice = bidding.formError { NoticeView(text: notice) }
+            SubmitButton(title: "Place bid", isWorking: bidding.isPlacing) {
+                signInPrompt.require { review() }
+            }
+            Text(Bidding.notes)
+                .font(.peSmall)
+                .foregroundStyle(Color.peTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        // Only while the page is on screen and the app is active; it also stops by itself when the auction ends.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await bidding.poll()
+        }
+        .onChange(of: listing) { bidding.update(listing) }
+        .onChange(of: session.user?.id) { bidding.personChanged() }
+        .confirmationDialog(
+            bidding.confirming?.title ?? "", isPresented: isConfirming, titleVisibility: .visible, presenting: bidding.confirming
+        ) { confirmation in
+            // The amount they were shown, whatever the field or the minimum says by now.
+            Button("Place bid") { place(confirmation.amountCents) }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
+        .sheet(isPresented: $isReadingTerms) {
+            NavigationStack {
+                LegalDocumentView(client: session.client, kind: .terms)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { isReadingTerms = false } }
+                    }
+            }
+        }
+        .asksBeforeLeaving(!bidding.amountText.isEmpty)
+    }
+
+    // MARK: Parts
+
+    private var countdown: some View {
+        TimelineView(.periodic(from: .now, by: bidding.clock?.refreshInterval ?? 60)) { context in
+            VStack(alignment: .leading, spacing: 4) {
+                if let clock = bidding.clock(at: context.date), !clock.hasEnded {
+                    Text("Time left").font(.peSmall).foregroundStyle(Color.peTextMuted)
+                    Text(clock.text).font(.peMono(24, relativeTo: .title2)).foregroundStyle(Color.peInk)
+                    if let ends = bidding.ends { Text(ends).font(.peSmall).foregroundStyle(Color.peTextMuted) }
+                } else {
+                    Text("This auction has ended.").font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
+                }
+                if let reserve = bidding.reserve { Text(reserve).font(.peSmall).foregroundStyle(Color.peTextSecondary) }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.peInset, in: .rect(cornerRadius: 12))
+            // The words change once a minute at most, however often the digits do.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenCountdown(at: context.date))
+        }
+    }
+
+    private func spokenCountdown(at date: Date) -> String {
+        guard let clock = bidding.clock(at: date), !clock.hasEnded else {
+            return ["This auction has ended.", bidding.reserve].compactMap(\.self).joined(separator: " ")
+        }
+        return ["Time left: \(clock.spoken).", bidding.ends.map { "\($0)." }, bidding.reserve.map { "\($0)." }]
+            .compactMap(\.self).joined(separator: " ")
+    }
+
+    private var amountField: some View {
+        LabeledField("Your bid", hint: bidding.minimumText, problem: bidding.fieldError) {
+            HStack(spacing: 6) {
+                Text(bidding.currencySymbol).foregroundStyle(Color.peTextMuted).accessibilityHidden(true)
+                TextField(bidding.placeholder, text: $bidding.amountText)
+                    .keyboardType(.numberPad)
+                    .font(.peMono(17, relativeTo: .body))
+                    .focused($isAmountFocused)
+                    .accessibilityLabel(forField: "Your bid, in \(listing.currency)", problem: bidding.fieldError)
+                    .accessibilityHint("\(bidding.minimumText). Leave it empty to bid the minimum.")
+                    .accessibilityFocused($spoken, equals: .amount)
+            }
+        }
+        .toolbar {
+            if isAmountFocused {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { isAmountFocused = false }
+                }
+            }
+        }
+    }
+
+    private var acknowledgement: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Toggle(isOn: $bidding.acknowledged) {
+                Text(Bidding.acknowledgement).foregroundStyle(Color.peInk).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(minHeight: 44)
+            .accessibilityLabel(forField: Bidding.acknowledgement, problem: bidding.acknowledgementError)
+            .accessibilityFocused($spoken, equals: .acknowledgement)
+            if let problem = bidding.acknowledgementError { ProblemText(problem).accessibilityHidden(true) }
+            LinkButton("Read the Terms") { isReadingTerms = true }
+        }
+    }
+
+    // MARK: Actions
+
+    private var isConfirming: Binding<Bool> {
+        Binding(get: { bidding.confirming != nil }, set: { if !$0 { bidding.cancelReview() } })
+    }
+
+    private func review() {
+        guard !bidding.review() else { return }
+        if bidding.fieldError != nil {
+            isAmountFocused = true
+            spoken = .amount
+        } else if bidding.acknowledgementError != nil {
+            spoken = .acknowledgement
+        }
+        announce(bidding.fieldError ?? bidding.acknowledgementError)
+    }
+
+    private func place(_ cents: Int64) {
+        isAmountFocused = false
+        Task {
+            await bidding.place(amountCents: cents)
+            if bidding.result != nil {
+                spoken = .result
+                announce(bidding.result)
+            } else if bidding.fieldError != nil {
+                spoken = .amount
+                announce(bidding.fieldError)
+            } else {
+                announce(bidding.formError)
+            }
+        }
+    }
+}

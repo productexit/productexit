@@ -164,6 +164,13 @@ The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is 
 signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under
 offer" or "This is your listing", so a new button goes in the case that allows it.
 
+Bidding is `AuctionPanel`, in the `.bidding` case, over `Bidding` (MarketplaceCore `Offers/`). It takes the listing and
+the page's reload from `\.auctionPanel`, which `ListingPage` sets. The minimum is always the server's
+`minNextBidCents`, never worked out on the phone. After every bid, whatever the answer, the listing is read again
+before the panel says what happened, and a bid whose answer was lost is looked for on the listing, never sent again.
+While the page is on screen and the app is active it reads the listing every 15 s (`view=0`), and stops when the auction
+ends. `AuctionClock` gives the time left, and its spoken words change at most once a minute.
+
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own
 sign-in. Give `ComingPage` a sentence for a new path.

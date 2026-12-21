@@ -642,6 +642,9 @@ func TestPushStopsTickOnRefusedCredentials(t *testing.T) {
 	if f.fake.Hits() != 1 || failures != 1 {
 		t.Fatalf("hits %d, failures %v: want one try, then the tick stops", f.fake.Hits(), failures)
 	}
+	if unpushed(t, f.pool, ben) != 1 || unpushed(t, f.pool, ana) != 0 {
+		t.Fatal("Ben's row, which the stopped tick never reached, wasn't left for the next tick")
+	}
 }
 
 // A key that is set but unreadable is an error, counted once per key.
@@ -664,24 +667,91 @@ func TestPushUnreadableKeyCountedOnce(t *testing.T) {
 	}
 }
 
-// Still busy after the retry: the rest of the tick is given up (its rows stay
-// marked), and nothing is tried again later.
-func TestPushGivesUpWhenStillBusy(t *testing.T) {
+// A device still busy after its retry is skipped for that push only: the same
+// person's other devices and everyone else still get theirs, tick after tick.
+func TestPushSkipsBusyDeviceOnly(t *testing.T) {
 	f := newPushFixture(t)
 	f.svc.retryDelay = time.Millisecond
 	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
 	cleanupUsers(t, f.pool, ana, ben)
-	busy, benTok := f.register(t, ana, apns.Sandbox), f.register(t, ben, apns.Sandbox)
-	f.fake.Answer(busy, http.StatusServiceUnavailable, "ServiceUnavailable")
+	busy, fine, benTok := f.register(t, ana, apns.Sandbox), f.register(t, ana, apns.Sandbox), f.register(t, ben, apns.Sandbox)
+	f.fake.Answer(busy, http.StatusTooManyRequests, "TooManyRequests")
+	for tick := 1; tick <= 2; tick++ {
+		notify(t, f.pool, ana, emailtpl.NewMessage, "/m/a", 2*time.Minute)
+		notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Minute)
+		f.send(t, ana, ben)
+		if len(f.fake.To(busy)) != 2*tick || len(f.fake.To(fine)) != tick || len(f.fake.To(benTok)) != tick {
+			t.Fatalf("tick %d: busy tries %d, Ana's other device %d, Ben %d", tick,
+				len(f.fake.To(busy)), len(f.fake.To(fine)), len(f.fake.To(benTok)))
+		}
+	}
+	if unpushed(t, f.pool, ana, ben) != 0 {
+		t.Fatal("rows left unmarked")
+	}
+}
+
+// Three different devices in a row still busy means APNs itself is
+// struggling: the tick stops, and the rows it hadn't reached go next tick.
+func TestPushStopsAfterThreeBusyDevices(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	users := []uuid.UUID{newUser(t, f.pool, "A"), newUser(t, f.pool, "B"), newUser(t, f.pool, "C"), newUser(t, f.pool, "D")}
+	cleanupUsers(t, f.pool, users...)
+	var toks []string
+	for i, u := range users {
+		toks = append(toks, f.register(t, u, apns.Sandbox))
+		notify(t, f.pool, u, emailtpl.NewMessage, "/m", time.Duration(4-i)*time.Minute)
+	}
+	for _, tok := range toks[:3] {
+		f.fake.Answer(tok, http.StatusServiceUnavailable, "ServiceUnavailable")
+	}
+	f.send(t, users...)
+	if len(f.fake.To(toks[3])) != 0 || unpushed(t, f.pool, users[3]) != 1 || unpushed(t, f.pool, users[:3]...) != 0 {
+		t.Fatalf("first tick: D got %d, D unmarked %d, others unmarked %d",
+			len(f.fake.To(toks[3])), unpushed(t, f.pool, users[3]), unpushed(t, f.pool, users[:3]...))
+	}
+	f.send(t, users...)
+	if len(f.fake.To(toks[3])) != 1 || unpushed(t, f.pool, users...) != 0 {
+		t.Fatal("the row the stopped tick hadn't reached wasn't pushed next tick")
+	}
+	for _, tok := range toks[:3] {
+		if len(f.fake.To(tok)) != 2 {
+			t.Fatal("a busy push was tried again in a later tick")
+		}
+	}
+}
+
+// A database error in the re-check is a plain failure: not retried as busy,
+// and the tick goes on.
+func TestPushRecheckErrorIsNotBusy(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	broken := f.register(t, ana, apns.Sandbox)
+	others := []string{f.register(t, ben, apns.Sandbox), f.register(t, ben, apns.Sandbox), f.register(t, ben, apns.Sandbox)}
 	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/a", 2*time.Minute)
 	notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Minute)
-	f.send(t, ana, ben)
-	if len(f.fake.To(busy)) != 2 || len(f.fake.To(benTok)) != 0 || unpushed(t, f.pool, ana, ben) != 0 {
-		t.Fatalf("busy tries %d, Ben %d, unmarked %d", len(f.fake.To(busy)), len(f.fake.To(benTok)), unpushed(t, f.pool, ana, ben))
+	checks := 0
+	f.svc.stillLive = func(ctx context.Context, deviceID, userID uuid.UUID) (bool, error) {
+		if userID == ana {
+			checks++
+			return false, fmt.Errorf("re-check: %w", context.DeadlineExceeded)
+		}
+		return repos.PushDeviceStillLive(ctx, f.pool, deviceID, userID)
 	}
-	f.send(t, ana, ben)
-	if f.fake.Hits() != 2 {
-		t.Fatal("given-up pushes were tried again")
+	failures := loopFailures(t, func(ctx context.Context) {
+		if _, err := f.svc.sendDueTo(ctx, []uuid.UUID{ana, ben}); err != nil {
+			t.Error(err)
+		}
+	})
+	if checks != 1 || len(f.fake.To(broken)) != 0 || failures != 1 {
+		t.Fatalf("checks %d, tries %d, failures %v: want one check, no retry, one failure", checks, len(f.fake.To(broken)), failures)
+	}
+	for _, tok := range others {
+		if len(f.fake.To(tok)) != 1 {
+			t.Fatal("the tick stopped after a database error")
+		}
 	}
 }
 

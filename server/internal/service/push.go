@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,9 @@ const (
 	pushMaxDevices = 10
 	// pushRetryDelay is the wait before the one retry of a busy answer.
 	pushRetryDelay = 500 * time.Millisecond
+	// pushBusyStop different devices in a row still busy after their retry
+	// end the tick.
+	pushBusyStop = 3
 )
 
 // neverPushed are email categories that are never pushed, whatever the
@@ -197,14 +201,40 @@ type PushService struct {
 	badKey string // hash of the unreadable credentials last reported
 
 	retryDelay     time.Duration
-	testBeforeUser func(uuid.UUID)        // tests: called before each person's pushes
-	testBeforeSend func(repos.PushDevice) // tests: called before each device's re-check
+	testBeforeUser func(uuid.UUID)                                                     // tests: called before each person's pushes
+	testBeforeSend func(repos.PushDevice)                                              // tests: called before each device's re-check
+	stillLive      func(ctx context.Context, deviceID, userID uuid.UUID) (bool, error) // repos.PushDeviceStillLive; tests replace it
 }
+
+// pushTick is one tick's state across people and devices.
+type pushTick struct {
+	busy []uuid.UUID // different devices in a row still busy after their retry
+	stop bool        // end the tick: credentials refused, or APNs struggling
+}
+
+// deviceBusy records a device still busy after its retry. pushBusyStop
+// different devices in a row mean APNs itself is struggling.
+func (t *pushTick) deviceBusy(id uuid.UUID) {
+	if !slices.Contains(t.busy, id) {
+		t.busy = append(t.busy, id)
+	}
+	if len(t.busy) >= pushBusyStop {
+		t.stop = true
+	}
+}
+
+// answered records a clear APNs answer (accepted, gone or refused): APNs is
+// working, so the busy run starts again.
+func (t *pushTick) answered() { t.busy = t.busy[:0] }
 
 // NewPushService creates a PushService. settings holds the APNS_* values,
 // read on every tick so a change in the admin portal applies at once.
 func NewPushService(pool *pgxpool.Pool, logger *slog.Logger, settings Settings) *PushService {
-	return &PushService{pool: pool, logger: logger, settings: settings, retryDelay: pushRetryDelay}
+	s := &PushService{pool: pool, logger: logger, settings: settings, retryDelay: pushRetryDelay}
+	s.stillLive = func(ctx context.Context, deviceID, userID uuid.UUID) (bool, error) {
+		return repos.PushDeviceStillLive(ctx, s.pool, deviceID, userID)
+	}
+	return s
 }
 
 // WithAPNsOptions points the client somewhere else (tests: a fake APNs).
@@ -337,13 +367,20 @@ func (s *PushService) sendDueTo(ctx context.Context, only []uuid.UUID) (int, err
 		byUser[n.UserID] = append(byUser[n.UserID], n)
 	}
 	sent := 0
-	for _, uid := range users {
+	tick := &pushTick{}
+	for i, uid := range users {
+		if tick.stop {
+			// Credentials refused, or APNs struggling: the people not reached
+			// yet go next tick (the 1-hour cutoff still applies).
+			s.release(ctx, byUser, users[i:])
+			break
+		}
 		// One person's failure (a bad row, a database error, a panic) is
 		// counted, and the others in the batch still get theirs.
-		n, stop := 0, false
+		n := 0
 		err := safego.Call(ctx, "push to user", func() error {
 			var err error
-			n, stop, err = s.sendToUser(ctx, client, uid, byUser[uid])
+			n, err = s.sendToUser(ctx, client, uid, byUser[uid], tick)
 			return err
 		})
 		sent += n
@@ -351,26 +388,37 @@ func (s *PushService) sendDueTo(ctx context.Context, only []uuid.UUID) (int, err
 			metrics.Fail(ctx, err)
 			s.logger.ErrorContext(ctx, "push to user", "user", uid, "err", err)
 		}
-		if stop {
-			break // credentials refused: nothing else can go out this tick
-		}
 	}
 	return sent, nil
 }
 
+// release hands the claimed notifications of these people back for the next tick.
+func (s *PushService) release(ctx context.Context, byUser map[uuid.UUID][]repos.PushNotification, users []uuid.UUID) {
+	var ids []uuid.UUID
+	for _, uid := range users {
+		for _, n := range byUser[uid] {
+			ids = append(ids, n.ID)
+		}
+	}
+	if err := repos.ReleasePushNotifications(ctx, s.pool, ids); err != nil && ctx.Err() == nil {
+		metrics.Fail(ctx, err)
+		s.logger.ErrorContext(ctx, "release push notifications", "err", err)
+	}
+}
+
 // sendToUser pushes one person's notifications from this tick to each of
-// their live devices. stop means APNs refused the credentials.
-func (s *PushService) sendToUser(ctx context.Context, client *apns.Client, userID uuid.UUID, ns []repos.PushNotification) (sent int, stop bool, err error) {
+// their live devices, until the tick stops.
+func (s *PushService) sendToUser(ctx context.Context, client *apns.Client, userID uuid.UUID, ns []repos.PushNotification, tick *pushTick) (sent int, err error) {
 	if s.testBeforeUser != nil {
 		s.testBeforeUser(userID)
 	}
 	ns, err = s.wanted(ctx, userID, ns)
 	if err != nil || len(ns) == 0 {
-		return 0, false, err
+		return 0, err
 	}
 	devices, err := repos.LivePushDevices(ctx, s.pool, []uuid.UUID{userID})
 	if err != nil || len(devices[userID]) == 0 {
-		return 0, false, err
+		return 0, err
 	}
 	badge, err := repos.UnreadNotificationCount(ctx, s.pool, userID)
 	if err != nil {
@@ -379,13 +427,12 @@ func (s *PushService) sendToUser(ctx context.Context, client *apns.Client, userI
 	}
 	payloads := pushPayloads(ns, badge)
 	for _, d := range devices[userID] {
-		n, stop := s.sendToDevice(ctx, client, d, payloads)
-		sent += n
-		if stop {
-			return sent, true, nil
+		if tick.stop {
+			break
 		}
+		sent += s.sendToDevice(ctx, client, d, payloads, tick)
 	}
-	return sent, false, nil
+	return sent, nil
 }
 
 // wanted keeps the notifications the person wants pushed: never the
@@ -435,57 +482,63 @@ func pushPayloads(ns []repos.PushNotification, badge int) []apns.Payload {
 
 // sendToDevice sends the payloads to one device and returns how many APNs
 // accepted. A gone token disables the device and stops there. A busy answer
-// (429, 500, 503, a timeout) is tried once more after a short wait, after the
-// device is checked again, and never in a later tick. The retry carries the
-// same apns-collapse-id, so if a timed-out first try did arrive, the phone
-// shows it once. Any other failure is counted and the next payload is still
-// tried. stop means the tick should end: APNs refused the credentials, or was
-// still busy after the retry (the rest of the claimed rows stay marked).
-func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload) (sent int, stop bool) {
+// from APNs (429, 500, 503, a timeout) is tried once more after a short wait,
+// after the device is checked again, and never in a later tick; still busy,
+// that push is skipped for this device and the tick goes on (pushTick ends it
+// after pushBusyStop different devices in a row). The retry carries the same
+// apns-collapse-id, so if a timed-out first try did arrive, the phone shows it
+// once. A database error is a plain failure, never retried. Refused
+// credentials end the tick.
+func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload, tick *pushTick) (sent int) {
+	device := apns.Device{Token: d.Token, Environment: d.Environment}
+	// The phone may have signed in to another account, or this one signed
+	// out, since the devices were read: never send there. Checked before the
+	// first try and again before the retry.
+	live := func() (bool, error) {
+		if s.testBeforeSend != nil {
+			s.testBeforeSend(d)
+		}
+		return s.stillLive(ctx, d.ID, d.UserID)
+	}
 	for _, p := range payloads {
+		if tick.stop {
+			break
+		}
 		done := false
 		err := safego.Call(ctx, "push to device", func() error {
-			device := apns.Device{Token: d.Token, Environment: d.Environment}
-			// The phone may have signed in to another account, or this one
-			// signed out, since the devices were read: never send there.
-			// Checked before the first try and again before the retry.
-			try := func() (sentNothing bool, err error) {
-				if s.testBeforeSend != nil {
-					s.testBeforeSend(d)
-				}
-				live, err := repos.PushDeviceStillLive(ctx, s.pool, d.ID, d.UserID)
-				if err != nil || !live {
-					return true, err
-				}
-				return false, client.Send(ctx, device, p)
+			if ok, err := live(); err != nil || !ok {
+				done = true
+				return err
 			}
-			skipped, err := try()
+			err := client.Send(ctx, device, p)
 			if apns.Retryable(err) && ctx.Err() == nil {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
 				case <-time.After(s.retryDelay):
 				}
-				skipped, err = try()
-				if apns.Retryable(err) {
-					done, stop = true, true // APNs is still busy: try nothing else this tick
+				if ok, err := live(); err != nil || !ok {
+					done = true
+					return err
+				}
+				if err = client.Send(ctx, device, p); apns.Retryable(err) {
+					tick.deviceBusy(d.ID) // skip this push for this device
 					return err
 				}
 			}
-			if skipped {
-				done = true
-				return err
-			}
 			switch {
+			case errors.Is(err, apns.ErrCredentials):
+				done, tick.stop = true, true
+				return err
 			case errors.Is(err, apns.ErrGone):
+				tick.answered()
 				done = true
 				return repos.DisablePushDevice(ctx, s.pool, d.ID, d.UserID)
-			case errors.Is(err, apns.ErrCredentials):
-				done, stop = true, true
-				return err
 			case err != nil:
+				tick.answered()
 				return err
 			}
+			tick.answered()
 			sent++
 			return repos.TouchPushDevice(ctx, s.pool, d.ID)
 		})
@@ -497,5 +550,5 @@ func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d r
 			break
 		}
 	}
-	return sent, stop
+	return sent
 }

@@ -126,6 +126,16 @@ func ClaimPushNotifications(ctx context.Context, db DBTX, only []uuid.UUID, limi
 	return out, rows.Err()
 }
 
+// ReleasePushNotifications hands claimed notifications back to the sender,
+// for a tick that stopped before reaching them.
+func ReleasePushNotifications(ctx context.Context, db DBTX, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := db.Exec(ctx, `UPDATE notifications SET pushed_at = NULL WHERE id = ANY($1)`, ids)
+	return err
+}
+
 // LivePushDevices returns the live devices of the users who may get pushes.
 func LivePushDevices(ctx context.Context, db DBTX, users []uuid.UUID) (map[uuid.UUID][]PushDevice, error) {
 	rows, err := db.Query(ctx, `

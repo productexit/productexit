@@ -45,6 +45,7 @@ struct ListingPage: View {
                 if case .loaded = old, !(new.isLoaded) { AccessibilityNotification.ScreenChanged().post() }
             }
             .comingNotice($coming)
+            .environment(\.reloadListing, ReloadListing { [page] in await page.reload() })
     }
 
     @ViewBuilder
@@ -142,6 +143,7 @@ private struct ListingSectionView: View {
         case .earlyAccess(let text): Callout(text: text, systemImage: "clock", tone: .amber)
         case .price(let price): PriceCard(price: price)
         case .actions(let area): ListingActions(area: area, coming: $coming)
+        case .dataRoom(let listingID): ListingDataRoomSection(listingID: listingID, listing: listing)
         case .gallery(let gallery): Gallery(gallery: gallery, name: listing.name)
         case .metrics(let grid): MetricsGridView(grid: grid)
         case .saasMetrics(let figures): SaaSMetricsView(figures: figures)

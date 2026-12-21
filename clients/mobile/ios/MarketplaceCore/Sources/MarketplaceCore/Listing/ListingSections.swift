@@ -13,6 +13,9 @@ public struct ListingSections: Sendable {
         case price(Price)
         /// The slot for what the visitor can do. Later screens add their buttons to it.
         case actions(ActionArea)
+        /// The files the seller shares with this buyer, for a signed-in visitor who isn't the seller. The room itself
+        /// may still turn out to have nothing for them (DataRoom.swift).
+        case dataRoom(listingID: String)
         case gallery(Gallery)
         case metrics(MetricsGrid)
         case saasMetrics([SaaSFigure])
@@ -35,6 +38,7 @@ public struct ListingSections: Sendable {
             case .earlyAccess: "earlyAccess"
             case .price: "price"
             case .actions: "actions"
+            case .dataRoom: "dataRoom"
             case .gallery: "gallery"
             case .metrics: "metrics"
             case .saasMetrics: "saasMetrics"
@@ -94,6 +98,7 @@ public struct ListingSections: Sendable {
         }
         list.append(.price(Price(d, format: format)))
         list.append(.actions(ActionArea(d, now: now, format: format)))
+        if let viewer = d.viewer, !viewer.isSeller { list.append(.dataRoom(listingID: d.id)) }
         if let gallery = Gallery(d) { list.append(.gallery(gallery)) }
         list.append(.metrics(MetricsGrid(d, now: now, format: format)))
         let saas = d.saasMetrics.compactMap { SaaSFigure($0, format: format) }

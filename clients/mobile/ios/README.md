@@ -4,7 +4,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out, with each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs, messages and watching: the website |
+| **Browse** | Real, and works signed out, with each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room | Offers, bids, messages and watching: the website |
 | **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
@@ -163,6 +163,21 @@ foreground, and redraws on a clock while an auction runs (`isLive`), so bidding 
 The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is where making an offer, bidding,
 signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under
 offer" or "This is your listing", so a new button goes in the case that allows it.
+
+**NDAs and the data room.** The NDA card's button comes from `NDANotice.action`, which follows the server's state
+(no button once the listing has ended, or once they signed). `NDASheet` signs through `NDAFlow` and then reads the listing
+again through `@Environment(\.reloadListing)`; their signed copy (`SignedNDACopies`, from `/me/signed-documents`) opens
+from the card. The data room is its own section (`.dataRoom`) for a signed-in buyer, read again whenever the listing
+changes; the server's 404 means nothing is shared with them, and the section shows nothing.
+
+**Signing anything.** `SignatureForm` (`MarketplaceCore/App/ESignConsent.swift`) holds the consent from
+`GET /api/v1/esign-consent` and the typed name, and `ConsentBox` shows it. Agreeing counts only for the wording and the
+document on screen: send the `documentHash` that came with the text, read the document again on `DOCUMENT_CHANGED`, and
+the consent on `ESIGN_CONSENT_OUTDATED`, and have them agree again. Never send a name, consent or hash the person didn't see.
+
+**Files.** A file someone opens is a `ProtectedFile`: complete file protection, in a temporary folder of its own,
+removed when `FileViewer` closes. `FileViewer` shows QuickLook without its own share button, and adds Share only when
+the file allows it; from a data room that fetches a download copy, which the server refuses for a view-only folder.
 
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own

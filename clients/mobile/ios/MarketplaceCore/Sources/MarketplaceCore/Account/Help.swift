@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where to get help. The guides are on the website until the app has them.
+/// Where to get help. The guides open in the app; the questions and answers on the website.
 public enum Help {
     public static let supportEmail = "support@productexit.com"
 
@@ -12,6 +12,9 @@ public enum Help {
 
         /// - Parameter site: the website, which is where the API is.
         public func url(on site: URL) -> URL { site.appending(path: path) }
+
+        /// Where the app shows it itself, or nil for the website.
+        public var page: PublicPage? { URL(string: "/\(path)").flatMap { PublicPage(link: $0, host: "") } }
     }
 
     /// As the website lists them.

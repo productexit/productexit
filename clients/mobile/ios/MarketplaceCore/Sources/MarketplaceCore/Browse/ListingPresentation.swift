@@ -72,7 +72,7 @@ public struct ListingPresentation: Sendable {
     public func auctionStatus(now: Date, spoken: Bool = false) -> String? {
         guard let auction = listing.auction else { return nil }
         var parts = [auction.bidCount == 1 ? "1 bid" : "\(auction.bidCount.formatted(.number.locale(locale))) bids"]
-        if let endsAt = auction.endsAt { parts.append(AuctionClock.timeLeft(until: endsAt, now: now, spoken: spoken)) }
+        if let endsAt = auction.endsAt { parts.append(AuctionCountdown.timeLeft(until: endsAt, now: now, spoken: spoken)) }
         if auction.reserveMet { parts.append("Reserve met") }
         return parts.joined(separator: spoken ? ", " : " · ")
     }
@@ -115,7 +115,7 @@ public struct ListingPresentation: Sendable {
 }
 
 /// How long an auction has left, the same on a card and on the listing's page.
-enum AuctionClock {
+enum AuctionCountdown {
     static func timeLeft(until end: Date, now: Date, spoken: Bool) -> String {
         let seconds = Int(end.timeIntervalSince(now))
         if seconds <= 0 { return "Ended" }

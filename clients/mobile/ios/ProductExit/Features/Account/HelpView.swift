@@ -33,22 +33,15 @@ struct HelpView: View {
             }
             Section {
                 ForEach(Help.articles) { article in
-                    Link(destination: article.url(on: site)) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(article.title).foregroundStyle(Color.peInk)
-                                Text(article.summary).font(.peSmall).foregroundStyle(Color.peTextSecondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "arrow.up.right").foregroundStyle(Color.peTextMuted).accessibilityHidden(true)
-                        }
+                    if let page = article.page {
+                        NavigationLink { PublicPageView(page: page) } label: { ArticleRow(article: article, isOnWebsite: false) }
+                    } else {
+                        Link(destination: article.url(on: site)) { ArticleRow(article: article, isOnWebsite: true) }
+                            .accessibilityHint("Opens the website")
                     }
-                    .accessibilityHint("Opens the website")
                 }
             } header: {
                 Text("Guides")
-            } footer: {
-                Text("These open on our website.").font(.peSmall)
             }
             Section("Legal") { documents }
         }
@@ -70,6 +63,22 @@ struct HelpView: View {
             if documents.isEmpty { Text("Nothing is published yet.").foregroundStyle(Color.peTextSecondary) }
             ForEach(documents, id: \.kind) { document in
                 NavigationLink(document.title, value: AccountPage.legal(document.kind)).foregroundStyle(Color.peInk)
+            }
+        }
+    }
+
+    private struct ArticleRow: View {
+        let article: Help.Article
+        let isOnWebsite: Bool
+
+        var body: some View {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(article.title).foregroundStyle(Color.peInk)
+                    Text(article.summary).font(.peSmall).foregroundStyle(Color.peTextSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isOnWebsite { Image(systemName: "arrow.up.right").foregroundStyle(Color.peTextMuted).accessibilityHidden(true) }
             }
         }
     }

@@ -17,7 +17,7 @@ struct BlockedPeopleView: View {
                 // Stage 2 puts BlockAction on conversations and profiles: say so here then.
                 empty: EmptyMessage(
                     title: "You haven't blocked anyone",
-                    message: "To block someone, open their profile or a conversation with them on the website, and choose Block.",
+                    message: "To block someone, open their profile, or a conversation with them on the website, and choose Block.",
                     systemImage: "hand.raised"
                 ),
                 retry: blocked.load

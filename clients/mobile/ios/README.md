@@ -9,8 +9,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
-People can be unblocked in Account, and blocked on the website for now: `BlockAction` is ready for the conversations and
-profiles of stage 2.
+People can be unblocked in Account, and blocked from their public profile (`BlockAction`) or on the website.
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -117,8 +116,14 @@ from the top. Leave out what doesn't work yet.
   works once: never store or log its address. When it closes, the server is asked how it went.
 - `BlockAction(userID:name:)` is a person's "More" menu: Report, if you give it one, and Block or Unblock. Put it in a
   toolbar, pass a conversation's `blockedByMe` as `isBlocked`, and read the screen again in `onChange`. Don't put it
-  inside another menu, whose items are gone before they can ask. When the first screen has it, change what
+  inside another menu, whose items are gone before they can ask. Profiles have it; when conversations do, change what
   `BlockedPeopleView` says when empty.
+- Public pages (`Features/Public`, models in `MarketplaceCore/Public`) work signed out: profiles, recently sold, success
+  stories, guides, the valuation calculator and the weekly digest. `.publicMenu()` on the root of a `NavigationStack` puts
+  `PublicMenu` (Sold, Guides, Valuation, the digest) in its toolbar; `ProfileRoute(userID:)` is someone's profile, for any
+  `NavigationLink`. Both work in a stack whose `path` is typed. `PublicPage(link:host:)` says which website links the app
+  opens itself (`PublicLinks` does it for markdown); the rest open in Safari. A profile's Report emails support: there is
+  no endpoint for reporting a person yet.
 - `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
 
 ## Add a screen

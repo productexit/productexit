@@ -91,7 +91,7 @@ struct HomeView: View {
 | `APIError` | `.response(Response)`, `.network`, `.decoding`, `.invalidRequest`, `.storage`, `.sessionChanged`; and `status`, `code`, `message`, `missing`, `retryAfter`. Cancelled requests throw `CancellationError` |
 | `APIErrorCode` | `.mfaRequired`, `.mfaStepUpRequired`, `.emailNotVerified`, `.rateLimited`…, or any string: `error.code == "PURCHASE_REQUIRED"` |
 | `AuthSession` | The actor underneath. Apps need only `SessionModel` |
-| `BotCheck`, `BotCheckView(check:client:action:)` | Cloudflare's bot check for a form of your own (`.signup`); `SignInView` has its own. `load` it, send `token` once `allowsSubmit()`, then `reset()` |
+| `BotCheck`, `BotCheckView(check:client:action:)` | Cloudflare's bot check for a form of your own (`.signup`, `.valuation`, `.valuationReport`, `.newsletter`: the actions in `server/internal/turnstile`); `SignInView` has its own. `load` it, send `token` once `allowsSubmit()`, then `reset()` |
 | `Money` | `Money(cents:currency:).formatted(trimZeroFraction:locale:)`, `.formattedApproximate()` for `displayPriceCents` |
 | `ServerEnum` | `enum Status: String, ServerEnum { case open, closed, unknown }`: values it doesn't know become `.unknown` |
 | `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens. `SignInView(…, email:footer:)` shares the typed email and adds links under the form |

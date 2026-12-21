@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Where a path on the website opens in the app. The one map for notification links, push taps, universal links and
 /// links on public pages (`PublicLinkTarget` uses it), so they can never disagree.
@@ -17,6 +18,8 @@ public enum AppLink: Hashable, Sendable {
     case watchlist, savedSearches, invitations
     /// Account > Buyer profile.
     case buyerProfile
+    /// Another page of the account sheet.
+    case account(AccountLink)
     case profile(userID: String)
     /// Another public page the app shows itself, such as a guide.
     case page(PublicPage)
@@ -27,7 +30,7 @@ public enum AppLink: Hashable, Sendable {
 
     /// First segments of website pages the app doesn't have yet (stages 3 to 5, and a few the website keeps).
     private static let websitePages: Set<String> = [
-        "studio", "deals", "pricing", "account", "billing", "help", "legal", "c", "profile", "team", "admin", "github",
+        "studio", "deals", "pricing", "account", "billing", "legal", "c", "team", "admin", "github",
     ]
 
     /// - Parameter path: relative to the site, as notifications have them, such as `/listings/<id>?src=email`.
@@ -57,6 +60,16 @@ public enum AppLink: Hashable, Sendable {
             case "account/saved-searches": self = .savedSearches
             case "account/invitations": self = .invitations
             case "account/buyer-profile": self = .buyerProfile
+            case "account", "account/security": self = .account(.home) // password and two-factor are there
+            case "profile": self = .account(.profile)
+            case "studio/settings": self = .account(.notifications) // the website keeps email settings in Studio
+            case "help": self = .account(.help)
+            case _ where segments.count == 2 && segments[0] == "legal":
+                if let url = URL(string: parts.path), let kind = LegalKind(link: url) {
+                    self = .account(.legal(kind))
+                } else {
+                    self = .coming(withQuery)
+                }
             case "verify-email":
                 if let token = parts.queryItems?.first(where: { $0.name == "token" })?.value, !token.isEmpty {
                     self = .verifyEmail(token: token)
@@ -68,6 +81,14 @@ public enum AppLink: Hashable, Sendable {
             }
         }
     }
+}
+
+/// A page of the account sheet that a link can open.
+public enum AccountLink: Hashable, Sendable {
+    /// The sheet itself.
+    case home
+    case profile, buyerProfile, notifications, help
+    case legal(LegalKind)
 }
 
 /// The app's tabs.
@@ -87,7 +108,7 @@ extension AppLink {
         case .thread, .inbox: .inbox
         case .offers: .deals
         case .watchlist, .savedSearches, .invitations: .saved
-        case .buyerProfile, .coming, .verifyEmail: nil
+        case .buyerProfile, .account, .coming, .verifyEmail: nil
         }
     }
 }
@@ -105,6 +126,7 @@ extension AppLink: CustomStringConvertible, CustomDebugStringConvertible, Custom
         case .savedSearches: "AppLink.savedSearches"
         case .invitations: "AppLink.invitations"
         case .buyerProfile: "AppLink.buyerProfile"
+        case .account(let page): "AppLink.account(\(page))"
         case .profile(let id): "AppLink.profile(\(id))"
         case .page(let page): "AppLink.page(\(page))"
         case .verifyEmail: "AppLink.verifyEmail"
@@ -113,4 +135,48 @@ extension AppLink: CustomStringConvertible, CustomDebugStringConvertible, Custom
     }
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+/// Which tab is showing, and the one link waiting for a tab to open it. A tab takes its link once
+/// (`take(_:)`); a link its tab never takes goes when another tab is chosen, so it can't open later by surprise.
+@MainActor
+@Observable
+public final class AppNavigation {
+    public struct Request: Equatable, Sendable {
+        public let tab: AppTab
+        public let link: AppLink
+    }
+
+    public var tab = AppTab.browse {
+        didSet { if let request, request.tab != tab { self.request = nil } }
+    }
+    public private(set) var request: Request?
+    /// A page of the website the app doesn't have, for `ComingNotice`.
+    public var comingPath: String?
+    /// A page of the account sheet to open.
+    public var account: AccountLink?
+
+    public init() {}
+
+    /// - Parameter current: the tab it was opened from (`AppLink.tab(openedFrom:)`).
+    public func open(_ link: AppLink, from current: AppTab? = nil) {
+        if let target = link.tab(openedFrom: current) {
+            tab = target
+            request = Request(tab: target, link: link)
+            return
+        }
+        switch link {
+        case .buyerProfile: account = .buyerProfile
+        case .account(let page): account = page
+        case .coming(let path): comingPath = path
+        default: break // confirming an email address is the caller's
+        }
+    }
+
+    /// The link waiting for `tab`, once.
+    public func take(_ tab: AppTab) -> AppLink? {
+        guard let request, request.tab == tab else { return nil }
+        self.request = nil
+        return request.link
+    }
 }

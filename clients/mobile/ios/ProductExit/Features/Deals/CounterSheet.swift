@@ -5,6 +5,7 @@ import SwiftUI
 /// Countering the seller's counter-offer: a price, optionally the inspection period and post-sale support, a message,
 /// terms, and how long it stays open. Asked before it is sent, with the amount in words.
 struct CounterSheet: View {
+    @Environment(PushRegistration.self) private var push
     @State private var form: CounterForm
     let listingName: String
     /// Where the screen behind shows what happened, once this sheet has closed.
@@ -115,6 +116,7 @@ struct CounterSheet: View {
         report(form.note.map { OfferNote(text: $0.text, isProblem: $0.isProblem) })
         if form.status == .sent {
             isResultFocused = true // the form is gone
+            Task { await push.offerAfterAction() }
         } else {
             focused = form.firstProblem
             announce(form.requirements?.message ?? form.problems.values.first)

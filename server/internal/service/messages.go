@@ -171,7 +171,8 @@ func (s *MessageService) MarkRead(ctx context.Context, userID, id uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	return repos.MarkConversationRead(ctx, s.pool, conv, userID)
+	// With the thread's bell notifications, in one transaction.
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return repos.MarkConversationRead(ctx, tx, conv, userID) })
 }
 
 // SetLike likes or unlikes someone else's message.

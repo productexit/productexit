@@ -15,7 +15,7 @@ struct BrowseView: View {
     @State private var path = NavigationPath()
     @State private var showsFilters = false
     @State private var publicPage: PublicPage?
-    @Environment(AppNavigator.self) private var navigator
+    @Environment(AppNavigation.self) private var navigator
     @AccessibilityFocusState private var filtersFocused: Bool
 
     private let settings: NotificationSettings

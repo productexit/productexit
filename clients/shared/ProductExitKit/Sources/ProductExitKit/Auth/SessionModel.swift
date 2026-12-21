@@ -19,7 +19,7 @@ public final class SessionModel {
     /// What went wrong with the last sign-in attempt.
     public private(set) var errorMessage: String?
     /// A sign-in or signup is in progress.
-    public private(set) var isWorking = false
+    public var isWorking: Bool { isSigningIn || leaving != nil }
 
     public let client: APIClient
     public let session: AuthSession
@@ -35,7 +35,10 @@ public final class SessionModel {
     @ObservationIgnored private var isRestoring = false
     @ObservationIgnored private var isSigningOut = false
     @ObservationIgnored private var seenVersion = 0
-    @ObservationIgnored private var leaving: (@MainActor (User) async -> Void)?
+    @ObservationIgnored private var beforeLeaving: (@MainActor (User) async -> Void)?
+    private var isSigningIn = false
+    /// The sign-out running now: another one joins it.
+    private var leaving: Task<Void, Never>?
 
     /// - Parameter rejecting: returns a message to refuse an account this app isn't for, or nil to accept it.
     ///   It runs at every sign-in, restore and refresh, before `phase` becomes `.signedIn`.
@@ -116,8 +119,8 @@ public final class SessionModel {
     public func signUp(_ signup: Signup) async throws {
         guard user == nil else { throw APIError.sessionChanged }
         guard !isWorking else { throw CancellationError() }
-        isWorking = true
-        defer { isWorking = false }
+        isSigningIn = true
+        defer { isSigningIn = false }
         errorMessage = nil
         begin()
         _ = try await session.signUp(signup)
@@ -172,7 +175,7 @@ public final class SessionModel {
     /// Work to do before each sign-out, while requests still go as the person leaving, such as removing this phone's
     /// push token. `phase` is already `.signedOut`, and `isWorking` stays true (so nobody can sign in) until it returns:
     /// keep it short. Not run when the server ended the session. One at a time; nil removes it.
-    public func beforeSigningOut(_ work: (@MainActor (User) async -> Void)?) { leaving = work }
+    public func beforeSigningOut(_ work: (@MainActor (User) async -> Void)?) { beforeLeaving = work }
 
     /// Signs out and says why. For an account this app isn't for, prefer `rejecting:` on `init`.
     public func reject(message: String) async { await signOut(message: message) }
@@ -187,8 +190,8 @@ public final class SessionModel {
 
     private func attemptSignIn(_ work: @Sendable (AuthSession) async throws -> MFAChallenge?) async {
         guard !isWorking, user == nil else { return }
-        isWorking = true
-        defer { isWorking = false }
+        isSigningIn = true
+        defer { isSigningIn = false }
         errorMessage = nil
         let mine = begin()
         do {
@@ -209,19 +212,27 @@ public final class SessionModel {
     }
 
     private func signOut(message: String?) async {
+        if let running = leaving {
+            // Joins the one under way. Its reason, if it has one, is the one shown.
+            await running.value
+            if let message, user == nil { phase = .signedOut(message: message) }
+            return
+        }
         begin()
         challenge = nil
         errorMessage = nil
         isSigningOut = true
-        let person = await session.user
         phase = .signedOut(message: message)
-        if let person, let leaving {
-            let wasWorking = isWorking
-            isWorking = true
-            await leaving(person)
-            isWorking = wasWorking
+        let work = beforeLeaving
+        // Set before anything waits, so a sign-out that comes meanwhile joins this one.
+        let task = Task { @MainActor in
+            // The session still has them until it signs out.
+            if let work, let person = await session.user { await work(person) }
+            await session.signOut()
         }
-        await session.signOut()
+        leaving = task
+        await task.value
+        leaving = nil
         isSigningOut = false
         apply(await session.snapshot)
     }

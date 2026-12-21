@@ -13,7 +13,7 @@ struct RootView: View {
     private let delegate: PushDelegate
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.apiBaseURL) private var baseURL
-    @State private var navigator = AppNavigator()
+    @State private var navigator = AppNavigation()
     @State private var counts: UnreadCounts
     @State private var signIn: SignInPrompt
     @State private var isAccountOpen = false
@@ -59,9 +59,9 @@ struct RootView: View {
         .sheet(isPresented: $isAccountOpen) {
             AccountView(notices: notices, settings: settings)
                 .signInSheet(signIn, session: session, isHere: true) // a view can't present over its own sheet
-                .comingNotice($navigator.coming, isHere: isAccountOpen)
+                .comingNotice(coming, isHere: isAccountOpen)
         }
-        .comingNotice($navigator.coming, isHere: !isAccountOpen)
+        .comingNotice(coming, isHere: !isAccountOpen)
         .environment(signIn)
         .environment(settings) // for listings opened from public pages
         .environment(watchlist)
@@ -91,12 +91,12 @@ struct RootView: View {
                 Task {
                     await push.sessionChanged()
                     openTappedPush()
-                    await counts.load()
+                    await refreshCounts()
                 }
             }
             .onChange(of: notices.current, initial: true) { noticesWindow.update() }
             .modifier(Foreground(
-                scenePhase: scenePhase, notices: notices, noticesWindow: noticesWindow, settings: settings, push: push, counts: counts
+                scenePhase: scenePhase, notices: notices, noticesWindow: noticesWindow, settings: settings, push: push, refreshCounts: refreshCounts
             ))
             .onChange(of: push.pendingTap) { openTappedPush() }
             .onChange(of: counts.activity) { push.showBadge(counts.activity) }
@@ -107,25 +107,35 @@ struct RootView: View {
                     PushExplanation.present(push)
                 }
             }
-            .onChange(of: navigator.accountPage) { if navigator.accountPage != nil { isAccountOpen = true } }
+            .onChange(of: navigator.account) { if navigator.account != nil { isAccountOpen = true } }
             .task {
-                delegate.onArrival = { [counts] in Task { await counts.load() } }
+                delegate.onArrival = { Task { await refreshCounts() } }
                 delegate.registration = push
             }
     }
 
     private var tabs: some View {
         TabView(selection: $navigator.tab) {
-            Tab("Browse", systemImage: "magnifyingglass", value: AppNavigator.Tab.browse) {
+            Tab("Browse", systemImage: "magnifyingglass", value: AppTab.browse) {
                 BrowseView(client: session.client, settings: settings, opened: $openedSearch)
             }
-            Tab("Saved", systemImage: "heart", value: AppNavigator.Tab.saved) { SavedView(client: session.client, settings: settings) }
-            Tab("Inbox", systemImage: "tray", value: AppNavigator.Tab.inbox) { InboxView(settings: settings) }
+            Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView(client: session.client, settings: settings) }
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView(settings: settings) }
                 .badge(counts.inbox)
-            Tab("Offers", systemImage: "tag", value: AppNavigator.Tab.deals) { DealsView(client: session.client, settings: settings) }
-            Tab("Sell", systemImage: "storefront", value: AppNavigator.Tab.sell) { SellView() }
+            Tab("Offers", systemImage: "tag", value: AppTab.deals) { DealsView(client: session.client, settings: settings) }
+            Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }
         }
         .tabViewStyle(.sidebarAdaptable)
+    }
+
+    private var coming: Binding<ComingPage?> {
+        Binding(get: { navigator.comingPath.map { ComingPage(path: $0) } }, set: { navigator.comingPath = $0?.path })
+    }
+
+    /// The counts, and the app icon's badge from them, each time.
+    private func refreshCounts() async {
+        await counts.load()
+        push.showBadge(counts.activity)
     }
 
     private func open(_ link: AppLink) {
@@ -134,7 +144,7 @@ struct RootView: View {
             return
         }
         // A tab's page can't show above the account sheet.
-        if isAccountOpen, link != .buyerProfile, !link.isComing { isAccountOpen = false }
+        if isAccountOpen, link.tab() != nil { isAccountOpen = false }
         navigator.open(link)
     }
 
@@ -146,7 +156,7 @@ struct RootView: View {
             let api = ActivityAPI(client: session.client)
             Task {
                 try? await api.markRead(ids: [id])
-                await counts.load()
+                await refreshCounts()
             }
         }
     }
@@ -159,7 +169,7 @@ private struct Foreground: ViewModifier {
     let noticesWindow: AccountNoticesWindow
     let settings: NotificationSettings
     let push: PushRegistration
-    let counts: UnreadCounts
+    let refreshCounts: @MainActor () async -> Void
 
     func body(content: Content) -> some View {
         content
@@ -174,53 +184,10 @@ private struct Foreground: ViewModifier {
                 // The badges: every 30 seconds while the app is in front, and on coming back to it.
                 guard scenePhase == .active else { return }
                 while !Task.isCancelled {
-                    await counts.load()
+                    await refreshCounts()
                     try? await Task.sleep(for: .seconds(30))
                 }
             }
     }
 }
 
-/// Which tab is showing, and the page a link asked a tab to open. The tab takes it with `take(_:)`.
-@MainActor
-@Observable
-final class AppNavigator {
-    typealias Tab = AppTab
-
-    struct Request: Equatable {
-        let tab: Tab
-        let link: AppLink
-    }
-
-    var tab = Tab.browse
-    private(set) var request: Request?
-    var coming: ComingPage?
-    /// A page of the account sheet to open.
-    var accountPage: AccountPage?
-
-    /// - Parameter tab: the tab it was opened from (`AppLink.tab(openedFrom:)`).
-    func open(_ link: AppLink, from tab: Tab? = nil) {
-        if let target = link.tab(openedFrom: tab) {
-            self.tab = target
-            request = Request(tab: target, link: link)
-            return
-        }
-        switch link {
-        case .buyerProfile: accountPage = .buyerProfile
-        case .coming(let path): coming = ComingPage(path: path)
-        default: break // confirming an email is RootView's
-        }
-    }
-
-    /// The link waiting for `tab`, once.
-    func take(_ tab: Tab) -> AppLink? {
-        guard let request, request.tab == tab else { return nil }
-        self.request = nil
-        return request.link
-    }
-
-}
-
-extension AppLink {
-    var isComing: Bool { if case .coming = self { true } else { false } }
-}

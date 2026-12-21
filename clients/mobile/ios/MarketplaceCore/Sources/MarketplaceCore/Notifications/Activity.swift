@@ -72,6 +72,8 @@ public final class Activity {
     public private(set) var isLoadingMore = false
     /// From the server: every unread notification, not only those loaded.
     public var unreadCount: Int { isStillTheirs ? count : 0 }
+    /// Whether there is anything to mark read: the count, or a row on screen (the count may have failed or lag).
+    public var hasUnread: Bool { unreadCount > 0 || (state.value?.contains(where: \.isUnread) ?? false) }
 
     private var loaded = Loadable<[ActivityItem]>.loading
     private var lastReloadError: String?
@@ -143,13 +145,6 @@ public final class Activity {
         return item.destination
     }
 
-    /// A push for this notification was opened.
-    public func opened(notificationID: String) async {
-        guard isStillTheirs else { return }
-        markedRead { $0.id == notificationID && $0.isUnread }
-        try? await api.markRead(ids: [notificationID])
-    }
-
     /// Nil when done, or what went wrong.
     public func markAllRead() async -> String? {
         guard isStillTheirs else { return Conversations.otherAccount }
@@ -181,14 +176,17 @@ public final class Activity {
     private var isStillTheirs: Bool { userID != nil && session.user?.id == userID }
 }
 
-/// The badges: conversations with unread messages, and unread activity. The Inbox tab shows both together; the app's
-/// icon shows activity, as the server's push badge does. For the life of the app: it follows whoever is signed in.
+/// The badges: conversations with unread messages (the Messages segment), and unread activity (the Activity segment,
+/// the Inbox tab and the app's icon, as the server's push badge). For the life of the app: it follows whoever is
+/// signed in.
 @MainActor
 @Observable
 public final class UnreadCounts {
     public var messages: Int { session.user?.id == countedFor ? messageCount : 0 }
     public var activity: Int { session.user?.id == countedFor ? activityCount : 0 }
-    public var inbox: Int { messages + activity }
+    /// Each message once: every unread run in a thread has its notification, which reading the thread reads too
+    /// (on the server), so unread activity already counts the messages.
+    public var inbox: Int { activity }
 
     private var messageCount = 0
     private var activityCount = 0

@@ -87,9 +87,11 @@ func AddChatMessage(ctx context.Context, db DBTX, conv ConversationRow, senderID
 	if senderID == conv.BuyerID {
 		col = "buyer_last_read_at"
 	}
-	_, err := db.Exec(ctx,
-		`UPDATE conversations SET last_message_at = now(), `+col+` = now() WHERE id = $1`, conv.ID)
-	return id, err
+	if _, err := db.Exec(ctx,
+		`UPDATE conversations SET last_message_at = now(), `+col+` = now() WHERE id = $1`, conv.ID); err != nil {
+		return uuid.Nil, err
+	}
+	return id, readConversationNotifications(ctx, db, conv.ID, senderID)
 }
 
 // MarkConversationRead records that the viewer has seen the thread.
@@ -98,7 +100,19 @@ func MarkConversationRead(ctx context.Context, db DBTX, conv ConversationRow, us
 	if userID == conv.BuyerID {
 		col = "buyer_last_read_at"
 	}
-	_, err := db.Exec(ctx, `UPDATE conversations SET `+col+` = now() WHERE id = $1`, conv.ID)
+	if _, err := db.Exec(ctx, `UPDATE conversations SET `+col+` = now() WHERE id = $1`, conv.ID); err != nil {
+		return err
+	}
+	return readConversationNotifications(ctx, db, conv.ID, userID)
+}
+
+// readConversationNotifications marks the user's bell notifications about the
+// thread read, whenever their read mark on it moves: a message is counted once
+// (as an unread conversation) and goes from the bell when the thread is read.
+func readConversationNotifications(ctx context.Context, db DBTX, conversationID, userID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE notifications SET read_at = now()
+		WHERE user_id = $1 AND read_at IS NULL AND link = '/messages/' || $2::text`, userID, conversationID)
 	return err
 }
 

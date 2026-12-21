@@ -80,6 +80,7 @@ struct PendingOfferCard: View {
 /// Making an offer: the amount in the listing's currency (or its asking price), how to buy it when the seller takes
 /// both, a note, and the acknowledgement the website asks for.
 struct OfferFormSheet: View {
+    @Environment(PushRegistration.self) private var push
     @State private var form: OfferForm
     @State private var isAskingToDiscard = false
     @State private var isReadingTerms = false
@@ -218,6 +219,7 @@ struct OfferFormSheet: View {
         // Every ending goes over the page's action area too: a reload may close this sheet before it is read here.
         report(form.note.map { OfferNote(text: $0.text, isProblem: $0.isProblem) })
         if form.status == .sent {
+            Task { await push.offerAfterAction() }
             dismiss()
         } else {
             focused = form.firstProblem

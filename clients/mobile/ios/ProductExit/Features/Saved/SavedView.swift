@@ -31,7 +31,7 @@ struct SavedView: View {
     @Environment(SessionModel.self) private var session
     @State private var detailAPI: ListingDetailAPI
     @State private var section = Section.watching
-    @Environment(AppNavigator.self) private var navigator
+    @Environment(AppNavigation.self) private var navigator
 
     init(client: APIClient, settings: NotificationSettings) {
         self.settings = settings

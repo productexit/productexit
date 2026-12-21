@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ProductExitKit
+import Synchronization
 
 /// What the person allowed in iOS's notification settings.
 public enum PushPermission: Sendable, Equatable {
@@ -159,6 +160,8 @@ public final class PushRegistration {
     @ObservationIgnored private var registeringFor: String?
     /// The token and account the server last confirmed.
     @ObservationIgnored private var registered: (token: String, userID: String)?
+    /// A `PUT` still on its way. Signing out waits for it, so the removal comes after it.
+    @ObservationIgnored private var registering: Task<Void?, Never>?
 
     /// - Parameter removalLimit: how long signing out waits for the server to remove the token.
     public init(
@@ -227,19 +230,30 @@ public final class PushRegistration {
         store.hasAsked = true
     }
 
+    /// The alert couldn't be shown (no window, or something else was on screen). Nothing is recorded, so the next
+    /// first-time action may ask.
+    public func explanationNotShown() { isExplaining = false }
+
     /// The token from iOS.
     public func received(token data: Data) async {
         let token = data.map { String(format: "%02x", $0) }.joined()
         store.token = token
         guard let user = session.user?.id, registered.map({ $0 != (token, user) }) ?? true else { return }
-        do {
-            try await api.register(token: token, environment: environment)
-        } catch {
-            return // asked again at the next launch or sign-in
-        }
-        guard session.user?.id == user else { return }
+        let api = api, environment = environment
+        let put = Task { try? await api.register(token: token, environment: environment) }
+        registering = put
+        let sent: Void? = await put.value
+        if registering == put { registering = nil }
+        // Asked again at the next launch or sign-in when it failed; dropped when they left meanwhile.
+        guard sent != nil, session.user?.id == user else { return }
         registered = (token, user)
         if store.account?.userID != user { store.account = PushAccount(userID: user, since: now()) }
+    }
+
+    /// Whether to show a push that arrives with the app in front: only for the account the phone is registered for.
+    public func showsArriving() -> Bool {
+        guard let user = session.user?.id, let account = store.account else { return false }
+        return account.userID == user
     }
 
     public func tapped(_ tap: PushTap) { pendingTap = tap }
@@ -261,10 +275,12 @@ public final class PushRegistration {
     // MARK: Plumbing
 
     private func signingOut(_ user: User) async {
-        if let token = store.token {
-            let api = api
-            await Self.within(removalLimit) { try? await api.remove(token: token) }
+        let put = registering, token = store.token, api = api
+        await Self.within(removalLimit) {
+            _ = await put?.value
+            if let token { try? await api.remove(token: token) }
         }
+        registering = nil
         system.unregister()
         store.token = nil
         registered = nil
@@ -279,13 +295,28 @@ public final class PushRegistration {
         system.setBadge(0)
     }
 
-    /// Runs `work`, waiting no longer than `limit`.
-    private static func within(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await work() }
-            group.addTask { try? await Task.sleep(for: limit) }
-            await group.next()
-            group.cancelAll()
+    /// Runs `work`, waiting no longer than `limit` even if it ignores cancellation: it is cancelled then, and left to
+    /// finish on its own.
+    nonisolated static func within(_ limit: Duration, _ work: @escaping @Sendable () async -> Void) async {
+        let done = Mutex(false)
+        await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+            @Sendable func finish() {
+                let first = done.withLock { already in
+                    defer { already = true }
+                    return !already
+                }
+                if first { finished.resume() }
+            }
+            // Off the main actor, so a busy one can't stretch the limit.
+            let running = Task.detached {
+                await work()
+                finish()
+            }
+            Task.detached {
+                try? await Task.sleep(for: limit)
+                running.cancel()
+                finish()
+            }
         }
     }
 }

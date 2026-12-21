@@ -38,7 +38,7 @@ private struct InboxContent: View {
     @State private var publicPage: PublicPage?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionModel.self) private var session
-    @Environment(AppNavigator.self) private var navigator
+    @Environment(AppNavigation.self) private var navigator
     @Environment(UnreadCounts.self) private var counts
 
     init(session: SessionModel, settings: NotificationSettings, path: Binding<NavigationPath>) {
@@ -71,7 +71,10 @@ private struct InboxContent: View {
             }
         }
         .background(Color.pePage.ignoresSafeArea())
-        .threadDestination(settings: settings) { conversations.markedRead($0) }
+        .threadDestination(settings: settings) { id in
+            conversations.markedRead(id)
+            Task { await counts.load() } // reading it read its notification too
+        }
         .navigationDestination(item: $listing) {
             ListingPage(route: $0, api: ListingDetailAPI(client: session.client), settings: settings)
         }

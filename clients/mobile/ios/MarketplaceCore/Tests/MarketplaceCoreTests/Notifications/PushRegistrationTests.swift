@@ -127,6 +127,17 @@ struct PushRegistrationTests {
         #expect(!again.isExplaining)
     }
 
+    /// The alert couldn't be shown (no window, or something else on screen): nothing is recorded, so it can be asked later.
+    @Test func anAlertThatWasNeverShownAsksAgainLater() async {
+        let push = registration(await server.signedIn())
+        await push.sessionChanged()
+        await push.offerAfterAction()
+        push.explanationNotShown()
+        #expect(!push.isExplaining && !store.hasAsked && system.asked == 0)
+        await push.offerAfterAction()
+        #expect(push.isExplaining)
+    }
+
     @Test func signedOutNothingIsAsked() async {
         let session = server.session()
         await session.restore()
@@ -166,6 +177,28 @@ struct PushRegistrationTests {
         withExtendedLifetime(push) {}
         #expect(session.phase == .signedOut(message: nil) && system.unregistered == 1)
         server.release("\(devices)/\(token)")
+    }
+
+    /// A registration still on its way finishes before the removal, so it can't put the leaving account back.
+    @Test func aRegistrationInFlightIsRemovedAfterItLands() async {
+        system.current = .allowed
+        let session = await server.signedIn()
+        let push = PushRegistration(
+            session: session, system: system, store: store, environment: .sandbox, removalLimit: .seconds(5), now: { [time] in time.now }
+        )
+        push.start()
+        await push.sessionChanged()
+        server.hold(devices)
+        let registering = Task { await push.received(token: tokenBytes) }
+        await server.waitForRequest(to: devices)
+        let leaving = Task { await session.signOut() }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(server.requests(to: "\(devices)/\(token)").isEmpty)
+        server.release(devices)
+        await registering.value
+        await leaving.value
+        #expect(server.requests(to: "\(devices)/\(token)").count == 1)
+        #expect(store.account == nil && store.token == nil)
     }
 
     /// Registering from the next account moves the token to it on the server; what was shown for the last one goes.
@@ -244,6 +277,19 @@ struct PushRegistrationTests {
         #expect(store.account == PushAccount(userID: "u1", since: Date(timeIntervalSince1970: 1_000_000)))
     }
 
+    /// With the app in front, a push is shown only for the account the phone is registered for.
+    @Test func aPushArrivingForAnotherAccountIsNotShown() async {
+        let (session, push) = await signedInWithPush("u1")
+        #expect(push.showsArriving())
+        await session.signOut()
+        #expect(!push.showsArriving())
+        await server.signIn("u2", to: session)
+        await push.sessionChanged()
+        #expect(!push.showsArriving()) // not until its own token is registered
+        await push.received(token: tokenBytes)
+        #expect(push.showsArriving())
+    }
+
     @Test func theBadgeIsZeroSignedOut() async {
         let (session, push) = await signedInWithPush()
         push.showBadge(4)
@@ -258,5 +304,21 @@ struct PushRegistrationTests {
         var dumped = ""
         dump(push, to: &dumped)
         #expect(!"\(push) \(dumped)".contains(token))
+    }
+}
+
+/// Off the main actor, which other tests keep busy.
+@Suite struct PushRemovalLimitTests {
+    /// Signing out waits no longer than the limit, even for a request that doesn't stop when cancelled.
+    @Test func theWaitIsBoundedForReal() async {
+        let clock = ContinuousClock()
+        let start = clock.now
+        await PushRegistration.within(.milliseconds(100)) {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                // Ignores cancellation: only the limit can end the wait.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 2) { done.resume() }
+            }
+        }
+        #expect(clock.now - start < .seconds(1))
     }
 }

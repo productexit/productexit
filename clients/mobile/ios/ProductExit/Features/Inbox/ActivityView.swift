@@ -53,8 +53,8 @@ struct ActivityView: View {
                 Button("Mark all read") { Task { await markAllRead() } }
                     .font(.pe(15, .semibold))
                     .frame(minHeight: 44)
-                    .disabled(activity.unreadCount == 0 && !isMarking)
-                    .accessibilityHint(activity.unreadCount == 0 ? "Everything is read" : "Marks every notification read")
+                    .disabled(!activity.hasUnread && !isMarking)
+                    .accessibilityHint(activity.hasUnread ? "Marks every notification read" : "Everything is read")
             }
             if let problem {
                 ProblemText(problem).accessibilityFocused($problemFocused)

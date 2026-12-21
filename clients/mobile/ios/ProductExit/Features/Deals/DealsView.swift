@@ -7,13 +7,19 @@ import SwiftUI
 struct DealsView: View {
     let client: APIClient
     let settings: NotificationSettings
+    @Environment(AppNavigation.self) private var navigator
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             SignedInContent(title: "Offers", prompt: "Sign in to see the offers you've made.", systemImage: "tag") { _ in
                 OffersList(client: client, settings: settings)
             }
             .tabHeader()
+        }
+        // A link to the buyer's offers (`/deals`, `/me/offers`): the list itself.
+        .onChange(of: navigator.request, initial: true) {
+            if navigator.take(.deals) == .offers { path = NavigationPath() }
         }
     }
 }

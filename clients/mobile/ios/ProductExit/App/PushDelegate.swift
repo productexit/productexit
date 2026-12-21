@@ -36,8 +36,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        await MainActor.run { onArrival() }
-        return [.banner, .list, .badge, .sound]
+        let shows = await MainActor.run {
+            onArrival()
+            return registration?.showsArriving() ?? false
+        }
+        // Nothing for an account that isn't the one signed in here.
+        return shows ? [.banner, .list, .badge, .sound] : []
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -96,13 +100,23 @@ enum PushExplanation {
     static func present(_ push: PushRegistration) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow), var top = window.rootViewController else {
-            push.decline()
+            push.explanationNotShown()
             return
         }
-        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        while let next = top.presentedViewController { top = next }
+        guard !top.isBeingDismissed, !top.isBeingPresented else {
+            push.explanationNotShown()
+            return
+        }
         let alert = UIAlertController(title: "Turn on notifications?", message: PushRegistration.explanation, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { _ in push.decline() })
         alert.addAction(UIAlertAction(title: "Continue", style: .default) { _ in Task { await push.accept() } })
-        top.present(alert, animated: true)
+        var shown = false
+        top.present(alert, animated: true) { shown = true }
+        // UIKit says nothing when it refuses to present: then nothing is recorded, and a later action may ask.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !shown, alert.presentingViewController == nil { push.explanationNotShown() }
+        }
     }
 }

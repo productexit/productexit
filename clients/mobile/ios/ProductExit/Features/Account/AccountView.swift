@@ -10,6 +10,20 @@ enum AccountPage: Hashable {
     case help, legal(LegalKind)
 }
 
+extension AccountPage {
+    /// Where a link to the account opens. Signed out, only help and legal text are there.
+    static func path(to link: AccountLink, signedIn: Bool) -> [AccountPage] {
+        switch link {
+        case .help: [.help]
+        case .legal(let kind): [.legal(kind)]
+        case .home: []
+        case .profile: signedIn ? [.profile] : []
+        case .buyerProfile: signedIn ? [.buyerProfile] : []
+        case .notifications: signedIn ? [.notifications] : []
+        }
+    }
+}
+
 /// The account sheet, laid out like iOS Settings. Help works signed out.
 struct AccountView: View {
     let notices: AccountNotices
@@ -17,7 +31,7 @@ struct AccountView: View {
 
     @Environment(SessionModel.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @Environment(AppNavigator.self) private var navigator
+    @Environment(AppNavigation.self) private var navigator
     @State private var path: [AccountPage] = []
 
     var body: some View {
@@ -42,10 +56,10 @@ struct AccountView: View {
         }
         .onChange(of: session.user?.id) { path = [] }
         // A link to a page of the account, such as a notification about the buyer profile.
-        .onChange(of: navigator.accountPage, initial: true) {
-            guard let page = navigator.accountPage else { return }
-            navigator.accountPage = nil
-            if session.user != nil { path = [page] }
+        .onChange(of: navigator.account, initial: true) {
+            guard let link = navigator.account else { return }
+            navigator.account = nil
+            path = AccountPage.path(to: link, signedIn: session.user != nil)
         }
     }
 }

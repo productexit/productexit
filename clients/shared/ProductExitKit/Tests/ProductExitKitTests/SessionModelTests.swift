@@ -161,6 +161,33 @@ private let login = AuthSession.loginPath, mfa = AuthSession.mfaPath, refresh = 
         #expect(seen.withLock { $0 } == ["alice"])
     }
 
+    /// Two sign-outs at once (a tap and a rejection, say): the second joins the first, and signing in works afterwards.
+    @Test func overlappingSignOutsLeaveSignInOpen() async {
+        let gate = Gate()
+        let rig = Rig { request in
+            if request.path == "/api/v1/me/push-devices/t" { await gate.wait() }
+            return request.path == login ? Reply.session() : Reply.noContent
+        }
+        let model = model(rig)
+        let runs = Mutex(0)
+        model.beforeSigningOut { _ in
+            runs.withLock { $0 += 1 }
+            try? await model.client.send(.delete, "/api/v1/me/push-devices/t")
+        }
+        await model.signIn(email: "a", password: "p")
+        let first = Task { await model.signOut() }
+        await eventually("sent") { rig.transport.requests(to: "/api/v1/me/push-devices/t").count == 1 }
+        let second = Task { await model.reject(message: "No.") }
+        await settle()
+        await gate.open()
+        await first.value
+        await second.value
+        #expect(runs.withLock { $0 } == 1 && !model.isWorking)
+        #expect(model.phase == .signedOut(message: "No."))
+        await model.signIn(email: "a", password: "p")
+        #expect(model.user?.id == "alice")
+    }
+
     @Test func aSessionLostInTheBackgroundReachesTheModel() async {
         let rig = Rig { $0.path == login ? Reply.session() : Reply.error(403, "ACCOUNT_SUSPENDED", "Suspended.") }
         let model = model(rig)

@@ -5,7 +5,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 | | In the app now | For the rest |
 |---|---|---|
 | **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; the watch heart; "Save this search" once something narrows the results; making an offer or buying at the asking price, and answering the seller's counter; bidding on an auction | |
-| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet`. Activity: the website's notifications, read when opened, with Mark all read. The tab's badge counts both | |
+| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet`. Activity: the website's notifications, read when opened, with Mark all read. The tab's badge is unread activity, which counts each message once: reading a thread reads its notification | |
 | **Push** | Real: alerts with a fixed title (never what anyone wrote), the app icon's badge, taps that open the notification's page | |
 | **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete) and Invitations (say why one isn't for you). Invitations are also linked from the buyer profile | |
 | **Offers** (the Deals tab until stage 3) | Real: every negotiation, newest first, with its history; withdraw, accept, counter back or decline | Deal rooms: accepting opens `ComingNotice` for `/deals/<id>` |
@@ -88,10 +88,11 @@ about how the app looks, sounds or moves has a test.
 `AppLink(path:)` (MarketplaceCore/Notifications) is the one map from a website path to a place in the app, for
 notification links, push taps, universal links and links on public pages (`PublicLinkTarget` uses it). Anything it
 doesn't know opens Browse, never a blank screen; a page of the website the app doesn't have yet opens `ComingNotice`;
-a listing that has gone says so on its page. `AppLink.tab(openedFrom:)` says which tab; `AppNavigator` (RootView) switches
-to it and leaves the link for the tab, which takes it in `onChange(of: navigator.request, initial: true)` with
-`navigator.take(.saved)` and so on, as Browse, Saved and Inbox do. Deals doesn't take `.offers` yet: do it when the tab
-has offers.
+a listing that has gone says so on its page; pages the app has in Account (`/profile`, `/help`, `/legal/*`, notification
+settings) open the account sheet there. `AppLink.tab(openedFrom:)` says which tab; `AppNavigation` (MarketplaceCore,
+in the environment) switches to it and keeps the one link for that tab, which takes it in `onChange(of: navigator.request,
+initial: true)` with `navigator.take(.saved)` and so on, as Browse, Saved, Inbox and Offers do. A link its tab never takes
+is dropped when another tab is chosen.
 
 A Release build opens these links on the API's own host: the one that confirms an email address
 (`/verify-email?token=…`), `/listings/*`, `/u/*` and `/messages/*`. Without the app, or in a Debug build, the website
@@ -117,14 +118,17 @@ calls to it.
 
 - **Asking.** Never at launch. After a first offer, NDA signature, bid, message sent or watch, call
   `await push.offerAfterAction()` (`@Environment(PushRegistration.self)`): it shows one sentence on what is sent, then
-  iOS's question, and never asks again once answered. Messages, NDA signatures, bids and the watch heart call it; offers must too.
+  iOS's question, and never asks again once answered. Offers and counter-offers, messages, NDA signatures, bids and the watch heart call it. If the alert can't be shown,
+  nothing is recorded (`explanationNotShown()`).
   Account > Preferences shows the state, with a link to Settings.
 - **The token** goes to `PUT /me/push-devices` with `sandbox` (Debug) or `production` (Release, so TestFlight and the App
-  Store). It is removed before every sign-out the app makes (`SessionModel.beforeSigningOut`, at most 4 seconds), and
+  Store). It is removed before every sign-out the app makes (`SessionModel.beforeSigningOut`, at most 4 seconds, after any
+  registration still on its way), and
   registering it from the next account moves it there. Signing out, or another account signing in, clears what was
   shown in Notification Center and the badge.
 - **A tap** opens its link only for the account it came for: `PushAccount` records who the phone is registered for, and
-  since when; a push delivered before that, or tapped signed out, opens Browse and says nothing.
+  since when; a push delivered before that, or tapped signed out, opens Browse and says nothing. With the app in front,
+  a push is shown only for that account.
 
 **What the owner must set up, once:**
 

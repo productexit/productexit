@@ -11,7 +11,6 @@ struct BrowseView: View {
     @State private var categories: Loader<[CategoryPage]>
     @State private var featured: Loader<[Listing]>
     @State private var filter = ListingFilter()
-    @State private var priceCurrency: String?
     @State private var path = NavigationPath()
     @State private var showsFilters = false
     @AccessibilityFocusState private var filtersFocused: Bool
@@ -22,8 +21,10 @@ struct BrowseView: View {
         self.settings = settings
         let api = ListingsAPI(client: client, chosenCurrency: { settings.displayCurrency })
         _api = State(initialValue: api)
-        _search = State(initialValue: ListingSearch { try await api.page($0, offset: $1) })
-        _facets = State(initialValue: FilterFacets(facets: { try await api.facets() }, count: { try await api.count($0) }))
+        _search = State(initialValue: ListingSearch(currency: { await api.priceCurrency() }) { try await api.page($0, offset: $1) })
+        _facets = State(initialValue: FilterFacets(facets: { try await api.facets() }) {
+            try await api.count($0.priced(in: await api.priceCurrency()))
+        })
         _categories = State(initialValue: Loader { try await api.categories() })
         _featured = State(initialValue: Loader { try await api.featured() })
     }
@@ -41,14 +42,21 @@ struct BrowseView: View {
                     BrowseHero(text: $filter.text, isSearching: search.isSearching && search.state.value != nil)
                     VStack(alignment: .leading, spacing: 28) {
                         FilterBar(
-                            filter: filter, categories: categories.state.value ?? [], priceCurrency: priceCurrency,
+                            filter: filter, categories: categories.state.value ?? [], priceCurrency: search.sentCurrency,
                             filtersFocused: $filtersFocused, openFilters: { showsFilters = true }, remove: remove
                         )
                         if !filter.isFiltered {
                             FeaturedStrip(state: featured.state)
                             CategoryRow(state: categories.state)
                         }
-                        BrowseResults(search: search, title: filter.isFiltered ? "Results" : "SaaS for sale", empty: emptyResults)
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text(filter.isFiltered ? "Results" : "SaaS for sale")
+                                .displayStyle(30)
+                                .foregroundStyle(Color.peInk)
+                                .accessibilityAddTraits(.isHeader)
+                            StageTabs(stage: $filter.stage)
+                            BrowseResults(search: search, showsTotal: true, empty: emptyResults)
+                        }
                     }
                     .padding(20)
                 }
@@ -63,11 +71,11 @@ struct BrowseView: View {
             .tabHeader()
             .navigationTitle("Browse") // for the back button
             .navigationDestination(for: Listing.self) { ListingDetailView(listing: $0) }
-            .navigationDestination(for: CategoryPage.self) { CategoryView(page: $0, api: api) }
+            .navigationDestination(for: CategoryPage.self) { CategoryView(page: $0, api: api, settings: settings) }
         }
         .sheet(isPresented: $showsFilters) {
             FiltersSheet(
-                applied: filter, categories: categories, facets: facets, priceCurrency: priceCurrency,
+                applied: filter, categories: categories, facets: facets, priceCurrency: search.sentCurrency,
                 personID: session.user?.id
             ) { filter = $0 }
         }
@@ -79,7 +87,7 @@ struct BrowseView: View {
             async let list: Void = categories.loadIfNeeded()
             _ = await (strip, list)
         }
-        .task(id: settings.displayCurrency) { priceCurrency = await api.priceCurrency() }
+        // A new search asks for the currency again; bounds already typed keep theirs.
         .onChange(of: settings.displayCurrency) { Task { await search.refresh() } }
         .onChange(of: session.user?.id) { old, _ in
             // They may have been looking at something only they can see.
@@ -217,6 +225,21 @@ private struct FilterBar: View {
     }
 }
 
+/// The website's stage tabs, above the results.
+private struct StageTabs: View {
+    @Binding var stage: ListingStage?
+
+    var body: some View {
+        Picker("Stage", selection: $stage) {
+            Text("All stages").tag(ListingStage?.none)
+            Text("Post-revenue").tag(ListingStage?.some(.postRevenue))
+            Text("Pre-revenue").tag(ListingStage?.some(.preRevenue))
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.large)
+    }
+}
+
 /// Every category with listings, and how many. One opens its own page.
 private struct CategoryRow: View {
     let state: Loadable<[CategoryPage]>
@@ -262,18 +285,16 @@ struct BrowseResults: View {
     }
 
     let search: ListingSearch
-    let title: String?
+    /// "12 listings for “crm”", above the cards.
+    let showsTotal: Bool
     let empty: Empty
     /// Grows with the text size, so large text gets one column.
     @ScaledMetric private var columnWidth = 320.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let title {
-                Text(title)
-                    .displayStyle(30)
-                    .foregroundStyle(Color.peInk)
-                    .accessibilityAddTraits(.isHeader)
+            if showsTotal, let summary = search.summary {
+                Text(summary).font(.peBody).foregroundStyle(Color.peTextSecondary)
             }
             if let error = search.reloadError {
                 Label("Couldn't refresh. \(error)", systemImage: "exclamationmark.triangle")

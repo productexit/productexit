@@ -15,6 +15,7 @@ struct FiltersSheet: View {
     @State private var draft: FilterDraft
     @State private var isAskingToDiscard = false
     @FocusState private var focus: FilterDraft.Field?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -27,10 +28,10 @@ struct FiltersSheet: View {
         self.priceCurrency = priceCurrency
         self.personID = personID
         self.apply = apply
-        _draft = State(initialValue: FilterDraft(applied))
+        _draft = State(initialValue: FilterDraft(applied, currency: priceCurrency))
     }
 
-    private var hasChanges: Bool { draft != FilterDraft(applied) }
+    private var hasChanges: Bool { draft != FilterDraft(applied, currency: priceCurrency) }
 
     var body: some View {
         NavigationStack {
@@ -102,6 +103,7 @@ struct FiltersSheet: View {
             .toolbar { toolbar }
             .safeAreaInset(edge: .bottom) { showButton }
             .interactiveDismissDisabled(hasChanges)
+            .onAppear { facets.sheetOpened() }
             .task(id: draft.result) {
                 // Counted only while every field can be read.
                 if let filter = draft.result { await facets.show(filter, personID: personID) }
@@ -187,33 +189,47 @@ struct FiltersSheet: View {
         _ field: FilterDraft.Field, _ label: String, prompt: String, keyboard: UIKeyboardType, unit: String? = nil
     ) -> some View {
         let problem = draft.problems[field]
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            layout {
                 Text(label).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
-                if unit == nil, let symbol = currencySymbol { Text(symbol).foregroundStyle(Color.peTextMuted).accessibilityHidden(true) }
-                TextField("", text: $draft[text: field], prompt: Text(prompt))
-                    .keyboardType(keyboard)
-                    .multilineTextAlignment(.trailing)
-                    .frame(minWidth: 80, maxWidth: 140, minHeight: 44)
-                    .focused($focus, equals: field)
-                    .accessibilityLabel(forField: unit == nil ? "\(label)\(priceCurrency.map { " in \($0)" } ?? "")" : "\(label), percent", problem: problem)
-                if let unit { Text(unit).foregroundStyle(Color.peTextMuted).accessibilityHidden(true) }
+                HStack {
+                    if unit == nil, let symbol = currencySymbol { Text(symbol).foregroundStyle(Color.peTextMuted).accessibilityHidden(true) }
+                    TextField("", text: $draft[text: field], prompt: Text(prompt))
+                        .keyboardType(keyboard)
+                        .multilineTextAlignment(stacked ? .leading : .trailing)
+                        .frame(minWidth: 80, maxWidth: stacked ? .infinity : 140, minHeight: 44)
+                        .focused($focus, equals: field)
+                        .accessibilityLabel(
+                            forField: unit == nil ? "\(label)\(draft.currency.map { " in \($0)" } ?? "")" : "\(label), percent",
+                            problem: problem
+                        )
+                    if let unit { Text(unit).foregroundStyle(Color.peTextMuted).accessibilityHidden(true) }
+                }
             }
             if let problem { ProblemText(problem).accessibilityHidden(true) }
         }
     }
 
     private var currencySymbol: String? {
-        guard let priceCurrency else { return nil }
+        guard let currency = draft.currency else { return nil }
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
-        formatter.currencyCode = priceCurrency
+        formatter.currencyCode = currency
         return formatter.currencySymbol
     }
 
     private var priceNote: String {
-        if let priceCurrency { "In \(priceCurrency), converted at today's rate for listings priced in another currency." }
-        else { "In each listing's own currency." }
+        switch (draft.currency, draft.currency == priceCurrency) {
+        case (let currency?, true):
+            "In \(currency), your display currency, converted at today's rate for listings priced in another. "
+                + "Change your display currency in Account."
+        case (let currency?, false):
+            "In \(currency), the currency these bounds were typed in. Clear them to use your display currency, which you change in Account."
+        case (nil, _):
+            "In each listing's own currency. Choose a display currency in Account to compare prices in one."
+        }
     }
 
     private var chosenCategories: String {
@@ -261,7 +277,7 @@ private struct CategoryChooser: View {
                         Text(category.listings.formatted()).foregroundStyle(Color.peTextMuted)
                         Image(systemName: "checkmark").foregroundStyle(Color.brand).opacity(isOn ? 1 : 0).accessibilityHidden(true)
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .accessibilityLabel("\(category.label), \(category.listings) \(category.listings == 1 ? "listing" : "listings")")

@@ -9,13 +9,16 @@ struct CategoryView: View {
     @State private var featured: Loader<[Listing]>
     @State private var search: ListingSearch
     private let first: CategoryPage
+    private let settings: NotificationSettings
 
-    init(page: CategoryPage, api: ListingsAPI) {
+    init(page: CategoryPage, api: ListingsAPI, settings: NotificationSettings) {
         first = page
+        self.settings = settings
         let slug = page.category
         _page = State(initialValue: Loader { try await api.category(slug) })
         _featured = State(initialValue: Loader { try await api.featured(category: slug) })
-        _search = State(initialValue: ListingSearch { try await api.page($0, offset: $1) })
+        // Unlike the website's category page, prices are converted to the person's currency, as in Browse.
+        _search = State(initialValue: ListingSearch(currency: { await api.priceCurrency() }) { try await api.page($0, offset: $1) })
     }
 
     private struct Key: Equatable {
@@ -37,7 +40,7 @@ struct CategoryView: View {
                     }
                 }
                 FeaturedStrip(state: featured.state)
-                BrowseResults(search: search, title: nil, empty: empty(shown))
+                BrowseResults(search: search, showsTotal: true, empty: empty(shown))
             }
             .padding(20)
         }
@@ -53,6 +56,7 @@ struct CategoryView: View {
         .task(id: Key(personID: session.user?.id)) {
             await search.show(ListingFilter(category: first.category), personID: session.user?.id)
         }
+        .onChange(of: settings.displayCurrency) { Task { await search.refresh() } }
         .task {
             async let intro: Void = page.loadIfNeeded()
             async let strip: Void = featured.loadIfNeeded()

@@ -160,4 +160,16 @@ struct FacetsTests {
             URLQueryItem(name: "limit", value: "1"), URLQueryItem(name: "offset", value: "0"),
         ])
     }
+
+    @Test func eachOpeningOfTheSheetCountsAfresh() async {
+        async let first: Void = facets.show(ListingFilter(), personID: nil)
+        await api.answer(0, 12)
+        await first
+        facets.sheetOpened()
+        #expect(facets.count == nil && facets.showTitle == "Show results")
+        async let again: Void = facets.show(ListingFilter(), personID: nil)
+        await api.answer(1, 13)
+        await again
+        #expect(facets.count == 13)
+    }
 }

@@ -76,11 +76,22 @@ extension ListingSearch {
 struct ListingSearchTests {
     private let api = FakeListings()
     private let debounce = FakeDebounce()
+    private let currencies = Currencies()
     private let search: ListingSearch
 
+    /// The person's currency, one answer per search: nil when settings couldn't be read.
+    @MainActor final class Currencies {
+        var answers: [String?] = []
+        private(set) var asked = 0
+        func next() -> String? {
+            asked += 1
+            return answers.isEmpty ? nil : answers.removeFirst()
+        }
+    }
+
     init() {
-        let api = api, debounce = debounce
-        search = ListingSearch(sleep: { _ in await debounce.sleep() }) { try await api.fetch($0, $1) }
+        let api = api, debounce = debounce, currencies = currencies
+        search = ListingSearch(sleep: { _ in await debounce.sleep() }, currency: { currencies.next() }) { try await api.fetch($0, $1) }
     }
 
     private var ids: [String]? { search.state.value?.map(\.id) }
@@ -295,5 +306,46 @@ struct ListingSearchTests {
         await more.value
         #expect(ids == ["v"] && search.nextPage == nil)
         #expect(api.filters[1] == ListingFilter()) // the page asked for the filter it continued
+    }
+
+    @Test func aSearchIsPricedInOneCurrencyOnEveryPage() async throws {
+        currencies.answers = [nil, "EUR"] // settings fail, then load
+        try await start(["a"], total: 3)
+        #expect(api.filters[0].currency == nil && search.sentCurrency == nil)
+        let page = try #require(search.nextPage)
+        async let more: Void = search.loadMore(page)
+        try await api.answer(1, ["b"], total: 3)
+        await more
+        #expect(api.filters[1].currency == nil && currencies.asked == 1) // never converted halfway down
+        async let refreshed: Void = search.refresh()
+        try await api.answer(2, ["a"], total: 3)
+        await refreshed
+        #expect(api.filters[2].currency == "EUR" && search.sentCurrency == "EUR")
+        #expect(search.shownFilter == ListingFilter()) // what was asked for, not what was sent
+    }
+
+    @Test func boundsKeepTheirOwnCurrency() async throws {
+        currencies.answers = ["EUR"]
+        var bounded = ListingFilter()
+        bounded.minPrice = 5
+        bounded.currency = "GBP"
+        async let shown: Void = search.show(bounded, personID: nil)
+        try await api.answer(0, ["a"])
+        await shown
+        #expect(api.filters[0].currency == "GBP" && search.sentCurrency == "GBP" && currencies.asked == 0)
+    }
+
+    @Test func saysHowManyMatch() async throws {
+        #expect(search.summary == nil)
+        try await start(["a"], total: 1)
+        #expect(search.summary == "1 listing")
+        async let shown: Void = search.show(filter { $0.text = "crm" }, personID: nil)
+        try await api.answer(1, ["a", "b"], total: 1_200)
+        await shown
+        #expect(search.summary == "1,200 listings for “crm”")
+        async let failed: Void = search.show(filter { $0.text = "x" }, personID: nil)
+        await api.fail(2)
+        await failed
+        #expect(search.summary == nil)
     }
 }

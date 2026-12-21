@@ -40,7 +40,6 @@ struct FeaturedStrip: View {
         ForEach(listings) { listing in
             NavigationLink(value: listing) { ListingCard(listing: listing) }
                 .buttonStyle(.card)
-                .accessibilityHint("Featured")
         }
     }
 }

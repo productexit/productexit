@@ -116,7 +116,9 @@ import Testing
         let ours = try JSONSerialization.jsonObject(with: encoder.encode(everything.savedSearchQuery)) as? NSDictionary
         let web = #"{"q":"crm","category":["developer_tools","food_and_beverage"],"billingModel":["subscription","seat_based"],"stage":"post_revenue","listingType":"auction","techStack":["Go","React Native"],"minPriceCents":5000000,"maxPriceCents":9000000,"revenueVerified":true,"codeScanPassed":true,"maxChurnBps":250,"minNrrBps":10000,"minGrowthBps":-500,"minMarginBps":13}"#
         let theirs = try JSONSerialization.jsonObject(with: Data(web.utf8)) as? NSDictionary
-        #expect(ours == theirs)
+        let theirsWithCurrency = (theirs?.mutableCopy() as? NSMutableDictionary)
+        theirsWithCurrency?["currency"] = "EUR" // the bounds' currency, which the website leaves out
+        #expect(ours == theirsWithCurrency)
         #expect(String(decoding: try encoder.encode(ListingFilter().savedSearchQuery), as: UTF8.self) == "{}")
     }
 
@@ -132,7 +134,7 @@ import Testing
             #expect(!left.chips.contains(chip) && left.chips.count == filter.chips.count - 1, "\(chip)")
         }
         let cleared = filter.cleared()
-        #expect(cleared.chips == [.sort] && cleared.text == "crm" && cleared.currency == "EUR")
+        #expect(cleared.chips == [.sort] && cleared.text == "crm" && cleared.currency == nil)
         #expect(cleared.isFiltered) // the text still narrows it
         var sortedOnly = ListingFilter()
         sortedOnly.sort = .priceAsc
@@ -222,5 +224,48 @@ import Testing
         var draft = FilterDraft(ListingFilter(), locale: france)
         draft[text: .maxChurn] = "1,5"
         #expect(draft.result?.maxChurn == 1.5)
+    }
+
+    /// Alerts read the bounds in the currency they were typed in, as search does.
+    @Test func aSavedSearchWithPriceBoundsKeepsTheirCurrency() {
+        var filter = ListingFilter()
+        filter.currency = "EUR"
+        #expect(filter.savedSearchQuery.currency == nil) // no bounds, no currency
+        filter.maxPrice = 90_000
+        #expect(filter.savedSearchQuery.currency == "EUR")
+        #expect(filter.label(for: .price, locale: Locale(identifier: "en_US")) == "Under €90,000")
+        #expect(filter.query.contains(URLQueryItem(name: "currency", value: "EUR")))
+        #expect(filter.removing(.price).currency == nil)
+    }
+
+    @Test func theDraftStampsTheCurrencyItsBoundsAreTypedIn() {
+        var draft = FilterDraft(ListingFilter(), currency: "EUR")
+        #expect(draft.currency == "EUR")
+        #expect(draft.result?.currency == nil) // without bounds the search picks the person's currency
+        draft[text: .minPrice] = "500"
+        #expect(draft.result?.currency == "EUR")
+        draft[text: .minPrice] = ""
+        #expect(draft.result?.currency == nil)
+        // Bounds already applied keep the currency they were typed in.
+        var applied = ListingFilter()
+        applied.minPrice = 5
+        applied.currency = "GBP"
+        #expect(FilterDraft(applied, currency: "EUR").currency == "GBP")
+        #expect(FilterDraft(applied, currency: "EUR").result?.currency == "GBP")
+        // Without a known currency they are each listing's own, and none is sent.
+        var unknown = FilterDraft(ListingFilter(), currency: nil)
+        unknown[text: .maxPrice] = "9"
+        #expect(unknown.result?.currency == nil)
+        #expect(unknown.result?.priced(in: "EUR").currency == nil)
+    }
+
+    @Test func aSearchIsPricedInThePersonsCurrencyUnlessItsBoundsSayOtherwise() {
+        #expect(ListingFilter().priced(in: "EUR").currency == "EUR")
+        #expect(ListingFilter().priced(in: nil).currency == nil)
+        var bounded = ListingFilter()
+        bounded.minPrice = 1
+        #expect(bounded.priced(in: "EUR").currency == nil)
+        bounded.currency = "GBP"
+        #expect(bounded.priced(in: "EUR").currency == "GBP")
     }
 }

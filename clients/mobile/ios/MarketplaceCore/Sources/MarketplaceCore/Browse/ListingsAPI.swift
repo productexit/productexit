@@ -22,8 +22,8 @@ public final class ListingsAPI {
         self.chosenCurrency = chosenCurrency
     }
 
-    /// One page of the listings `filter` matches. Without a currency of its own, prices are shown, and price bounds
-    /// read, in the person's: so the website sends it.
+    /// One page of the listings `filter` matches, in the currency it names (`ListingFilter.priced(in:)`): a search
+    /// sends the same one on every page, so prices are never converted halfway down.
     public func page(_ filter: ListingFilter, offset: Int) async throws -> ListingPage {
         try await client.get("/api/v1/listings", query: query(filter, limit: Self.pageSize, offset: offset))
     }
@@ -35,15 +35,13 @@ public final class ListingsAPI {
     }
 
     /// What the price bounds are typed in when the filter doesn't say: the person's currency, when the server
-    /// converts to it. Nil means each listing's own currency.
+    /// converts to it. Nil means each listing's own currency, or that settings couldn't be read: the next call asks again.
     public func priceCurrency() async -> String? {
         try? await displayCurrency()
     }
 
-    private func query(_ filter: ListingFilter, limit: Int, offset: Int) async throws -> [URLQueryItem] {
-        var filter = filter
-        if filter.currency == nil { filter.currency = try await displayCurrency() }
-        return filter.query + [
+    private func query(_ filter: ListingFilter, limit: Int, offset: Int) -> [URLQueryItem] {
+        filter.query + [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset)),
         ]

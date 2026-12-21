@@ -12,7 +12,7 @@ import Testing
         server["/api/v1/settings"] = .json(#"{"supportedCurrencies":["USD","EUR"]}"#)
         server["/api/v1/listings"] = .json(#"{"listings":[],"total":0,"limit":24,"offset":0}"#)
         let api = ListingsAPI(client: server.session().client, preferredCurrency: "EUR", chosenCurrency: { chosen })
-        _ = try await api.page(ListingFilter(), offset: 0)
+        _ = try await api.page(ListingFilter().priced(in: await api.priceCurrency()), offset: 0)
         let url = try #require(server.requests(to: "/api/v1/listings").first?.url)
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         #expect(query?.first { $0.name == "currency" }?.value == asked)
@@ -29,10 +29,10 @@ import Testing
         server["/api/v1/settings"] = .json(#"{"supportedCurrencies":["USD","EUR"]}"#)
         server["/api/v1/listings"] = .json(#"{"listings":[],"total":0,"limit":24,"offset":0}"#)
         let api = ListingsAPI(client: server.session().client, preferredCurrency: "EUR")
-        #expect(await api.priceCurrency() == "EUR")
-        var filter = ListingFilter()
-        filter.minPrice = 50_000
-        filter.maxPrice = 90_000
+        var draft = FilterDraft(ListingFilter(), currency: await api.priceCurrency())
+        draft[text: .minPrice] = "50000"
+        draft[text: .maxPrice] = "90000"
+        var filter = try #require(draft.result)
         _ = try await api.page(filter, offset: 48)
         #expect(try query(server) == [
             URLQueryItem(name: "minPriceCents", value: "5000000"), URLQueryItem(name: "maxPriceCents", value: "9000000"),
@@ -51,7 +51,25 @@ import Testing
         server["/api/v1/listings"] = .json(#"{"listings":[],"total":0,"limit":24,"offset":0}"#)
         let api = ListingsAPI(client: server.session().client, preferredCurrency: "JPY")
         #expect(await api.priceCurrency() == nil)
-        _ = try await api.page(ListingFilter(), offset: 0)
+        _ = try await api.page(ListingFilter().priced(in: await api.priceCurrency()), offset: 0)
+        #expect(try query(server).map(\.name) == ["sort", "limit", "offset"])
+    }
+
+    @Test func thePriceCurrencyIsAskedAgainAfterAFailedRead() async throws {
+        let server = FakeServer()
+        server["/api/v1/settings"] = .error(500, "INTERNAL", "Try again.")
+        let api = ListingsAPI(client: server.session().client, preferredCurrency: "EUR")
+        #expect(await api.priceCurrency() == nil)
+        server["/api/v1/settings"] = .json(#"{"supportedCurrencies":["USD","EUR"]}"#)
+        #expect(await api.priceCurrency() == "EUR")
+    }
+
+    @Test func aPageSendsOnlyTheCurrencyItsFilterNames() async throws {
+        let server = FakeServer()
+        server["/api/v1/settings"] = .json(#"{"supportedCurrencies":["USD","EUR"]}"#)
+        server["/api/v1/listings"] = .json(#"{"listings":[],"total":0,"limit":24,"offset":0}"#)
+        let api = ListingsAPI(client: server.session().client, preferredCurrency: "EUR")
+        _ = try await api.page(ListingFilter(), offset: 24)
         #expect(try query(server).map(\.name) == ["sort", "limit", "offset"])
     }
 }

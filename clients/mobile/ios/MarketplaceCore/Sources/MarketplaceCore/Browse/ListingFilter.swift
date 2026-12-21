@@ -123,6 +123,8 @@ public struct ListingFilter: Hashable, Sendable {
             maxPriceCents: Self.cents(maxPrice),
             revenueVerified: revenueVerified ? true : nil,
             codeScanPassed: codeScanPassed ? true : nil,
+            // The website leaves it out, so its alerts read the bounds in each listing's own currency; search doesn't.
+            currency: hasPriceBounds ? currency : nil,
             maxChurnBps: maxChurn.map(Self.basisPoints),
             minNrrBps: minNrr.map(Self.basisPoints),
             minGrowthBps: minGrowth.map(Self.basisPoints),
@@ -135,17 +137,29 @@ public struct ListingFilter: Hashable, Sendable {
     /// Something narrows the results: text or a chip. The order of the results doesn't, nor the currency on its own.
     public var isFiltered: Bool { !text.isEmpty || chips.contains { $0 != .sort } }
 
+    /// A price bound above zero is set: only those are sent.
+    public var hasPriceBounds: Bool { Self.cents(minPrice) != nil || Self.cents(maxPrice) != nil }
+
+    /// As searched for someone whose prices are shown in `currency`. Bounds keep the currency they were typed in, and
+    /// without one they are each listing's own: converting them now would change what they mean.
+    public func priced(in currency: String?) -> ListingFilter {
+        guard self.currency == nil, !hasPriceBounds else { return self }
+        var filter = self
+        filter.currency = currency
+        return filter
+    }
+
     /// The minimum is above the maximum: the website searches nothing until it is fixed.
     public var hasInvalidPriceRange: Bool {
         if let minPrice, let maxPrice { minPrice > maxPrice } else { false }
     }
 
     /// Everything but the text and the order of results back to how it starts. The website's "Clear all filters".
+    /// With the bounds goes the currency they were typed in.
     public func cleared() -> ListingFilter {
         var empty = ListingFilter()
         empty.text = text
         empty.sort = sort
-        empty.currency = currency
         return empty
     }
 
@@ -171,7 +185,7 @@ public struct ListingFilter: Hashable, Sendable {
         chips += billingModels.map(Chip.billingModel)
         if chosenStage != nil { chips.append(.stage) }
         if format != nil { chips.append(.format) }
-        if Self.cents(minPrice) != nil || Self.cents(maxPrice) != nil { chips.append(.price) }
+        if hasPriceBounds { chips.append(.price) }
         if revenueVerified { chips.append(.revenueVerified) }
         if codeScanPassed { chips.append(.codeScanPassed) }
         if maxChurn != nil { chips.append(.maxChurn) }
@@ -190,7 +204,7 @@ public struct ListingFilter: Hashable, Sendable {
         case .billingModel(let model): filter.billingModels.removeAll { $0 == model }
         case .stage: filter.stage = nil
         case .format: filter.format = nil
-        case .price: filter.minPrice = nil; filter.maxPrice = nil
+        case .price: filter.minPrice = nil; filter.maxPrice = nil; filter.currency = nil
         case .revenueVerified: filter.revenueVerified = false
         case .codeScanPassed: filter.codeScanPassed = false
         case .maxChurn: filter.maxChurn = nil
@@ -293,6 +307,8 @@ public struct SavedSearchQuery: Encodable, Hashable, Sendable {
     public var maxPriceCents: Int64?
     public var revenueVerified: Bool?
     public var codeScanPassed: Bool?
+    /// What the price bounds are in. Only with a bound.
+    public var currency: String?
     public var maxChurnBps: Int?
     public var minNrrBps: Int?
     public var minGrowthBps: Int?
@@ -315,11 +331,16 @@ public struct FilterDraft: Equatable, Sendable {
 
     /// The choices, with the typed fields that can be read.
     public private(set) var filter: ListingFilter
+    /// What price bounds are typed in: those already applied keep theirs, new ones take the person's. Nil: each
+    /// listing's own currency.
+    public let currency: String?
     private var texts: [Field: String]
     private let locale: Locale
 
-    public init(_ applied: ListingFilter, locale: Locale = .current) {
+    /// - Parameter currency: what the person's prices are shown in, as the search last sent it.
+    public init(_ applied: ListingFilter, currency: String? = nil, locale: Locale = .current) {
         filter = applied
+        self.currency = applied.hasPriceBounds ? applied.currency : (applied.currency ?? currency)
         self.locale = locale
         texts = [:]
         for field in Field.allCases {
@@ -383,14 +404,19 @@ public struct FilterDraft: Equatable, Sendable {
     }
 
     /// The filter to apply. Nil while a field is wrong.
-    public var result: ListingFilter? { problems.isEmpty ? filter : nil }
+    /// The bounds carry the currency they were typed in, so the label, the chips and every page agree.
+    public var result: ListingFilter? {
+        guard problems.isEmpty else { return nil }
+        var result = filter
+        result.currency = result.hasPriceBounds ? currency : nil
+        return result
+    }
 
     /// Everything in the sheet back to how it starts, the order of results included. The search text stays.
     public mutating func reset() {
         var empty = ListingFilter()
         empty.text = filter.text
-        empty.currency = filter.currency
-        self = FilterDraft(empty, locale: locale)
+        self = FilterDraft(empty, currency: currency, locale: locale)
     }
 
     private mutating func read(_ field: Field) {

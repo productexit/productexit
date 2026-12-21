@@ -42,4 +42,10 @@ import Testing
         }
         #expect(queries == [[], [URLQueryItem(name: "category", value: "legal")]])
     }
+
+    @Test func aFeaturedCardSaysSoFirst() throws {
+        #expect(ListingPresentation(try listing(["featured": true, "ndaRequired": true])).badges == [.featured, .nda])
+        #expect(ListingPresentation(try listing()).badges.isEmpty)
+        #expect(ListingPresentation.Badge.featured.label == "Featured")
+    }
 }

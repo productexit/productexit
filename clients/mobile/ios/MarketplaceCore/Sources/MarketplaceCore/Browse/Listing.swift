@@ -33,6 +33,10 @@ public struct Listing: Decodable, Hashable, Sendable, Identifiable {
     public let domainUnverified: Bool
     public let ndaRequired: Bool
     public let earlyAccess: Bool
+    private let featured: Bool?
+
+    /// A paid placement: true only in the featured strip, which the card labels.
+    public var isFeatured: Bool { featured == true }
 }
 
 public struct Auction: Decodable, Hashable, Sendable {

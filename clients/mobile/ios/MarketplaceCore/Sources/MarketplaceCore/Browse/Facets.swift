@@ -75,6 +75,14 @@ public final class FilterFacets {
         countListings = count
     }
 
+    /// The sheet opened: an older count may no longer be right.
+    public func sheetOpened() {
+        latest += 1
+        counted = nil
+        count = nil
+        isCounting = false
+    }
+
     /// The technologies to offer: those listings use, then any already chosen that no listing uses any more, so they
     /// can still be taken off.
     public func techOptions(for filter: ListingFilter) -> [String] {

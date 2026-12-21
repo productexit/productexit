@@ -18,10 +18,11 @@ public struct ListingPresentation: Sendable {
     }
 
     public enum Badge: Hashable, Sendable {
-        case auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
+        case featured, auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
 
         public var label: String {
             switch self {
+            case .featured: "Featured"
             case .auction: "Auction"
             case .nda: "NDA"
             case .earlyAccess: "Early access"
@@ -94,6 +95,7 @@ public struct ListingPresentation: Sendable {
 
     public var badges: [Badge] {
         var badges: [Badge] = []
+        if listing.isFeatured { badges.append(.featured) }
         if listing.auction != nil { badges.append(.auction) }
         if listing.ndaRequired { badges.append(.nda) }
         if listing.earlyAccess { badges.append(.earlyAccess) }

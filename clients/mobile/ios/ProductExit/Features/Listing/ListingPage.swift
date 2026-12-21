@@ -12,6 +12,7 @@ struct ListingPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var page: ListingPageModel
     @State private var coming: ComingPage?
+    @State private var profileID: String?
     @State private var isReporting = false
 
     private let api: ListingDetailAPI
@@ -45,6 +46,7 @@ struct ListingPage: View {
                 if case .loaded = old, !(new.isLoaded) { AccessibilityNotification.ScreenChanged().post() }
             }
             .comingNotice($coming)
+            .navigationDestination(item: $profileID) { ProfileRoute(userID: $0) }
     }
 
     @ViewBuilder
@@ -119,7 +121,7 @@ struct ListingPage: View {
     private func sections(_ shown: ListingSections, listing: ListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(shown.sections) { section in
-                ListingSectionView(section: section, listing: listing, api: api, coming: $coming)
+                ListingSectionView(section: section, listing: listing, api: api, coming: $coming) { profileID = $0 }
             }
         }
     }
@@ -135,6 +137,7 @@ private struct ListingSectionView: View {
     let listing: ListingDetail
     let api: ListingDetailAPI
     @Binding var coming: ComingPage?
+    let openProfile: (String) -> Void
 
     var body: some View {
         switch section {
@@ -156,7 +159,7 @@ private struct ListingSectionView: View {
         case .code(let code): CodeSection(code: code)
         case .terms(let terms): TermsCard(terms: terms)
         case .verification(let verification): VerificationCard(verification: verification)
-        case .seller(let seller): SellerCard(seller: seller) { coming = .profile(seller.id) }
+        case .seller(let seller): SellerCard(seller: seller) { openProfile(seller.id) }
         }
     }
 }

@@ -100,6 +100,20 @@ private func draft(
         #expect(ValuationText.delta(-0.25) == "−0.25×")
         #expect(ValuationText.delta(1.2) == "+1.2×")
     }
+
+    /// `toFixed` rounds a tie up, where `%.1f` rounds it to even.
+    @Test func tiesRoundUpAsTheWebsiteRounds() {
+        #expect(ValuationText.multiple(2.25) == "2.3×")
+        #expect(ValuationText.multiple(3.25) == "3.3×")
+        #expect(ValuationText.multiple(0.45) == "0.5×") // 0.45000000000000001 in binary
+        #expect(ValuationText.multiple(0.15) == "0.1×") // 0.14999999999999999 in binary
+        #expect(ValuationText.multiple(2.8) == "2.8×" && ValuationText.multiple(3) == "3.0×")
+        #expect(ValuationText.delta(0.125) == "+0.13×")
+        #expect(ValuationText.delta(-0.125) == "−0.13×")
+        #expect(ValuationText.delta(0.45) == "+0.45×")
+        #expect(ValuationText.delta(0.995) == "+0.99×") // 0.99499999999999999 in binary
+        #expect(ValuationText.delta(9.995) == "+9.99×") // 9.9949999999999992 in binary
+    }
 }
 
 @MainActor

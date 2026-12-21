@@ -125,6 +125,18 @@ struct SoldSalesTests {
         #expect(sold.sales.value?.map(\.id) == ["crm1"] && sold.category == "crm")
     }
 
+    /// Categories with sales first, with their counts; the rest say they have none.
+    @Test func theCategoryPickerShowsCounts() async {
+        server["/api/v1/sold/aggregates"] = .json(#"""
+        {"categories":[{"category":"agriculture","label":"Agriculture","sampleSize":0,"medianMultipleX100":null,"medianDaysToSell":null},
+        {"category":"crm","label":"CRM","sampleSize":1,"medianMultipleX100":null,"medianDaysToSell":null},
+        {"category":"analytics","label":"Analytics","sampleSize":7,"medianMultipleX100":300,"medianDaysToSell":20}],"minSample":5}
+        """#)
+        await sold.load()
+        #expect(sold.categoryChoices.map(\.label) == ["CRM (1 sale)", "Analytics (7 sales)", "Agriculture (no sales yet)"])
+        #expect(sold.categoryChoices.map(\.category) == ["crm", "analytics", "agriculture"])
+    }
+
     @Test func nothingSoldAnywhere() async {
         server["/api/v1/sold"] = sales()
         server["/api/v1/sold/aggregates"] = .json(#"{"categories":[],"minSample":5}"#)
@@ -154,6 +166,6 @@ struct SoldSalesTests {
         let api = SoldAPI(client: server.session().client)
         #expect(try await api.sale(id: "d1").id == "d1")
         #expect(try await api.story(id: "s1").headline == "From side project to sale")
-        #expect(SoldAPI.escaped("../me") == "%2E%2E%2Fme")
+        #expect(PathSegment.escaped("../me") == "%2E%2E%2Fme")
     }
 }

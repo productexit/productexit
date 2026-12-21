@@ -144,6 +144,8 @@ enum SoldText {
     }
 
     static func days(_ days: Int) -> String { days == 1 ? "1 day" : "\(days) days" }
+
+    static func sales(_ count: Int) -> String { count == 1 ? "1 sale" : "\(count) sales" }
 }
 
 /// The public sales: `GET /api/v1/sold…`. No account needed.
@@ -162,7 +164,7 @@ public struct SoldAPI: Sendable {
 
     public func sale(id: String) async throws -> SoldSale {
         struct Answer: Decodable { let sale: SoldSale }
-        let answer: Answer = try await client.get("/api/v1/sold/\(Self.escaped(id))")
+        let answer: Answer = try await client.get("/api/v1/sold/\(PathSegment.escaped(id))")
         return answer.sale
     }
 
@@ -176,13 +178,8 @@ public struct SoldAPI: Sendable {
 
     public func story(id: String) async throws -> CaseStudy {
         struct Answer: Decodable { let story: CaseStudy }
-        let answer: Answer = try await client.get("/api/v1/sold/stories/\(Self.escaped(id))")
+        let answer: Answer = try await client.get("/api/v1/sold/stories/\(PathSegment.escaped(id))")
         return answer.story
-    }
-
-    /// One path segment, whatever a link held.
-    static func escaped(_ segment: String) -> String {
-        segment.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? ""
     }
 }
 
@@ -213,6 +210,13 @@ public final class SoldSales {
 
     /// What the category filter offers, with its label.
     public var categories: [SoldCategoryStats] { aggregates.value?.categories ?? [] }
+
+    /// What the category picker offers: categories with public sales first, with how many, then the rest.
+    public var categoryChoices: [(category: String, label: String)] {
+        let withSales = categories.filter { $0.sampleSize > 0 }.map { ($0.category, "\($0.label) (\(SoldText.sales($0.sampleSize)))") }
+        let without = categories.filter { $0.sampleSize <= 0 }.map { ($0.category, "\($0.label) (no sales yet)") }
+        return withSales + without
+    }
 
     public var categoryLabel: String? {
         category.map { chosen in categories.first { $0.category == chosen }?.label ?? chosen }

@@ -64,7 +64,7 @@ public struct GuidesAPI: Sendable {
 
     public func guide(slug: String) async throws -> Guide {
         struct Answer: Decodable { let guide: Guide }
-        let answer: Answer = try await client.get("/api/v1/guides/\(SoldAPI.escaped(slug))")
+        let answer: Answer = try await client.get("/api/v1/guides/\(PathSegment.escaped(slug))")
         return answer.guide
     }
 }
@@ -112,6 +112,50 @@ public enum PublicPage: Hashable, Sendable {
             self = .story(id: segments[2])
         default:
             return nil
+        }
+    }
+}
+
+/// Where a link on a public page goes.
+public enum PublicLinkTarget: Hashable, Sendable {
+    /// A page the app shows itself.
+    case page(PublicPage)
+    case listing(ListingRoute)
+    /// Elsewhere on the website, which the app doesn't have yet: `ComingNotice` says so. With its query.
+    case website(path: String)
+    /// Another site, or an email address: Safari or Mail.
+    case external(URL)
+
+    /// Nil for a link that must not be followed, such as a script or an address with a password.
+    /// - Parameter host: the website's, which is also the API's. A link with no host is to the website.
+    public init?(_ url: URL, host: String) {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), parts.user == nil, parts.password == nil
+        else { return nil }
+        let scheme = parts.scheme?.lowercased()
+        let isOurs: Bool
+        if let linkHost = parts.host {
+            guard scheme == "https" || scheme == "http" else { return nil }
+            isOurs = linkHost.lowercased() == host.lowercased()
+        } else if scheme == "mailto" {
+            self = .external(url)
+            return
+        } else {
+            guard scheme == nil, parts.path.hasPrefix("/") else { return nil }
+            isOurs = true
+        }
+        guard isOurs else {
+            self = .external(url)
+            return
+        }
+        if let page = PublicPage(link: url, host: host) {
+            self = .page(page)
+            return
+        }
+        let path = parts.path + (parts.percentEncodedQuery.map { "?\($0)" } ?? "")
+        if parts.path.hasPrefix("/listings/"), let route = ListingRoute(path) {
+            self = .listing(route)
+        } else {
+            self = .website(path: path)
         }
     }
 }

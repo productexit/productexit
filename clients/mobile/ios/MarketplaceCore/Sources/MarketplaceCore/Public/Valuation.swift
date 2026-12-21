@@ -187,12 +187,12 @@ public enum ValuationText {
         return Money(cents: rounded * 100, currency: "USD").formatted(trimZeroFraction: true, locale: locale)
     }
 
-    /// "2.8×".
-    public static func multiple(_ value: Double) -> String { String(format: "%.1f×", value) }
+    /// "2.8×", rounded as `toFixed(1)`.
+    public static func multiple(_ value: Double) -> String { "\(JSNumber.fixed(value, digits: 1))×" }
 
-    /// "+0.4×", "−0.25×": two decimals without a final zero.
+    /// "+0.4×", "−0.25×": two decimals, rounded as `toFixed(2)`, without a final zero.
     public static func delta(_ value: Double) -> String {
-        var digits = String(format: "%.2f", abs(value))
+        var digits = JSNumber.fixed(abs(value), digits: 2)
         if digits.hasSuffix("0") { digits.removeLast() }
         return "\(value >= 0 ? "+" : "−")\(digits)×"
     }

@@ -143,7 +143,19 @@ public struct TrackRecord: Decodable, Sendable {
 
     public var rating: String {
         guard let ratingAverage, ratingCount > 0 else { return "No reviews yet" }
-        return "\(String(format: "%.1f", ratingAverage)) (\(ratingCount) \(ratingCount == 1 ? "review" : "reviews"))"
+        return "\(JSNumber.fixed(ratingAverage, digits: 1)) (\(ratingCount) \(ratingCount == 1 ? "review" : "reviews"))"
+    }
+
+    /// How many of five stars to fill, as the website rounds the average. Nil with no reviews.
+    public var stars: Int? {
+        guard let ratingAverage, ratingCount > 0 else { return nil }
+        return min(5, max(0, JSNumber.round(ratingAverage)))
+    }
+
+    /// What VoiceOver says for the stars: "4.3 out of 5".
+    public var starsLabel: String? {
+        guard let ratingAverage, ratingCount > 0 else { return nil }
+        return "\(JSNumber.fixed(ratingAverage, digits: 1)) out of 5"
     }
 
     public var responseTime: String {
@@ -249,7 +261,7 @@ public struct ProfilesAPI: Sendable {
 
     public func profile(userID: String) async throws -> PublicProfile {
         struct Answer: Decodable { let profile: PublicProfile }
-        let answer: Answer = try await client.get("/api/v1/profiles/\(SoldAPI.escaped(userID))")
+        let answer: Answer = try await client.get("/api/v1/profiles/\(PathSegment.escaped(userID))")
         return answer.profile
     }
 
@@ -257,19 +269,19 @@ public struct ProfilesAPI: Sendable {
     public func reviews(userID: String, cursor: String?) async throws -> ReviewPage {
         var query = [URLQueryItem(name: "limit", value: "50")]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-        return try await client.get("/api/v1/profiles/\(SoldAPI.escaped(userID))/reviews", query: query)
+        return try await client.get("/api/v1/profiles/\(PathSegment.escaped(userID))/reviews", query: query)
     }
 
     public func reply(reviewID: String, body: String) async throws -> Review {
         struct Body: Encodable, Sendable { let body: String }
         struct Answer: Decodable { let review: Review }
-        let answer: Answer = try await client.post("/api/v1/reviews/\(SoldAPI.escaped(reviewID))/reply", body: Body(body: body))
+        let answer: Answer = try await client.post("/api/v1/reviews/\(PathSegment.escaped(reviewID))/reply", body: Body(body: body))
         return answer.review
     }
 
     public func report(reviewID: String, reason: String) async throws {
         struct Body: Encodable, Sendable { let reason: String }
-        try await client.send(.post, "/api/v1/reviews/\(SoldAPI.escaped(reviewID))/report", body: Body(reason: reason))
+        try await client.send(.post, "/api/v1/reviews/\(PathSegment.escaped(reviewID))/report", body: Body(reason: reason))
     }
 }
 
@@ -311,6 +323,20 @@ public final class PublicProfileModel {
     /// Whether the person signed in has blocked them, as far as is known: false signed out, or when the list couldn't load.
     public var isBlockedByMe: Bool { blockedBy != nil && blockedBy == session.user?.id }
 
+    /// Whether it is known if the person signed in blocked them.
+    public enum BlocksState: Equatable, Sendable {
+        /// Signed out, or their own profile.
+        case notNeeded
+        case loading
+        case known
+        case failed(message: String)
+    }
+
+    public var blocks: BlocksState {
+        guard let id = session.user?.id, id != userID else { return .notNeeded }
+        return blocksFor == id ? blocksState : .loading
+    }
+
     public let userID: String
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: ProfilesAPI
@@ -319,6 +345,9 @@ public final class PublicProfileModel {
     @ObservationIgnored private var latest = 0
     /// Who had blocked them when last asked, so that it never holds for the next person who signs in.
     private var blockedBy: String?
+    private var blocksState = BlocksState.loading
+    /// Whose `blocksState` it is.
+    private var blocksFor: String?
 
     public init(session: SessionModel, userID: String) {
         self.session = session
@@ -372,16 +401,29 @@ public final class PublicProfileModel {
     }
 
     /// The server has blocked (true) or unblocked them.
-    public func blockChanged(_ isBlocked: Bool) { blockedBy = isBlocked ? session.user?.id : nil }
+    public func blockChanged(_ isBlocked: Bool) {
+        blockedBy = isBlocked ? session.user?.id : nil
+        (blocksState, blocksFor) = (.known, session.user?.id)
+    }
+
+    /// For Try again, when `blocks` failed.
+    public func retryBlocks() async { await loadBlocks() }
 
     /// Only the person signed in can have blocked anyone, and never themselves.
     private func loadBlocks() async {
         guard let askedID = session.user?.id, askedID != userID else { return }
+        if blocksFor != askedID || blocksState != .known { (blocksState, blocksFor) = (.loading, askedID) }
         let client = session.client
-        guard let people = try? await Task(operation: { try await BlocksAPI(client: client).list() }).value,
-              session.user?.id == askedID
-        else { return }
-        blockedBy = people.contains { $0.id == userID } ? askedID : nil
+        do {
+            let people = try await Task(operation: { try await BlocksAPI(client: client).list() }).value
+            guard session.user?.id == askedID else { return }
+            blockedBy = people.contains { $0.id == userID } ? askedID : nil
+            (blocksState, blocksFor) = (.known, askedID)
+        } catch is CancellationError {
+        } catch {
+            guard session.user?.id == askedID else { return }
+            (blocksState, blocksFor) = (.failed(message: "We couldn't check whether you blocked this person. \(error.userMessage)"), askedID)
+        }
     }
 
     public func loadIfNeeded() async {

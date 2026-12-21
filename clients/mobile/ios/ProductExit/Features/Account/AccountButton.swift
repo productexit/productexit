@@ -9,6 +9,17 @@ extension EnvironmentValues {
 extension View {
     /// The bar above a tab's first screen: the logo, and the way to the account.
     func tabHeader() -> some View { brandHeader { AccountButton() } }
+
+    /// With more beside the account, such as a menu.
+    func tabHeader(@ViewBuilder beside: () -> some View) -> some View {
+        let beside = beside()
+        return brandHeader {
+            HStack(spacing: 4) {
+                beside
+                AccountButton()
+            }
+        }
+    }
 }
 
 /// The person's photo, at the top of every tab.

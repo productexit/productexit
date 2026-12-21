@@ -12,7 +12,6 @@ struct GuideView: View {
 
     private let summary: GuideSummary?
     @State private var loader: Loader<Page>
-    @State private var linked: PublicPage?
 
     /// - Parameter summary: from the list, to show its title while the text loads.
     init(client: APIClient, slug: String, summary: GuideSummary? = nil) {
@@ -45,7 +44,7 @@ struct GuideView: View {
         .background(Color.peSurface.ignoresSafeArea())
         .navigationTitle(loader.state.value?.guide.summary.title ?? summary?.title ?? "Guide")
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(PublicLinks(page: $linked))
+        .modifier(PublicLinks())
         .task { await loader.loadIfNeeded() }
     }
 

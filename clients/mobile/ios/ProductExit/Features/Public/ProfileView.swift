@@ -11,6 +11,7 @@ struct ProfileView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.apiBaseURL) private var site
     @State private var isAddressCopied = false
+    @State private var profileAddress: URL?
 
     init(session: SessionModel, userID: String) {
         _model = State(initialValue: PublicProfileModel(session: session, userID: userID))
@@ -25,17 +26,28 @@ struct ProfileView: View {
             .toolbar {
                 if let profile = model.profile, !model.isMine {
                     ToolbarItem(placement: .topBarTrailing) {
-                        BlockAction(userID: profile.id, name: profile.name, isBlocked: model.isBlockedByMe, report: report) {
-                            model.blockChanged($0)
+                        switch model.blocks {
+                        case .notNeeded, .known:
+                            BlockAction(
+                                userID: profile.id, name: profile.name, isBlocked: model.isBlockedByMe, report: report,
+                                reportNeedsAccount: false
+                            ) { model.blockChanged($0) }
+                        case .loading, .failed:
+                            // Block or Unblock waits until it is known which; reporting doesn't.
+                            Button("Report", systemImage: "flag", action: report)
+                                .labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("Report \(profile.name)")
                         }
                     }
                 }
             }
             .asksBeforeLeaving(drafts.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            .alert("Address copied", isPresented: $isAddressCopied) {
-                Button("OK") {}
+            .alert("Email support", isPresented: $isAddressCopied) {
+                Button("Copy the address") { UIPasteboard.general.string = Help.supportEmail }
+                Button("OK", role: .cancel) {}
             } message: {
-                Text("There's no mail app on this device. Email \(Help.supportEmail) with the profile's address, which is copied too, and say what's wrong.")
+                Text("There's no mail app on this device, so we copied the address: \(Help.supportEmail). Email it the profile's address, \(profileAddress?.absoluteString ?? ""), and say what's wrong.")
             }
             .task { await model.loadIfNeeded() }
     }
@@ -56,6 +68,12 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     if let error = model.reloadError { NoticeView(text: error) }
                     header(profile)
+                    if case .failed(let message) = model.blocks {
+                        VStack(alignment: .leading, spacing: 0) {
+                            NoticeView(text: message)
+                            LinkButton("Try again") { Task { await model.retryBlocks() } }
+                        }
+                    }
                     HeadedSection("About me") {
                         Text(profile.about.isEmpty ? "No bio yet." : profile.about)
                             .foregroundStyle(profile.about.isEmpty ? Color.peTextSecondary : .peInk)
@@ -102,6 +120,7 @@ struct ProfileView: View {
     private func report() {
         guard let profile = model.profile else { return }
         let page = site.appending(path: "u/\(profile.id)")
+        profileAddress = page
         var mail = URLComponents()
         mail.scheme = "mailto"
         mail.path = Help.supportEmail
@@ -112,8 +131,9 @@ struct ProfileView: View {
         guard let url = mail.url else { return }
         openURL(url) { isOpened in
             guard !isOpened else { return }
-            UIPasteboard.general.string = "\(Help.supportEmail) \(page.absoluteString)"
+            UIPasteboard.general.string = Help.supportEmail
             isAddressCopied = true
+            announce("Address copied")
         }
     }
 }
@@ -157,7 +177,13 @@ private struct TrackRecordSection: View {
                 PublicFact("Deals as seller", "\(profile.track.dealsAsSeller)")
                 PublicFact("Deals as buyer", "\(profile.track.dealsAsBuyer)")
                 PublicFact("Deal volume", profile.track.volume)
-                PublicFact("Rating", profile.track.rating)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    PublicFact("Rating", profile.track.rating)
+                    if let stars = profile.track.stars, let label = profile.track.starsLabel {
+                        ReviewStars(value: stars, label: label)
+                    }
+                }
+                .accessibilityElement(children: .combine)
                 PublicFact("First reply to inquiries", profile.track.responseTime)
                 if profile.buyer?.proofOfFunds == true { PublicFact("Funds", "Proof of funds verified") }
             }

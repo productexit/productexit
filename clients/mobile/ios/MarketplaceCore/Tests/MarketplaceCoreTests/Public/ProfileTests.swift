@@ -93,6 +93,17 @@ struct PublicProfileTests {
         #expect(!model.isMine && !model.hasMoreReviews)
     }
 
+    @Test func aTieInTheRatingRoundsUpAndHasStars() async throws {
+        server[profilePath] = profile(reviews: [reviewJSON("a"), reviewJSON("b")], average: "4.25")
+        let model = model()
+        await model.load()
+        let track = try #require(model.profile?.track)
+        #expect(track.rating == "4.3 (2 reviews)" && track.stars == 4 && track.starsLabel == "4.3 out of 5")
+        server[profilePath] = profile(reviews: [reviewJSON("a")], average: "4.5")
+        await model.load()
+        #expect(model.profile?.track.stars == 5) // Math.round
+    }
+
     @Test func noNameFallsBackToTheDisplayName() async throws {
         server[profilePath] = .json(String(decoding: profile(reviews: []).body, as: UTF8.self)
             .replacing(#""firstName":"Sam","lastName":"Lee""#, with: #""firstName":"","lastName":" ""#)
@@ -171,6 +182,20 @@ struct PublicProfileTests {
         let asked = server.requests(to: "/api/v1/me/blocks").count
         await own.load()
         #expect(!own.isBlockedByMe && server.requests(to: "/api/v1/me/blocks").count == asked)
+    }
+
+    @Test func blocksThatDontLoadSayWhyAndCanBeTriedAgain() async {
+        server[profilePath] = profile(reviews: [])
+        server["/api/v1/me/blocks"] = .error(500, "INTERNAL", "Down.")
+        let model = model(await server.signedIn("u9"))
+        await model.load()
+        #expect(model.blocks == .failed(message: "We couldn't check whether you blocked this person. Down."))
+        server["/api/v1/me/blocks"] = .json(#"{"blocks":[]}"#)
+        await model.retryBlocks()
+        #expect(model.blocks == .known && !model.isBlockedByMe)
+        let signedOut = self.model()
+        await signedOut.load()
+        #expect(signedOut.blocks == .notNeeded)
     }
 
     // MARK: Answering

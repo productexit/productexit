@@ -132,7 +132,7 @@ struct SoldView: View {
         Menu {
             Picker("Category", selection: Binding(get: { sold.category }, set: { show($0) })) {
                 Text("All categories").tag(String?.none)
-                ForEach(sold.categories) { Text($0.label).tag(Optional($0.category)) }
+                ForEach(sold.categoryChoices, id: \.category) { Text($0.label).tag(Optional($0.category)) }
             }
         } label: {
             Label(sold.categoryLabel ?? "All categories", systemImage: "line.3.horizontal.decrease.circle")

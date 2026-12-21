@@ -3,7 +3,8 @@ import ProductExitKit
 import SwiftUI
 
 /// The menu that opens the public pages: recently sold businesses, the guides, the valuation calculator and the digest.
-/// For Browse's toolbar: `.publicMenu()` on the root of a `NavigationStack` puts it there and opens what is chosen.
+/// Browse has it in its tab header and opens `PublicPageView` for what is chosen. On a screen with a navigation bar,
+/// `.publicMenu()` puts it in the toolbar and does both.
 struct PublicMenu: View {
     @Binding var page: PublicPage?
 
@@ -69,24 +70,38 @@ struct ProfileRoute: View {
     }
 }
 
-/// Opens links in guides and stories: a public page the app has opens here, the rest of the website and other sites in
-/// Safari.
+/// Opens links in guides: a page the app has opens here (a listing on its own page), the rest of the website says
+/// where it is (`ComingNotice`), and other sites and email addresses open in Safari or Mail.
 struct PublicLinks: ViewModifier {
-    @Binding var page: PublicPage?
+    @State private var page: PublicPage?
+    @State private var listing: ListingRoute?
+    @State private var coming: ComingPage?
     @Environment(\.apiBaseURL) private var site
+    @Environment(SessionModel.self) private var session
+    @Environment(NotificationSettings.self) private var settings
 
     func body(content: Content) -> some View {
-        content.environment(\.openURL, OpenURLAction { url in
-            if let found = PublicPage(link: url, host: site.host() ?? "") {
-                page = found
+        content
+            // Only for the content: the pages it opens have links of their own.
+            .environment(\.openURL, OpenURLAction { url in
+                switch PublicLinkTarget(url, host: site.host() ?? "") {
+                case .page(let found): page = found
+                case .listing(let route): listing = route
+                case .website(let path): coming = ComingPage(path: path)
+                case .external(let url): return .systemAction(url)
+                case nil: return .discarded
+                }
                 return .handled
+            })
+            .navigationDestination(item: $page) { PublicPageView(page: $0) }
+            .navigationDestination(item: $listing) {
+                ListingPage(route: $0, api: ListingDetailAPI(client: session.client), settings: settings)
             }
-            // Links without a host are to the website, which is where the API is.
-            guard let absolute = URL(string: url.relativeString, relativeTo: site)?.absoluteURL,
-                  ["https", "http", "mailto"].contains(absolute.scheme?.lowercased() ?? "")
-            else { return .discarded }
-            return .systemAction(absolute)
-        })
-        .navigationDestination(item: $page) { PublicPageView(page: $0) }
+            .comingNotice($coming)
     }
+}
+
+extension ComingPage {
+    /// Where "List your SaaS" goes until selling is in the app.
+    static let newListing = ComingPage(path: "/studio/listings/new", message: "Listing a business is done in Studio, on the website for now.")
 }

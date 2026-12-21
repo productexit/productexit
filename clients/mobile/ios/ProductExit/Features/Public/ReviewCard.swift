@@ -40,6 +40,14 @@ struct ReviewCard: View {
             answers
         }
         .card()
+        .onChange(of: review.reply != nil) {
+            // Someone already replied, as a reload found: there is nothing left to post.
+            if open == .reply, !model.canReply(review) {
+                open = nil
+                drafts[key(.reply)] = nil
+                spoken = .reply
+            }
+        }
     }
 
     private var header: some View {
@@ -147,6 +155,8 @@ private struct AnswerForm: View {
 /// Five stars filled to the rating, read as "4 out of 5".
 struct ReviewStars: View {
     let value: Int
+    /// What VoiceOver says: "4 out of 5" unless given.
+    var label: String?
 
     var body: some View {
         HStack(spacing: 1) {
@@ -157,6 +167,6 @@ struct ReviewStars: View {
         }
         .font(.caption)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value) out of 5")
+        .accessibilityLabel(label ?? "\(value) out of 5")
     }
 }

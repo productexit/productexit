@@ -45,6 +45,28 @@ struct GuidesTests {
         #expect(PublicPage(link: try #require(URL(string: link)), host: "site.test") == nil)
     }
 
+    nonisolated private static let targets: [(String, PublicLinkTarget?)] = [
+        ("/guides/x", .page(.guide(slug: "x"))),
+        ("/listings/invoicely-a1b2c3d4?src=email", .listing(ListingRoute("/listings/invoicely-a1b2c3d4?src=email")!)),
+        ("https://site.test/listings/a1b2c3d4", .listing(ListingRoute("a1b2c3d4")!)),
+        ("/studio/listings/new", .website(path: "/studio/listings/new")),
+        ("/deals/d1", .website(path: "/deals/d1")),
+        ("/pricing", .website(path: "/pricing")),
+        ("/help?q=fees", .website(path: "/help?q=fees")),
+        ("https://site.test/account/team", .website(path: "/account/team")),
+        ("/listings/not-a-listing", .website(path: "/listings/not-a-listing")),
+        ("https://other.test/guides/x", .external(URL(string: "https://other.test/guides/x")!)),
+        ("mailto:a@x.test", .external(URL(string: "mailto:a@x.test")!)),
+        ("javascript:alert(1)", nil),
+        ("https://user@site.test/sold", nil),
+    ]
+
+    /// Where a link in a guide goes: the app's own page, ComingNotice for the rest of the website, Safari for elsewhere.
+    @Test(arguments: targets)
+    func whereALinkGoes(link: String, target: PublicLinkTarget?) throws {
+        #expect(PublicLinkTarget(try #require(URL(string: link)), host: "site.test") == target)
+    }
+
     @Test func helpOpensGuidesInTheApp() {
         #expect(Help.articles.map(\.page) == [
             .guide(slug: "deal-room"), .guide(slug: "escrow-steps"), .guide(slug: "disputes"), .guide(slug: "contacting-support"),

@@ -22,6 +22,7 @@ struct SaleRoute: View {
 struct SaleView: View {
     let sale: SoldSale
     @State private var page: PublicPage?
+    @State private var coming: ComingPage?
 
     var body: some View {
         ScrollView {
@@ -48,6 +49,7 @@ struct SaleView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Thinking of selling a business like this?").foregroundStyle(Color.peTextSecondary)
                     LinkButton("Estimate its value") { page = .valuation }
+                    LinkButton("Or list your SaaS") { coming = .newListing }
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -59,6 +61,7 @@ struct SaleView: View {
         .navigationTitle(sale.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $page) { PublicPageView(page: $0) }
+        .comingNotice($coming)
     }
 }
 

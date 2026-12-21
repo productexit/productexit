@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import ProductExitKit
@@ -86,6 +87,8 @@ extension ListingSections.NDANotice {
         case sign
         /// Signed out: signing needs an account.
         case signIn
+        /// The seller: the signed NDAs are reviewed in Studio, on the website for now.
+        case reviewSigned
         /// Nothing: signed, decided, unlocked, their own listing, or the listing no longer takes signatures.
         case none
 
@@ -93,12 +96,14 @@ extension ListingSections.NDANotice {
             switch self {
             case .sign: "Review and sign the NDA"
             case .signIn: "Sign in to sign the NDA"
+            case .reviewSigned: "Review signed NDAs"
             case .none: nil
             }
         }
     }
 
     static func action(_ nda: ListingDetail.NDA, viewer: ListingDetail.Viewer?, listingStatus: ListingStatus) -> Action {
+        if viewer?.isSeller == true { return .reviewSigned }
         // The server refuses a signature once the listing has ended, and an unknown status may be one it refuses.
         guard listingStatus == .published || listingStatus == .underOffer else { return .none }
         guard let viewer else { return nda.unlocked ? .none : .signIn }
@@ -132,8 +137,18 @@ public final class NDAFlow {
 
     public static let documentChangedText = "This document changed since you opened it. Review it again before you sign."
 
+    /// A custom NDA's PDF. Agreeing and signing wait for it to load and to be the version the agreement names.
+    public enum Document: Equatable, Sendable {
+        /// The built-in NDA: its text is the document.
+        case notNeeded
+        case loading
+        case loaded(Data)
+        case failed(message: String)
+    }
+
     public let listingID: String
     public private(set) var state = State.loading
+    public private(set) var document = Document.notNeeded
     public let signature: SignatureForm
     /// The document they were shown changed, so they read it and agree again.
     public private(set) var documentChanged = false
@@ -159,11 +174,20 @@ public final class NDAFlow {
         if case .loaded(let agreement) = state { agreement } else { nil }
     }
 
-    /// "I've read this NDA and agree to its terms." Counts only for the version on screen.
+    /// The whole NDA is on screen: the built-in text, or the custom PDF that matches the agreement.
+    public var isShown: Bool {
+        guard let agreement else { return false }
+        switch agreement.kind {
+        case .custom: if case .loaded = document { return true } else { return false }
+        case .builtin, .unknown: return true
+        }
+    }
+
+    /// "I've read this NDA and agree to its terms." Counts only for the version on screen, once it is all there.
     public var agreesToTerms: Bool {
-        get { agreedHash != nil && agreedHash == agreement?.documentHash }
+        get { isShown && agreedHash != nil && agreedHash == agreement?.documentHash }
         set {
-            agreedHash = newValue ? agreement?.documentHash : nil
+            agreedHash = newValue && isShown ? agreement?.documentHash : nil
             if newValue, agreedHash != nil { documentChanged = false }
         }
     }
@@ -177,12 +201,40 @@ public final class NDAFlow {
     public func load() async {
         async let consent: Void = signature.loadIfNeeded()
         await loadAgreement()
+        await loadDocument()
         await consent
     }
 
-    /// A custom NDA's PDF.
-    public func customDocument() async throws -> Data {
-        try await api.document(listingID: listingID)
+    /// Fetches a custom NDA's PDF and checks it is the version the agreement names (its SHA-256). If the seller
+    /// replaced it in between, the agreement is read again, once, and they are told it changed.
+    public func loadDocument() async {
+        await loadDocument(rereadOnMismatch: true)
+    }
+
+    private func loadDocument(rereadOnMismatch: Bool) async {
+        guard let agreement, agreement.kind == .custom else {
+            document = .notNeeded
+            return
+        }
+        document = .loading
+        do {
+            let data = try await Task { try await api.document(listingID: listingID) }.value
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            if hash.caseInsensitiveCompare(agreement.documentHash) == .orderedSame {
+                document = .loaded(data)
+            } else if rereadOnMismatch {
+                documentChanged = true
+                agreedHash = nil
+                signature.agreesToConsent = false
+                await loadAgreement()
+                await loadDocument(rereadOnMismatch: false)
+            } else {
+                document = .failed(message: "The seller is changing their NDA. Try again in a moment.")
+            }
+        } catch is CancellationError {
+        } catch {
+            document = .failed(message: error.userMessage)
+        }
     }
 
     /// - Returns: whether it was signed.
@@ -192,6 +244,10 @@ public final class NDAFlow {
         requirements = nil
         signature.name = name
         guard let agreement else { return false }
+        guard isShown else {
+            notice = "The NDA hasn't loaded yet, so it can't be signed."
+            return false
+        }
         let request: SigningRequest
         switch signature.request(documentHash: agreement.documentHash) {
         case .success(let made): request = made
@@ -223,9 +279,10 @@ public final class NDAFlow {
             agreedHash = nil
             signature.agreesToConsent = false
             await loadAgreement()
+            await loadDocument(rereadOnMismatch: false)
         case .esignConsentOutdated:
-            notice = error.userMessage
             await signature.loadConsent()
+            notice = SignatureForm.consentChangedText
         case .validationFailed:
             signature.refuseName(error.userMessage)
         default:

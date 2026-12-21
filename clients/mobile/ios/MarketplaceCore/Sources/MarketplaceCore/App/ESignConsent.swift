@@ -34,6 +34,10 @@ extension APIErrorCode {
 @MainActor
 @Observable
 public final class SignatureForm {
+    /// After `ESIGN_CONSENT_OUTDATED`, once the new wording is on screen.
+    public static let consentChangedText =
+        "The consent to electronic records and signatures has changed. The new wording is shown below: read it and agree again before you sign."
+
     /// The server's limits on a typed name, counted in characters after runs of spaces become one.
     public static let nameLength = 2...120
 

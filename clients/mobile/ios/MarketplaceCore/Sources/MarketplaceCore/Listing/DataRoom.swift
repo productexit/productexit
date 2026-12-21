@@ -77,6 +77,8 @@ public struct DataRoomContents: Decodable, Hashable, Sendable {
     public struct AttachedFile: Decodable, Hashable, Sendable, Identifiable {
         public let id: String
         public let name: String
+        /// Missing from older answers.
+        public let mime: String?
     }
 }
 
@@ -93,7 +95,8 @@ public final class DataRoom {
     }
 
     public static let maxQuestion = 4000
-    public static let viewOnlyText = "View only. Files in this folder can only be viewed here: they can't be downloaded or shared."
+    public static let viewOnlyText =
+        "View only. Downloading and sharing are turned off. This is a deterrent, not a lock: a determined person can still copy what the screen shows."
 
     public let listingID: String
     public private(set) var state = State.loading
@@ -163,6 +166,19 @@ public final class DataRoom {
         await load()
     }
 
+    /// The question as typed, cut at the limit.
+    public static func capped(_ text: String) -> String {
+        guard text.unicodeScalars.count > maxQuestion else { return text }
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: text.unicodeScalars.prefix(maxQuestion))
+        return String(scalars)
+    }
+
+    /// Such as "120 of 4,000".
+    public static func count(_ text: String) -> String {
+        "\(text.unicodeScalars.count.formatted()) of \(maxQuestion.formatted())"
+    }
+
     /// - Parameter folderID: nil for the whole room.
     /// - Returns: whether it was sent.
     public func ask(question: String, folderID: String?) async -> Bool {
@@ -188,7 +204,7 @@ public final class DataRoom {
     public func close(questionID: String) async -> Bool {
         guard !isWorking else { return false }
         notice = nil
-        return await act {
+        return await act(goneReloads: true) {
             try await self.client.post(self.path + "/questions/\(questionID.lowercased())/close")
         } fieldError: { self.notice = $0 }
     }
@@ -198,17 +214,14 @@ public final class DataRoom {
     /// - Parameter download: to share or save it. The server refuses that from a view-only folder (`VIEW_ONLY`).
     public func file(id: String, download: Bool = false) async throws -> URL {
         let listed = folders.lazy.flatMap(\.files).first { $0.id == id }
-        var name = listed?.name ?? room?.questions.lazy.flatMap(\.files).first { $0.id == id }?.name ?? "file"
-        // QuickLook goes by the extension.
-        if URL(filePath: name).pathExtension.isEmpty, let mime = listed?.mime,
-           let ext = UTType(mimeType: mime)?.preferredFilenameExtension {
-            name += ".\(ext)"
-        }
+        let attached = room?.questions.lazy.flatMap(\.files).first { $0.id == id }
+        let name = listed?.name ?? attached?.name ?? "file"
+        let mime = listed?.mime ?? attached?.mime
         do {
             let data = try await client.data(
                 .get, "/api/v1/data-room/files/\(id.lowercased())", query: download ? [URLQueryItem(name: "download", value: "1")] : []
             )
-            return try ProtectedFile.write(data, named: name)
+            return try ProtectedFile.write(data, named: name, mime: mime)
         } catch let error where error.code == .viewOnly || error.code == .notFound {
             // The seller changed the folder, or took the file away, since the room was read.
             await load()
@@ -218,11 +231,13 @@ public final class DataRoom {
 
     /// What to say when a file couldn't be opened or shared.
     public static func fileError(_ error: any Error) -> String {
-        if error.code == .viewOnly { return "This folder is view only, so its files can't be downloaded or shared." }
+        if error.code == .viewOnly { return "This folder is view only: downloading and sharing are turned off." }
         return error is APIError ? error.userMessage : "Couldn't open the file. Try again."
     }
 
+    /// - Parameter goneReloads: a 404 means the thing acted on went, not the room: read the room again.
     private func act(
+        goneReloads: Bool = false,
         _ send: @escaping @MainActor () async throws -> Envelope, fieldError: @escaping @MainActor (String) -> Void
     ) async -> Bool {
         isWorking = true
@@ -236,7 +251,9 @@ public final class DataRoom {
         } catch is CancellationError {
             return false
         } catch {
-            if Self.isAbsent(error) {
+            if Self.isAbsent(error), goneReloads {
+                await load()
+            } else if Self.isAbsent(error) {
                 state = .absent
             } else if error.code == .validationFailed || error.code == .objectionableContent {
                 fieldError(error.userMessage)
@@ -267,13 +284,22 @@ extension APIErrorCode {
 
 // MARK: Protected files
 
-/// A file kept only while it is open: written with complete file protection, in a folder of its own under the
-/// temporary directory, and removed with that folder.
+/// A file kept only while it is open: written with complete file protection, in a folder of its own under one root in
+/// the temporary directory, and removed with that folder. `removeAll` sweeps what a crash or a kill left behind.
 public enum ProtectedFile {
-    public static func write(_ data: Data, named name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    /// Everything this writes is under here.
+    public nonisolated static var root: URL {
+        FileManager.default.temporaryDirectory.appending(path: "protected", directoryHint: .isDirectory)
+    }
+
+    /// - Parameter mime: what the server said it is. With no extension in the name, it gives one, or else the bytes
+    ///   do, because QuickLook goes by the extension.
+    public nonisolated static func write(_ data: Data, named name: String, mime: String? = nil) throws -> URL {
+        let folder = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: safeName(name))
+        var file = safeName(name)
+        if URL(filePath: file).pathExtension.isEmpty, let ext = fileExtension(mime: mime, data: data) { file += ".\(ext)" }
+        let url = folder.appending(path: file)
         do {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
         } catch {
@@ -283,15 +309,34 @@ public enum ProtectedFile {
         return url
     }
 
-    public static func remove(_ url: URL?) {
-        guard let url else { return }
+    public nonisolated static func remove(_ url: URL?) {
+        guard let url, url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL
+        else { return }
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
+    /// At launch, and when someone signs out or another person signs in.
+    public nonisolated static func removeAll() { try? FileManager.default.removeItem(at: root) }
+
     /// The server's name, without anything that would make it a path.
     static func safeName(_ name: String) -> String {
-        let cleaned = name.map { $0 == "/" || $0 == "\\" || $0 == ":" || $0.isNewline ? "_" : $0 }
-        let trimmed = String(cleaned).trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
+        let cleaned = String(name.map { $0 == "/" || $0 == "\\" || $0 == ":" || $0.isNewline ? "_" : $0 })
+            .trimmingCharacters(in: .whitespaces)
+        var trimmed = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        // ".pdf" is an extension with no name.
+        if cleaned.hasPrefix("."), !trimmed.isEmpty, !trimmed.contains("."), !trimmed.contains("_") { trimmed = "file.\(trimmed)" }
         return trimmed.isEmpty ? "file" : String(trimmed.prefix(200))
+    }
+
+    private static func fileExtension(mime: String?, data: Data) -> String? {
+        if let mime, !mime.isEmpty, let ext = UTType(mimeType: mime)?.preferredFilenameExtension { return ext }
+        let head = [UInt8](data.prefix(8))
+        func starts(_ bytes: [UInt8]) -> Bool { head.starts(with: bytes) }
+        if starts(Array("%PDF".utf8)) { return "pdf" }
+        if starts([0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if starts([0xFF, 0xD8, 0xFF]) { return "jpg" }
+        if starts(Array("GIF8".utf8)) { return "gif" }
+        if starts([0x50, 0x4B, 0x03, 0x04]) { return "zip" }
+        return nil
     }
 }

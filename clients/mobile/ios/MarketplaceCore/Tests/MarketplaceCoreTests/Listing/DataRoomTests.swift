@@ -55,7 +55,7 @@ private func loadedRoom(_ server: FakeServer) async -> DataRoom {
         #expect(room.canShare(fileID: pdf))
         #expect(!room.canShare(fileID: csv))
         #expect(!room.canShare(fileID: "not-in-the-room"))
-        #expect(DataRoom.viewOnlyText.contains("can only be viewed"))
+        #expect(DataRoom.viewOnlyText.contains("a deterrent, not a lock"))
     }
 
     /// Nothing shared with them, or the listing went: no section.
@@ -157,13 +157,59 @@ private func loadedRoom(_ server: FakeServer) async -> DataRoom {
         #expect(server.requests(to: path).first?.url?.query == "download=1")
         #expect(server.requests(to: roomPath).count == 2)
         let error = APIError.response(.init(status: 403, code: .viewOnly, message: "x"))
-        #expect(DataRoom.fileError(error) == "This folder is view only, so its files can't be downloaded or shared.")
+        #expect(DataRoom.fileError(error) == "This folder is view only: downloading and sharing are turned off.")
     }
 
     @Test func fileNamesNeverMakeAPath() {
         #expect(ProtectedFile.safeName("../../etc/passwd") == "_.._etc_passwd")
         #expect(ProtectedFile.safeName("  ") == "file")
         #expect(ProtectedFile.safeName("Q4 report.pdf") == "Q4 report.pdf")
+        #expect(ProtectedFile.safeName(".pdf") == "file.pdf") // an extension, not a name
+    }
+
+    /// QuickLook goes by the extension: from the name, else the type, else the bytes.
+    @Test func aFileWithoutAnExtensionStillPreviews() throws {
+        let pdfData = Data("%PDF-1.4 x".utf8)
+        let named = try ProtectedFile.write(pdfData, named: "report", mime: "application/pdf")
+        #expect(named.lastPathComponent == "report.pdf")
+        let sniffed = try ProtectedFile.write(pdfData, named: "report", mime: nil)
+        #expect(sniffed.lastPathComponent == "report.pdf")
+        let png = try ProtectedFile.write(Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]), named: "shot", mime: "")
+        #expect(png.lastPathComponent == "shot.png")
+        let kept = try ProtectedFile.write(Data("a,b".utf8), named: "figures.csv", mime: "application/pdf")
+        #expect(kept.lastPathComponent == "figures.csv")
+        for url in [named, sniffed, png, kept] { ProtectedFile.remove(url) }
+    }
+
+    /// Left by a crash or a kill: removed at launch and when the person changes.
+    @Test func everyProtectedFileCanBeSwept() throws {
+        let one = try ProtectedFile.write(Data("1".utf8), named: "a.txt", mime: nil)
+        let two = try ProtectedFile.write(Data("2".utf8), named: "b.txt", mime: nil)
+        #expect(one.path.hasPrefix(ProtectedFile.root.path))
+        #expect(one.deletingLastPathComponent() != two.deletingLastPathComponent())
+        ProtectedFile.removeAll()
+        #expect(!FileManager.default.fileExists(atPath: one.path) && !FileManager.default.fileExists(atPath: two.path))
+        #expect(!FileManager.default.fileExists(atPath: ProtectedFile.root.path))
+        ProtectedFile.remove(try ProtectedFile.write(Data("3".utf8), named: "c.txt", mime: nil)) // works again after
+    }
+
+    /// The question went (the seller removed it, or it closed elsewhere): the room is read again, not hidden.
+    @Test func aQuestionThatIsGoneReadsTheRoomAgain() async throws {
+        let server = try FakeServer.withRoom()
+        server[roomPath] = try server.roomWithQuestion(status: "open")
+        let room = await loadedRoom(server)
+        server.answer("POST \(roomPath)/questions/q1/close", with: .error(404, "NOT_FOUND", "Data room not found."))
+        server[roomPath] = HTTPResponse(status: 200, body: try fixture("data-room"))
+        #expect(!(await room.close(questionID: "q1")))
+        #expect(room.folders.count == 2)
+        #expect(room.room?.questions.isEmpty == true)
+        #expect(server.requests(to: roomPath).count == 2)
+    }
+
+    @Test func aQuestionIsCappedWithACount() {
+        #expect(DataRoom.capped(String(repeating: "é", count: 4005)).unicodeScalars.count == 4000)
+        #expect(DataRoom.capped("Hi") == "Hi")
+        #expect(DataRoom.count("Hi") == "2 of 4,000")
     }
 
     @Test func onlyASignedInBuyerHasADataRoomSection() throws {

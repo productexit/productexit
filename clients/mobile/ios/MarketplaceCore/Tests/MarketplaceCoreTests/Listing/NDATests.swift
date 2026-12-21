@@ -12,7 +12,22 @@ private let signPath = "/api/v1/listings/\(formwell)/nda/sign"
 private let consentPath = "/api/v1/esign-consent"
 private let shownHash = "bb6d71fdd9b7fe6b80300133bd6a54600624e766ded3e2053ad258251a557136"
 
+private let documentPath = "/api/v1/listings/\(formwell)/nda/document"
+private let pdfBytes = Data("%PDF-1.7 seller NDA".utf8)
+private let pdfHash = "e543c40d7c3c20cc487df36d1d51ffddf99b301e7677f677081da5c292b7cac6"
+
+private func customAgreement(hash: String) -> HTTPResponse {
+    .json(#"{"agreement":{"kind":"custom","text":"Priya N. uses their own NDA.","documentName":"nda.pdf","sellerName":"Priya N.","documentHash":"\#(hash)"}}"#)
+}
+
 private extension FakeServer {
+    static func withCustom(hash: String) throws -> FakeServer {
+        let server = try withNDA()
+        server[ndaPath] = customAgreement(hash: hash)
+        server[documentPath] = HTTPResponse(status: 200, body: pdfBytes)
+        return server
+    }
+
     static func withNDA() throws -> FakeServer {
         let server = FakeServer()
         server[ndaPath] = HTTPResponse(status: 200, body: try fixture("nda-agreement"))
@@ -124,7 +139,7 @@ private func notice(status: String, unlocked: Bool = false, listing: String = "p
         server[consentPath] = .json(#"{"version":"2027-01-01.1","text":"New wording."}"#)
 
         #expect(!(await flow.sign(name: "Marcus Quill")))
-        #expect(flow.notice == message)
+        #expect(flow.notice == SignatureForm.consentChangedText) // not "Reload the page": the new one is on screen
         #expect(flow.signature.consent.value?.version == "2027-01-01.1")
         #expect(!flow.signature.agreesToConsent)
         #expect(flow.agreesToTerms) // the NDA itself didn't change
@@ -181,6 +196,58 @@ private func notice(status: String, unlocked: Bool = false, listing: String = "p
         #expect(!(await flow.sign(name: "Marcus Quill")))
     }
 
+    // MARK: A custom NDA
+
+    /// The seller's own PDF: signed only once it has loaded and is the version the server named.
+    @Test func aCustomNDAIsSignedOnlyAsShown() async throws {
+        let server = try FakeServer.withCustom(hash: pdfHash)
+        let flow = NDAFlow(listingID: formwell, client: server.session().client)
+        await flow.load()
+        #expect(flow.document == .loaded(pdfBytes))
+        flow.agreesToTerms = true
+        flow.signature.agreesToConsent = true
+        #expect(await flow.sign(name: "Marcus Quill"))
+        #expect(server.bodies(to: signPath).last?["documentHash"] as? String == pdfHash)
+    }
+
+    @Test func aCustomNDAThatHasNotLoadedCannotBeAgreedTo() async throws {
+        let server = try FakeServer.withCustom(hash: pdfHash)
+        server[documentPath] = .error(500, "INTERNAL", "Something went wrong on our side.")
+        let flow = NDAFlow(listingID: formwell, client: server.session().client)
+        await flow.load()
+        #expect(flow.document == .failed(message: "Something went wrong on our side."))
+        flow.agreesToTerms = true
+        #expect(!flow.agreesToTerms)
+        flow.signature.agreesToConsent = true
+        #expect(!(await flow.sign(name: "Marcus Quill")))
+        #expect(server.requests(to: signPath).isEmpty)
+
+        server[documentPath] = HTTPResponse(status: 200, body: pdfBytes)
+        await flow.loadDocument()
+        flow.agreesToTerms = true
+        #expect(flow.agreesToTerms)
+    }
+
+    /// The PDF that arrived isn't the one the agreement named: the seller replaced it in between.
+    @Test func aCustomNDAThatDoesNotMatchIsReadAgain() async throws {
+        let server = try FakeServer.withCustom(hash: "0ld")
+        server.after(documentPath, ndaPath, answers: customAgreement(hash: pdfHash))
+        let flow = NDAFlow(listingID: formwell, client: server.session().client)
+        await flow.load()
+        #expect(server.requests(to: ndaPath).count == 2)
+        #expect(flow.agreement?.documentHash == pdfHash)
+        #expect(flow.document == .loaded(pdfBytes))
+        #expect(flow.documentChanged)
+
+        // Still not the one named, even after reading again: nothing can be agreed to.
+        let stale = try FakeServer.withCustom(hash: "0ld")
+        let stuck = NDAFlow(listingID: formwell, client: stale.session().client)
+        await stuck.load()
+        guard case .failed = stuck.document else { Issue.record("expected a failure"); return }
+        stuck.agreesToTerms = true
+        #expect(!stuck.agreesToTerms)
+    }
+
     // MARK: Each state of the card
 
     @Test func unsignedOffersToSign() throws {
@@ -231,7 +298,8 @@ private func notice(status: String, unlocked: Bool = false, listing: String = "p
     @Test func theSellerAndDealPartiesAreNotAsked() throws {
         let seller: [String: Any] = ["isSeller": true, "watching": false, "productId": "p1", "pendingOffer": NSNull(), "dealId": NSNull()]
         let mine = try notice(status: "none", unlocked: true, viewer: seller)
-        #expect(mine.action == .none && !mine.showsSignedCopies)
+        #expect(mine.action == .reviewSigned && !mine.showsSignedCopies)
+        #expect(mine.action.title == "Review signed NDAs")
         // In a deal on it, so unlocked without having signed.
         let party = try notice(status: "none", unlocked: true)
         #expect(party.action == .none && !party.showsSignedCopies)

@@ -192,10 +192,12 @@ changes; the server's 404 means nothing is shared with them, and the section sho
 **Signing anything.** `SignatureForm` (`MarketplaceCore/App/ESignConsent.swift`) holds the consent from
 `GET /api/v1/esign-consent` and the typed name, and `ConsentBox` shows it. Agreeing counts only for the wording and the
 document on screen: send the `documentHash` that came with the text, read the document again on `DOCUMENT_CHANGED`, and
-the consent on `ESIGN_CONSENT_OUTDATED`, and have them agree again. Never send a name, consent or hash the person didn't see.
+the consent on `ESIGN_CONSENT_OUTDATED`, and have them agree again. A custom NDA's PDF is the document: `NDAFlow` checks its SHA-256
+against `documentHash` and allows no agreement until it has loaded and matches. Never send a name, consent or hash the person didn't see.
 
-**Files.** A file someone opens is a `ProtectedFile`: complete file protection, in a temporary folder of its own,
-removed when `FileViewer` closes. `FileViewer` shows QuickLook without its own share button, and adds Share only when
+**Files.** A file someone opens is a `ProtectedFile`: complete file protection, in a folder of its own under
+`tmp/protected/`, removed when `FileViewer` closes, or at once if the screen that asked for it has gone by the time it
+arrives. `ProtectedFile.removeAll()` runs at launch and whenever the person changes, for what a crash left. `FileViewer` shows QuickLook without its own share button, and adds Share only when
 the file allows it; from a data room that fetches a download copy, which the server refuses for a view-only folder.
 
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`

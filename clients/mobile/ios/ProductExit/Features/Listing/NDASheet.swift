@@ -22,6 +22,8 @@ struct NDAActions: View {
     @Environment(SignInPrompt.self) private var signInPrompt
     @Environment(\.reloadListing) private var reloadListing
     @State private var isSigning = false
+    @State private var didSign = false
+    @State private var coming: ComingPage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,22 +33,37 @@ struct NDAActions: View {
                     case .sign: isSigning = true
                     // Once signed in the page is read again, and says what they can do then.
                     case .signIn: signInPrompt.require {}
+                    case .reviewSigned: coming = ComingPage(path: "/studio/ndas", message: "Signed NDAs are reviewed in Studio, on the website for now.")
                     case .none: break
                     }
                 }
-                .buttonStyle(.brand)
-                .accessibilityHint(nda.action == .sign ? "Opens the NDA to read and sign." : "Opens sign-in.")
+                .buttonStyle(nda.action == .reviewSigned ? .brand(.outline) : .brand)
+                .accessibilityHint(hint)
             }
             if nda.showsSignedCopies, session.user != nil {
                 SignedNDACopiesView(listingID: nda.listingID, nda: nda)
             }
         }
-        .sheet(isPresented: $isSigning) {
-            NDASheet(flow: NDAFlow(listingID: nda.listingID, client: session.client)) {
-                // The button went with the sheet: the card now says the request is with the seller.
+        // Read the listing again however the sheet closed: a refusal (already signed, gone) may have changed it too.
+        .sheet(isPresented: $isSigning, onDismiss: {
+            Task {
                 await reloadListing()
-                announce("NDA signed. The seller is reviewing your request.")
+                // The button went with the sheet: the card now says the request is with the seller.
+                if didSign { announce("NDA signed. The seller is reviewing your request.") }
+                didSign = false
             }
+        }) {
+            NDASheet(flow: NDAFlow(listingID: nda.listingID, client: session.client)) { didSign = true }
+        }
+        .comingNotice($coming)
+    }
+
+    private var hint: String {
+        switch nda.action {
+        case .sign: "Opens the NDA to read and sign."
+        case .signIn: "Opens sign-in."
+        case .reviewSigned: "Says where to find them on the website."
+        case .none: ""
         }
     }
 }
@@ -61,6 +78,7 @@ private struct SignedNDACopiesView: View {
     @State private var opening: String?
     @State private var opened: OpenedFile?
     @State private var problem: String?
+    @State private var isOnScreen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -84,6 +102,8 @@ private struct SignedNDACopiesView: View {
             }
         }
         .sheet(item: $opened) { FileViewer(file: $0) }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
     }
 
     private func row(_ document: SignedDocument, copies: SignedNDACopies) -> some View {
@@ -117,6 +137,8 @@ private struct SignedNDACopiesView: View {
             defer { opening = nil }
             do {
                 let url = try await copies.file(document)
+                // Gone while it downloaded: nothing will show it, so nothing will remove it either.
+                guard isOnScreen else { return ProtectedFile.remove(url) }
                 opened = OpenedFile(url: url, title: document.title, share: .thisFile)
             } catch is CancellationError {
             } catch {
@@ -132,13 +154,13 @@ private struct SignedNDACopiesView: View {
 /// The NDA to read, the consent to sign electronically, and the typed name.
 struct NDASheet: View {
     @State private var flow: NDAFlow
-    let signed: @MainActor () async -> Void
+    let signed: @MainActor () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isAskingToDiscard = false
     @FocusState private var isNameFocused: Bool
     @AccessibilityFocusState private var isChangeFocused: Bool
 
-    init(flow: NDAFlow, signed: @escaping @MainActor () async -> Void) {
+    init(flow: NDAFlow, signed: @escaping @MainActor () -> Void) {
         _flow = State(initialValue: flow)
         self.signed = signed
     }
@@ -212,7 +234,7 @@ struct NDASheet: View {
         switch agreement.kind {
         case .custom:
             Text(agreement.text).foregroundStyle(Color.peInk).fixedSize(horizontal: false, vertical: true)
-            CustomNDADocument(flow: flow, name: agreement.documentName).id(agreement.documentHash)
+            CustomNDADocument(flow: flow, name: agreement.documentName)
         case .builtin, .unknown:
             ScrollingText(text: agreement.text, label: "The NDA", height: 360)
         }
@@ -221,8 +243,8 @@ struct NDASheet: View {
     private func sign() {
         Task {
             if await flow.sign(name: flow.signature.name) {
+                signed()
                 dismiss()
-                await signed()
             } else if flow.documentChanged {
                 isChangeFocused = true // the ticks went: say why
             } else if flow.signature.nameProblem != nil {
@@ -289,40 +311,50 @@ private struct ScrollingText: View {
     }
 }
 
-/// The seller's own NDA, a PDF, read in place.
+/// The seller's own NDA, a PDF, read in place once it is the version the agreement names. It can be saved or shared
+/// before signing, as on the website.
 private struct CustomNDADocument: View {
     let flow: NDAFlow
     let name: String
-    @State private var state = Loadable<Data>.loading
+    @State private var shared: SharedPDF?
 
     var body: some View {
-        Group {
-            switch state {
-            case .loading:
-                ProgressView("Loading the NDA").frame(maxWidth: .infinity, minHeight: 120)
-            case .failed(let message):
-                VStack(alignment: .leading, spacing: 8) {
-                    NoticeView(text: "Couldn't load the NDA. \(message)")
-                    Button("Try again") { Task { await load() } }.buttonStyle(.brand(.outline))
-                }
-            case .loaded(let data):
+        switch flow.document {
+        case .notNeeded, .loading:
+            ProgressView("Loading the NDA").frame(maxWidth: .infinity, minHeight: 120)
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 8) {
+                NoticeView(text: "Couldn't load the NDA, so it can't be signed yet. \(message)")
+                Button("Try again") { Task { await flow.loadDocument() } }.buttonStyle(.brand(.outline))
+            }
+        case .loaded(let data):
+            VStack(alignment: .leading, spacing: 8) {
                 PDFDocumentView(data: data)
+                    .id(data)
                     .frame(height: 440)
                     .clipShape(.rect(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.peBorder) }
-                    .accessibilityLabel(name.isEmpty ? "The seller's NDA" : name)
+                    .accessibilityLabel(fileName)
+                Button {
+                    if let url = try? ProtectedFile.write(data, named: fileName, mime: "application/pdf") { shared = SharedPDF(url: url) }
+                } label: {
+                    Label("Save or share the PDF", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.brand(.outline))
+            }
+            .sheet(item: $shared) { pdf in
+                ShareSheet(item: pdf.url) { _ in
+                    ProtectedFile.remove(pdf.url)
+                    shared = nil
+                }
             }
         }
-        .task { await load() }
     }
 
-    private func load() async {
-        state = .loading
-        do {
-            state = .loaded(try await flow.customDocument())
-        } catch is CancellationError {
-        } catch {
-            state = .failed(message: error.userMessage)
-        }
+    private var fileName: String { name.isEmpty ? "NDA.pdf" : name }
+
+    private struct SharedPDF: Identifiable {
+        let url: URL
+        var id: URL { url }
     }
 }

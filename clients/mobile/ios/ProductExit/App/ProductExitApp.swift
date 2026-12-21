@@ -12,6 +12,7 @@ struct ProductExitApp: App {
 
     init() {
         DataExport.removeLeftovers()
+        ProtectedFile.removeAll() // files a crash or a kill left open
         let configuration = APIConfiguration.fromMainBundle()
         self.configuration = configuration
         let session = SessionModel(configuration: configuration, keychainService: "com.productexit.app")

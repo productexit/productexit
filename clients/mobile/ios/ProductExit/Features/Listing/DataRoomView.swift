@@ -4,12 +4,19 @@ import SwiftUI
 
 /// The listing's data room for a signed-in buyer: what the seller shares with them, and their diligence questions.
 /// Shows nothing at all when nothing is shared with them (the server's 404).
+extension EnvironmentValues {
+    /// Counts the listing page's refreshes (pull to refresh, back to the foreground), so a section can refresh with it.
+    @Entry var listingRefreshes = 0
+}
+
 struct ListingDataRoomSection: View {
     let listingID: String
     /// The listing as last read: when it changes (an NDA approved, a deal opened), so may the room.
     let listing: ListingDetail
     @Environment(SessionModel.self) private var session
+    @Environment(\.listingRefreshes) private var refreshes
     @State private var room: DataRoom?
+    @State private var roomUserID: String?
 
     var body: some View {
         Group {
@@ -30,23 +37,38 @@ struct ListingDataRoomSection: View {
                 }
             }
         }
-        .task(id: Key(listing: listing, userID: session.user?.id)) {
+        .task(id: key) {
+            let userID = session.user?.id
             if let room, room.listingID == listingID {
-                await room.load()
+                if roomUserID == userID { await room.load() } else {
+                    roomUserID = userID
+                    await room.personChanged()
+                }
             } else {
                 let fresh = DataRoom(listingID: listingID, client: session.client)
                 room = fresh
+                roomUserID = userID
                 await fresh.load()
             }
         }
-        .onChange(of: session.user?.id) {
-            Task { await room?.personChanged() }
-        }
+    }
+
+    /// What decides what the room holds for them: their NDA, their deal, who they are, and a refresh of the page.
+    private var key: Key {
+        Key(
+            listingID: listingID, status: listing.status, ndaStatus: listing.nda?.status, unlocked: listing.nda?.unlocked,
+            dealID: listing.viewer?.dealId, userID: session.user?.id, refreshes: refreshes
+        )
     }
 
     private struct Key: Hashable {
-        let listing: ListingDetail
+        let listingID: String
+        let status: ListingStatus
+        let ndaStatus: ListingDetail.NDA.Status?
+        let unlocked: Bool?
+        let dealID: String?
         let userID: String?
+        let refreshes: Int
     }
 }
 
@@ -57,6 +79,7 @@ private struct DataRoomCard: View {
     @State private var opened: OpenedFile?
     @State private var problem: String?
     @State private var isAsking = false
+    @State private var isOnScreen = false
     @AccessibilityFocusState private var focusedQuestion: String?
 
     var body: some View {
@@ -81,6 +104,8 @@ private struct DataRoomCard: View {
         .card()
         .sheet(item: $opened) { FileViewer(file: $0) }
         .sheet(isPresented: $isAsking) { AskQuestionSheet(room: room) }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
     }
 
     @ViewBuilder
@@ -128,6 +153,8 @@ private struct DataRoomCard: View {
             defer { opening = nil }
             do {
                 let url = try await room.file(id: id)
+                // Gone while it downloaded: nothing will show it, so nothing will remove it either.
+                guard isOnScreen else { return ProtectedFile.remove(url) }
                 opened = OpenedFile(url: url, title: title, share: share, note: note)
             } catch is CancellationError {
             } catch {
@@ -242,13 +269,15 @@ private struct AskQuestionSheet: View {
         NavigationStack {
             FormScreen {
                 LabeledField(
-                    "Your question", hint: "Up to \(DataRoom.maxQuestion.formatted()) characters. Only you and the seller see it.",
+                    "Your question", hint: "\(DataRoom.count(question)) characters. Only you and the seller see it.",
                     problem: room.questionProblem
                 ) {
                     TextField("", text: $question, axis: .vertical)
                         .lineLimit(4...12)
                         .focused($isQuestionFocused)
+                        .onChange(of: question) { if DataRoom.capped(question) != question { question = DataRoom.capped(question) } }
                         .accessibilityLabel(forField: "Your question", problem: room.questionProblem)
+                        .accessibilityValue("\(question), \(DataRoom.count(question)) characters")
                 }
                 if !room.folders.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {

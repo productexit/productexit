@@ -59,8 +59,8 @@ struct FiltersSheet: View {
                     }
                 }
                 Section("Billing model") {
-                    ForEach(BillingModel.allCases, id: \.self) { model in
-                        Toggle(model.label, isOn: contains(model, in: \.billingModels))
+                    ForEach(BillingModel.choices, id: \.self) { model in
+                        Toggle(model.label ?? model.rawValue, isOn: contains(model, in: \.billingModels))
                     }
                 }
                 Section("Format") {

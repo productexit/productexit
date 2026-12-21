@@ -45,11 +45,7 @@ public struct ListingPresentation: Sendable {
     public var category: String { CategoryName.label(listing.category) }
 
     public var stage: String? {
-        switch listing.stage {
-        case .preRevenue: "Pre-revenue"
-        case .postRevenue: "Post-revenue"
-        case .unknown: nil
-        }
+        listing.stage.label
     }
 
     public var price: Price {

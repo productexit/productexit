@@ -3,6 +3,15 @@ import ProductExitKit
 
 public enum ListingStage: String, ServerEnum {
     case preRevenue = "pre_revenue", postRevenue = "post_revenue", unknown
+
+    /// Nil for a value this app doesn't know.
+    public var label: String? {
+        switch self {
+        case .preRevenue: "Pre-revenue"
+        case .postRevenue: "Post-revenue"
+        case .unknown: nil
+        }
+    }
 }
 
 /// The API's `ListingSummary`: one marketplace card. Only the fields this app uses, so a change to another

@@ -103,7 +103,12 @@ import Testing
         for sort in ListingSort.allCases {
             #expect(labels.contains { $0 == (sort.rawValue, sort.label) }, "\(sort)")
         }
-        for model in BillingModel.allCases { #expect(labels.contains { $0 == (model.rawValue, model.label) }) }
+        for model in BillingModel.choices { #expect(labels.contains { $0 == (model.rawValue, model.label) }) }
+        #expect(BillingModel.unknown.label == nil)
+        let contract = try String(contentsOf: repository.appending(path: "server/api/openapi.yaml"), encoding: .utf8)
+        let billing = try #require(contract.firstMatch(of: /\ \ \ \ BillingModel:\n      type: string\n      enum: \[([^\]]*)\]/)).1
+        #expect(billing.split(separator: ", ").map(String.init) == BillingModel.choices.map(\.rawValue))
+        #expect(ListingStage.preRevenue.label == "Pre-revenue" && ListingStage.unknown.label == nil)
         for format in ListingFormat.allCases { #expect(labels.contains { $0 == (format.rawValue, format.label) }) }
         let schemas = try String(contentsOf: repository.appending(path: "clients/web/src/features/marketplace/schemas.ts"), encoding: .utf8)
         let sorts = try #require(schemas.firstMatch(of: /listingSortSchema = z\.enum\(\[([^\]]*)\]\)/)).1

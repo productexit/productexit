@@ -257,10 +257,6 @@ public enum ListingStatus: String, ServerEnum {
     case published, underOffer = "under_offer", ended, unknown
 }
 
-public enum BillingModel: String, ServerEnum {
-    case subscription, usageBased = "usage_based", seatBased = "seat_based", unknown
-}
-
 public enum ListingPlan: String, ServerEnum { case basic, plus, premium, unknown }
 
 public enum RevenueSource: String, ServerEnum {

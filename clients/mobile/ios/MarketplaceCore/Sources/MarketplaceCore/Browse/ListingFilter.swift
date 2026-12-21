@@ -1,4 +1,5 @@
 import Foundation
+import ProductExitKit
 
 /// The order of the marketplace's results. Names and labels follow the web's `labels.ts`.
 public enum ListingSort: String, CaseIterable, Hashable, Sendable {
@@ -23,16 +24,23 @@ public enum ListingSort: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-public enum BillingModel: String, CaseIterable, Hashable, Sendable {
+/// The API's `BillingModel`, for listings and for the filter alike.
+public enum BillingModel: String, ServerEnum {
     case subscription
     case usageBased = "usage_based"
     case seatBased = "seat_based"
+    case unknown
 
-    public var label: String {
+    /// What can be filtered by, in the website's order.
+    public static let choices: [BillingModel] = [.subscription, .usageBased, .seatBased]
+
+    /// Nil for a value this app doesn't know.
+    public var label: String? {
         switch self {
         case .subscription: "Subscription"
         case .usageBased: "Usage-based"
         case .seatBased: "Seat-based"
+        case .unknown: nil
         }
     }
 }
@@ -93,7 +101,7 @@ public struct ListingFilter: Hashable, Sendable {
         func add(_ name: String, _ value: String) { items.append(URLQueryItem(name: name, value: value)) }
         if !text.isEmpty { add("q", text) }
         for category in categories { add("category", category) }
-        for model in billingModels { add("billingModel", model.rawValue) }
+        for model in billingModels where model != .unknown { add("billingModel", model.rawValue) }
         if let stage = chosenStage { add("stage", stage.rawValue) }
         if let format { add("listingType", format.rawValue) }
         if let cents = Self.cents(minPrice) { add("minPriceCents", String(cents)) }
@@ -115,7 +123,7 @@ public struct ListingFilter: Hashable, Sendable {
         SavedSearchQuery(
             q: text.isEmpty ? nil : text,
             category: categories.isEmpty ? nil : categories,
-            billingModel: billingModels.isEmpty ? nil : billingModels.map(\.rawValue),
+            billingModel: billingModels.allSatisfy { $0 == .unknown } ? nil : billingModels.filter { $0 != .unknown }.map(\.rawValue),
             stage: chosenStage?.rawValue,
             listingType: format?.rawValue,
             techStack: techStack.isEmpty ? nil : techStack,
@@ -227,8 +235,8 @@ public struct ListingFilter: Hashable, Sendable {
     ) -> String {
         switch chip {
         case .category(let slug): return categoryName(slug)
-        case .billingModel(let model): return model.label
-        case .stage: return chosenStage == .preRevenue ? "Pre-revenue" : "Post-revenue"
+        case .billingModel(let model): return model.label ?? model.rawValue
+        case .stage: return chosenStage?.label ?? ""
         case .format: return format?.label ?? ""
         case .price:
             let amount = { (value: Int64) in Self.priceText(value, currency: currency ?? fallback, locale: locale) }

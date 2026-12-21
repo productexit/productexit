@@ -44,8 +44,6 @@ public struct Conversation: Decodable, Sendable {
     }
 }
 
-// `BuyerType` is Account/BuyerProfile.swift's and `ProofTier` Account/Requirements.swift's.
-
 /// What a seller sees about a buyer. Never an email.
 public struct BuyerSummary: Decodable, Hashable, Sendable {
     public let id: String
@@ -97,15 +95,13 @@ public struct BuyerCardText: Sendable {
         let response = buyer.responseRateBps.map {
             "\((Double($0) / 10_000).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))) response rate"
         } ?? "No replies yet"
-        let type: String? = [.unset, .unknown].contains(buyer.buyerType) ? nil : buyer.buyerType.label
+        let type: String? = switch buyer.buyerType {
+        case .unset, .unknown: nil
+        default: buyer.buyerType.label
+        }
         summary = [type, budget, "member since \(year)", deals, response].compactMap { $0 }.joined(separator: " · ")
 
-        if let average = buyer.ratingAverage, buyer.ratingCount > 0 {
-            rating = "\(average.formatted(.number.precision(.fractionLength(1)).locale(locale))) "
-                + "(\(buyer.ratingCount) \(buyer.ratingCount == 1 ? "review" : "reviews"))"
-        } else {
-            rating = "No reviews yet"
-        }
+        rating = RatingText.summary(average: buyer.ratingAverage, count: buyer.ratingCount, locale: locale)
 
         var checks = [Check(text: buyer.identityVerified ? "Identity verified" : "Identity not verified", isMet: buyer.identityVerified)]
         if buyer.backgroundClear || backgroundChecksOffered {

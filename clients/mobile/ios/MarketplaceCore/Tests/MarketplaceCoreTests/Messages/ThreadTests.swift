@@ -158,6 +158,17 @@ struct ThreadTests {
         #expect(BuyerCardText(buyer, backgroundChecksOffered: false).checks.count == 2)
     }
 
+    /// One `BuyerType` and `ProofTier` with the buyer profile: unset and unknown values say nothing on the card.
+    @Test func anUnsetTypeAndTierAreLeftOut() throws {
+        let json = Fixture.buyer.replacingOccurrences(of: #""company""#, with: #""""#)
+            .replacingOccurrences(of: #""50k_250k""#, with: #""10m_plus""#)
+        let buyer = try APIJSON.decoder().decode(BuyerSummary.self, from: Data(json.utf8))
+        #expect(buyer.buyerType == .unset && buyer.proofTier == .unknown)
+        let card = BuyerCardText(buyer, backgroundChecksOffered: false, locale: Locale(identifier: "en_US"))
+        #expect(card.summary.hasPrefix("$50,000–$250,000 · member since 2024"))
+        #expect(card.checks.last?.text == "Proof of funds")
+    }
+
     @Test func theBuyerGetsNoCard() async {
         server[path] = Fixture.conversation(messages: [])
         let thread = await thread()

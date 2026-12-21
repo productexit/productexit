@@ -62,7 +62,7 @@ struct RootView: View {
                 BrowseView(client: session.client, settings: settings)
             }
             Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView() }
-            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView() }
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView(settings: settings) }
             Tab("Offers", systemImage: "tag", value: AppTab.deals) { DealsView(client: session.client, settings: settings) }
             Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }
         }

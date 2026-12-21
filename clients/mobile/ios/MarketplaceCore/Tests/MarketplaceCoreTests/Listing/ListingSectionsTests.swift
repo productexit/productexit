@@ -201,8 +201,12 @@ extension ListingSections {
 
     @Test func buyerRequirementsAreForBuyersOnly() throws {
         let requirements: [String: Any] = ["requireIdentity": true, "requireProofOfFunds": true, "proofTier": "50k_250k"]
-        #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = requirements }.actions?.requirements == ["A verified identity", "Proof of funds"])
+        #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = requirements }.actions?.requirements == ["Verified identity", "Proof of funds ($50k–$250k or above)"])
         #expect(try sections("nda-seller") { $0["buyerRequirements"] = requirements }.actions?.requirements == [])
+        let nothing: [String: Any] = ["requireIdentity": false, "requireProofOfFunds": false, "proofTier": ""]
+        #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = nothing }.actions?.requirements == [])
+        let decoded = try detail("fixed-buyer") { $0["buyerRequirements"] = requirements }
+        #expect(decoded.buyerRequirements == ListingBuyerRequirements(requireIdentity: true, requireProofOfFunds: true, proofTier: .from50kTo250k))
     }
 
     @Test func figuresSayWhatIsVerified() throws {

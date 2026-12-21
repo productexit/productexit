@@ -91,6 +91,7 @@ private struct StageBadge: View {
 extension ListingPresentation.Badge {
     var tone: Badge.Tone {
         switch self {
+        case .featured: .amber
         case .auction: .ink
         case .nda: .orange
         case .earlyAccess: .amber
@@ -101,7 +102,7 @@ extension ListingPresentation.Badge {
 
     var systemImage: String? {
         switch self {
-        case .auction, .earlyAccess, .unverifiedDomain: nil
+        case .featured, .auction, .earlyAccess, .unverifiedDomain: nil
         case .nda: "lock"
         case .verifiedRevenue: "checkmark.seal"
         case .codeScanned: "checkmark.shield"

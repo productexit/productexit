@@ -102,6 +102,12 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
         public let mrrCents: Int64
         /// A connector supplied this month.
         public let verified: Bool
+        public let revenueCents: Int64
+        /// Null when the source can't tell.
+        public let newMrrCents: Int64?
+        public let expansionMrrCents: Int64?
+        public let contractionMrrCents: Int64?
+        public let churnedMrrCents: Int64?
     }
 
     public struct SaaSMetric: Decodable, Hashable, Sendable {

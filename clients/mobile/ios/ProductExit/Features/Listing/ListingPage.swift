@@ -9,6 +9,7 @@ struct ListingPage: View {
     @Environment(SignInPrompt.self) private var signInPrompt
     @Environment(\.apiBaseURL) private var site
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var page: ListingPageModel
     @State private var coming: ComingPage?
     @State private var isReporting = false
@@ -19,9 +20,10 @@ struct ListingPage: View {
     init(route: ListingRoute, api: ListingDetailAPI, settings: NotificationSettings) {
         self.api = api
         self.settings = settings
-        _page = State(initialValue: ListingPageModel { counted in
+        // Counted once while the app runs, as the website counts once per tab.
+        _page = State(initialValue: ListingPageModel(visitKey: route.shortID, visits: .shared) { counted in
             try await api.load(
-                idOrPath: route.ref, currency: settings.displayCurrency ?? Locale.current.currency?.identifier, counted: counted
+                route: route, currency: settings.displayCurrency ?? Locale.current.currency?.identifier, counted: counted
             )
         })
     }
@@ -34,6 +36,10 @@ struct ListingPage: View {
             .task { await page.loadIfNeeded() }
             .onChange(of: session.user?.id) { Task { await page.personChanged() } }
             .onChange(of: settings.displayCurrency) { Task { await page.reload() } }
+            .onChange(of: scenePhase) {
+                // It may have changed while the app was away. Not a new visit.
+                if scenePhase == .active, page.listing != nil { Task { await page.reload() } }
+            }
             .onChange(of: page.state) { old, new in
                 // The page was replaced by a message: VoiceOver should start again from the top.
                 if case .loaded = old, !(new.isLoaded) { AccessibilityNotification.ScreenChanged().post() }
@@ -52,7 +58,7 @@ struct ListingPage: View {
         case .missing(let message):
             ScrollView {
                 MessageCard(
-                    title: "Listing not found", message: "\(message) \(ListingPageModel.missingExplanation)",
+                    title: "Listing not found", message: ListingPageModel.missingText(message),
                     systemImage: "questionmark.folder", actionTitle: "Back to the marketplace"
                 ) { dismiss() }
                 .frame(maxWidth: 560)
@@ -74,8 +80,13 @@ struct ListingPage: View {
                         .font(.peSmall)
                         .foregroundStyle(Color.peDanger)
                 }
-                ForEach(shown.sections) { section in
-                    ListingSectionView(section: section, listing: listing, api: api, coming: $coming)
+                if shown.isLive {
+                    // Bidding goes the moment the auction ends.
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        sections(ListingSections(listing, now: context.date), listing: listing)
+                    }
+                } else {
+                    sections(shown, listing: listing)
                 }
             }
             .padding(20)
@@ -102,6 +113,14 @@ struct ListingPage: View {
         }
         .sheet(isPresented: $isReporting) {
             ReportListingSheet(form: ListingReportForm(api: api, listingID: listing.id))
+        }
+    }
+
+    private func sections(_ shown: ListingSections, listing: ListingDetail) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(shown.sections) { section in
+                ListingSectionView(section: section, listing: listing, api: api, coming: $coming)
+            }
         }
     }
 }
@@ -256,13 +275,18 @@ private struct PriceCard: View {
                     .accessibilityLabel(multiple.replacing("≈", with: "About").replacing("×", with: " times"))
             }
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                if let status = price.auctionStatus(now: context.date) {
-                    Text(status)
-                        .font(.peSmall)
-                        .foregroundStyle(Color.peTextSecondary)
-                        .padding(.top, 6)
-                        .accessibilityLabel(price.auctionStatus(now: context.date, spoken: true) ?? status)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let status = price.auctionStatus(now: context.date) {
+                        Text(status)
+                            .font(.peSmall)
+                            .foregroundStyle(Color.peTextSecondary)
+                            .accessibilityLabel(price.auctionStatus(now: context.date, spoken: true) ?? status)
+                    }
+                    if let ends = price.ends(now: context.date) {
+                        Text(ends).font(.peSmall).foregroundStyle(Color.peTextMuted)
+                    }
                 }
+                .padding(.top, 6)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -61,6 +61,8 @@ public struct ListingSections: Sendable {
     public let path: String
     /// Anyone but the seller can report it.
     public let canReport: Bool
+    /// An auction is running: what the page offers changes when it ends, so it needs a clock.
+    public let isLive: Bool
 
     private let detail: ListingDetail
     private let format: Format
@@ -72,6 +74,7 @@ public struct ListingSections: Sendable {
         title = Self.title(of: detail, format: format)
         path = detail.path
         canReport = detail.viewer?.isSeller != true
+        isLive = detail.auction.map { $0.open && ($0.endsAt.map { $0 > now } ?? false) } ?? false
         sections = Self.sections(detail, title: title, now: now, format: format)
     }
 
@@ -190,6 +193,7 @@ public struct ListingSections: Sendable {
         public let multiple: String?
         let auction: AuctionDetail?
         let locale: Locale
+        let format: Format
 
         init(_ d: ListingDetail, format: Format) {
             let cents: Int64
@@ -214,6 +218,13 @@ public struct ListingSections: Sendable {
             }
             auction = d.auction
             locale = format.locale
+            self.format = format
+        }
+
+        /// "Ends December 23, 2026 at 9:24 AM", beside the countdown while the auction runs.
+        public func ends(now: Date) -> String? {
+            guard let auction, auction.open, let end = auction.endsAt, end > now else { return nil }
+            return "Ends \(format.dateTime(end))"
         }
 
         /// "3 bids · 2d 4h left · Reserve not met". Nil when it isn't an auction.
@@ -270,7 +281,7 @@ extension ListingDetail {
 }
 
 /// How the page writes numbers, money and dates.
-struct Format: Sendable {
+struct Format: Hashable, Sendable {
     let currency: String
     let locale: Locale
     let timeZone: TimeZone

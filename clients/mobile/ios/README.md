@@ -153,9 +153,12 @@ Never hide or decide on the phone what the server enforces, such as what an NDA 
 ## The listing page
 
 `ListingPage` opens any `ListingRoute`: a full id, a short id or a `/listings/<slug>-<shortId>` path, as links and
-notifications have them. `ListingSections` decides what it shows and in what order, from the server's answer alone: a
-section the NDA hides arrives empty and is left out. Only the first load of a page counts as a visit for the seller's
-analytics (`ListingPageModel`); call `reload()` after an action, which sends `view=0`.
+notifications have them, keeping a path's `share` token (sent on every load) and `src` tag (sent on the visit that
+counts). `ListingSections` decides what it shows and in what order, from the server's answer alone: a section the NDA
+hides arrives empty and is left out. A listing counts as a visit for the seller's analytics once while the app runs
+(`ListingVisits.shared`), with `ref=internal` when it was opened from inside the app (`ListingRoute(inApp:)`); call
+`reload()` after an action, which sends `view=0`. The page reads itself again when the app comes back to the
+foreground, and redraws on a clock while an auction runs (`isLive`), so bidding goes when it ends.
 
 The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is where making an offer, bidding,
 signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under

@@ -192,6 +192,12 @@ extension ListingSections {
         public let canExport: Bool
         let currency: String
         let locale: Locale
+        /// The ways the chart can be drawn: always MRR, then the others the figures allow.
+        public let views: [View]
+        /// New, expansion, contraction and churned MRR, for the months that have them.
+        public let movement: Movement?
+        /// Revenue, the stated running costs, and what's left.
+        public let profit: Profit?
 
         public struct Point: Hashable, Sendable, Identifiable {
             /// The first of the month, in UTC.
@@ -240,6 +246,9 @@ extension ListingSections {
             canExport = d.proViewer || d.viewer?.isSeller == true
             currency = d.currency
             locale = format.locale
+            movement = Movement(d.mrrHistory, format: format)
+            profit = Profit(d.mrrHistory, monthlyCostsCents: d.metrics.monthlyCostsCents, format: format)
+            views = [.mrr] + (movement == nil ? [] : [.movement]) + (profit == nil ? [] : [.profit])
         }
 
         /// A short amount for the chart's axis: "$4K".

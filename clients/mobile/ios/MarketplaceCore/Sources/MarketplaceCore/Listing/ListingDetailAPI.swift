@@ -4,47 +4,78 @@ import ProductExitKit
 
 /// Which listing to open: a full id, a short id (its first eight hex digits), or a website path such as
 /// `/listings/invoicely-a1b2c3d4`. The server finds the listing by its short id; the slug is only for people.
-public struct ListingRoute: Hashable, Sendable {
+/// A path's `share` token (a seller's early-access link) and `src` tag (an email's) come along.
+public struct ListingRoute: Hashable, Sendable, CustomStringConvertible {
     /// What goes in `/api/v1/listings/{ref}`.
     public let ref: String
     /// The first eight hex digits of the listing's id.
     public let shortID: String
+    /// The seller's share token, which opens the listing before its public date. Sent with every load.
+    public let share: String?
+    /// Where the link came from, such as `email`. Sent with the visit that counts.
+    public let src: String?
+    /// Opened from somewhere in the app, rather than from a link.
+    public let openedInApp: Bool
 
     /// Nil for anything that can't name a listing.
     public init?(_ idOrPath: String) {
-        var text = Substring(idOrPath.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let whole = idOrPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = Substring(whole.lowercased())
         if let end = text.firstIndex(where: { $0 == "?" || $0 == "#" }) { text = text[..<end] }
         if text.hasPrefix("/listings/") { text = text.dropFirst("/listings/".count) }
         if text.hasSuffix("/") { text = text.dropLast() }
         let ref = String(text)
+        let shortID: String
         if let id = UUID(uuidString: ref) {
             self.ref = id.uuidString.lowercased()
             shortID = String(self.ref.prefix(8))
-            return
+        } else {
+            let hex = Set("0123456789abcdef")
+            let allowed = hex.union("ghijklmnopqrstuvwxyz-")
+            let short = ref.suffix(8)
+            let slug = ref.dropLast(8)
+            guard short.count == 8, short.allSatisfy(hex.contains), ref.allSatisfy(allowed.contains),
+                  slug.isEmpty || slug.hasSuffix("-"), ref.count <= 200
+            else { return nil }
+            self.ref = ref
+            shortID = String(short)
         }
-        let hex = Set("0123456789abcdef")
-        let allowed = hex.union("ghijklmnopqrstuvwxyz-")
-        let short = ref.suffix(8)
-        let slug = ref.dropLast(8)
-        guard short.count == 8, short.allSatisfy(hex.contains), ref.allSatisfy(allowed.contains),
-              slug.isEmpty || slug.hasSuffix("-"), ref.count <= 200
-        else { return nil }
-        self.ref = ref
-        shortID = String(short)
+        self.shortID = shortID
+        // The query keeps its case: a token is case-sensitive.
+        let items = whole.firstIndex(of: "?").flatMap { URLComponents(string: String(whole[$0...]).split(separator: "#").first.map(String.init) ?? "")?.queryItems } ?? []
+        func value(_ name: String, max: Int) -> String? {
+            guard let value = items.first(where: { $0.name == name })?.value, !value.isEmpty, value.count <= max else { return nil }
+            return value
+        }
+        share = value("share", max: 100) // the server's limits
+        src = value("src", max: 40)
+        openedInApp = false
     }
 
+    /// A listing opened from a list in the app.
     public init(_ listing: Listing) {
-        self.init(id: listing.id)
+        self.init(inApp: listing.id)
+    }
+
+    /// An id the server sent, opened from somewhere in the app.
+    public init(inApp id: String) {
+        self.init(id: id, openedInApp: true)
     }
 
     /// From an id the server sent.
-    public init(id: String) {
+    public init(id: String, openedInApp: Bool = false) {
         ref = id.lowercased()
         shortID = String(ref.prefix(8))
+        share = nil
+        src = nil
+        self.openedInApp = openedInApp
     }
 
     /// Whether `detail` is the listing this names.
     public func names(_ detail: ListingDetail) -> Bool { detail.id.lowercased().hasPrefix(shortID) }
+
+    /// Without the share token, which opens a listing before its public date.
+    public var description: String { "ListingRoute(\(ref)\(share == nil ? "" : ", shared"))" }
 }
 
 /// A listing's own page and what can be done on it without an offer: `GET /api/v1/listings/{id}` is public.
@@ -67,9 +98,21 @@ public final class ListingDetailAPI {
         guard let route = ListingRoute(idOrPath) else {
             throw APIError.response(.init(status: 404, code: .notFound, message: "Listing not found."))
         }
+        return try await load(route: route, currency: currency, counted: counted)
+    }
+
+    /// The same, keeping what the route came with: its share token on every load, and where it came from on the
+    /// visit that counts.
+    public func load(route: ListingRoute, currency: String?, counted: Bool) async throws -> ListingDetail {
         var query: [URLQueryItem] = []
+        if let share = route.share { query.append(URLQueryItem(name: "share", value: share)) }
         if let currency = try await currencies.supported(currency) { query.append(URLQueryItem(name: "currency", value: currency)) }
-        if !counted { query.append(URLQueryItem(name: "view", value: "0")) }
+        if counted {
+            if route.openedInApp { query.append(URLQueryItem(name: "ref", value: "internal")) }
+            if let src = route.src { query.append(URLQueryItem(name: "src", value: src)) }
+        } else {
+            query.append(URLQueryItem(name: "view", value: "0"))
+        }
         let envelope: ListingDetailEnvelope = try await client.get("/api/v1/listings/\(route.ref)", query: query)
         return envelope.listing
     }
@@ -145,14 +188,27 @@ public final class ListingPageModel {
         if case .loaded(let listing) = state { listing } else { nil }
     }
 
-    /// Said under the server's own message when a listing can't be opened.
-    public static let missingExplanation = "It may have been sold or taken down, or be open only to some buyers until its public date."
+    /// What the page says when a listing can't be opened, under the title "Listing not found".
+    public static func missingText(_ message: String) -> String {
+        let explanation = "It may have been sold or taken down."
+        let said = message.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if said.isEmpty || said.caseInsensitiveCompare("Listing not found") == .orderedSame { return explanation }
+        return "\(message) \(explanation)"
+    }
 
     @ObservationIgnored private let fetch: Fetch
-    @ObservationIgnored private var counted = false
+    @ObservationIgnored private let visits: ListingVisits
+    @ObservationIgnored private let visitKey: String
     @ObservationIgnored private var latest = 0
 
-    public init(fetch: @escaping Fetch) { self.fetch = fetch }
+    /// - Parameters:
+    ///   - visitKey: the listing's short id. A listing counts as a visit once while the app runs, whichever page opens it.
+    ///   - visits: who has been counted. Its own, unless given one.
+    public init(visitKey: String? = nil, visits: ListingVisits? = nil, fetch: @escaping Fetch) {
+        self.fetch = fetch
+        self.visits = visits ?? ListingVisits()
+        self.visitKey = visitKey ?? ""
+    }
 
     /// Loads unless the page is already showing.
     public func loadIfNeeded() async {
@@ -172,12 +228,12 @@ public final class ListingPageModel {
     private func load() async {
         latest += 1
         let mine = latest
-        let counts = !counted
+        let counts = !visits.counted.contains(visitKey)
         do {
             // Its own task: SwiftUI cancels a refresh when the view that started it goes away.
             let listing = try await Task { try await fetch(counts) }.value
             guard mine == latest else { return }
-            if counts { counted = true }
+            if counts { visits.counted.insert(visitKey) }
             reloadError = nil
             state = .loaded(listing)
         } catch is CancellationError {
@@ -194,6 +250,15 @@ public final class ListingPageModel {
             }
         }
     }
+}
+
+/// The listings counted as visits since the app started, as the website counts once per tab.
+@MainActor
+public final class ListingVisits {
+    public static let shared = ListingVisits()
+    var counted: Set<String> = []
+
+    public init() {}
 }
 
 // MARK: Reporting

@@ -5,7 +5,8 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 | | In the app now | For the rest |
 |---|---|---|
 | **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; the watch heart; "Save this search" once something narrows the results | Offers and bids: the website |
-| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
+| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet`. Activity: the website's notifications, read when opened, with Mark all read. The tab's badge counts both | |
+| **Push** | Real: alerts with a fixed title (never what anyone wrote), the app icon's badge, taps that open the notification's page | |
 | **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete) and Invitations (say why one isn't for you). Invitations are also linked from the buyer profile | |
 | **Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
@@ -83,19 +84,59 @@ about how the app looks, sounds or moves has a test.
 
 ## Links that open the app
 
-A Release build opens the link that confirms an email address (`/verify-email?token=…`) on the API's own host. Without
-the app, or in a Debug build, the website opens as before. Three places must agree:
+`AppLink(path:)` (MarketplaceCore/Notifications) is the one map from a website path to a place in the app, for
+notification links, push taps, universal links and links on public pages (`PublicLinkTarget` uses it). Anything it
+doesn't know opens Browse, never a blank screen; a page of the website the app doesn't have yet opens `ComingNotice`;
+a listing that has gone says so on its page. `AppLink.tab(openedFrom:)` says which tab; `AppNavigator` (RootView) switches
+to it and leaves the link for the tab, which takes it in `onChange(of: navigator.request, initial: true)` with
+`navigator.take(.saved)` and so on, as Browse, Saved and Inbox do. Deals doesn't take `.offers` yet: do it when the tab
+has offers.
 
-- `clients/web/public/.well-known/apple-app-site-association`: the app's id, team included, and the links it takes.
+A Release build opens these links on the API's own host: the one that confirms an email address
+(`/verify-email?token=…`), `/listings/*`, `/u/*` and `/messages/*`. Without the app, or in a Debug build, the website
+opens as before. Three places must agree:
+
+- `clients/web/public/.well-known/apple-app-site-association`: the app's id, team included, and the links it takes
+  (`DeepLinkTests` and `clients/web/src/nginx.test.ts` check it).
 - `ProductExit/ProductExit.entitlements`, in Release only: the host, from `PE_RELEASE_API_BASE_URL`. Signing needs a team
   with the Associated Domains capability, and the team in the file above.
-- `DeepLink` in MarketplaceCore: what the app does with them.
+- `DeepLink` in MarketplaceCore: which links it takes.
 
 **It can only be checked once the website change is live**, on a phone with a signed Release build. Apple's servers fetch
 the file, so it must be public: no password, redirect or bot challenge in front of it. First look at
 `https://<host>/.well-known/apple-app-site-association` and at what Apple has:
 `https://app-site-association.cdn-apple.com/a/v1/<host>`. iOS reads it when the app is installed, so reinstall after a
 change. Then tap the link in a real email; typing it into Safari's address bar never opens an app.
+
+## Push notifications
+
+The server sends them (see `AGENTS.md`, push notifications): a fixed title per kind, the unread count as the badge, and the
+notification's `link` and `id`. `PushRegistration` (MarketplaceCore) holds the rules and `PushDelegate` (App) passes iOS's
+calls to it.
+
+- **Asking.** Never at launch. After a first offer, NDA signature, bid, message sent or watch, call
+  `await push.offerAfterAction()` (`@Environment(PushRegistration.self)`): it shows one sentence on what is sent, then
+  iOS's question, and never asks again once answered. Messages, NDA signatures, bids and the watch heart call it; offers must too.
+  Account > Preferences shows the state, with a link to Settings.
+- **The token** goes to `PUT /me/push-devices` with `sandbox` (Debug) or `production` (Release, so TestFlight and the App
+  Store). It is removed before every sign-out the app makes (`SessionModel.beforeSigningOut`, at most 4 seconds), and
+  registering it from the next account moves it there. Signing out, or another account signing in, clears what was
+  shown in Notification Center and the badge.
+- **A tap** opens its link only for the account it came for: `PushAccount` records who the phone is registered for, and
+  since when; a push delivered before that, or tapped signed out, opens Browse and says nothing.
+
+**What the owner must set up, once:**
+
+1. In the Apple Developer account, Identifiers > `com.productexit.app`: turn on **Push Notifications** (Xcode's automatic
+   signing does this for development profiles; App Store profiles need it on the App ID).
+2. Keys > **+**: an **Apple Push Notifications service (APNs)** key. Download the `.p8` (only once) and note its Key ID and
+   the Team ID.
+3. On the website, admin portal > **Integrations**: `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (the `.p8`'s text) and
+   `APNS_TOPIC` (`com.productexit.app`). One key serves both sandbox and production.
+
+The entitlements carry `aps-environment` (`ProductExit-Debug.entitlements`: development; `ProductExit.entitlements`:
+production). The compile-only commands above need no profile; signing for a phone needs a team whose App ID has Push.
+Without APNs settings the server sends nothing and the app works as before.
 
 ## One window
 
@@ -211,7 +252,7 @@ once more when the phone's clock reaches the end, and stops only when the server
 the end that moves it on is seen. The form goes when the phone's clock says it ended. `AuctionClock` gives the time
 left, the page's only countdown while bidding, and its spoken words change at most once a minute.
 
-A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
+A page of the website the app doesn't have yet, such as a deal room or Studio, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own
 sign-in. Give `ComingPage` a sentence for a new path.
 

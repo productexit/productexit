@@ -17,6 +17,7 @@ struct AccountView: View {
 
     @Environment(SessionModel.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppNavigator.self) private var navigator
     @State private var path: [AccountPage] = []
 
     var body: some View {
@@ -40,6 +41,12 @@ struct AccountView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .onChange(of: session.user?.id) { path = [] }
+        // A link to a page of the account, such as a notification about the buyer profile.
+        .onChange(of: navigator.accountPage, initial: true) {
+            guard let page = navigator.accountPage else { return }
+            navigator.accountPage = nil
+            if session.user != nil { path = [page] }
+        }
     }
 }
 
@@ -134,8 +141,13 @@ private struct AccountHome: View {
                 )
                 AccountRow("Blocked people", systemImage: "hand.raised", page: .blocked)
             }
-            Section("Preferences") {
+            Section {
                 AccountRow("Emails and currency", systemImage: "bell", value: settings.summary, page: .notifications)
+                PushNotificationsRow()
+            } header: {
+                Text("Preferences")
+            } footer: {
+                PushNotificationsFooter()
             }
             Section("Your data") {
                 AccountRow("Download your data", systemImage: "square.and.arrow.down", page: .data)
@@ -203,6 +215,43 @@ private struct AccountHome: View {
         case .delete: DeleteAccountView(session: session, email: user.email)
         case .help: HelpView(client: session.client)
         case .legal(let kind): LegalDocumentView(client: session.client, kind: kind)
+        }
+    }
+}
+
+/// Whether iOS lets the app send push notifications. They are turned on and off in Settings, where this leads.
+private struct PushNotificationsRow: View {
+    @Environment(PushRegistration.self) private var push
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let label = LabeledContent {
+            Text(push.permission.label).foregroundStyle(Color.peTextSecondary)
+        } label: {
+            Label("Push notifications", systemImage: "app.badge").foregroundStyle(Color.peInk)
+        }
+        switch push.permission {
+        case .notDetermined:
+            label.accessibilityElement(children: .combine)
+        case .allowed, .denied:
+            Button {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            } label: {
+                label
+            }
+            .accessibilityHint("Opens Settings, where they are turned on or off")
+        }
+    }
+}
+
+private struct PushNotificationsFooter: View {
+    @Environment(PushRegistration.self) private var push
+
+    var body: some View {
+        switch push.permission {
+        case .notDetermined: Text("You'll be asked after your first offer, bid, NDA, message or watch. Alerts never show what anyone wrote.")
+        case .denied: Text("Turn them on in Settings to hear about offers, bids and messages as they happen.")
+        case .allowed: Text("Alerts say what happened, never what anyone wrote. Change them in Settings.")
         }
     }
 }

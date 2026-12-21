@@ -35,6 +35,7 @@ private struct AskSellerForm: View {
     @State private var shown: Shown?
     @State private var isAsking = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(PushRegistration.self) private var push
 
     init(session: SessionModel, listingID: String, listingName: String, sellerName: String, settings: NotificationSettings) {
         self.listingName = listingName
@@ -69,6 +70,7 @@ private struct AskSellerForm: View {
                     case .sent(let id):
                         announce("Sent. Here is the conversation.")
                         shown = Shown(id: id, isUnconfirmed: false)
+                        await push.offerAfterAction()
                     case .unconfirmed(let id):
                         // It may be there already: they see the conversation, with their message kept under it.
                         announce(Composer.unconfirmed)

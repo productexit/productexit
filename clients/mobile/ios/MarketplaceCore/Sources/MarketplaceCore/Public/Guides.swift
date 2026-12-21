@@ -147,15 +147,13 @@ public enum PublicLinkTarget: Hashable, Sendable {
             self = .external(url)
             return
         }
-        if let page = PublicPage(link: url, host: host) {
-            self = .page(page)
-            return
-        }
+        // The same map as notifications and universal links. Public pages only open what works signed out.
         let path = parts.path + (parts.percentEncodedQuery.map { "?\($0)" } ?? "")
-        if parts.path.hasPrefix("/listings/"), let route = ListingRoute(path) {
-            self = .listing(route)
-        } else {
-            self = .website(path: path)
+        switch AppLink(path: path) {
+        case .page(let page): self = .page(page)
+        case .profile(let userID): self = .page(.profile(userID: userID))
+        case .listing(let route): self = .listing(route)
+        default: self = .website(path: path)
         }
     }
 }

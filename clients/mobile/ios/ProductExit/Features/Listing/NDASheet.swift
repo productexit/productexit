@@ -17,6 +17,7 @@ extension EnvironmentValues {
 
 /// What the NDA card offers under its text: signing, signing in to sign, and their own signed copy.
 struct NDAActions: View {
+    @Environment(PushRegistration.self) private var push
     let nda: ListingSections.NDANotice
     @Environment(SessionModel.self) private var session
     @Environment(SignInPrompt.self) private var signInPrompt
@@ -50,7 +51,9 @@ struct NDAActions: View {
                 await reloadListing()
                 // The button went with the sheet: the card now says the request is with the seller.
                 if didSign { announce("NDA signed. The seller is reviewing your request.") }
+                let signed = didSign
                 didSign = false
+                if signed { await push.offerAfterAction() }
             }
         }) {
             NDASheet(flow: NDAFlow(listingID: nda.listingID, client: session.client)) { didSign = true }

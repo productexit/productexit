@@ -31,6 +31,7 @@ struct SavedView: View {
     @Environment(SessionModel.self) private var session
     @State private var detailAPI: ListingDetailAPI
     @State private var section = Section.watching
+    @Environment(AppNavigator.self) private var navigator
 
     init(client: APIClient, settings: NotificationSettings) {
         self.settings = settings
@@ -62,6 +63,15 @@ struct SavedView: View {
             .tabHeader()
             .navigationTitle("Saved")
             .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: detailAPI, settings: settings) }
+        }
+        // A notification, push or link that opens here.
+        .onChange(of: navigator.request, initial: true) {
+            switch navigator.take(.saved) {
+            case .watchlist: section = .watching
+            case .savedSearches: section = .searches
+            case .invitations: section = .invitations
+            default: break
+            }
         }
     }
 }

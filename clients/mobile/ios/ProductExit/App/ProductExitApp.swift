@@ -4,11 +4,13 @@ import SwiftUI
 
 @main
 struct ProductExitApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: PushDelegate
     private let configuration: APIConfiguration
     @State private var session: SessionModel
     @State private var notices: AccountNotices
     @State private var noticesWindow: AccountNoticesWindow
     @State private var settings: NotificationSettings
+    @State private var push: PushRegistration
 
     init() {
         DataExport.removeLeftovers()
@@ -19,6 +21,9 @@ struct ProductExitApp: App {
         let notices = AccountNotices(session: session)
         _session = State(initialValue: session)
         _settings = State(initialValue: NotificationSettings(session: session))
+        let push = PushRegistration(session: session, system: SystemPush(), store: DefaultsPushStore(), environment: .ofThisBuild)
+        push.start()
+        _push = State(initialValue: push)
         _notices = State(initialValue: notices)
         _noticesWindow = State(initialValue: AccountNoticesWindow(
             notices: notices, session: session, baseURL: configuration.baseURL
@@ -27,7 +32,7 @@ struct ProductExitApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session, notices: notices, noticesWindow: noticesWindow, settings: settings)
+            RootView(session: session, notices: notices, noticesWindow: noticesWindow, settings: settings, push: push, delegate: delegate)
                 .environment(session)
                 .environment(\.apiBaseURL, configuration.baseURL)
                 .tint(.brand)

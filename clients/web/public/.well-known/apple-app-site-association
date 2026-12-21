@@ -3,7 +3,12 @@
     "details": [
       {
         "appIDs": ["5HUWV9W4G7.com.productexit.app"],
-        "components": [{ "/": "/verify-email", "?": { "token": "?*" } }]
+        "components": [
+          { "/": "/verify-email", "?": { "token": "?*" } },
+          { "/": "/listings/*" },
+          { "/": "/u/*" },
+          { "/": "/messages/*" }
+        ]
       }
     ]
   }

@@ -38,12 +38,10 @@ public final class AccountNotices {
         if current == .confirmEmail { confirmation.close() }
     }
 
-    /// Call when the app opens a link.
+    /// Call when the app opens a link that confirms an email address (`AppLink.verifyEmail`).
     /// - Parameter prompt: where they can sign in, if the link needs that.
-    public func open(_ link: DeepLink, signingInWith prompt: SignInPrompt) async {
-        switch link {
-        case .verifyEmail(let token): await confirmation.open(token: token, signingInWith: prompt)
-        }
+    public func confirmEmail(token: String, signingInWith prompt: SignInPrompt) async {
+        await confirmation.open(token: token, signingInWith: prompt)
     }
 
     /// Call when the session's phase changes.

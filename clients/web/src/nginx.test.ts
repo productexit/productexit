@@ -99,17 +99,26 @@ describe('the iPhone app\'s links', () => {
     expect(directives).not.toMatch(/return|rewrite|error_page|proxy_pass/)
   })
 
-  it('gives the app confirmation links that have a token, and nothing else', () => {
+  it('gives the app confirmation links that have a token, listings, profiles and conversations, and nothing else', () => {
     expect(JSON.parse(association)).toEqual({
       applinks: {
         details: [
           {
             appIDs: ['5HUWV9W4G7.com.productexit.app'],
-            components: [{ '/': '/verify-email', '?': { token: '?*' } }],
+            components: [
+              { '/': '/verify-email', '?': { token: '?*' } },
+              { '/': '/listings/*' },
+              { '/': '/u/*' },
+              { '/': '/messages/*' },
+            ],
           },
         ],
       },
     })
+  })
+
+  it.each(['/listings/invoicely-a1b2c3d4', '/u/u2', '/messages/c1'])('still serves %s to a browser without the app', (path) => {
+    expect(locationFor(path)).toBeDefined()
   })
 })
 

@@ -49,6 +49,7 @@ struct ThreadView: View {
     private let close: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionModel.self) private var session
+    @Environment(PushRegistration.self) private var push
 
     /// - Parameters:
     ///   - draft: a message that may not have arrived, to send from here if it didn't.
@@ -242,7 +243,12 @@ struct ThreadView: View {
         } else {
             ComposerView(composer: thread.composer, label: "Reply", placeholder: "Write a reply…", submitTitle: "Send") {
                 Task {
-                    if await thread.send() { announce("Sent.") } else { announce(thread.composer.sendProblem) }
+                    if await thread.send() {
+                        announce("Sent.")
+                        await push.offerAfterAction()
+                    } else {
+                        announce(thread.composer.sendProblem)
+                    }
                 }
             }
             .accessibilityFocused($isOnReply)

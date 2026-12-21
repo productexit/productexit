@@ -40,7 +40,7 @@ struct EmailConfirmationTests {
         await notices.sessionChanged()
     }
 
-    private func open(_ token: String = "t1") async { await notices.open(.verifyEmail(token: token), signingInWith: prompt) }
+    private func open(_ token: String = "t1") async { await notices.confirmEmail(token: token, signingInWith: prompt) }
     private var sentTokens: [String] { server.bodies(to: verifyPath).compactMap { $0["token"] as? String } }
 
     private static let mismatch = HTTPResponse.error(403, "VERIFY_ACCOUNT_MISMATCH", "Sign in to the account this link was sent to.")
@@ -75,7 +75,7 @@ struct EmailConfirmationTests {
         let session = server.session(savedToken: isSaved ? "r0" : nil)
         let notices = AccountNotices(session: session), prompt = SignInPrompt(session: session)
         server["/api/v1/auth/refresh"] = .signedIn
-        await notices.open(.verifyEmail(token: "t1"), signingInWith: prompt)
+        await notices.confirmEmail(token: "t1", signingInWith: prompt)
         #expect(!prompt.isPresented && sentTokens == [])
         await session.restore()
         await notices.sessionChanged()

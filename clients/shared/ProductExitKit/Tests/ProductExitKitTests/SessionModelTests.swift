@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Synchronization
 @testable import ProductExitKit
 
 private let login = AuthSession.loginPath, mfa = AuthSession.mfaPath, refresh = AuthSession.refreshPath
@@ -129,6 +130,35 @@ private let login = AuthSession.loginPath, mfa = AuthSession.mfaPath, refresh = 
         await model.signIn(email: "a", password: "p")
         await model.reject(message: "No.")
         #expect(model.phase == .signedOut(message: "No."))
+    }
+
+    /// Such as removing this phone's push token: the request still goes as the person leaving, and nobody can sign in
+    /// meanwhile.
+    @Test func workBeforeSigningOutRunsAsThePersonLeaving() async {
+        let gate = Gate()
+        let rig = Rig { request in
+            if request.path == "/api/v1/me/push-devices/t" { await gate.wait() }
+            return request.path == login ? Reply.session() : Reply.noContent
+        }
+        let model = model(rig)
+        let seen = Mutex<[String]>([])
+        model.beforeSigningOut { user in
+            seen.withLock { $0.append(user.id) }
+            try? await model.client.send(.delete, "/api/v1/me/push-devices/t")
+        }
+        await model.signIn(email: "a", password: "p")
+        let leaving = Task { await model.signOut() }
+        await eventually("sent") { rig.transport.requests(to: "/api/v1/me/push-devices/t").count == 1 }
+        #expect(model.phase == .signedOut(message: nil) && model.isWorking)
+        await model.signIn(email: "a", password: "p")
+        #expect(rig.transport.requests(to: login).count == 1)
+        await gate.open()
+        await leaving.value
+        #expect(seen.withLock { $0 } == ["alice"] && !model.isWorking && rig.store.token == nil)
+        #expect(rig.transport.requests(to: "/api/v1/me/push-devices/t").first?.value(forHTTPHeaderField: "Authorization") != nil)
+
+        await model.signOut() // signed out already: nobody to run it for
+        #expect(seen.withLock { $0 } == ["alice"])
     }
 
     @Test func aSessionLostInTheBackgroundReachesTheModel() async {

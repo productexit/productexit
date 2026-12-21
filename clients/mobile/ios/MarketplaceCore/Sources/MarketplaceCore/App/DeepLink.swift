@@ -1,9 +1,10 @@
 import Foundation
 
-/// A link to the website that the app opens itself. `apple-app-site-association` in `clients/web` must claim the same ones.
-public enum DeepLink: Hashable, Sendable {
-    /// From the email that confirms an address. The token is a secret.
-    case verifyEmail(token: String)
+/// A link to the website that iOS gives the app (a universal link). `apple-app-site-association` in `clients/web` must
+/// claim the same ones: `/verify-email` with a token, `/listings/*`, `/u/*` and `/messages/*`.
+public struct DeepLink: Hashable, Sendable {
+    /// Where it opens.
+    public let link: AppLink
 
     /// Nil for anything the website should handle.
     /// - Parameter host: the website's, which is also the API's.
@@ -11,10 +12,13 @@ public enum DeepLink: Hashable, Sendable {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), parts.scheme?.lowercased() == "https",
               parts.host?.lowercased() == host.lowercased(), parts.port ?? 443 == 443, parts.user == nil, parts.password == nil
         else { return nil }
+        let query = parts.percentEncodedQuery.map { "?\($0)" } ?? ""
         switch parts.path {
         case "/verify-email", "/verify-email/":
-            guard let token = parts.queryItems?.first(where: { $0.name == "token" })?.value, !token.isEmpty else { return nil }
-            self = .verifyEmail(token: token)
+            guard case .verifyEmail(let token) = AppLink(path: "/verify-email" + query) else { return nil }
+            link = .verifyEmail(token: token)
+        case let path where ["/listings/", "/u/", "/messages/"].contains(where: { path.hasPrefix($0) && path.count > $0.count }):
+            link = AppLink(path: path + query)
         default:
             return nil
         }
@@ -22,11 +26,7 @@ public enum DeepLink: Hashable, Sendable {
 }
 
 extension DeepLink: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    public var description: String {
-        switch self {
-        case .verifyEmail: "DeepLink.verifyEmail"
-        }
-    }
+    public var description: String { "DeepLink(\(link))" }
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
 }

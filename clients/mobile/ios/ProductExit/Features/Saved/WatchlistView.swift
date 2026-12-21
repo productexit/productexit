@@ -74,6 +74,7 @@ private struct WatchedCard: View {
 /// The heart: fills the moment it is tapped, and goes back, saying why, if the server refuses. Signed out, they sign
 /// in first.
 struct WatchHeart: View {
+    @Environment(PushRegistration.self) private var push
     let listingID: String
     let name: String
     @Environment(Watchlist.self) private var watchlist
@@ -85,7 +86,12 @@ struct WatchHeart: View {
         let isOn = watchlist.isWatched(listingID: listingID)
         Button {
             isAsking = true
-            signInPrompt.require { Task { await watchlist.toggle(listingID: listingID) } }
+            signInPrompt.require {
+                Task {
+                    await watchlist.toggle(listingID: listingID)
+                    if watchlist.isWatched(listingID: listingID) { await push.offerAfterAction() }
+                }
+            }
         } label: {
             Image(systemName: isOn ? "heart.fill" : "heart")
                 .font(.title2)

@@ -30,6 +30,7 @@ struct AuctionPanel: View {
 }
 
 private struct AuctionBidForm: View {
+    @Environment(PushRegistration.self) private var push
     let listing: ListingDetail
     @State private var bidding: Bidding
     @State private var isReadingTerms = false
@@ -219,6 +220,7 @@ private struct AuctionBidForm: View {
             if bidding.result != nil {
                 spoken = .result
                 announce(bidding.result)
+                await push.offerAfterAction()
             } else if bidding.fieldError != nil {
                 spoken = .amount
                 announce(bidding.fieldError)

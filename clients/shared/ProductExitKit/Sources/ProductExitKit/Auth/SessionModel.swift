@@ -35,6 +35,7 @@ public final class SessionModel {
     @ObservationIgnored private var isRestoring = false
     @ObservationIgnored private var isSigningOut = false
     @ObservationIgnored private var seenVersion = 0
+    @ObservationIgnored private var leaving: (@MainActor (User) async -> Void)?
 
     /// - Parameter rejecting: returns a message to refuse an account this app isn't for, or nil to accept it.
     ///   It runs at every sign-in, restore and refresh, before `phase` becomes `.signedIn`.
@@ -168,6 +169,11 @@ public final class SessionModel {
 
     public func signOut() async { await signOut(message: nil) }
 
+    /// Work to do before each sign-out, while requests still go as the person leaving, such as removing this phone's
+    /// push token. `phase` is already `.signedOut`, and `isWorking` stays true (so nobody can sign in) until it returns:
+    /// keep it short. Not run when the server ended the session. One at a time; nil removes it.
+    public func beforeSigningOut(_ work: (@MainActor (User) async -> Void)?) { leaving = work }
+
     /// Signs out and says why. For an account this app isn't for, prefer `rejecting:` on `init`.
     public func reject(message: String) async { await signOut(message: message) }
 
@@ -207,7 +213,14 @@ public final class SessionModel {
         challenge = nil
         errorMessage = nil
         isSigningOut = true
+        let person = await session.user
         phase = .signedOut(message: message)
+        if let person, let leaving {
+            let wasWorking = isWorking
+            isWorking = true
+            await leaving(person)
+            isWorking = wasWorking
+        }
         await session.signOut()
         isSigningOut = false
         apply(await session.snapshot)

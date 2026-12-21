@@ -15,6 +15,7 @@ struct BrowseView: View {
     @State private var path = NavigationPath()
     @State private var showsFilters = false
     @State private var publicPage: PublicPage?
+    @Environment(AppNavigator.self) private var navigator
     @AccessibilityFocusState private var filtersFocused: Bool
 
     private let settings: NotificationSettings
@@ -112,6 +113,19 @@ struct BrowseView: View {
         .onChange(of: session.user?.id) { old, _ in
             // They may have been looking at something only they can see.
             if old != nil { path = NavigationPath() }
+        }
+        // A notification, push or link that opens here.
+        .onChange(of: navigator.request, initial: true) {
+            switch navigator.take(.browse) {
+            case .listing(let route): path.append(route)
+            case .profile(let userID): publicPage = .profile(userID: userID)
+            case .page(let page): publicPage = page
+            case .home:
+                showsFilters = false
+                publicPage = nil
+                path = NavigationPath()
+            default: break
+            }
         }
     }
 

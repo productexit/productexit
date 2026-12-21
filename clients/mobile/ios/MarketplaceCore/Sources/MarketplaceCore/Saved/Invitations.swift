@@ -66,6 +66,12 @@ struct InvitationsAPI: Sendable {
     }
 }
 
+extension AppLink {
+    /// "Change what you buy or turn invitations off" on the invitations page: the buyer profile itself, as on the
+    /// website, not the top of Account.
+    public static let invitationSettings = AppLink.buyerProfile
+}
+
 /// Listings sellers have invited the person signed in to look at. Make a new one for each person.
 @MainActor
 @Observable

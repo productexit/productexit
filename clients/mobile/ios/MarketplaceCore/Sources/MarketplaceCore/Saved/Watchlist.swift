@@ -187,6 +187,13 @@ public final class Watchlist {
         if isStale || state.value == nil { await load() }
     }
 
+    /// Loads unless this person's list is on hand, for the hearts on listing cards, which only it can fill (as the
+    /// website's do). Signed out, it does nothing.
+    public func loadIfNeeded() async {
+        personChanged()
+        if state.value == nil { await load() }
+    }
+
     /// Forgets everything when someone else is signed in. Safe to call at any time.
     public func personChanged() {
         let now = session.user?.id

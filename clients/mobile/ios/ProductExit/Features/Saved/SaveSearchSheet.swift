@@ -2,8 +2,10 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
-/// "Save this search", in Browse while something narrows the results. Signed out, they sign in first.
+/// Saves a search, in Browse and on category pages (`SaveSearchOffer` says when and in what words). Signed out, they
+/// sign in first.
 struct SaveSearchButton: View {
+    let title: String
     let filter: ListingFilter
     let categoryName: (String) -> String
     @Environment(SavedSearches.self) private var searches
@@ -14,7 +16,7 @@ struct SaveSearchButton: View {
         Button {
             signInPrompt.require { form = SavedSearchForm(new: filter, searches: searches, categoryName: categoryName) }
         } label: {
-            Label("Save this search", systemImage: "bookmark")
+            Label(title, systemImage: "bookmark")
                 .font(.pe(15, .semibold, relativeTo: .subheadline))
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -32,6 +34,7 @@ extension SavedSearchForm: @retroactive Identifiable {}
 struct SaveSearchSheet: View {
     let form: SavedSearchForm
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppNavigation.self) private var navigator
     @FocusState private var focus: SavedSearchForm.Field?
     @AccessibilityFocusState private var resultFocused: Bool
     @State private var isAsking = false
@@ -72,6 +75,12 @@ struct SaveSearchSheet: View {
             Text("It's in Saved, under Searches, where you can change how often we email you.")
                 .foregroundStyle(Color.peTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Button("Your saved searches") {
+                dismiss()
+                navigator.open(SaveSearchOffer.savedSearches)
+            }
+            .buttonStyle(.brand(.outline))
+            .accessibilityHint("Opens Saved, at Searches")
         }
         .onAppear { resultFocused = true }
     }

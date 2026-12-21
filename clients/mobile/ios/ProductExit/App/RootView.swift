@@ -86,6 +86,8 @@ struct RootView: View {
                 ProtectedFile.removeAll() // nothing one person opened stays for the next
             }
             .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }
+            // The hearts on listing cards fill from the watchlist.
+            .task(id: session.user?.id) { await watchlist.loadIfNeeded() }
             .onChange(of: session.phase, initial: true) {
                 Task { await notices.sessionChanged() }
                 Task {

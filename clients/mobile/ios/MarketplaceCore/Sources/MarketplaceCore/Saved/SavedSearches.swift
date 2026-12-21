@@ -379,3 +379,30 @@ public final class SavedSearchForm {
 
     private var session: SessionModel { searches.session }
 }
+
+/// Where Browse and category pages offer to save a search, and what the button says, as on the website.
+public enum SaveSearchOffer {
+    /// "Your saved searches", once one is saved: Saved, at Searches.
+    public static let savedSearches = AppLink.savedSearches
+
+    /// Browse's button: "Save this search" once something narrows the results, "Get listing alerts" while nothing at
+    /// all is for sale, and nil otherwise.
+    /// - Parameter nothingListed: the unfiltered results came back empty.
+    public static func browse(_ filter: ListingFilter, nothingListed: Bool) -> String? {
+        if filter.isFiltered { return "Save this search" }
+        return nothingListed ? "Get listing alerts" : nil
+    }
+
+    /// A category page's button, always there: "Alert me about Developer tools" while nothing in it is for sale.
+    /// - Parameters:
+    ///   - slug: the category, such as `developer_tools`.
+    ///   - label: its name, such as "Developer tools".
+    public static func category(slug: String, label: String, isEmpty: Bool) -> String {
+        isEmpty ? "Alert me about \(categoryName(slug: slug, label: label))" : "Save this search"
+    }
+
+    /// "this category" for Other, whose name reads badly in a sentence, as on the website.
+    public static func categoryName(slug: String, label: String) -> String {
+        slug == "other" || label.isEmpty ? "this category" : label
+    }
+}

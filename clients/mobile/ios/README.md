@@ -4,10 +4,10 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; the watch heart; "Save this search" once something narrows the results; making an offer or buying at the asking price, and answering the seller's counter; bidding on an auction | |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; the watch heart, on every listing card too (Browse, category pages, the featured strip, invitations); "Save this search" once something narrows the results, "Get listing alerts" while nothing is for sale, and on every category page ("Alert me about …" while it is empty); making an offer or buying at the asking price, and answering the seller's counter; bidding on an auction | |
 | **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet`. Activity: the website's notifications, read when opened, with Mark all read. The tab's badge, like the app icon's, is the larger of unread conversations and unread activity: a message counts once, and an unread conversation always shows | |
 | **Push** | Real: alerts with a fixed title (never what anyone wrote), the app icon's badge, taps that open the notification's page | |
-| **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete) and Invitations (say why one isn't for you). Invitations are also linked from the buyer profile | |
+| **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete; "Your saved searches" after saving one opens it) and Invitations (say why one isn't for you; its link opens the buyer profile). Invitations are also linked from the buyer profile | |
 | **Offers** (the Deals tab until stage 3) | Real: every negotiation, newest first, with its history; withdraw, accept, counter back or decline | Deal rooms: accepting opens `ComingNotice` for `/deals/<id>` |
 | **Sell** | A placeholder that says what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
@@ -80,8 +80,22 @@ MarketplaceCore/           models and logic with no UI, tested on the Mac; a fol
 
 Debug and Release have separate Info.plists because only Debug may use plain http, and only on the local network.
 
-[docs/phone-checklist.md](docs/phone-checklist.md) is what to try on a phone before calling stage 1 done: nothing
-about how the app looks, sounds or moves has a test.
+[docs/phone-checklist.md](docs/phone-checklist.md) is what to try on a phone before calling stage 1 done, and
+[docs/phone-checklist-stage-2.md](docs/phone-checklist-stage-2.md) the same for buying (stage 2): nothing about how the
+app looks, sounds or moves has a test.
+
+## Parity with the website
+
+`ParityTests` (MarketplaceCoreTests/App) reads `server/api/openapi.yaml` and fails when an endpoint a buyer can reach
+(anything but admin, webhooks, Studio and deal rooms) is neither called from MarketplaceCore or ProductExitKit nor on its
+`notCalled` list, each with a reason and the stage it belongs to: deal rooms and GitHub handover are stage 3, Studio and
+selling stage 4, billing, background checks, paid add-ons, referrals and Pro teams stage 5; crawler, browser and email
+pages stay on the website, and images are loaded from the addresses answers carry. A path built from parts goes in
+`builtFromParts`. It matches paths, not methods. A new endpoint for buyers therefore needs a call in the app or a line
+there, and the list fails when it goes stale. The same file checks that Saved and Inbox have no placeholder left.
+
+Also not in the app, by choice: the website's launch waitlist (shown instead of the marketplace while `waitlist_mode` is
+on), and the password reset, newsletter confirmation and unsubscribe pages that emails link to.
 
 ## Links that open the app
 
@@ -269,7 +283,11 @@ sign-in. Give `ComingPage` a sentence for a new path.
 ## Saved
 
 `Watchlist` and `SavedSearches` are one each for the whole app (`RootView` puts them in the environment), so a heart on
-the listing page and the Saved tab agree, and a search saved in Browse is in Saved. Each forgets everything when someone
+the listing page and the Saved tab agree, and a search saved in Browse is in Saved. A listing card gets its heart from
+`WatchableListingCard(listing:value:)`, which lays the heart over the link rather than inside it; the hearts on cards fill
+from the watchlist, which `RootView` loads once per person (`Watchlist.loadIfNeeded()`). `SaveSearchOffer` says where
+Browse and category pages offer to save a search and in what words, and `SaveSearchButton(title:filter:categoryName:)`
+is the button. Each forgets everything when someone
 else signs in (`personChanged()`) and drops an answer that arrives for the person before. `WatchHeart(listingID:name:)`
 is the heart anywhere: it fills when tapped and goes back with the reason if the server refuses; the listing page tells
 the watchlist what each load said (`heard(listingID:watching:)`).

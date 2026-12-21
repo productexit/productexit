@@ -214,3 +214,37 @@ struct SavedSearchesTests {
         #expect(server.requests(to: path).isEmpty)
     }
 }
+
+/// When Browse and category pages offer to save a search, as the website does.
+@MainActor
+@Suite struct SaveSearchOfferTests {
+    @Test func browseOffersItOnceSomethingNarrowsTheResultsOrNothingIsForSale() {
+        var filter = ListingFilter()
+        #expect(SaveSearchOffer.browse(filter, nothingListed: false) == nil)
+        #expect(SaveSearchOffer.browse(filter, nothingListed: true) == "Get listing alerts")
+        filter.sort = .priceAsc
+        #expect(SaveSearchOffer.browse(filter, nothingListed: false) == nil) // sorting narrows nothing
+        filter.stage = .preRevenue
+        #expect(SaveSearchOffer.browse(filter, nothingListed: false) == "Save this search")
+        #expect(SaveSearchOffer.browse(filter, nothingListed: true) == "Save this search")
+    }
+
+    /// Always on a category page, saving that category, named after it.
+    @Test func aCategoryPageAlwaysOffersItsCategory() {
+        #expect(SaveSearchOffer.category(slug: "developer_tools", label: "Developer tools", isEmpty: false) == "Save this search")
+        #expect(SaveSearchOffer.category(slug: "developer_tools", label: "Developer tools", isEmpty: true) == "Alert me about Developer tools")
+        #expect(SaveSearchOffer.category(slug: "other", label: "Other", isEmpty: true) == "Alert me about this category")
+        let filter = ListingFilter(category: "developer_tools")
+        #expect(filter.savedSearchQuery.category == ["developer_tools"])
+        #expect(filter.searchName { _ in "Developer tools" } == "Developer tools")
+    }
+
+    /// "Your saved searches" after saving opens Saved at Searches; the invitations page's link opens the buyer profile.
+    @Test func theLinksAfterSavingAndOnInvitationsGoStraightThere() {
+        let navigation = AppNavigation()
+        navigation.open(SaveSearchOffer.savedSearches, from: .browse)
+        #expect(navigation.tab == .saved && navigation.take(.saved) == .savedSearches)
+        navigation.open(.invitationSettings, from: .saved)
+        #expect(navigation.account == .buyerProfile && navigation.tab == .saved)
+    }
+}

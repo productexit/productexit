@@ -52,8 +52,8 @@ struct BrowseView: View {
                             filter: filter, categories: categories.state.value ?? [], priceCurrency: search.sentCurrency,
                             filtersFocused: $filtersFocused, openFilters: { showsFilters = true }, remove: remove
                         )
-                        if filter.isFiltered {
-                            SaveSearchButton(filter: filter) { slug in
+                        if let title = SaveSearchOffer.browse(filter, nothingListed: search.state.value?.isEmpty == true) {
+                            SaveSearchButton(title: title, filter: filter) { slug in
                                 categories.state.value?.first { $0.category == slug }?.label ?? CategoryName.label(slug)
                             }
                         }
@@ -139,7 +139,11 @@ struct BrowseView: View {
                 filter.text = ""
                 filtersFocused = true
             }
-            : .init(title: "No listings yet", message: "Nothing is for sale right now. Pull down to check again.", systemImage: "storefront")
+            : .init(
+                title: "No listings yet",
+                message: "Nothing is for sale right now. Get listing alerts, above, and we'll email you when one is listed. Pull down to check again.",
+                systemImage: "storefront"
+            )
     }
 
     /// The chip that had focus is gone: VoiceOver goes to the Filters button.
@@ -354,8 +358,7 @@ struct BrowseResults: View {
             case .loaded(let listings):
                 grid {
                     ForEach(listings) { listing in
-                        NavigationLink(value: ListingRoute(listing)) { ListingCard(listing: listing) }
-                            .buttonStyle(.card)
+                        WatchableListingCard(listing: listing, value: ListingRoute(listing))
                     }
                 }
                 .opacity(search.isSearching ? 0.6 : 1)

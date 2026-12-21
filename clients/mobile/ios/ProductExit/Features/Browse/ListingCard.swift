@@ -2,13 +2,33 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
+/// A card that opens its listing, with the watch heart in its top corner, as on the website. The heart sits over the
+/// link rather than inside it, so tapping it never opens the listing, and VoiceOver reaches it after the card.
+struct WatchableListingCard<Value: Hashable>: View {
+    let listing: Listing
+    /// What the link pushes: a `ListingRoute`, or in Browse's featured strip the `Listing` itself.
+    let value: Value
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            NavigationLink(value: value) { ListingCard(listing: listing, roomForHeart: true) }
+                .buttonStyle(.card)
+            WatchHeart(listingID: listing.id, name: listing.name)
+                .padding(.top, 8)
+                .padding(.trailing, 8)
+        }
+    }
+}
+
 /// Follows the web's `listing-card.tsx`.
 struct ListingCard: View {
     let listing: Listing
+    /// The top corner is kept free for a `WatchHeart` laid over the card.
+    var roomForHeart = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            CardHeader(listing: listing)
+            CardHeader(listing: listing).padding(.trailing, roomForHeart ? 36 : 0)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     ProductLogo(listing: listing)

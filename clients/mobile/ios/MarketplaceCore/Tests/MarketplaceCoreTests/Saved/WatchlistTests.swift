@@ -144,6 +144,43 @@ struct WatchlistTests {
         #expect(watchlist.state.value == nil && watchlist.working.isEmpty && !watchlist.isWatched(listingID: listingB))
     }
 
+    /// The hearts on Browse's cards, category pages, the featured strip and invitations fill from the list, which loads
+    /// once per person and not again after each tap (the tap already says what the heart shows).
+    @Test func cardHeartsFillFromTheListLoadedOncePerPerson() async {
+        let (watchlist, session) = await watchlist()
+        server["/api/v1/me/watchlist"] = watchlistReply((listingA, "published"))
+        #expect(!watchlist.isWatched(listingID: listingA))
+        await watchlist.loadIfNeeded()
+        await watchlist.loadIfNeeded()
+        #expect(watchlist.isWatched(listingID: listingA) && !watchlist.isWatched(listingID: listingB))
+        server[watchPath(listingB)] = HTTPResponse(status: 204)
+        await watchlist.watch(listingID: listingB)
+        await watchlist.loadIfNeeded()
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 1 && watchlist.isWatched(listingID: listingB))
+
+        await session.signOut()
+        await server.signIn("u2", to: session)
+        server["/api/v1/me/watchlist"] = watchlistReply((listingC, "published"))
+        await watchlist.loadIfNeeded()
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 2)
+        #expect(watchlist.isWatched(listingID: listingC) && !watchlist.isWatched(listingID: listingA))
+    }
+
+    /// A failed load is tried again the next time cards ask; signed out nothing is asked.
+    @Test func cardHeartsTryAgainAfterAFailureAndNeverSignedOut() async {
+        let (watchlist, _) = await watchlist()
+        server["/api/v1/me/watchlist"] = .error(500, "INTERNAL", "Try again later.")
+        await watchlist.loadIfNeeded()
+        server["/api/v1/me/watchlist"] = watchlistReply((listingA, "published"))
+        await watchlist.loadIfNeeded()
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 2 && watchlist.isWatched(listingID: listingA))
+
+        let signedOut = server.session()
+        let nobody = Watchlist(session: signedOut, limits: FreeLimits(client: signedOut.client))
+        await nobody.loadIfNeeded()
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 2)
+    }
+
     @Test func signedOutNothingIsWatched() async {
         let session = server.session()
         let watchlist = Watchlist(session: session, limits: FreeLimits(client: session.client))

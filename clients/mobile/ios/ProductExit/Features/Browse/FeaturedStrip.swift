@@ -38,8 +38,7 @@ struct FeaturedStrip: View {
 
     private func cards(_ listings: [Listing]) -> some View {
         ForEach(listings) { listing in
-            NavigationLink(value: listing) { ListingCard(listing: listing) }
-                .buttonStyle(.card)
+            WatchableListingCard(listing: listing, value: listing)
         }
     }
 }

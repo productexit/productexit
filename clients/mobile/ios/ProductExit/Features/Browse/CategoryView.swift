@@ -38,6 +38,12 @@ struct CategoryView: View {
                     ForEach(Array(shown.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                         Text(paragraph).font(.peBody).foregroundStyle(Color.peTextSecondary).lineSpacing(3)
                     }
+                    SaveSearchButton(
+                        title: SaveSearchOffer.category(
+                            slug: shown.category, label: shown.label, isEmpty: search.state.value?.isEmpty == true
+                        ),
+                        filter: ListingFilter(category: first.category)
+                    ) { _ in shown.label }
                 }
                 FeaturedStrip(state: featured.state)
                 BrowseResults(search: search, showsTotal: true, empty: empty(shown))
@@ -65,9 +71,10 @@ struct CategoryView: View {
     }
 
     private func empty(_ page: CategoryPage) -> BrowseResults.Empty {
-        let name = page.category == "other" ? "this category" : page.label
+        let name = SaveSearchOffer.categoryName(slug: page.category, label: page.label)
         return .init(
-            title: "Nothing in \(name) yet", message: "Nothing in \(name) is for sale right now. Pull down to check again.",
+            title: "Nothing in \(name) yet",
+            message: "Nothing in \(name) is for sale right now. Tap “Alert me”, above, and we'll email you when one is listed.",
             systemImage: "storefront"
         )
     }

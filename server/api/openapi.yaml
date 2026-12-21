@@ -4952,8 +4952,9 @@ paths:
       description: >
         query uses the same parameter names as GET /listings (q, category,
         billingModel, stage, listingType, techStack, minPriceCents,
-        maxPriceCents, revenueVerified, codeScanPassed) and is validated with the
-        same rules. New listings that match are alerted per alertFrequency.
+        maxPriceCents, currency, revenueVerified, codeScanPassed), with the
+        metric floors in basis points (maxChurnBps, minNrrBps, minGrowthBps,
+        minMarginBps), and is validated with the same rules. New listings that match are alerted per alertFrequency.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -9840,6 +9841,10 @@ components:
         currency: { type: string, minLength: 3, maxLength: 3, description: Currency the price bounds are in }
         revenueVerified: { type: boolean }
         codeScanPassed: { type: boolean }
+        maxChurnBps: { type: integer, minimum: 0, maximum: 10000, description: "maxChurn in basis points (250 = 2.5%)" }
+        minNrrBps: { type: integer, minimum: 0, maximum: 100000, description: minNrr in basis points }
+        minGrowthBps: { type: integer, minimum: -10000, maximum: 1000000, description: minGrowth in basis points }
+        minMarginBps: { type: integer, minimum: -100000, maximum: 10000, description: minMargin in basis points }
     SavedSearch:
       type: object
       required: [id, name, query, alertFrequency, lastAlertedAt, createdAt, paused]

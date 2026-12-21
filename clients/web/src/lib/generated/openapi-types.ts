@@ -11628,7 +11628,7 @@ export interface paths {
         put?: never;
         /**
          * Save a marketplace search (at most 20 per person)
-         * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, revenueVerified, codeScanPassed) and is validated with the same rules. New listings that match are alerted per alertFrequency.
+         * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, currency, revenueVerified, codeScanPassed), with the metric floors in basis points (maxChurnBps, minNrrBps, minGrowthBps, minMarginBps), and is validated with the same rules. New listings that match are alerted per alertFrequency.
          */
         post: {
             parameters: {
@@ -19253,6 +19253,14 @@ export interface components {
             currency?: string;
             revenueVerified?: boolean;
             codeScanPassed?: boolean;
+            /** @description maxChurn in basis points (250 = 2.5%) */
+            maxChurnBps?: number;
+            /** @description minNrr in basis points */
+            minNrrBps?: number;
+            /** @description minGrowth in basis points */
+            minGrowthBps?: number;
+            /** @description minMargin in basis points */
+            minMarginBps?: number;
         };
         SavedSearch: {
             /** Format: uuid */

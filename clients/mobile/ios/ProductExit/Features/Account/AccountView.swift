@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What Account leads to. Each is at most two taps away.
 enum AccountPage: Hashable {
-    case profile, email, identity, buyerProfile, proofOfFunds
+    case profile, email, identity, buyerProfile, proofOfFunds, invitations
     case password, twoFactor, twoFactorSetup, twoFactorChange(TwoFactorChange.Kind), blocked
     case notifications, data, delete
     case help, legal(LegalKind)
@@ -159,6 +159,8 @@ private struct AccountHome: View {
         .refreshable { await reload() }
         .task { await reload() }
         .navigationDestination(for: AccountPage.self, destination: destination)
+        // An invitation's listing.
+        .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: ListingDetailAPI(client: session.client), settings: settings) }
     }
 
     private func reload() async {
@@ -181,6 +183,7 @@ private struct AccountHome: View {
         case .identity: IdentityView(session: session)
         case .buyerProfile: BuyerProfileView(session: session)
         case .proofOfFunds: ProofOfFundsView(session: session, proof: buyerProfile.state.value?.proof)
+        case .invitations: InvitationsView(session: session, showsAccountLink: false).navigationTitle("Invitations")
         case .password: ChangePasswordView(session: session, email: user.email)
         case .twoFactor: TwoFactorView(status: twoFactor, isEmailConfirmed: user.emailVerified) { notices.confirmation.present() }
         case .twoFactorSetup:

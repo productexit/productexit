@@ -17,9 +17,12 @@ struct BrowseView: View {
     @AccessibilityFocusState private var filtersFocused: Bool
 
     private let settings: NotificationSettings
+    /// A saved search to run, from Saved.
+    @Binding private var opened: ListingFilter?
 
-    init(client: APIClient, settings: NotificationSettings) {
+    init(client: APIClient, settings: NotificationSettings, opened: Binding<ListingFilter?> = .constant(nil)) {
         self.settings = settings
+        _opened = opened
         let api = ListingsAPI(client: client, chosenCurrency: { settings.displayCurrency })
         _detailAPI = State(initialValue: ListingDetailAPI(client: client))
         _api = State(initialValue: api)
@@ -47,6 +50,11 @@ struct BrowseView: View {
                             filter: filter, categories: categories.state.value ?? [], priceCurrency: search.sentCurrency,
                             filtersFocused: $filtersFocused, openFilters: { showsFilters = true }, remove: remove
                         )
+                        if filter.isFiltered {
+                            SaveSearchButton(filter: filter) { slug in
+                                categories.state.value?.first { $0.category == slug }?.label ?? CategoryName.label(slug)
+                            }
+                        }
                         if !filter.isFiltered {
                             FeaturedStrip(state: featured.state)
                             CategoryRow(state: categories.state)
@@ -93,6 +101,12 @@ struct BrowseView: View {
         }
         // A new search asks for the currency again; bounds already typed keep theirs.
         .onChange(of: settings.displayCurrency) { Task { await search.refresh() } }
+        .onChange(of: opened, initial: true) {
+            guard let search = opened else { return }
+            opened = nil
+            path = NavigationPath()
+            filter = search
+        }
         .onChange(of: session.user?.id) { old, _ in
             // They may have been looking at something only they can see.
             if old != nil { path = NavigationPath() }

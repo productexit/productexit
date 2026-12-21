@@ -66,7 +66,7 @@ extension ListingSections {
             switch d.status {
             case .underOffer:
                 return .underOffer(d.underLoi ? "Under LOI. The seller is in exclusive talks." : "Under offer. A deal is in progress.")
-            case .ended, .unknown:
+            case .ended, .sold, .withdrawn, .removed, .unknown:
                 return .closed("This listing isn't taking offers.")
             case .published:
                 break

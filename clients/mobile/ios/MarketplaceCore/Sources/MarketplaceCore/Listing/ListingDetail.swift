@@ -250,7 +250,7 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
 }
 
 public enum ListingStatus: String, ServerEnum {
-    case published, underOffer = "under_offer", ended, unknown
+    case published, underOffer = "under_offer", ended, sold, withdrawn, removed, unknown
 }
 
 public enum ListingPlan: String, ServerEnum { case basic, plus, premium, unknown }

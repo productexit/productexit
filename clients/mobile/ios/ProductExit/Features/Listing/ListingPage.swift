@@ -10,6 +10,7 @@ struct ListingPage: View {
     @Environment(\.apiBaseURL) private var site
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(Watchlist.self) private var watchlist
     @State private var page: ListingPageModel
     @State private var coming: ComingPage?
     @State private var isReporting = false
@@ -44,6 +45,10 @@ struct ListingPage: View {
             .onChange(of: page.state) { old, new in
                 // The page was replaced by a message: VoiceOver should start again from the top.
                 if case .loaded = old, !(new.isLoaded) { AccessibilityNotification.ScreenChanged().post() }
+            }
+            .onChange(of: page.state, initial: true) {
+                // Each load says whether they watch it; the heart keeps that until they tap it.
+                if case .loaded(let listing) = page.state { watchlist.heard(listingID: listing.id, watching: listing.viewer?.watching == true) }
             }
             .comingNotice($coming)
     }
@@ -145,7 +150,7 @@ private struct ListingSectionView: View {
 
     var body: some View {
         switch section {
-        case .header(let header): ListingHeader(header: header)
+        case .header(let header): ListingHeader(header: header, listingID: listing.id)
         case .earlyAccess(let text): Callout(text: text, systemImage: "clock", tone: .amber)
         case .price(let price): PriceCard(price: price)
         case .actions(let area): ListingActions(area: area, coming: $coming, message: message)
@@ -212,10 +217,15 @@ struct SourceLine: View {
 
 private struct ListingHeader: View {
     let header: ListingSections.Header
+    let listingID: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ProductLogo(name: header.title, logoPath: header.logoPath, size: 64)
+            HStack(alignment: .top) {
+                ProductLogo(name: header.title, logoPath: header.logoPath, size: 64)
+                Spacer(minLength: 12)
+                if header.canWatch { WatchHeart(listingID: listingID, name: header.title) }
+            }
             Text(header.title)
                 .displayStyle(36)
                 .foregroundStyle(Color.peInk)
@@ -235,7 +245,6 @@ private struct ListingHeader: View {
                 .foregroundStyle(Color.peTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(header.subtitle).font(.peSmall).foregroundStyle(Color.peTextMuted)
-            // The watch heart comes with the watchlist, for `header.canWatch`.
         }
     }
 }

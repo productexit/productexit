@@ -4,9 +4,10 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs and watching: the website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share, report and the watch heart; "Save this search" once something narrows the results | Offers, bids and NDAs: the website |
 | **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
-| **Saved, Deals, Sell** | Placeholders that say what will be there | The website |
+| **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete) and Invitations (say why one isn't for you). Invitations are also linked from the buyer profile | |
+| **Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
@@ -128,9 +129,9 @@ from the top. Leave out what doesn't work yet.
 
 Copy Browse. For the watchlist, say:
 
-1. **Model and endpoint** in `MarketplaceCore/Sources/MarketplaceCore/Watchlist/`: a `Decodable` struct with only the
+1. **Model and endpoint** in `MarketplaceCore/Sources/MarketplaceCore/<Domain>/`: a `Decodable` struct with only the
    fields you use (`ServerEnum` for enums), checked against `server/api/openapi.yaml`.
-2. **Wording and rules** there too, as plain functions like `ListingPresentation`, with tests in `MarketplaceCoreTests/Watchlist/`.
+2. **Wording and rules** there too, as plain functions like `ListingPresentation`, with tests in `MarketplaceCoreTests/<Domain>/`.
 3. **View** in `ProductExit/Features/Saved/`: `Loader` and `LoadableView` for one thing, or a model like
    `ListingSearch` for pages. Keep it inside `SignedInContent` if it needs an account, which also gives each person
    fresh state.
@@ -180,3 +181,18 @@ offer" or "This is your listing", so a new button goes in the case that allows i
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own
 sign-in. Give `ComingPage` a sentence for a new path.
+
+## Saved
+
+`Watchlist` and `SavedSearches` are one each for the whole app (`RootView` puts them in the environment), so a heart on
+the listing page and the Saved tab agree, and a search saved in Browse is in Saved. Each forgets everything when someone
+else signs in (`personChanged()`) and drops an answer that arrives for the person before. `WatchHeart(listingID:name:)`
+is the heart anywhere: it fills when tapped and goes back with the reason if the server refuses; the listing page tells
+the watchlist what each load said (`heard(listingID:watching:)`).
+
+`@Environment(\.openInBrowse)` runs a filter in the Browse tab: that is how a saved search opens. A saved search sends
+the price bounds' currency and the four metric floors in basis points; `ListingFilter(saved:)` reads one back.
+
+`MEMBERSHIP_REQUIRED` says `ProMembership.required` ("This needs a Pro membership.") and the free plan's limit from
+`FreeLimits` (`/settings`), never a price, a link or a button, and never the server's "Upgrade to Pro" sentence
+(guideline 3.1.1).

@@ -176,17 +176,18 @@ public final class Activity {
     private var isStillTheirs: Bool { userID != nil && session.user?.id == userID }
 }
 
-/// The badges: conversations with unread messages (the Messages segment), and unread activity (the Activity segment,
-/// the Inbox tab and the app's icon, as the server's push badge). For the life of the app: it follows whoever is
-/// signed in.
+/// The badges: conversations with unread messages (the Messages segment) and unread activity (the Activity segment).
+/// The Inbox tab and the app's icon show `inbox`. For the life of the app: it follows whoever is signed in.
 @MainActor
 @Observable
 public final class UnreadCounts {
     public var messages: Int { session.user?.id == countedFor ? messageCount : 0 }
     public var activity: Int { session.user?.id == countedFor ? activityCount : 0 }
-    /// Each message once: every unread run in a thread has its notification, which reading the thread reads too
-    /// (on the server), so unread activity already counts the messages.
-    public var inbox: Int { activity }
+    /// The larger count. A message is both an unread conversation and its notification, so one reads 1 and goes when
+    /// the thread is read (which reads the notification too, on the server). It is never 0 while a conversation is
+    /// unread, even when its notification was read on its own, marked with the rest or pruned. A message and an
+    /// unrelated notification read 1 until one of them is read.
+    public var inbox: Int { max(messages, activity) }
 
     private var messageCount = 0
     private var activityCount = 0

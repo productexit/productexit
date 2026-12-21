@@ -100,9 +100,12 @@ private struct SentThread: View {
     let settings: NotificationSettings
     let draft: Composer?
     @Environment(SessionModel.self) private var session
+    @Environment(UnreadCounts.self) private var counts
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ThreadView(session: session, id: conversationID, settings: settings, draft: draft) { _ in } close: { dismiss() }
+        ThreadView(session: session, id: conversationID, settings: settings, draft: draft) { _ in
+            Task { await counts.load() } // reading it read its notification too
+        } close: { dismiss() }
     }
 }

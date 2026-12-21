@@ -99,7 +99,7 @@ struct RootView: View {
                 scenePhase: scenePhase, notices: notices, noticesWindow: noticesWindow, settings: settings, push: push, refreshCounts: refreshCounts
             ))
             .onChange(of: push.pendingTap) { openTappedPush() }
-            .onChange(of: counts.activity) { push.showBadge(counts.activity) }
+            .onChange(of: counts.inbox) { push.showBadge(counts.inbox) }
             .onChange(of: push.isExplaining) {
                 guard push.isExplaining else { return }
                 Task {
@@ -135,7 +135,7 @@ struct RootView: View {
     /// The counts, and the app icon's badge from them, each time.
     private func refreshCounts() async {
         await counts.load()
-        push.showBadge(counts.activity)
+        push.showBadge(counts.inbox)
     }
 
     private func open(_ link: AppLink) {

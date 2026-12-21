@@ -126,33 +126,55 @@ struct ActivityTests {
 struct UnreadCountsTests {
     private let server = FakeServer()
 
-    /// The Inbox tab's badge counts each message once: every unread run in a thread has its notification, so it is the
-    /// unread activity. The Messages segment's own count is the conversations.
-    @Test func theInboxBadgeCountsAMessageOnce() async {
-        server["/api/v1/me/conversations/unread"] = .json(#"{"count":1}"#)
-        server[countPath] = .json(#"{"count":1}"#)
+    private func counts(messages: Int, activity: Int) {
+        server["/api/v1/me/conversations/unread"] = .json(#"{"count":\#(messages)}"#)
+        server[countPath] = .json(#"{"count":\#(activity)}"#)
+    }
+
+    /// The Inbox tab's badge: one message reads 1, not 2 (it is an unread conversation and its notification), and
+    /// reading the thread, which reads its notification too on the server, takes it to 0.
+    @Test func oneMessageCountsOnce() async {
+        counts(messages: 1, activity: 1)
         let session = await server.signedIn()
-        let counts = UnreadCounts(session: session)
-        await counts.load()
-        #expect(counts.messages == 1 && counts.activity == 1 && counts.inbox == 1)
+        let unread = UnreadCounts(session: session)
+        await unread.load()
+        #expect(unread.messages == 1 && unread.activity == 1 && unread.inbox == 1)
+        counts(messages: 0, activity: 0)
+        await unread.load()
+        #expect(unread.inbox == 0)
+    }
 
-        // Reading the thread reads its notification too, on the server.
-        server["/api/v1/me/conversations/unread"] = .json(#"{"count":0}"#)
-        server[countPath] = .json(#"{"count":0}"#)
-        await counts.load()
-        #expect(counts.inbox == 0)
+    /// Never 0 while a conversation is unread: after Mark all read, a bell row read on its own, or the 90-day prune.
+    @Test func anUnreadConversationAlwaysShows() async {
+        counts(messages: 1, activity: 0)
+        let unread = UnreadCounts(session: await server.signedIn())
+        await unread.load()
+        #expect(unread.inbox == 1)
+    }
 
-        server[countPath] = .json(#"{"count":3}"#)
-        await counts.load()
+    /// A message and an unrelated notification: at least 1 (the larger of the two counts).
+    @Test func aMessageAndAnotherNotification() async {
+        counts(messages: 1, activity: 2)
+        let unread = UnreadCounts(session: await server.signedIn())
+        await unread.load()
+        #expect(unread.inbox == 2)
+        counts(messages: 2, activity: 1)
+        await unread.load()
+        #expect(unread.inbox == 2)
+    }
+
+    @Test func aFailureKeepsTheLastCountsAndSigningOutClearsThem() async {
+        counts(messages: 1, activity: 3)
+        let session = await server.signedIn()
+        let unread = UnreadCounts(session: session)
+        await unread.load()
         server.failure = URLError(.notConnectedToInternet)
-        await counts.load()
-        #expect(counts.inbox == 3) // a failure keeps the last counts
-
-        counts.update(activity: 0)
-        #expect(counts.inbox == 0)
-
+        await unread.load()
+        #expect(unread.inbox == 3)
+        unread.update(activity: 0)
+        #expect(unread.inbox == 1) // the conversation is still unread
         await session.signOut()
-        #expect(counts.inbox == 0 && counts.activity == 0)
+        #expect(unread.inbox == 0 && unread.activity == 0 && unread.messages == 0)
     }
 
     @Test func anAnswerForSomeoneWhoLeftIsDropped() async {

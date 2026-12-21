@@ -44,33 +44,7 @@ public struct Conversation: Decodable, Sendable {
     }
 }
 
-public enum BuyerType: String, ServerEnum {
-    case none = "", individual, company, fund, searchFund = "search_fund", unknown
-
-    public var label: String? {
-        switch self {
-        case .individual: "Individual"
-        case .company: "Company"
-        case .fund: "Fund"
-        case .searchFund: "Search fund"
-        case .none, .unknown: nil
-        }
-    }
-}
-
-public enum ProofTier: String, ServerEnum {
-    case none = "", under50k = "under_50k", from50kTo250k = "50k_250k", from250kTo1m = "250k_1m", over1m = "1m_plus", unknown
-
-    public var label: String? {
-        switch self {
-        case .under50k: "Under $50k"
-        case .from50kTo250k: "$50k–$250k"
-        case .from250kTo1m: "$250k–$1m"
-        case .over1m: "$1m+"
-        case .none, .unknown: nil
-        }
-    }
-}
+// `BuyerType` and `ProofTier` are the buyer profile's (Account/BuyerProfile.swift, Account/Requirements.swift).
 
 /// What a seller sees about a buyer. Never an email.
 public struct BuyerSummary: Decodable, Hashable, Sendable {
@@ -123,7 +97,7 @@ public struct BuyerCardText: Sendable {
         let response = buyer.responseRateBps.map {
             "\((Double($0) / 10_000).formatted(.percent.precision(.fractionLength(0...1)).locale(locale))) response rate"
         } ?? "No replies yet"
-        summary = [buyer.buyerType.label, budget, "member since \(year)", deals, response].compactMap { $0 }.joined(separator: " · ")
+        summary = [BuyerType.choices.contains(buyer.buyerType) ? buyer.buyerType.label : nil, budget, "member since \(year)", deals, response].compactMap { $0 }.joined(separator: " · ")
 
         if let average = buyer.ratingAverage, buyer.ratingCount > 0 {
             rating = "\(average.formatted(.number.precision(.fractionLength(1)).locale(locale))) "
@@ -136,7 +110,7 @@ public struct BuyerCardText: Sendable {
         if buyer.backgroundClear || backgroundChecksOffered {
             checks.append(Check(text: buyer.backgroundClear ? "Background check clear" : "No background check", isMet: buyer.backgroundClear))
         }
-        let tier = buyer.proofTier.label.map { " \($0)" } ?? ""
+        let tier = buyer.proofTier.label.isEmpty ? "" : " \(buyer.proofTier.label)"
         checks.append(Check(text: buyer.proofOfFunds ? "Proof of funds\(tier)" : "No proof of funds", isMet: buyer.proofOfFunds))
         self.checks = checks
     }

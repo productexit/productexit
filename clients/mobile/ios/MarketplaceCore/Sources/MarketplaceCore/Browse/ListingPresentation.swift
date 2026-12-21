@@ -18,10 +18,11 @@ public struct ListingPresentation: Sendable {
     }
 
     public enum Badge: Hashable, Sendable {
-        case auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
+        case featured, auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
 
         public var label: String {
             switch self {
+            case .featured: "Featured"
             case .auction: "Auction"
             case .nda: "NDA"
             case .earlyAccess: "Early access"
@@ -41,17 +42,10 @@ public struct ListingPresentation: Sendable {
     }
 
     /// "food_and_beverage" is "Food & beverage". Works for categories added later.
-    public var category: String {
-        let words = listing.category.replacing("_and_", with: " & ").replacing("_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
+    public var category: String { CategoryName.label(listing.category) }
 
     public var stage: String? {
-        switch listing.stage {
-        case .preRevenue: "Pre-revenue"
-        case .postRevenue: "Post-revenue"
-        case .unknown: nil
-        }
+        listing.stage.label
     }
 
     public var price: Price {
@@ -72,7 +66,7 @@ public struct ListingPresentation: Sendable {
     public func auctionStatus(now: Date, spoken: Bool = false) -> String? {
         guard let auction = listing.auction else { return nil }
         var parts = [auction.bidCount == 1 ? "1 bid" : "\(auction.bidCount.formatted(.number.locale(locale))) bids"]
-        if let endsAt = auction.endsAt { parts.append(timeLeft(until: endsAt, now: now, spoken: spoken)) }
+        if let endsAt = auction.endsAt { parts.append(AuctionCountdown.timeLeft(until: endsAt, now: now, spoken: spoken)) }
         if auction.reserveMet { parts.append("Reserve met") }
         return parts.joined(separator: spoken ? ", " : " · ")
     }
@@ -97,6 +91,7 @@ public struct ListingPresentation: Sendable {
 
     public var badges: [Badge] {
         var badges: [Badge] = []
+        if listing.isFeatured { badges.append(.featured) }
         if listing.auction != nil { badges.append(.auction) }
         if listing.ndaRequired { badges.append(.nda) }
         if listing.earlyAccess { badges.append(.earlyAccess) }
@@ -107,18 +102,16 @@ public struct ListingPresentation: Sendable {
     }
 
     /// The logo's address: a path on the API host, or a full https one.
-    public func logoURL(base: URL) -> URL? {
-        let text = listing.logoUrl
-        if text.hasPrefix("/"), !text.hasPrefix("//") { return URL(string: text, relativeTo: base)?.absoluteURL }
-        guard let url = URL(string: text), url.scheme == "https" else { return nil }
-        return url
-    }
+    public func logoURL(base: URL) -> URL? { ImageAddress.url(listing.logoUrl, base: base) }
 
     private func money(_ cents: Int64) -> String {
         Money(cents: cents, currency: listing.currency).formatted(trimZeroFraction: true, locale: locale)
     }
+}
 
-    private func timeLeft(until end: Date, now: Date, spoken: Bool) -> String {
+/// How long an auction has left, the same on a card and on the listing's page.
+enum AuctionCountdown {
+    static func timeLeft(until end: Date, now: Date, spoken: Bool) -> String {
         let seconds = Int(end.timeIntervalSince(now))
         if seconds <= 0 { return "Ended" }
         if seconds < 60 { return spoken ? "less than a minute left" : "<1m left" }
@@ -129,5 +122,15 @@ public struct ListingPresentation: Sendable {
             spoken ? "\(count) \(unit)\(count == 1 ? "" : "s")" : "\(count)\(unit.prefix(1))"
         }
         return text.joined(separator: " ") + " left"
+    }
+}
+
+/// Where an image the API names is: logos, gallery images and photos.
+public enum ImageAddress {
+    /// A path on the API host, or a full https address. Nil for anything else, such as an empty one.
+    public static func url(_ text: String, base: URL) -> URL? {
+        if text.hasPrefix("/"), !text.hasPrefix("//") { return URL(string: text, relativeTo: base)?.absoluteURL }
+        guard let url = URL(string: text), url.scheme == "https" else { return nil }
+        return url
     }
 }

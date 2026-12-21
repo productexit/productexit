@@ -6,11 +6,10 @@ import ProductExitKit
 public final class ListingsAPI {
     public static let pageSize = 24
 
-    private let client: APIClient
+    let client: APIClient
     private let deviceCurrency: String?
     private let chosenCurrency: @MainActor () -> String?
-    /// What the server converts prices to. Nil until it has said.
-    private var supported: [String]?
+    private let currencies: SupportedCurrencies
 
     /// - Parameter chosenCurrency: what they chose in their account to see prices in, if they did.
     public init(
@@ -20,35 +19,36 @@ public final class ListingsAPI {
         self.client = client
         deviceCurrency = preferredCurrency
         self.chosenCurrency = chosenCurrency
+        currencies = SupportedCurrencies(client: client)
     }
 
-    public func page(text: String, offset: Int) async throws -> ListingPage {
-        var query = [
-            URLQueryItem(name: "sort", value: "newest"),
-            URLQueryItem(name: "limit", value: String(Self.pageSize)),
+    /// One page of the listings `filter` matches, in the currency it names (`ListingFilter.priced(in:)`): a search
+    /// sends the same one on every page, so prices are never converted halfway down.
+    public func page(_ filter: ListingFilter, offset: Int) async throws -> ListingPage {
+        try await client.get("/api/v1/listings", query: query(filter, limit: Self.pageSize, offset: offset))
+    }
+
+    /// How many listings `filter` matches, for "Show N results".
+    public func count(_ filter: ListingFilter) async throws -> Int {
+        let page: ListingPage = try await client.get("/api/v1/listings", query: query(filter, limit: 1, offset: 0))
+        return page.total
+    }
+
+    /// What the price bounds are typed in when the filter doesn't say: the person's currency, when the server
+    /// converts to it. Nil means each listing's own currency, or that settings couldn't be read: the next call asks again.
+    public func priceCurrency() async -> String? {
+        try? await displayCurrency()
+    }
+
+    private func query(_ filter: ListingFilter, limit: Int, offset: Int) -> [URLQueryItem] {
+        filter.query + [
+            URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "offset", value: String(offset)),
         ]
-        if !text.isEmpty { query.append(URLQueryItem(name: "q", value: text)) }
-        if let currency = try await displayCurrency() { query.append(URLQueryItem(name: "currency", value: currency)) }
-        return try await client.get("/api/v1/listings", query: query)
-    }
-
-    private struct Settings: Decodable {
-        let supportedCurrencies: [String]
     }
 
     /// The person's currency, if the server converts to it: it refuses a search that names any other.
     private func displayCurrency() async throws -> String? {
-        guard let wanted = chosenCurrency() ?? deviceCurrency else { return nil }
-        if supported == nil {
-            do {
-                let settings: Settings = try await client.get("/api/v1/settings")
-                supported = settings.supportedCurrencies
-            } catch let error as APIError where !error.isNetwork {
-                return nil // Converted prices are a nicety. Ask again with the next page.
-            }
-            // Without a connection the search would fail too, after a second timeout.
-        }
-        return supported?.contains(wanted) == true ? wanted : nil
+        try await currencies.supported(chosenCurrency() ?? deviceCurrency)
     }
 }

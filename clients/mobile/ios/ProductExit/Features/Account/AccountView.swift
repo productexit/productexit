@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What Account leads to. Each is at most two taps away.
 enum AccountPage: Hashable {
-    case profile, email, identity
+    case profile, email, identity, buyerProfile, proofOfFunds
     case password, twoFactor, twoFactorSetup, twoFactorChange(TwoFactorChange.Kind), blocked
     case notifications, data, delete
     case help, legal(LegalKind)
@@ -84,6 +84,7 @@ private struct AccountHome: View {
     let settings: NotificationSettings
     @Binding var path: [AccountPage]
     @State private var twoFactor: Loader<TwoFactorStatus>
+    @State private var buyerProfile: Loader<BuyerProfile>
     @State private var isSigningOut = false
 
     init(user: User, session: SessionModel, notices: AccountNotices, settings: NotificationSettings, path: Binding<[AccountPage]>) {
@@ -94,6 +95,8 @@ private struct AccountHome: View {
         _path = path
         let api = AccountAPI(client: session.client)
         _twoFactor = State(initialValue: Loader { try await api.twoFactor() })
+        let buyer = BuyerAPI(client: session.client)
+        _buyerProfile = State(initialValue: Loader { try await buyer.profile() })
     }
 
     var body: some View {
@@ -120,6 +123,9 @@ private struct AccountHome: View {
                     }
                 }
                 AccountRow("Identity", systemImage: "person.text.rectangle", value: IdentityCheck.label(user.kycStatus), page: .identity)
+                AccountRow(
+                    "Buyer profile", systemImage: "briefcase", value: buyerProfile.state.value.map(BuyerProfileDraft.label), page: .buyerProfile
+                )
             }
             Section("Security and privacy") {
                 AccountRow("Password", systemImage: "key", page: .password)
@@ -158,8 +164,9 @@ private struct AccountHome: View {
     private func reload() async {
         async let status: Void = twoFactor.load()
         async let preferences: Void = settings.load()
+        async let buyer: Void = buyerProfile.load()
         await session.refreshUser()
-        _ = await (status, preferences)
+        _ = await (status, preferences, buyer)
     }
 
     @ViewBuilder
@@ -172,6 +179,8 @@ private struct AccountHome: View {
                 if notices.confirmation.isNeeded { notices.confirmation.present() }
             }
         case .identity: IdentityView(session: session)
+        case .buyerProfile: BuyerProfileView(session: session)
+        case .proofOfFunds: ProofOfFundsView(session: session, proof: buyerProfile.state.value?.proof)
         case .password: ChangePasswordView(session: session, email: user.email)
         case .twoFactor: TwoFactorView(status: twoFactor, isEmailConfirmed: user.emailVerified) { notices.confirmation.present() }
         case .twoFactorSetup:

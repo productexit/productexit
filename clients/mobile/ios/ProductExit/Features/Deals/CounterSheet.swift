@@ -7,15 +7,18 @@ import SwiftUI
 struct CounterSheet: View {
     @State private var form: CounterForm
     let listingName: String
+    /// Where the screen behind shows what happened, once this sheet has closed.
+    let report: (OfferNote?) -> Void
     @State private var isAskingToDiscard = false
     @State private var isConfirming = false
     @FocusState private var focused: OfferField?
     @AccessibilityFocusState private var isResultFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(form: CounterForm, listingName: String) {
+    init(form: CounterForm, listingName: String, report: @escaping (OfferNote?) -> Void) {
         _form = State(initialValue: form)
         self.listingName = listingName
+        self.report = report
     }
 
     var body: some View {
@@ -41,10 +44,11 @@ struct CounterSheet: View {
 
     @ViewBuilder
     private var fields: some View {
-        field("Your price (\(form.currency))", hint: "Currently \(form.current).", key: .amount) {
+        // As it will be read, so "1,5" showing as $15 is caught before sending.
+        field("Your price (\(form.currency))", hint: [form.amountPreview, "Currently \(form.current)."].compactMap(\.self).joined(separator: " "), key: .amount) {
             TextField("", text: $form.amountText).keyboardType(.decimalPad)
         }
-        field("Inspection period, days (optional)", hint: "1 to 30. Blank keeps the listing's own.", key: .inspection) {
+        field("Inspection period, days (optional)", hint: form.inspectionHint, key: .inspection) {
             TextField("", text: $form.inspectionText).keyboardType(.numberPad)
         }
         field("Post-sale support, days (optional)", hint: "0 to 365. Blank keeps the listing's own.", key: .support) {
@@ -109,8 +113,9 @@ struct CounterSheet: View {
     private func after() {
         if form.status == .sent {
             isResultFocused = true // the form is gone
+            report(OfferNote(text: "Your counter-offer is with the seller.", isProblem: false))
         } else {
-            focused = form.problems.keys.first { $0 != .form }
+            focused = form.firstProblem
             announce(form.requirements?.message ?? form.problems.values.first)
         }
     }

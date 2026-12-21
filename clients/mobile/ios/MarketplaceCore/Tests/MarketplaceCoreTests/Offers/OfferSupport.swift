@@ -37,9 +37,10 @@ final class Changes {
 }
 
 extension FakeServer {
-    /// The listing page's own reading of the listing, as the app does it after an action.
+    /// The listing page's own re-read after an action, as the app does it: nil when that read failed.
     @MainActor func recheck(_ client: APIClient) -> OfferRecheck {
         let api = ListingDetailAPI(client: client)
-        return { OfferStanding(try await api.load(idOrPath: briefwellID, currency: nil, counted: false).viewer) }
+        let page = ListingPageModel { try await api.load(idOrPath: briefwellID, currency: nil, counted: $0) }
+        return { await page.reloaded().map { OfferStanding($0.viewer) } }
     }
 }

@@ -140,7 +140,7 @@ import Testing
         server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: pendingOffer("o1", 13_200_000, awaiting: "seller")) }
         #expect(await form.submit())
         #expect(form.status == .sent)
-        #expect(changes.count == 1)
+        #expect(changes.count == 0) // the check was the page's own re-read
         #expect(server.requests(to: briefwellOffers).count == 1)
     }
 
@@ -226,6 +226,85 @@ import Testing
         server.answer("POST \(briefwellOffers)", with: offerRefJSON("o1", 13_200_000))
         #expect(await form.submit())
         #expect(form.requirements == nil)
+    }
+
+    /// Sending is confirmed with the amount in words, like a counter-offer.
+    @Test func sendingIsConfirmedWithTheAmountInWords() async throws {
+        let server = FakeServer()
+        let form = try await form(server)
+        form.amountText = "120,000"
+        #expect(form.confirmation() == nil) // the box isn't ticked: submit says so
+        form.acknowledged = true
+        #expect(form.confirmation()?.title == "Send an offer of $120,000?")
+        #expect(form.confirmation()?.message
+            == "You offer $120,000 (one hundred twenty thousand USD) for Briefwell. The seller can accept, decline or counter it.")
+        let asking = try await self.form(server, kind: .askingPrice)
+        asking.acknowledged = true
+        #expect(asking.confirmation()?.title == "Offer the asking price of $132,000?")
+        #expect(asking.confirmation()?.message
+            == "You offer the full asking price, $132,000 (one hundred thirty-two thousand USD), for Briefwell. The seller can accept, decline or counter it.")
+    }
+
+    /// What was typed, as it will be read: "1,5" is 15 dollars, not one and a half.
+    @Test func theAmountIsShownAsItWillBeRead() async throws {
+        let form = try await form(FakeServer())
+        form.amountText = "1,5"
+        #expect(form.amountPreview == "That's $15.")
+        form.amountText = "1.5"
+        #expect(form.amountPreview == "That's $1.50.")
+        form.amountText = "1.505"
+        #expect(form.amountPreview == nil)
+    }
+
+    /// The page's own re-read failed: the page still shows the old listing, which must not count as an answer.
+    @Test func aFailedReReadOfThePageIsNeverTakenForAnAnswer() async throws {
+        let server = FakeServer()
+        let session = await server.signedIn()
+        server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: nil) }
+        let detail = ListingDetailAPI(client: session.client)
+        let page = ListingPageModel { try await detail.load(idOrPath: briefwellID, currency: nil, counted: $0) }
+        await page.loadIfNeeded()
+        let listing = try #require(page.listing)
+        let api = OffersAPI(client: session.client)
+        let form = OfferForm(
+            listing: listing, locale: enUS, send: { try await api.make(listingID: listing.id, $0) },
+            recheck: { await page.reloaded().map { OfferStanding($0.viewer) } }, changed: { await page.reload() }
+        )
+        form.acknowledged = true
+        server.answer("POST \(briefwellOffers)", with: .error(502, "UNKNOWN", "Bad gateway"))
+        server[briefwellPath] = .error(503, "UNAVAILABLE", "Try again soon.")
+        #expect(await form.submit() == false)
+        #expect(form.status == .unconfirmed)
+        #expect(form.notice == "We couldn't tell whether your offer reached the seller. Check again before sending another.")
+        #expect(page.listing == listing) // still on screen, marked stale
+        #expect(page.reloadError == "Try again soon.")
+        #expect(await page.reloaded() == nil)
+    }
+
+    /// Cancelled after it was sent: it may have arrived, so it is checked like a lost answer.
+    @Test func aCancelledSendIsChecked() async throws {
+        let server = FakeServer()
+        let session = await server.signedIn()
+        server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: pendingOffer("o1", 13_200_000, awaiting: "seller")) }
+        let listing = try await ListingDetailAPI(client: session.client).load(idOrPath: briefwellID, currency: nil, counted: false)
+        let form = OfferForm(
+            listing: listing, locale: enUS, send: { _ in throw CancellationError() },
+            recheck: server.recheck(session.client), changed: {}
+        )
+        form.acknowledged = true
+        #expect(await form.submit())
+        #expect(form.status == .sent)
+    }
+
+    @Test func theFirstWrongFieldIsTheFirstOnTheForm() async throws {
+        let form = try await form(FakeServer())
+        form.amountText = ""
+        form.message = String(repeating: "a", count: 2001)
+        #expect(await form.submit() == false)
+        #expect(form.firstProblem == .amount)
+        form.amountText = "1"
+        #expect(await form.submit() == false)
+        #expect(form.firstProblem == .message)
     }
 
     @Test func closingAsksOnlyWhenSomethingWasTyped() async throws {

@@ -8,6 +8,9 @@ struct OfferThreadView: View {
     let offers: MyOffers
     let api: OffersAPI
     @State private var coming: ComingPage?
+    /// What the last action did, kept once the thread's buttons have gone.
+    @State private var note: OfferNote?
+    @AccessibilityFocusState private var isNoteFocused: Bool
 
     var body: some View {
         Group {
@@ -47,12 +50,13 @@ struct OfferThreadView: View {
                 if let deal = thread.dealId {
                     Button("Open your deal room") { coming = .deal(deal) }.buttonStyle(.brand)
                 }
+                if let note { OfferNoteView(note: note).accessibilityFocused($isNoteFocused) }
                 OfferHistoryList(summary: summary)
                 if thread.status == .pending {
                     OfferAnswerControls(
                         offerID: thread.id, amountCents: thread.amountCents, currency: thread.currency, awaiting: thread.awaiting,
                         counter: thread.awaiting == .buyer ? CounterSummary(thread) : nil, listingName: thread.productName,
-                        api: api, recheck: { try await offers.standing(of: thread.threadId) }, changed: offers.load, coming: $coming
+                        api: api, recheck: { await offers.standing(of: thread.threadId) }, changed: offers.load, report: show, coming: $coming
                     )
                     .id(thread.id) // a new proposal gets fresh controls
                 }
@@ -62,6 +66,17 @@ struct OfferThreadView: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await offers.load() }
+    }
+}
+
+extension OfferThreadView {
+    private func show(_ note: OfferNote?) {
+        self.note = note
+        guard note != nil else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            isNoteFocused = true
+        }
     }
 }
 
@@ -98,11 +113,12 @@ struct OfferAnswerControls: View {
     @State private var isCountering = false
     @State private var fees: FeeTerms?
     @State private var isReadingFees = false
-    @AccessibilityFocusState private var isResultFocused: Bool
     @Environment(SessionModel.self) private var session
 
     private let counter: CounterSummary?
     private let listingName: String
+    private let minInspectionDays: Int
+    private let report: (OfferNote?) -> Void
     private let api: OffersAPI
     private let recheck: OfferRecheck
     private let changed: OfferChanged
@@ -110,13 +126,16 @@ struct OfferAnswerControls: View {
 
     init(
         offerID: String, amountCents: Int64, currency: String, awaiting: OfferSide, counter: CounterSummary?, listingName: String,
-        api: OffersAPI, recheck: @escaping OfferRecheck, changed: @escaping OfferChanged, coming: Binding<ComingPage?>
+        minInspectionDays: Int = 7, api: OffersAPI, recheck: @escaping OfferRecheck, changed: @escaping OfferChanged,
+        report: @escaping (OfferNote?) -> Void, coming: Binding<ComingPage?>
     ) {
         _response = State(initialValue: OfferResponse(
             offerID: offerID, amountCents: amountCents, currency: currency, awaiting: awaiting, api: api, recheck: recheck, changed: changed
         ))
         self.counter = counter
         self.listingName = listingName
+        self.minInspectionDays = minInspectionDays
+        self.report = report
         self.api = api
         self.recheck = recheck
         self.changed = changed
@@ -130,16 +149,10 @@ struct OfferAnswerControls: View {
                     isReadingFees = true
                 }
             }
-            if let result = response.result {
-                SuccessLabel(result).accessibilityFocused($isResultFocused)
-                if let path = response.dealPath {
-                    Button("Open your deal room") { coming = ComingPage(path: path) }.buttonStyle(.brand)
-                }
-            }
+            // What happened goes to the screen's note, which outlasts these buttons.
             if let missing = response.requirements { RequirementsFailure(requirements: missing) }
-            if let notice = response.notice { NoticeView(text: notice) }
             if response.isUnconfirmed {
-                SubmitButton(title: "Check again", isWorking: response.working != nil) { Task { await response.checkAgain() } }
+                SubmitButton(title: "Check again", isWorking: response.working != nil, action: checkAgain)
             }
             ForEach(response.actions, id: \.self) { action in
                 button(action)
@@ -161,9 +174,9 @@ struct OfferAnswerControls: View {
         }
         .sheet(isPresented: $isCountering) {
             CounterSheet(form: CounterForm(
-                offerID: response.offerID, currentCents: response.amountCents, currency: response.currency, api: api,
-                recheck: recheck, changed: changed
-            ), listingName: listingName)
+                offerID: response.offerID, currentCents: response.amountCents, currency: response.currency,
+                minInspectionDays: minInspectionDays, api: api, recheck: recheck, changed: changed
+            ), listingName: listingName, report: report)
         }
         .sheet(isPresented: $isReadingFees) {
             NavigationStack {
@@ -179,26 +192,38 @@ struct OfferAnswerControls: View {
         let isWorking = response.working == action
         switch action {
         case .accept:
-            SubmitButton(title: response.title(action), isWorking: isWorking) { asking = action }
+            SubmitButton(title: response.title(action), isWorking: isWorking) { report(nil); asking = action }
         case .decline:
-            Button(response.title(action)) { asking = action }
+            Button(response.title(action)) { report(nil); asking = action }
                 .buttonStyle(.brand(.outline))
                 .accessibilityValue(isWorking ? "In progress" : "")
         case .withdraw:
-            LinkButton(isWorking ? "Withdrawing…" : response.title(action)) { asking = action }
+            LinkButton(isWorking ? "Withdrawing…" : response.title(action)) { report(nil); asking = action }
         }
     }
 
     private func run(_ action: OfferResponse.Action) {
         Task {
             let worked = await response.run(action)
-            if worked {
-                // The buttons have gone: VoiceOver moves to what happened.
-                try? await Task.sleep(for: .milliseconds(600))
-                isResultFocused = true
+            if worked, let result = response.result {
+                report(OfferNote(text: result, isProblem: false))
                 if let path = response.dealPath { coming = ComingPage(path: path) }
+            } else if let notice = response.notice {
+                report(OfferNote(text: notice, isProblem: true))
             } else {
-                announce(response.requirements?.message ?? response.notice)
+                announce(response.requirements?.message)
+            }
+        }
+    }
+
+    private func checkAgain() {
+        Task {
+            await response.checkAgain()
+            if let result = response.result {
+                report(OfferNote(text: result, isProblem: false))
+                if let path = response.dealPath { coming = ComingPage(path: path) }
+            } else if let notice = response.notice {
+                report(OfferNote(text: notice, isProblem: true))
             }
         }
     }

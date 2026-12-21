@@ -47,11 +47,16 @@ public final class MyOffers {
         }
     }
 
-    /// Where one negotiation stands now, read from the server: for checking an answer that was lost.
-    public func standing(of threadID: String) async throws -> OfferStanding {
-        let list = try await fetch()
-        state = .loaded(list.sorted { $0.createdAt > $1.createdAt })
-        reloadError = nil
+    /// Where one negotiation stands now, read from the server: for checking an answer that was lost. Nil when that read
+    /// failed. It is the newest load, so one that started earlier can't put the older list back.
+    public func standing(of threadID: String) async -> OfferStanding? {
+        latest += 1
+        let mine = latest
+        guard let list = try? await Task(operation: { try await fetch() }).value else { return nil }
+        if mine == latest {
+            state = .loaded(list.sorted { $0.createdAt > $1.createdAt })
+            reloadError = nil
+        }
         return OfferStanding(list.first { $0.threadId == threadID })
     }
 }

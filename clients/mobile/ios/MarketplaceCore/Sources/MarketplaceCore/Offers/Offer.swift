@@ -68,12 +68,17 @@ public struct OfferStanding: Equatable, Sendable {
     public let awaiting: OfferSide
     public let amountCents: Int64?
     public let dealID: String?
+    /// The negotiation's status, where the source has it (the buyer's offers). Nil from a listing's page.
+    public let threadStatus: OfferStatus?
 
-    public init(pendingOfferID: String?, awaiting: OfferSide = .unknown, amountCents: Int64? = nil, dealID: String?) {
+    public init(
+        pendingOfferID: String?, awaiting: OfferSide = .unknown, amountCents: Int64? = nil, dealID: String?, threadStatus: OfferStatus? = nil
+    ) {
         self.pendingOfferID = pendingOfferID
         self.awaiting = awaiting
         self.amountCents = amountCents
         self.dealID = dealID
+        self.threadStatus = threadStatus
     }
 
     /// From a listing's page.
@@ -87,7 +92,7 @@ public struct OfferStanding: Equatable, Sendable {
         let pending = thread?.status == .pending
         self.init(
             pendingOfferID: pending ? thread?.id : nil, awaiting: pending ? thread?.awaiting ?? .unknown : .unknown,
-            amountCents: pending ? thread?.amountCents : nil, dealID: thread?.dealId
+            amountCents: pending ? thread?.amountCents : nil, dealID: thread?.dealId, threadStatus: thread?.status
         )
     }
 }
@@ -155,6 +160,12 @@ enum OfferDates {
         return calendar.component(.year, from: date) == calendar.component(.year, from: now)
             ? date.formatted(style) : date.formatted(style.year())
     }
+}
+
+/// The website's `FirstOfferNudge`, on the offer form until their first offer while the buyer profile is unfinished.
+public func firstOfferNudge(_ profile: BuyerProfile) -> String? {
+    guard profile.offerCount == 0, profile.completeness < 100 else { return nil }
+    return "Your buyer profile is \(profile.completeness)% complete. Finish it so sellers know who you are before your first offer."
 }
 
 // MARK: Fees

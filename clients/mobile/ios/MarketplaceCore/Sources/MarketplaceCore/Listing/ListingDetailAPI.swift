@@ -218,6 +218,11 @@ public final class ListingPageModel {
     /// For pull to refresh, "Try again", a changed currency, and after an action.
     public func reload() async { await load() }
 
+    /// Reads the listing again after an action and returns what the server sent, or nil when that read failed: the page
+    /// then keeps what it showed, with `reloadError`, so a stale page is never taken for a fresh answer.
+    @discardableResult
+    public func reloaded() async -> ListingDetail? { await load() }
+
     /// Someone else signed in, or out: what they may see and do differs, so nothing of the last person's stays up.
     public func personChanged() async {
         state = .loading
@@ -225,20 +230,24 @@ public final class ListingPageModel {
         await load()
     }
 
-    private func load() async {
+    @discardableResult
+    private func load() async -> ListingDetail? {
         latest += 1
         let mine = latest
         let counts = !visits.counted.contains(visitKey)
         do {
             // Its own task: SwiftUI cancels a refresh when the view that started it goes away.
             let listing = try await Task { try await fetch(counts) }.value
-            guard mine == latest else { return }
+            // A newer load owns the screen, but this answer is still the server's.
+            guard mine == latest else { return listing }
             if counts { visits.counted.insert(visitKey) }
             reloadError = nil
             state = .loaded(listing)
+            return listing
         } catch is CancellationError {
+            return nil
         } catch {
-            guard mine == latest else { return }
+            guard mine == latest else { return nil }
             if error.code == .notFound || (error as? APIError)?.status == 404 {
                 // Gone while it was open, too: nothing it showed can be done any more.
                 state = .missing(message: error.userMessage)
@@ -248,6 +257,7 @@ public final class ListingPageModel {
             } else {
                 state = .failed(message: error.userMessage)
             }
+            return nil
         }
     }
 }

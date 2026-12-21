@@ -64,12 +64,33 @@ private func threads(_ name: String) throws -> [OfferThread] {
         server["/api/v1/me/offers"] = HTTPResponse(status: 200, body: try fixture("offers-countered"))
         let offers = MyOffers(api: OffersAPI(client: session.client))
         let thread = "40000000-0000-4000-8000-000000000002"
-        #expect(try await offers.standing(of: thread)
-            == OfferStanding(pendingOfferID: "9a0bd01b-80e1-4165-8db0-add6c02564a7", awaiting: .buyer, amountCents: 14_300_000, dealID: nil))
+        #expect(await offers.standing(of: thread) == OfferStanding(
+            pendingOfferID: "9a0bd01b-80e1-4165-8db0-add6c02564a7", awaiting: .buyer, amountCents: 14_300_000, dealID: nil,
+            threadStatus: .pending
+        ))
         server["/api/v1/me/offers"] = HTTPResponse(status: 200, body: try fixture("offers-accepted"))
-        #expect(try await offers.standing(of: thread)
-            == OfferStanding(pendingOfferID: nil, dealID: "986a1243-a8d0-4854-b0ad-81c0db0d9424"))
-        #expect(try await offers.standing(of: "gone") == OfferStanding(pendingOfferID: nil, dealID: nil))
+        #expect(await offers.standing(of: thread)
+            == OfferStanding(pendingOfferID: nil, dealID: "986a1243-a8d0-4854-b0ad-81c0db0d9424", threadStatus: .accepted))
+        #expect(await offers.standing(of: "gone") == OfferStanding(pendingOfferID: nil, dealID: nil))
+        server["/api/v1/me/offers"] = .error(503, "UNAVAILABLE", "Try again soon.")
+        #expect(await offers.standing(of: thread) == nil) // never taken for an answer
+    }
+
+    /// The check after a lost answer is the newest word: a load that started before it can't put the old list back.
+    @Test func anOlderLoadNeverOverwritesTheCheck() async throws {
+        let server = FakeServer()
+        let session = await server.signedIn()
+        server["/api/v1/me/offers"] = HTTPResponse(status: 200, body: try fixture("offers-countered"))
+        let offers = MyOffers(api: OffersAPI(client: session.client))
+        server.holdNextReply(to: "/api/v1/me/offers")
+        let older = Task { await offers.load() }
+        await server.waitForRequest(to: "/api/v1/me/offers")
+        server["/api/v1/me/offers"] = HTTPResponse(status: 200, body: try fixture("offers-accepted"))
+        let standing = await offers.standing(of: "40000000-0000-4000-8000-000000000002")
+        #expect(standing?.threadStatus == .accepted)
+        server.releaseReply(to: "/api/v1/me/offers")
+        await older.value
+        #expect(offers.threads.first?.status == .accepted)
     }
 
     @Test func aNegotiationInWords() throws {
@@ -150,5 +171,27 @@ private func threads(_ name: String) throws -> [OfferThread] {
                      "to=\"/legal/fees\""] {
             #expect(web.contains(text), "\(text)")
         }
+    }
+}
+
+/// The website's `FirstOfferNudge`: until their first offer, an unfinished buyer profile is pointed out on the form.
+@Suite struct FirstOfferNudgeTests {
+    private func profile(completeness: Int, offerCount: Int) throws -> BuyerProfile {
+        let json = #"{"saved":true,"buyerType":"individual","companyName":"","about":"","budgetMinCents":null,"budgetMaxCents":null,"currency":"USD","categories":[],"businessModels":[],"minMrrCents":null,"maxMrrCents":null,"acquisitionsCount":null,"linkedinUrl":"","websiteUrl":"","updatedAt":"2026-12-01T10:00:00Z","completeness":\#(completeness),"offerCount":\#(offerCount),"proof":{"status":"none","tier":"","rejectionReason":"","expiresAt":null,"pending":false},"openToInvitations":false}"#
+        return try APIJSON.decoder().decode(BuyerProfile.self, from: Data(json.utf8))
+    }
+
+    @Test func onlyBeforeTheFirstOfferAndWhileUnfinished() throws {
+        #expect(firstOfferNudge(try profile(completeness: 40, offerCount: 0))
+            == "Your buyer profile is 40% complete. Finish it so sellers know who you are before your first offer.")
+        #expect(firstOfferNudge(try profile(completeness: 40, offerCount: 1)) == nil)
+        #expect(firstOfferNudge(try profile(completeness: 100, offerCount: 0)) == nil)
+    }
+
+    @Test func theWebsitesWords() throws {
+        let web = try String(contentsOf: repository.appending(path: "clients/web/src/features/buyers/requirements.tsx"), encoding: .utf8)
+        #expect(web.contains("data.offerCount > 0 || data.completeness >= 100"))
+        #expect(web.contains("Your buyer profile is {data.completeness}% complete."))
+        #expect(web.contains("so sellers know who you are before your first offer."))
     }
 }

@@ -15,15 +15,18 @@ struct ListingPage: View {
     @State private var profileID: String?
     @State private var isReporting = false
     @State private var isAsking = false
+    /// Held, so its fee terms are asked once.
+    @State private var offers: OffersAPI?
+    /// What the last offer action did, kept over the action area once the reload has replaced its buttons.
+    @State private var offerNote: OfferNote?
+    @AccessibilityFocusState private var isOfferNoteFocused: Bool
 
     private let api: ListingDetailAPI
     private let settings: NotificationSettings
-    private let route: ListingRoute
 
     init(route: ListingRoute, api: ListingDetailAPI, settings: NotificationSettings) {
         self.api = api
         self.settings = settings
-        self.route = route
         // Counted once while the app runs, as the website counts once per tab.
         _page = State(initialValue: ListingPageModel(visitKey: route.shortID, visits: .shared) { counted in
             try await api.load(
@@ -37,8 +40,14 @@ struct ListingPage: View {
             .background(Color.pePage.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .task { await page.loadIfNeeded() }
-            .onChange(of: session.user?.id) { Task { await page.personChanged() } }
+            .task {
+                if offers == nil { offers = OffersAPI(client: session.client) }
+                await page.loadIfNeeded()
+            }
+            .onChange(of: session.user?.id) {
+                offerNote = nil
+                Task { await page.personChanged() }
+            }
             .onChange(of: settings.displayCurrency) { Task { await page.reload() } }
             .onChange(of: scenePhase) {
                 // It may have changed while the app was away. Not a new visit.
@@ -99,11 +108,14 @@ struct ListingPage: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await page.reload() }
-        .environment(\.offerContext, OfferContext(
-            listing: listing, api: OffersAPI(client: session.client),
-            recheck: { [api, route] in OfferStanding(try await api.load(route: route, currency: nil, counted: false).viewer) },
-            reload: page.reload
-        ))
+        .environment(\.offerContext, offers.map { offers in
+            OfferContext(
+                listing: listing, api: offers,
+                // The page's own re-read: nil when it failed, so a stale page is never taken for an answer.
+                recheck: { [page] in await page.reloaded().map { OfferStanding($0.viewer) } },
+                reload: page.reload, report: showOfferNote
+            )
+        })
         .navigationTitle(shown.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -129,9 +141,22 @@ struct ListingPage: View {
         }
     }
 
+    /// Shows what an offer action did, and moves VoiceOver there: the buttons it was on may have gone with the reload.
+    private func showOfferNote(_ note: OfferNote?) {
+        offerNote = note
+        guard note != nil else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            isOfferNoteFocused = true
+        }
+    }
+
     private func sections(_ shown: ListingSections, listing: ListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(shown.sections) { section in
+                if section.id == "actions", let offerNote {
+                    OfferNoteView(note: offerNote).accessibilityFocused($isOfferNoteFocused)
+                }
                 ListingSectionView(section: section, listing: listing, api: api, coming: $coming, openProfile: { profileID = $0 }) {
                     signInPrompt.require { isAsking = true }
                 }

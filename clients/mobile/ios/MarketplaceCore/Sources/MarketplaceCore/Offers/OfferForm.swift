@@ -5,8 +5,9 @@ import ProductExitKit
 // Making an offer, countering one, and answering the seller's. Every action guards against a second tap, and an
 // answer that may have been lost is checked against the server before anything can be sent again.
 
-/// Reads where the negotiation stands now, from the server.
-public typealias OfferRecheck = @MainActor () async throws -> OfferStanding
+/// Reads where the negotiation stands now, from the server. Nil when that read failed: a page that kept what it showed
+/// must never be taken for an answer.
+public typealias OfferRecheck = @MainActor () async -> OfferStanding?
 /// Something changed on the server: the screen around it should read itself again.
 public typealias OfferChanged = @MainActor () async -> Void
 
@@ -57,6 +58,21 @@ public enum OfferField: Hashable, Sendable {
     case amount, message, saleType, acknowledgement, inspection, support, termsNote, expiry
     /// The whole form.
     case form
+
+    /// Top to bottom, as the forms lay them out: the first wrong one gets the focus.
+    static let order: [OfferField] = [.amount, .saleType, .inspection, .support, .message, .termsNote, .expiry, .acknowledgement]
+}
+
+/// The first field with a problem, in the order the form shows them.
+func firstProblem(in problems: [OfferField: String]) -> OfferField? {
+    OfferField.order.first { problems[$0] != nil }
+}
+
+/// "That's $15.": an amount as it will be read, under the field while it is typed. Nil when it can't be read.
+func amountPreview(_ text: String, currency: String, locale: Locale) -> String? {
+    AmountText.cents(text, currency: currency, locale: locale).map {
+        "That's \(Money(cents: $0, currency: currency).formatted(trimZeroFraction: true, locale: locale))."
+    }
 }
 
 enum OfferRefusal {
@@ -115,6 +131,8 @@ public final class OfferForm {
     public let kind: Kind
     public let currency: String
     public let askingPriceCents: Int64
+    /// As the page shows it: what the NDA lets them see.
+    public let listingName: String
     /// Offered as a choice only when the seller takes both.
     public let saleTypes: [SaleType]
 
@@ -143,6 +161,7 @@ public final class OfferForm {
         self.kind = kind
         currency = listing.currency
         askingPriceCents = listing.askingPriceCents
+        listingName = ListingSections.title(of: listing, format: Format(currency: listing.currency, locale: locale, timeZone: .current))
         let types = listing.saleTypesAccepted.filter { $0 != .unknown }
         saleTypes = types.count > 1 ? types : []
         saleType = types.count == 1 ? types[0] : .asset
@@ -176,6 +195,23 @@ public final class OfferForm {
     /// What goes wrong with the whole form.
     public var notice: String? { problems[.form] }
 
+    /// What they typed, as it will be read.
+    public var amountPreview: String? { kind == .offer ? MarketplaceCore.amountPreview(amountText, currency: currency, locale: locale) : nil }
+    /// Where the focus goes after a refusal.
+    public var firstProblem: OfferField? { MarketplaceCore.firstProblem(in: problems) }
+
+    /// What the person agrees to before it is sent, with the amount in words. Nil while a field is wrong: `submit` says which.
+    public func confirmation() -> (title: String, message: String)? {
+        guard let request = validated(marking: false) else { return nil }
+        let money = Money(cents: request.amountCents, currency: currency).formatted(trimZeroFraction: true, locale: locale)
+        let words = amountInWords(request.amountCents, currency: currency, locale: locale)
+        let after = "The seller can accept, decline or counter it."
+        return switch kind {
+        case .offer: ("Send an offer of \(money)?", "You offer \(words) for \(listingName). \(after)")
+        case .askingPrice: ("Offer the asking price of \(money)?", "You offer the full asking price, \(words), for \(listingName). \(after)")
+        }
+    }
+
     public var isWorking: Bool { status == .sending || status == .checking }
 
     /// Closing would lose what they typed.
@@ -188,17 +224,16 @@ public final class OfferForm {
     @discardableResult
     public func submit() async -> Bool {
         guard status == .editing else { return status == .sent }
-        guard let request = validated() else { return false }
+        guard let request = validated(marking: true) else { return false }
         status = .sending
         do {
             _ = try await send(request)
             status = .sent
             await changed()
-        } catch is CancellationError {
-            status = .editing
         } catch {
-            if error.mayHaveWorked {
-                await confirm(after: error)
+            // Cancelled once sent: like a lost answer, it may have arrived.
+            if error is CancellationError || error.mayHaveWorked {
+                await confirm()
             } else {
                 status = .editing
                 if let missing = Requirements(error: error) {
@@ -216,29 +251,28 @@ public final class OfferForm {
     /// While unconfirmed: reads the listing again to find out whether the offer arrived.
     public func checkAgain() async {
         guard status == .unconfirmed else { return }
-        await confirm(after: nil)
+        await confirm()
     }
 
-    private func confirm(after error: (any Error)?) async {
+    /// The re-read is the screen's own refresh: nothing more to reload after it.
+    private func confirm() async {
         status = .checking
-        do {
-            let standing = try await recheck()
-            if standing.pendingOfferID != nil || standing.dealID != nil {
-                status = .sent
-                await changed()
-            } else {
-                status = .editing
-                problems[.form] = "Your offer didn't reach the seller. You can send it again."
-            }
-        } catch {
+        guard let standing = await recheck() else {
             status = .unconfirmed
             problems[.form] = "We couldn't tell whether your offer reached the seller. Check again before sending another."
+            return
+        }
+        if standing.pendingOfferID != nil || standing.dealID != nil {
+            problems[.form] = nil
+            status = .sent
+        } else {
+            status = .editing
+            problems[.form] = "Your offer didn't reach the seller. You can send it again."
         }
     }
 
-    private func validated() -> MakeOfferRequest? {
-        problems = [:]
-        requirements = nil
+    private func validated(marking: Bool) -> MakeOfferRequest? {
+        var problems: [OfferField: String] = [:]
         let amount = amountCents
         if kind == .offer {
             if amount == nil {
@@ -252,6 +286,10 @@ public final class OfferForm {
         if note.unicodeScalars.count > Self.maxMessage { problems[.message] = "Use at most \(Self.maxMessage.formatted()) characters." }
         if !saleTypes.isEmpty, !saleTypes.contains(saleType) { problems[.saleType] = "Choose an asset sale or a share sale." }
         if !acknowledged { problems[.acknowledgement] = "Tick this to send your offer." }
+        if marking {
+            self.problems = problems
+            requirements = nil
+        }
         guard problems.isEmpty, let amount else { return nil }
         return MakeOfferRequest(amountCents: amount, message: note, currency: currency, saleType: saleType == .share ? .share : nil)
     }
@@ -267,7 +305,8 @@ public final class CounterForm {
     public enum Status: Equatable, Sendable { case editing, sending, checking, sent, unconfirmed }
 
     public static let maxText = 2000
-    public static let inspectionRange = 1...30
+    /// Escrow.com's cap on the inspection period.
+    public static let maxInspectionDays = 30
     public static let supportRange = 0...365
     public static let expiryRange = 1...30
 
@@ -275,6 +314,8 @@ public final class CounterForm {
     public let currency: String
     /// The price on the table now.
     public let currentCents: Int64
+    /// The platform's shortest inspection period: the listing's `inspectionDays`, or the website's 7 without a listing.
+    public let minInspectionDays: Int
 
     public var amountText: String { didSet { if amountText != oldValue { problems[.amount] = nil } } }
     public var inspectionText = "" { didSet { if inspectionText != oldValue { problems[.inspection] = nil } } }
@@ -291,16 +332,19 @@ public final class CounterForm {
 
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let initialAmount: String
+    /// What the last send carried, for "Check again".
+    @ObservationIgnored private var sentRequest: CounterRequest?
     @ObservationIgnored private let send: @MainActor (CounterRequest) async throws -> OfferRef
     @ObservationIgnored private let recheck: OfferRecheck
     @ObservationIgnored private let changed: OfferChanged
 
     public init(
-        offerID: String, currentCents: Int64, currency: String, locale: Locale = .current,
+        offerID: String, currentCents: Int64, currency: String, minInspectionDays: Int = 7, locale: Locale = .current,
         send: @escaping @MainActor (CounterRequest) async throws -> OfferRef,
         recheck: @escaping OfferRecheck, changed: @escaping OfferChanged
     ) {
         self.offerID = offerID
+        self.minInspectionDays = min(max(1, minInspectionDays), Self.maxInspectionDays)
         self.currentCents = currentCents
         self.currency = currency
         self.locale = locale
@@ -312,17 +356,23 @@ public final class CounterForm {
     }
 
     public convenience init(
-        offerID: String, currentCents: Int64, currency: String, api: OffersAPI,
+        offerID: String, currentCents: Int64, currency: String, minInspectionDays: Int = 7, api: OffersAPI,
         recheck: @escaping OfferRecheck, changed: @escaping OfferChanged
     ) {
         self.init(
-            offerID: offerID, currentCents: currentCents, currency: currency,
+            offerID: offerID, currentCents: currentCents, currency: currency, minInspectionDays: minInspectionDays,
             send: { try await api.counter(offerID: offerID, $0) }, recheck: recheck, changed: changed
         )
     }
 
     public var current: String { Money(cents: currentCents, currency: currency).formatted(trimZeroFraction: true, locale: locale) }
     public var notice: String? { problems[.form] }
+    /// What they typed, as it will be read.
+    public var amountPreview: String? { MarketplaceCore.amountPreview(amountText, currency: currency, locale: locale) }
+    /// Where the focus goes after a refusal.
+    public var firstProblem: OfferField? { MarketplaceCore.firstProblem(in: problems) }
+    /// "7 to 30. Blank keeps the listing's own."
+    public var inspectionHint: String { "\(minInspectionDays) to \(Self.maxInspectionDays). Blank keeps the listing's own." }
     public var isWorking: Bool { status == .sending || status == .checking }
 
     public var hasEntries: Bool {
@@ -348,14 +398,13 @@ public final class CounterForm {
         guard status == .editing else { return status == .sent }
         guard let request = validated(marking: true) else { return false }
         status = .sending
+        sentRequest = request
         do {
             _ = try await send(request)
             status = .sent
             await changed()
-        } catch is CancellationError {
-            status = .editing
         } catch {
-            if error.mayHaveWorked {
+            if error is CancellationError || error.mayHaveWorked {
                 await confirm(request)
             } else {
                 status = .editing
@@ -370,30 +419,30 @@ public final class CounterForm {
         return status == .sent
     }
 
+    /// While unconfirmed: checks for the counter-offer that was sent, whatever has been typed since.
     public func checkAgain() async {
-        guard status == .unconfirmed, let request = validated(marking: false) else { return }
-        await confirm(request)
+        guard status == .unconfirmed, let sentRequest else { return }
+        await confirm(sentRequest)
     }
 
+    /// The re-read is the screen's own refresh: nothing more to reload after it.
     private func confirm(_ request: CounterRequest) async {
         status = .checking
-        do {
-            let standing = try await recheck()
-            if standing.pendingOfferID == offerID {
-                status = .editing
-                problems[.form] = "Your counter-offer didn't reach the seller. You can send it again."
-            } else if standing.pendingOfferID != nil, standing.awaiting == .seller, standing.amountCents == request.amountCents {
-                status = .sent
-                await changed()
-            } else {
-                // Answered, withdrawn or expired meanwhile, or another counter: it can't be sent as it was.
-                status = .editing
-                problems[.form] = "This negotiation has changed. Close this and look at where it stands."
-                await changed()
-            }
-        } catch {
+        guard let standing = await recheck() else {
             status = .unconfirmed
             problems[.form] = "We couldn't tell whether your counter-offer reached the seller. Check again before sending another."
+            return
+        }
+        if standing.pendingOfferID == offerID {
+            status = .editing
+            problems[.form] = "Your counter-offer didn't reach the seller. You can send it again."
+        } else if standing.pendingOfferID != nil, standing.awaiting == .seller, standing.amountCents == request.amountCents {
+            problems[.form] = nil
+            status = .sent
+        } else {
+            // Answered, withdrawn or expired meanwhile, or another counter: it can't be sent as it was.
+            status = .editing
+            problems[.form] = "This negotiation has changed. Close this and look at where it stands."
         }
     }
 
@@ -405,8 +454,8 @@ public final class CounterForm {
         } else if let amount, amount < 100 {
             found[.amount] = "Offer at least \(Money(cents: 100, currency: currency).formatted(trimZeroFraction: true, locale: locale))."
         }
-        let inspection = Self.optionalDays(inspectionText, in: Self.inspectionRange)
-        if inspection == .invalid { found[.inspection] = "Enter 1 to 30 days, or leave it blank." }
+        let inspection = Self.optionalDays(inspectionText, in: minInspectionDays...Self.maxInspectionDays)
+        if inspection == .invalid { found[.inspection] = "Enter \(minInspectionDays) to \(Self.maxInspectionDays) days, or leave it blank." }
         let support = Self.optionalDays(supportText, in: Self.supportRange)
         if support == .invalid { found[.support] = "Enter 0 to 365 days, or leave it blank." }
         let expires = Self.optionalDays(expiresText, in: Self.expiryRange)
@@ -559,9 +608,9 @@ public final class OfferResponse {
             let deal = try await perform(action)
             finish(action, dealID: deal)
             await changed()
-        } catch is CancellationError {
         } catch {
-            if error.mayHaveWorked {
+            // Cancelled once sent: like a lost answer, it may have happened.
+            if error is CancellationError || error.mayHaveWorked {
                 await confirm(action)
             } else {
                 if let missing = Requirements(error: error) { requirements = missing } else { notice = OfferRefusal.text(error) }
@@ -578,24 +627,32 @@ public final class OfferResponse {
         await confirm(lastAction)
     }
 
+    /// The re-read is the screen's own refresh: nothing more to reload after it. An answer counts as given only when
+    /// the server shows exactly what it would have done; anything else means the negotiation moved meanwhile.
     private func confirm(_ action: Action) async {
-        do {
-            let standing = try await recheck()
-            isUnconfirmed = false
-            if action == .accept, let deal = standing.dealID {
-                finish(action, dealID: deal)
-            } else if standing.pendingOfferID == offerID {
-                notice = "That didn't go through. You can try again."
-                return
-            } else if action != .accept {
-                finish(action, dealID: nil)
-            } else {
-                notice = "This negotiation has changed. Look at where it stands now."
-            }
-            await changed()
-        } catch {
+        guard let standing = await recheck() else {
             isUnconfirmed = true
             notice = "We couldn't tell whether that went through. Check again before trying once more."
+            return
+        }
+        isUnconfirmed = false
+        if standing.pendingOfferID == offerID {
+            notice = "That didn't go through. You can try again."
+        } else if Self.happened(action, standing) {
+            finish(action, dealID: action == .accept ? standing.dealID : nil)
+        } else {
+            notice = "This negotiation has changed. Look at where it stands now."
+        }
+    }
+
+    private static func happened(_ action: Action, _ standing: OfferStanding) -> Bool {
+        switch action {
+        case .accept:
+            return standing.dealID != nil && (standing.threadStatus ?? .accepted) == .accepted
+        case .withdraw, .decline:
+            if let status = standing.threadStatus { return status == (action == .withdraw ? .withdrawn : .declined) }
+            // From a listing's page: nothing waiting and no deal is the only state either could have left.
+            return standing.pendingOfferID == nil && standing.dealID == nil
         }
     }
 

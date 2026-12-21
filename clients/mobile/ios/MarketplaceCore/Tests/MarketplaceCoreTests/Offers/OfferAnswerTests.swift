@@ -100,6 +100,39 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         #expect(server.requests(to: accept).count == 1)
     }
 
+    /// A lost withdraw or decline counts as done only when nothing is pending and no deal opened.
+    @Test func aLostAnswerWhenTheSellerMovedMeanwhileSaysSo() async throws {
+        let cases: [(OfferResponse.Action, String, [String: Any])] = [
+            (.withdraw, withdraw, viewer(pending: nil, dealID: "d9")),
+            (.withdraw, withdraw, viewer(pending: pendingOffer("n2", 14_400_000, awaiting: "buyer"))),
+            (.decline, decline, viewer(pending: nil, dealID: "d9")),
+        ]
+        for (action, path, now) in cases {
+            let server = FakeServer()
+            let changes = Changes()
+            let answer = await response(server, changes: changes)
+            server[path] = .error(502, "UNKNOWN", "Bad gateway")
+            server[briefwellPath] = try listingJSON { $0["viewer"] = now }
+            #expect(await answer.run(action) == false)
+            #expect(answer.done == nil, "\(action)")
+            #expect(answer.result == nil)
+            #expect(answer.notice == "This negotiation has changed. Look at where it stands now.")
+            #expect(changes.count == 0, "the check was the screen's own re-read")
+        }
+    }
+
+    /// From the Offers tab the thread's own status says what happened.
+    @Test func aThreadsStatusSettlesALostAnswer() async {
+        for (status, done) in [(OfferStatus.withdrawn, true), (.accepted, false), (.expired, false)] {
+            let answer = OfferResponse(
+                offerID: counterID, amountCents: 14_300_000, currency: "USD", awaiting: .buyer, locale: enUS,
+                perform: { _ in throw APIError.network(URLError(.timedOut)) },
+                recheck: { OfferStanding(pendingOfferID: nil, dealID: nil, threadStatus: status) }, changed: {}
+            )
+            #expect(await answer.run(.withdraw) == done, "\(status)")
+        }
+    }
+
     @Test func aLostAnswerThatDidNothingCanBeTriedAgain() async throws {
         let server = FakeServer()
         let answer = await response(server)
@@ -150,12 +183,12 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
 
 @MainActor
 @Suite struct CounterFormTests {
-    private func form(_ server: FakeServer, changes: Changes = Changes()) async -> CounterForm {
+    private func form(_ server: FakeServer, minInspectionDays: Int = 1, changes: Changes = Changes()) async -> CounterForm {
         let session = await server.signedIn()
         server[briefwellPath] = try? listingJSON { $0["viewer"] = viewer(pending: pendingOffer(counterID, 14_300_000, awaiting: "buyer")) }
         let api = OffersAPI(client: session.client)
         return CounterForm(
-            offerID: counterID, currentCents: 14_300_000, currency: "USD", locale: enUS,
+            offerID: counterID, currentCents: 14_300_000, currency: "USD", minInspectionDays: minInspectionDays, locale: enUS,
             send: { try await api.counter(offerID: counterID, $0) }, recheck: server.recheck(session.client), changed: changes.record
         )
     }
@@ -220,6 +253,18 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         #expect(server.requests(to: counter).isEmpty)
     }
 
+    /// The inspection period starts at the platform's minimum, as on the website.
+    @Test func theInspectionMinimumIsThePlatforms() async {
+        let server = FakeServer()
+        let form = await form(server, minInspectionDays: 7)
+        #expect(form.inspectionHint == "7 to 30. Blank keeps the listing's own.")
+        form.inspectionText = "6"
+        #expect(await form.submit() == false)
+        #expect(form.problems == [.inspection: "Enter 7 to 30 days, or leave it blank."])
+        form.inspectionText = "7"
+        #expect(form.confirmation() != nil)
+    }
+
     @Test func aSecondTapWhileSendingSendsNothing() async {
         let server = FakeServer()
         server[counter] = offerRefJSON("n1", 14_300_000)
@@ -241,7 +286,7 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         // It arrived: their counter is the one waiting now.
         server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: pendingOffer("n1", 14_300_000, awaiting: "seller")) }
         #expect(await form.submit())
-        #expect(changes.count == 1)
+        #expect(changes.count == 0) // the check was the screen's own re-read
 
         let again = await self.form(server)
         server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: pendingOffer(counterID, 14_300_000, awaiting: "buyer")) }
@@ -257,6 +302,22 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         await unsure.checkAgain()
         #expect(unsure.notice == "This negotiation has changed. Close this and look at where it stands.")
         #expect(server.requests(to: counter).count == 3)
+    }
+
+    /// "Check again" compares with what was sent, not with what has been typed since.
+    @Test func checkingAgainUsesWhatWasSent() async throws {
+        let server = FakeServer()
+        let form = await form(server)
+        form.amountText = "140,000"
+        server[counter] = .error(502, "UNKNOWN", "Bad gateway")
+        server[briefwellPath] = .error(503, "UNAVAILABLE", "Try again soon.")
+        #expect(await form.submit() == false)
+        #expect(form.status == .unconfirmed)
+        form.amountText = "150,000"
+        server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: pendingOffer("n1", 14_000_000, awaiting: "seller")) }
+        await form.checkAgain()
+        #expect(form.status == .sent)
+        #expect(server.requests(to: counter).count == 1)
     }
 
     @Test func refusalsLandOnTheirFields() async {

@@ -2,13 +2,29 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
-/// What the offer pieces of a listing's action area need from the page: the listing as loaded, a way to read it again
-/// without counting a visit (to check an answer that was lost), and the page's own reload.
+/// What the offer pieces of a listing's action area need from the page: the listing as loaded, the page's own re-read
+/// (to check an answer that was lost; nil when it failed), its reload, and where to show what an action did.
 struct OfferContext {
     let listing: ListingDetail
     let api: OffersAPI
     let recheck: OfferRecheck
     let reload: OfferChanged
+    /// Shown over the action area, where it outlasts the buttons a reload removes.
+    let report: (OfferNote?) -> Void
+}
+
+/// What an offer action did, or why it didn't.
+struct OfferNote: Equatable {
+    let text: String
+    let isProblem: Bool
+}
+
+struct OfferNoteView: View {
+    let note: OfferNote
+
+    var body: some View {
+        if note.isProblem { NoticeView(text: note.text) } else { SuccessLabel(note.text) }
+    }
 }
 
 extension EnvironmentValues {
@@ -24,8 +40,9 @@ struct OfferButtons: View {
     var body: some View {
         if let context {
             VStack(spacing: 12) {
-                Button("Make an offer") { signInPrompt.require { kind = .offer } }.buttonStyle(.brand)
-                Button("Buy at asking price") { signInPrompt.require { kind = .askingPrice } }.buttonStyle(.brand(.outline))
+                Button("Make an offer") { signInPrompt.require { context.report(nil); kind = .offer } }.buttonStyle(.brand)
+                Button("Buy at asking price") { signInPrompt.require { context.report(nil); kind = .askingPrice } }
+                    .buttonStyle(.brand(.outline))
             }
             .sheet(item: $kind) { kind in
                 OfferFormSheet(context: context, kind: kind)
@@ -51,8 +68,8 @@ struct PendingOfferCard: View {
                 OfferAnswerControls(
                     offerID: pending.id, amountCents: pending.amountCents, currency: context.listing.currency, awaiting: pending.awaiting,
                     counter: pending.awaiting == .buyer ? CounterSummary(pending, currency: context.listing.currency) : nil,
-                    listingName: ListingSections(context.listing).title, api: context.api,
-                    recheck: context.recheck, changed: context.reload, coming: $coming
+                    listingName: ListingSections(context.listing).title, minInspectionDays: context.listing.inspectionDays,
+                    api: context.api, recheck: context.recheck, changed: context.reload, report: context.report, coming: $coming
                 )
                 .id(pending.id)
             }
@@ -66,7 +83,11 @@ struct OfferFormSheet: View {
     @State private var form: OfferForm
     @State private var isAskingToDiscard = false
     @State private var isReadingTerms = false
+    @State private var isConfirming = false
+    @State private var nudge: String?
+    @State private var isEditingProfile = false
     @FocusState private var focused: OfferField?
+    private let report: (OfferNote?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionModel.self) private var session
 
@@ -75,6 +96,7 @@ struct OfferFormSheet: View {
             listing: context.listing, kind: kind, api: context.api,
             recheck: context.recheck, changed: context.reload
         ))
+        report = context.report
     }
 
     var body: some View {
@@ -92,6 +114,13 @@ struct OfferFormSheet: View {
                 }
         }
         .interactiveDismissDisabled(form.hasEntries || form.isWorking)
+        .task { if nudge == nil { nudge = (try? await BuyerAPI(client: session.client).profile()).flatMap(firstOfferNudge) } }
+        .sheet(isPresented: $isEditingProfile) {
+            NavigationStack {
+                BuyerProfileView(session: session)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { isEditingProfile = false } } }
+            }
+        }
         .sheet(isPresented: $isReadingTerms) {
             NavigationStack {
                 LegalDocumentView(client: session.client, kind: .terms)
@@ -105,12 +134,17 @@ struct OfferFormSheet: View {
     private var fields: some View {
         switch form.kind {
         case .offer:
-            LabeledField("Your offer (\(form.currency))", hint: "The asking price is \(form.askingPrice).", problem: form.problems[.amount]) {
+            // As it will be read, so "1,5" showing as $15 is caught before sending.
+            LabeledField(
+                "Your offer (\(form.currency))", hint: [form.amountPreview, "The asking price is \(form.askingPrice)."].compactMap(\.self).joined(separator: " "),
+                problem: form.problems[.amount]
+            ) {
                 TextField("", text: $form.amountText)
                     .keyboardType(.decimalPad)
                     .font(.peMono(17))
                     .focused($focused, equals: .amount)
                     .accessibilityLabel(forField: "Your offer in \(form.currency)", problem: form.problems[.amount])
+                    .accessibilityValue(form.amountPreview ?? form.amountText)
             }
         case .askingPrice:
             Text("Offer the full asking price of \(form.askingPrice). The seller confirms, then you both sign the agreements.")
@@ -146,21 +180,46 @@ struct OfferFormSheet: View {
             if let problem = form.problems[.acknowledgement] { ProblemText(problem) }
             LinkButton("Read the Terms") { isReadingTerms = true }
         }
+        if let nudge {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(nudge).font(.peSmall).foregroundStyle(Color.peInk).fixedSize(horizontal: false, vertical: true)
+                LinkButton("Finish your buyer profile") { isEditingProfile = true }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+        }
         if let missing = form.requirements { RequirementsFailure(requirements: missing) }
         if let notice = form.notice { NoticeView(text: notice) }
         if form.status == .unconfirmed {
             SubmitButton(title: "Check again", isWorking: form.isWorking) { Task { await form.checkAgain(); after() } }
         } else {
-            SubmitButton(title: form.sendTitle, isWorking: form.isWorking) { Task { await form.submit(); after() } }
+            SubmitButton(title: form.sendTitle, isWorking: form.isWorking, action: ask)
+                .confirmationDialog(form.confirmation()?.title ?? "", isPresented: $isConfirming, titleVisibility: .visible) {
+                    Button(form.sendTitle) { Task { await form.submit(); after() } }
+                    Button("Keep editing", role: .cancel) {}
+                } message: {
+                    Text(form.confirmation()?.message ?? "")
+                }
+        }
+    }
+
+    /// Asked first, with the amount in words. While a field is wrong, submitting marks it and sends nothing.
+    private func ask() {
+        guard !form.isWorking else { return }
+        if form.confirmation() != nil {
+            isConfirming = true
+        } else {
+            Task { await form.submit(); after() }
         }
     }
 
     private func after() {
         if form.status == .sent {
+            report(OfferNote(text: "Your offer is with the seller.", isProblem: false)) // over the page's new action area
             dismiss()
-            announce("Your offer is with the seller.") // the page now shows it
         } else {
-            focused = form.problems.keys.first { $0 != .form }
+            focused = form.firstProblem
             announce(form.requirements?.message ?? form.problems[.form] ?? form.problems.values.first)
         }
     }

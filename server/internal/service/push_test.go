@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 	"github.com/productexit/productexit/server/internal/apns"
 	"github.com/productexit/productexit/server/internal/apns/apnstest"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/metrics"
+	"github.com/productexit/productexit/server/internal/repos"
 )
 
 // deviceToken is a fresh APNs-shaped token (64 hex characters).
@@ -44,13 +47,37 @@ func newPushFixture(t *testing.T) pushFixture {
 	return pushFixture{pool: pool, svc: svc, fake: fake}
 }
 
+// register adds a device for user, signed in on it (a live session).
 func (f pushFixture) register(t *testing.T, user uuid.UUID, env string) string {
 	t.Helper()
 	tok := deviceToken(t)
 	if err := f.svc.Register(context.Background(), user, tok, env); err != nil {
 		t.Fatal(err)
 	}
+	signIn(t, f.pool, user, time.Hour)
 	return tok
+}
+
+// signIn gives user a refresh token that expires after d (negative: already
+// expired) and returns its id.
+func signIn(t *testing.T, pool *pgxpool.Pool, user uuid.UUID, d time.Duration) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, now() + $3::interval) RETURNING id`,
+		user, deviceToken(t), d.String()).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// loopFailures runs fn as one iteration of a loop of its own and returns how
+// many failures it counted.
+func loopFailures(t *testing.T, fn func(ctx context.Context)) float64 {
+	t.Helper()
+	name := "push_test_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	metrics.NewLoop(name, time.Minute).Run(context.Background(), fn)
+	return metricValue(t, `productexit_loop_errors_total{loop="`+name+`"}`)
 }
 
 // notify adds a notification of kind for user, created ago before now.
@@ -321,6 +348,7 @@ func TestPushSkipsSuspendedAndMovedDevices(t *testing.T) {
 	if len(f.fake.Requests()) != 0 {
 		t.Fatal("Ana's notification reached the phone Ben now uses")
 	}
+	signIn(t, f.pool, ben, time.Hour) // signed in, so only the suspension stops it
 	exec(t, f.pool, `UPDATE users SET suspended_at = now() WHERE id = $1`, ben)
 	notify(t, f.pool, ben, emailtpl.NewMessage, "/messages/ben", 0)
 	f.send(t, ben)
@@ -426,4 +454,211 @@ func TestPushDevicesRemovedWhenAccountEnds(t *testing.T) {
 			t.Fatalf("anonymising left %d devices", n)
 		}
 	})
+}
+
+// Only someone still signed in somewhere is pushed to: an expired, logged-out
+// or reused session ends it, and signing in again brings it back.
+func TestPushOnlyWhileSignedIn(t *testing.T) {
+	f := newPushFixture(t)
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	tok := deviceToken(t)
+	if err := f.svc.Register(context.Background(), ana, tok, apns.Sandbox); err != nil {
+		t.Fatal(err)
+	}
+	signIn(t, f.pool, ana, -time.Minute) // expired
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
+	if n := f.send(t, ana); n != 0 || unpushed(t, f.pool, ana) != 0 {
+		t.Fatalf("expired session: sent %d", n)
+	}
+	session := signIn(t, f.pool, ana, time.Hour)
+	exec(t, f.pool, `UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1`, session) // logged out
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/2", 0)
+	if n := f.send(t, ana); n != 0 {
+		t.Fatalf("logged out: sent %d", n)
+	}
+	signIn(t, f.pool, ana, time.Hour)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/3", 0)
+	if n := f.send(t, ana); n != 1 || len(f.fake.To(tok)) != 1 || f.fake.To(tok)[0].Payload["link"] != "/m/3" {
+		t.Fatalf("signed in again: sent %d", n)
+	}
+}
+
+// A replayed refresh token signs the account out everywhere and takes its
+// devices with it.
+func TestPushDevicesRemovedOnRefreshReuse(t *testing.T) {
+	rf := newRefreshFixture(t)
+	f := pushFixture{pool: rf.svc.pool, svc: NewPushService(rf.svc.pool, slog.New(slog.DiscardHandler), mapSettings{})}
+	f.register(t, rf.first.User.ID, apns.Sandbox)
+	second := rf.refresh(t, rf.first.RefreshToken)
+	rf.refresh(t, second.RefreshToken)
+	rf.refused(t, rf.first.RefreshToken)
+	if n := devicesOf(t, f.pool, rf.first.User.ID); n != 0 {
+		t.Fatalf("%d devices left after reuse", n)
+	}
+}
+
+func TestPushDeviceCap(t *testing.T) {
+	f := newPushFixture(t)
+	ctx := context.Background()
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	var toks []string
+	for i := range pushMaxDevices {
+		toks = append(toks, f.register(t, ana, apns.Sandbox))
+		exec(t, f.pool, `UPDATE push_devices SET last_used_at = now() - $2::interval WHERE token = $1`, toks[i], fmt.Sprintf("%d hours", 100-i))
+	}
+	// The oldest is used again, so the second oldest is the one to go.
+	if err := f.svc.Register(ctx, ana, toks[0], apns.Sandbox); err != nil {
+		t.Fatal(err)
+	}
+	newest := f.register(t, ana, apns.Production)
+	if n := devicesOf(t, f.pool, ana); n != pushMaxDevices {
+		t.Fatalf("%d devices, want %d", n, pushMaxDevices)
+	}
+	for tok, want := range map[string]int{toks[0]: 1, toks[1]: 0, toks[2]: 1, newest: 1} {
+		if _, rows := deviceOwner(t, f.pool, tok); rows != want {
+			t.Errorf("device kept = %d, want %d", rows, want)
+		}
+	}
+}
+
+// One person's failure doesn't cost the others in the batch their pushes.
+func TestPushCarriesOnAfterOnePersonFails(t *testing.T) {
+	f := newPushFixture(t)
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	f.register(t, ana, apns.Sandbox)
+	benTok := f.register(t, ben, apns.Sandbox)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/a", 2*time.Minute)
+	notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Minute)
+	f.svc.testBeforeUser = func(id uuid.UUID) {
+		if id == ana {
+			panic("broken")
+		}
+	}
+	failures := loopFailures(t, func(ctx context.Context) {
+		if _, err := f.svc.sendDueTo(ctx, []uuid.UUID{ana, ben}); err != nil {
+			t.Error(err)
+		}
+	})
+	if len(f.fake.To(benTok)) != 1 || failures < 1 {
+		t.Fatalf("Ben got %d pushes, failures %v", len(f.fake.To(benTok)), failures)
+	}
+}
+
+// The device is checked again just before sending: a phone that signed in to
+// another account after the devices were read gets nothing.
+func TestPushRechecksDeviceBeforeSending(t *testing.T) {
+	f := newPushFixture(t)
+	ctx := context.Background()
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	tok := f.register(t, ana, apns.Sandbox)
+	signIn(t, f.pool, ben, time.Hour)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/ana", 0)
+	f.svc.testBeforeSend = func(repos.PushDevice) {
+		if err := f.svc.Register(ctx, ben, tok, apns.Sandbox); err != nil {
+			t.Error(err)
+		}
+	}
+	if n := f.send(t, ana); n != 0 || len(f.fake.Requests()) != 0 {
+		t.Fatal("Ana's notification reached the phone Ben signed in on")
+	}
+	if owner, _ := deviceOwner(t, f.pool, tok); owner != ben {
+		t.Fatal("the moved device was disabled or lost")
+	}
+}
+
+// A device APNs refuses for another reason doesn't stop the others, and the
+// failure is counted.
+func TestPushOneDeviceFailing(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	broken, fine := f.register(t, ana, apns.Sandbox), f.register(t, ana, apns.Production)
+	f.fake.Answer(broken, http.StatusInternalServerError, "InternalServerError")
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
+	var sent int
+	failures := loopFailures(t, func(ctx context.Context) {
+		var err error
+		if sent, err = f.svc.sendDueTo(ctx, []uuid.UUID{ana}); err != nil {
+			t.Error(err)
+		}
+	})
+	if sent != 1 || len(f.fake.To(fine)) != 1 || failures != 1 {
+		t.Fatalf("sent %d, fine got %d, failures %v", sent, len(f.fake.To(fine)), failures)
+	}
+	if n := len(f.fake.To(broken)); n != 2 {
+		t.Fatalf("broken device got %d tries, want the send and one retry", n)
+	}
+	var disabled bool
+	if err := f.pool.QueryRow(context.Background(), `SELECT disabled_at IS NOT NULL FROM push_devices WHERE token = $1`, broken).Scan(&disabled); err != nil || disabled {
+		t.Fatal("a 500 disabled the device")
+	}
+}
+
+// 429, 500 and 503 are tried once more in the same tick, never more.
+func TestPushRetriesOnceWhenBusy(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	once, twice := f.register(t, ana, apns.Sandbox), f.register(t, ana, apns.Sandbox)
+	f.fake.AnswerTimes(once, http.StatusServiceUnavailable, "ServiceUnavailable", 1)
+	f.fake.AnswerTimes(twice, http.StatusTooManyRequests, "TooManyRequests", 2)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
+	if n := f.send(t, ana); n != 1 {
+		t.Fatalf("delivered %d, want the one that worked on retry", n)
+	}
+	if len(f.fake.To(once)) != 2 || len(f.fake.To(twice)) != 2 {
+		t.Fatalf("tries: %d and %d, want 2 each", len(f.fake.To(once)), len(f.fake.To(twice)))
+	}
+	f.send(t, ana)
+	if len(f.fake.To(twice)) != 2 {
+		t.Fatal("a refused push was tried again in a later tick")
+	}
+}
+
+// Credentials APNs refuses end the tick: the rest aren't tried with them.
+func TestPushStopsTickOnRefusedCredentials(t *testing.T) {
+	f := newPushFixture(t)
+	other := apnstest.New(t)
+	f.svc.settings = mapSettings{"APNS_KEY_ID": f.fake.KeyID, "APNS_TEAM_ID": f.fake.TeamID, "APNS_PRIVATE_KEY": other.PEM(t)}
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	f.register(t, ana, apns.Sandbox)
+	f.register(t, ana, apns.Sandbox)
+	f.register(t, ben, apns.Sandbox)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/a", 2*time.Minute)
+	notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Minute)
+	failures := loopFailures(t, func(ctx context.Context) {
+		if _, err := f.svc.sendDueTo(ctx, []uuid.UUID{ana, ben}); err != nil {
+			t.Error(err)
+		}
+	})
+	if f.fake.Hits() != 1 || failures != 1 {
+		t.Fatalf("hits %d, failures %v: want one try, then the tick stops", f.fake.Hits(), failures)
+	}
+}
+
+// A key that is set but unreadable is an error, counted once per key.
+func TestPushUnreadableKeyCountedOnce(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.settings = mapSettings{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_PRIVATE_KEY": "not a key"}
+	run := func() float64 {
+		return loopFailures(t, func(ctx context.Context) {
+			if _, err := f.svc.sendDueTo(ctx, []uuid.UUID{uuid.New()}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if first, second := run(), run(); first != 1 || second != 0 {
+		t.Fatalf("failures %v then %v, want 1 then 0", first, second)
+	}
+	f.svc.settings = mapSettings{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_PRIVATE_KEY": "another bad key"}
+	if n := run(); n != 1 {
+		t.Fatalf("a different bad key counted %v", n)
+	}
 }

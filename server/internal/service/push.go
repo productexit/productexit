@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/productexit/productexit/server/internal/apierr"
@@ -36,6 +37,11 @@ const (
 	pushGroupAbove = 3
 	// pushDefaultTitle is the alert for a kind with no entry in pushAlerts.
 	pushDefaultTitle = "Product Exit has an update"
+	// pushMaxDevices is how many devices one account keeps; registering
+	// another removes the least recently used.
+	pushMaxDevices = 10
+	// pushRetryDelay is the wait before the one retry of a busy answer.
+	pushRetryDelay = 500 * time.Millisecond
 )
 
 // neverPushed are email categories that are never pushed, whatever the
@@ -187,12 +193,18 @@ type PushService struct {
 
 	mu        sync.Mutex
 	offReason string // why push is off, as last logged
+
+	badKey string // hash of the unreadable credentials last reported
+
+	retryDelay     time.Duration
+	testBeforeUser func(uuid.UUID)        // tests: called before each person's pushes
+	testBeforeSend func(repos.PushDevice) // tests: called before each device's re-check
 }
 
 // NewPushService creates a PushService. settings holds the APNS_* values,
 // read on every tick so a change in the admin portal applies at once.
 func NewPushService(pool *pgxpool.Pool, logger *slog.Logger, settings Settings) *PushService {
-	return &PushService{pool: pool, logger: logger, settings: settings}
+	return &PushService{pool: pool, logger: logger, settings: settings, retryDelay: pushRetryDelay}
 }
 
 // WithAPNsOptions points the client somewhere else (tests: a fake APNs).
@@ -212,7 +224,9 @@ func (s *PushService) Register(ctx context.Context, userID uuid.UUID, token, env
 	if environment != apns.Sandbox && environment != apns.Production {
 		return apierr.Validation("environment must be sandbox or production.")
 	}
-	return repos.RegisterPushDevice(ctx, s.pool, userID, token, environment)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return repos.RegisterPushDevice(ctx, tx, userID, token, environment, pushMaxDevices)
+	})
 }
 
 // Unregister removes the caller's own device. Someone else's token, or one
@@ -252,28 +266,41 @@ func (s *PushService) client(ctx context.Context) *apns.Client {
 	teamID := strings.TrimSpace(s.settings.Get("APNS_TEAM_ID"))
 	rawKey := s.settings.Get("APNS_PRIVATE_KEY")
 	topic := strings.TrimSpace(s.settings.Get("APNS_TOPIC"))
+	sum := sha256.Sum256([]byte(keyID + "\x00" + teamID + "\x00" + topic + "\x00" + rawKey))
+	credentials := hex.EncodeToString(sum[:])
 	off := ""
 	var cfg *apns.Config
 	if keyID == "" || teamID == "" || strings.TrimSpace(rawKey) == "" {
 		off = "APNS_KEY_ID, APNS_TEAM_ID and APNS_PRIVATE_KEY are not all set"
 	} else if k, err := apns.ParseKey(rawKey); err != nil {
-		off = "APNS_PRIVATE_KEY can't be read"
+		off = "APNS_PRIVATE_KEY is set but unreadable"
+		s.mu.Lock()
+		report := s.badKey != credentials
+		s.badKey = credentials
+		s.mu.Unlock()
+		if report {
+			// Someone meant to turn push on: say so loudly, once per key.
+			metrics.Fail(ctx, errors.New("push: "+off))
+			s.logger.ErrorContext(ctx, "push notifications are off", "reason", off)
+		}
 	} else {
 		cfg = &apns.Config{KeyID: keyID, TeamID: teamID, Topic: topic, Key: k}
 	}
 	s.mu.Lock()
 	if off != s.offReason {
-		if off != "" {
+		if off != "" && cfg == nil && !strings.Contains(off, "unreadable") {
 			s.logger.InfoContext(ctx, "push notifications are off", "reason", off)
 		}
 		s.offReason = off
+	}
+	if cfg != nil {
+		s.badKey = ""
 	}
 	s.mu.Unlock()
 	if cfg == nil {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(keyID + "\x00" + teamID + "\x00" + topic + "\x00" + rawKey))
-	return s.clients.get(hex.EncodeToString(sum[:]), true, func() *apns.Client { return apns.New(*cfg, s.opts) })
+	return s.clients.get(credentials, true, func() *apns.Client { return apns.New(*cfg, s.opts) })
 }
 
 // sendDueTo handles notifications not yet handled (only these users' when
@@ -293,65 +320,95 @@ func (s *PushService) sendDueTo(ctx context.Context, only []uuid.UUID) (int, err
 	if err != nil || len(claimed) == 0 {
 		return 0, err
 	}
-	byUser, users, err := s.wanted(ctx, claimed)
-	if err != nil {
-		return 0, err
-	}
-	devices, err := repos.LivePushDevices(ctx, s.pool, users)
-	if err != nil {
-		return 0, err
-	}
-	sent := 0
-	for _, uid := range users {
-		if len(devices[uid]) == 0 {
-			continue
-		}
-		badge, err := repos.UnreadNotificationCount(ctx, s.pool, uid)
-		if err != nil {
-			return sent, err
-		}
-		payloads := pushPayloads(byUser[uid], badge)
-		for _, d := range devices[uid] {
-			sent += s.sendToDevice(ctx, client, d, payloads)
-		}
-	}
-	return sent, nil
-}
-
-// wanted keeps the claimed notifications their recipients want pushed, by
-// user in the order they arrived.
-func (s *PushService) wanted(ctx context.Context, claimed []repos.PushNotification) (map[uuid.UUID][]repos.PushNotification, []uuid.UUID, error) {
 	byUser := map[uuid.UUID][]repos.PushNotification{}
 	var users []uuid.UUID
-	prefs := map[string]bool{}
 	for _, n := range claimed {
-		category := pushCategory(n.Kind)
-		if neverPushed[category] {
-			continue
-		}
-		if category != "" {
-			k := n.UserID.String() + ":" + category
-			want, seen := prefs[k]
-			if !seen {
-				var err error
-				if want, err = repos.UserWantsEmail(ctx, s.pool, n.UserID, category); err != nil {
-					if errors.Is(err, repos.ErrNotFound) {
-						continue // the account is gone
-					}
-					return nil, nil, err
-				}
-				prefs[k] = want
-			}
-			if !want {
-				continue
-			}
-		}
 		if _, ok := byUser[n.UserID]; !ok {
 			users = append(users, n.UserID)
 		}
 		byUser[n.UserID] = append(byUser[n.UserID], n)
 	}
-	return byUser, users, nil
+	sent := 0
+	for _, uid := range users {
+		// One person's failure (a bad row, a database error, a panic) is
+		// counted, and the others in the batch still get theirs.
+		n, stop := 0, false
+		err := safego.Call(ctx, "push to user", func() error {
+			var err error
+			n, stop, err = s.sendToUser(ctx, client, uid, byUser[uid])
+			return err
+		})
+		sent += n
+		if err != nil && ctx.Err() == nil {
+			metrics.Fail(ctx, err)
+			s.logger.ErrorContext(ctx, "push to user", "user", uid, "err", err)
+		}
+		if stop {
+			break // credentials refused: nothing else can go out this tick
+		}
+	}
+	return sent, nil
+}
+
+// sendToUser pushes one person's notifications from this tick to each of
+// their live devices. stop means APNs refused the credentials.
+func (s *PushService) sendToUser(ctx context.Context, client *apns.Client, userID uuid.UUID, ns []repos.PushNotification) (sent int, stop bool, err error) {
+	if s.testBeforeUser != nil {
+		s.testBeforeUser(userID)
+	}
+	ns, err = s.wanted(ctx, userID, ns)
+	if err != nil || len(ns) == 0 {
+		return 0, false, err
+	}
+	devices, err := repos.LivePushDevices(ctx, s.pool, []uuid.UUID{userID})
+	if err != nil || len(devices[userID]) == 0 {
+		return 0, false, err
+	}
+	badge, err := repos.UnreadNotificationCount(ctx, s.pool, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "push badge", "err", err)
+		badge = 0
+	}
+	payloads := pushPayloads(ns, badge)
+	for _, d := range devices[userID] {
+		n, stop := s.sendToDevice(ctx, client, d, payloads)
+		sent += n
+		if stop {
+			return sent, true, nil
+		}
+	}
+	return sent, false, nil
+}
+
+// wanted keeps the notifications the person wants pushed: never the
+// never-pushed categories, and only kinds whose email preference is on.
+func (s *PushService) wanted(ctx context.Context, userID uuid.UUID, ns []repos.PushNotification) ([]repos.PushNotification, error) {
+	var out []repos.PushNotification
+	prefs := map[string]bool{}
+	for _, n := range ns {
+		category := pushCategory(n.Kind)
+		if neverPushed[category] {
+			continue
+		}
+		if category != "" {
+			want, seen := prefs[category]
+			if !seen {
+				var err error
+				if want, err = repos.UserWantsEmail(ctx, s.pool, userID, category); err != nil {
+					if errors.Is(err, repos.ErrNotFound) {
+						return nil, nil // the account is gone
+					}
+					return nil, err
+				}
+				prefs[category] = want
+			}
+			if !want {
+				continue
+			}
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 // pushPayloads is what one person gets for their notifications in a tick: one
@@ -369,26 +426,43 @@ func pushPayloads(ns []repos.PushNotification, badge int) []apns.Payload {
 }
 
 // sendToDevice sends the payloads to one device and returns how many APNs
-// accepted. A gone token disables the device and stops there; any other
-// failure is counted against the loop and the next payload is still tried.
-func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload) int {
-	sent := 0
+// accepted. A gone token disables the device and stops there. A busy answer
+// (429, 500, 503, a timeout) is tried once more after a short wait, and never
+// again after that: a push is sent at most once. Any other failure is counted
+// against the loop and the next payload is still tried. stop means APNs
+// refused the credentials, so the tick should end.
+func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload) (sent int, stop bool) {
 	for _, p := range payloads {
-		gone := false
+		done := false
 		err := safego.Call(ctx, "push to device", func() error {
-			// The phone may have signed in to another account since the
-			// devices were read: never send this account's news there.
+			if s.testBeforeSend != nil {
+				s.testBeforeSend(d)
+			}
+			// The phone may have signed in to another account, or this one
+			// signed out, since the devices were read: never send there.
 			live, err := repos.PushDeviceStillLive(ctx, s.pool, d.ID, d.UserID)
 			if err != nil || !live {
-				gone = err == nil
+				done = err == nil
 				return err
 			}
-			err = client.Send(ctx, apns.Device{Token: d.Token, Environment: d.Environment}, p)
-			if errors.Is(err, apns.ErrGone) {
-				gone = true
-				return repos.DisablePushDevice(ctx, s.pool, d.ID, d.UserID)
+			device := apns.Device{Token: d.Token, Environment: d.Environment}
+			err = client.Send(ctx, device, p)
+			if apns.Retryable(err) && ctx.Err() == nil {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(s.retryDelay):
+				}
+				err = client.Send(ctx, device, p)
 			}
-			if err != nil {
+			switch {
+			case errors.Is(err, apns.ErrGone):
+				done = true
+				return repos.DisablePushDevice(ctx, s.pool, d.ID, d.UserID)
+			case errors.Is(err, apns.ErrCredentials):
+				done, stop = true, true
+				return err
+			case err != nil:
 				return err
 			}
 			sent++
@@ -398,9 +472,9 @@ func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d r
 			metrics.Fail(ctx, err)
 			s.logger.WarnContext(ctx, "push failed", "device", d.ID, "err", err)
 		}
-		if gone {
+		if done {
 			break
 		}
 	}
-	return sent
+	return sent, stop
 }

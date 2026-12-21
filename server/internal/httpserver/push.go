@@ -8,8 +8,8 @@ import (
 )
 
 func (h *handlers) pushRoutes(r chi.Router) {
-	r.Put("/me/push-devices", withUser(h.registerPushDevice))
-	r.Delete("/me/push-devices/{token}", withUser(h.unregisterPushDevice))
+	r.With(h.limitUser("push_device_user")).Put("/me/push-devices", withUser(h.registerPushDevice))
+	r.With(h.limitUser("push_device_user")).Delete("/me/push-devices/{token}", withUser(h.unregisterPushDevice))
 }
 
 func (h *handlers) registerPushDevice(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

@@ -53,6 +53,7 @@ func (r Request) Badge() int {
 type answer struct {
 	status int
 	reason string
+	times  int // 0: every request from now on
 }
 
 // Server is the fake.
@@ -62,6 +63,7 @@ type Server struct {
 	Key           *ecdsa.PrivateKey
 
 	mu       sync.Mutex
+	hits     int
 	requests []Request
 	answers  map[string]answer
 }
@@ -100,7 +102,21 @@ func (f *Server) Options() apns.Options {
 func (f *Server) Answer(token string, status int, reason string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answers[token] = answer{status, reason}
+	f.answers[token] = answer{status: status, reason: reason}
+}
+
+// AnswerTimes makes the fake refuse the next n requests to token, then accept.
+func (f *Server) AnswerTimes(token string, status int, reason string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers[token] = answer{status: status, reason: reason, times: n}
+}
+
+// Hits counts every request that reached the fake, refused provider tokens included.
+func (f *Server) Hits() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hits
 }
 
 // Requests returns what was received, oldest first.
@@ -128,6 +144,9 @@ func (f *Server) handle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	f.mu.Lock()
+	f.hits++
+	f.mu.Unlock()
 	jwt, _ := strings.CutPrefix(r.Header.Get("authorization"), "bearer ")
 	claims, valid := f.verify(jwt)
 	if !valid {
@@ -143,6 +162,13 @@ func (f *Server) handle(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, Request{Environment: env, Token: token, ProtoMajor: r.ProtoMajor,
 		Header: r.Header.Clone(), JWT: jwt, Claims: claims, Payload: payload})
 	a, refused := f.answers[token]
+	if refused && a.times > 0 {
+		if a.times--; a.times == 0 {
+			delete(f.answers, token)
+		} else {
+			f.answers[token] = a
+		}
+	}
 	f.mu.Unlock()
 	if refused {
 		reply(w, a.status, a.reason)

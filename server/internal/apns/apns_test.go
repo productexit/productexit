@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -123,17 +124,47 @@ func TestGoneTokens(t *testing.T) {
 	}
 }
 
-func TestWrongKeyIsRefused(t *testing.T) {
+// Credentials APNs refuses stop new provider tokens for 20 minutes, so a bad
+// key doesn't sign a token for every send.
+func TestRefusedCredentialsWait20Minutes(t *testing.T) {
 	fake, other := apnstest.New(t), apnstest.New(t)
 	key, err := apns.ParseKey(other.PEM(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := apns.New(apns.Config{KeyID: fake.KeyID, TeamID: fake.TeamID, Key: key}, fake.Options())
-	err = c.Send(context.Background(), apns.Device{Token: sandboxToken, Environment: apns.Sandbox}, apns.Payload{Title: "x"})
+	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	opt := fake.Options()
+	opt.Now = func() time.Time { return now }
+	c := apns.New(apns.Config{KeyID: fake.KeyID, TeamID: fake.TeamID, Key: key}, opt)
+	send := func() error {
+		return c.Send(context.Background(), apns.Device{Token: sandboxToken, Environment: apns.Sandbox}, apns.Payload{Title: "x"})
+	}
+	err = send()
 	var ae *apns.Error
-	if !errors.As(err, &ae) || ae.Status != http.StatusForbidden || len(fake.Requests()) != 0 {
+	if !errors.As(err, &ae) || ae.Status != http.StatusForbidden || !errors.Is(err, apns.ErrCredentials) || len(fake.Requests()) != 0 {
 		t.Fatalf("err = %v, requests %d", err, len(fake.Requests()))
+	}
+	now = now.Add(19 * time.Minute)
+	if err := send(); !errors.Is(err, apns.ErrCredentials) || fake.Hits() != 1 {
+		t.Fatalf("within 20 minutes: err = %v, hits %d (want no new request)", err, fake.Hits())
+	}
+	now = now.Add(2 * time.Minute)
+	if err := send(); !errors.Is(err, apns.ErrCredentials) || fake.Hits() != 2 {
+		t.Fatalf("after 20 minutes: err = %v, hits %d (want one new try)", err, fake.Hits())
+	}
+}
+
+func TestRetryable(t *testing.T) {
+	for status, want := range map[int]bool{429: true, 500: true, 503: true, 400: false, 403: false, 410: false, 502: false} {
+		if got := apns.Retryable(&apns.Error{Status: status}); got != want {
+			t.Errorf("%d: retryable = %v", status, got)
+		}
+	}
+	if apns.Retryable(apns.ErrGone) || apns.Retryable(nil) {
+		t.Error("gone or nil is retryable")
+	}
+	if !apns.Retryable(fmt.Errorf("apns: request failed: %w", context.DeadlineExceeded)) {
+		t.Error("a timeout is not retryable")
 	}
 }
 

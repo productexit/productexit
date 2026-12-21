@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/auth"
+	"github.com/productexit/productexit/server/internal/ratelimit"
 	"github.com/productexit/productexit/server/internal/service"
 )
 
@@ -94,5 +95,37 @@ func TestPushDeviceEndpoints(t *testing.T) {
 	}
 	if rec := send(http.MethodDelete, "/api/v1/me/push-devices/"+token, "", bearer(other)); rec.Code != http.StatusNoContent || owner(token) != uuid.Nil {
 		t.Fatalf("own delete = %d, owner %s", rec.Code, owner(token))
+	}
+}
+
+func TestPushDeviceRoutesAreRateLimited(t *testing.T) {
+	if _, ok := ratelimit.Defaults["push_device_user"]; !ok {
+		t.Fatal("no push_device_user rule")
+	}
+	pool := newUnsubscribePool(t)
+	me := insertOptionalUser(t, pool, "Me")
+	signer := auth.NewSigner("0123456789abcdef0123456789abcdef", 15*time.Minute)
+	authSvc, err := service.NewAuthService(pool, signer, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewHandler(Deps{
+		Logger: logger, DB: pool, Auth: authSvc, Signer: signer, PublicWebOrigin: "http://localhost:5173",
+		Push: service.NewPushService(pool, logger, noSettings{}), RateLimits: ratelimit.NewPolicy(denyLimiter{}, nil),
+	})
+	access, _, err := signer.Sign(me, "x@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authz := http.Header{"Authorization": {"Bearer " + access}}
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		path := "/api/v1/me/push-devices"
+		if method == http.MethodDelete {
+			path += "/" + strings.Repeat("ab", 32)
+		}
+		if rec := do(h, method, path, authz); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("%s = %d, want 429", method, rec.Code)
+		}
 	}
 }

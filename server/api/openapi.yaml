@@ -2024,9 +2024,14 @@ paths:
         text), the unread count as the badge, and the notification's link and
         id. More than three at once become one "You have N updates" push.
         Kinds whose email preference the caller turned off, product news, the digest and seller reports
-        are not pushed. Password reset, suspension and deletion remove every
-        device of the account. 400 VALIDATION_FAILED for a token that isn't
-        hex or an unknown environment.
+        are not pushed. Pushes go only while the account has a live session
+        (signed in and not expired), so a phone whose session ended gets
+        nothing until the person signs in again. An account keeps at most 10
+        devices: registering another removes the least recently used.
+        Password reset, suspension, a replayed refresh token and deletion
+        remove every device of the account. 400 VALIDATION_FAILED for a token
+        that isn't hex or an unknown environment; 429 RATE_LIMITED over 30
+        calls an hour (shared with DELETE).
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2046,6 +2051,7 @@ paths:
         "204": { description: Registered }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/v1/me/push-devices/{token}:
     delete:
       summary: Stop push notifications to one of the caller's devices
@@ -2059,6 +2065,7 @@ paths:
       responses:
         "204": { description: Not registered to the caller }
         "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/v1/me/conversations:
     get:
       summary: The caller's inbox, newest activity first

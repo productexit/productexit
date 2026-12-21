@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -45,6 +46,10 @@ const DefaultTopic = "com.productexit.app"
 // token older than an hour and one refreshed more than every 20 minutes.
 const tokenLifetime = 50 * time.Minute
 
+// minResign is the least time between two provider tokens, so credentials
+// APNs refuses aren't re-signed for every send.
+const minResign = 20 * time.Minute
+
 // expiry is how long APNs keeps trying a phone that is offline.
 const expiry = time.Hour
 
@@ -59,6 +64,29 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("apns: status %d %s", e.Status, e.Reason) }
+
+// Is makes a refused provider token match ErrCredentials.
+func (e *Error) Is(target error) bool {
+	return target == ErrCredentials && e.Status == http.StatusForbidden &&
+		(e.Reason == "ExpiredProviderToken" || e.Reason == "InvalidProviderToken")
+}
+
+// ErrCredentials means APNs refused the provider token (wrong key, key id or
+// team), or that the client is waiting before signing another one. Nothing
+// else can be sent with these credentials for now.
+var ErrCredentials = errors.New("apns: provider credentials refused")
+
+// Retryable reports whether a failed send may work if tried again soon: APNs
+// was busy (429, 500, 503) or the request timed out.
+func Retryable(err error) bool {
+	var ae *Error
+	if errors.As(err, &ae) {
+		return ae.Status == http.StatusTooManyRequests || ae.Status == http.StatusInternalServerError ||
+			ae.Status == http.StatusServiceUnavailable
+	}
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
 
 // Config is the provider key and the app it sends for.
 type Config struct {
@@ -227,13 +255,14 @@ func (c *Client) Send(ctx context.Context, d Device, p Payload) error {
 	case resp.StatusCode == http.StatusGone,
 		resp.StatusCode == http.StatusBadRequest && answer.Reason == "BadDeviceToken":
 		return ErrGone
-	case resp.StatusCode == http.StatusForbidden &&
-		(answer.Reason == "ExpiredProviderToken" || answer.Reason == "InvalidProviderToken"):
+	}
+	e := &Error{Status: resp.StatusCode, Reason: answer.Reason}
+	if errors.Is(e, ErrCredentials) {
 		c.mu.Lock()
 		c.token = ""
 		c.mu.Unlock()
 	}
-	return &Error{Status: resp.StatusCode, Reason: answer.Reason}
+	return e
 }
 
 // providerToken returns the signed JWT, reusing it for tokenLifetime.
@@ -243,6 +272,9 @@ func (c *Client) providerToken() (string, error) {
 	now := c.now()
 	if c.token != "" && now.Sub(c.issuedAt) < tokenLifetime {
 		return c.token, nil
+	}
+	if !c.issuedAt.IsZero() && now.Sub(c.issuedAt) < minResign {
+		return "", fmt.Errorf("%w: waiting before signing a new provider token", ErrCredentials)
 	}
 	if c.cfg.Key == nil {
 		return "", errors.New("apns: no private key")

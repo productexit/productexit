@@ -37,6 +37,7 @@ var Defaults = map[string]Rule{
 	"autofill_user":        {20, time.Hour},
 	"domain_check_user":    {30, time.Hour},
 	"upload_user":          {60, time.Hour},
+	"push_device_user":     {30, time.Hour},
 	"dataroom_user":        {60, time.Hour},
 	"listing_report":       {20, 24 * time.Hour},
 	"valuation_ip":         {30, time.Hour},

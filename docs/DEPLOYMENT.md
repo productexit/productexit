@@ -218,7 +218,11 @@ www.<domain> {
 
 `sudo systemctl reload caddy`. Leave Caddy's access log off (the default): the
 Escrow.com webhook URL carries its token in the path, and nginx already skips
-logging that location. nginx sends HSTS and the other security headers.
+logging that location. nginx sends HSTS and the other security headers. nginx's own access log (the web container's output)
+does record `DELETE /api/v1/me/push-devices/<device token>`, the iPhone app's
+sign-out call. A device token only reaches that phone through Product Exit's
+APNs key, but don't keep these logs long: the container log rotation above
+(5 × 50 MB) is the limit, and don't ship them anywhere that keeps them.
 
 ### 6. First start and first admin
 

@@ -59,6 +59,7 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 	loops := map[string]func(context.Context){
 		"auction_closer": func(ctx context.Context) { NewAuctionService(pool, logger).RunCloser(ctx, every) },
 		"email_sender":   func(ctx context.Context) { NewNotificationService(pool, logger, nil, "", "").RunSender(ctx, every) },
+		"push_sender":    func(ctx context.Context) { NewPushService(pool, logger, mapSettings{}).RunSender(ctx, every) },
 		"fx_refresher": func(ctx context.Context) {
 			NewFXService(pool, logger).WithFeedURL("http://127.0.0.1:1").RunRefresher(ctx, every)
 		},

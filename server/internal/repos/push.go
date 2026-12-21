@@ -29,12 +29,21 @@ type PushNotification struct {
 const pushScopeSQL = `($1::uuid[] IS NULL OR n.user_id = ANY($1))`
 
 // pushableUserSQL is true for an account (table u) that may get pushes: not
-// suspended, deleted or waiting for deletion.
-const pushableUserSQL = `u.suspended_at IS NULL AND u.deleted_at IS NULL AND u.deletion_scheduled_for IS NULL`
+// suspended, deleted or waiting for deletion, and still signed in somewhere (a
+// refresh token neither revoked nor expired). A session that ended on the
+// server (expiry, a replayed token, a logout the app made offline) stops the
+// pushes until the person signs in again.
+const pushableUserSQL = `u.suspended_at IS NULL AND u.deleted_at IS NULL AND u.deletion_scheduled_for IS NULL
+	AND EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.user_id = u.id AND r.revoked_at IS NULL AND r.expires_at > now())`
 
 // RegisterPushDevice stores a device token for the user. A token another
-// account had moves to this one, and a disabled token is live again.
-func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, environment string) error {
+// account had moves to this one, and a disabled token is live again. The user
+// keeps at most max devices: the least recently used beyond that are removed.
+// Run it in a transaction (the cap is kept under a per-user lock).
+func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, environment string, max int) error {
+	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('push_devices:' || $1::text))`, userID); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `
 		INSERT INTO push_devices (user_id, token, environment, last_used_at) VALUES ($1, $2, $3, now())
 		ON CONFLICT (token) DO UPDATE SET
@@ -43,6 +52,14 @@ func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, e
 		    created_at = CASE WHEN push_devices.user_id = EXCLUDED.user_id THEN push_devices.created_at ELSE now() END,
 		    last_used_at = now(),
 		    disabled_at = NULL`, userID, token, environment)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		DELETE FROM push_devices WHERE id IN (
+		    SELECT id FROM push_devices WHERE user_id = $1
+		    ORDER BY last_used_at DESC NULLS LAST, created_at DESC, id
+		    OFFSET $2)`, userID, max)
 	return err
 }
 

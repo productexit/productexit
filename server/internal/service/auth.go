@@ -411,6 +411,10 @@ func (s *AuthService) Refresh(ctx context.Context, rawToken string) (Session, er
 			if err := repos.RevokeAllRefreshTokens(ctx, tx, tok.UserID); err != nil {
 				return Session{}, err
 			}
+			// A replayed token may be a stolen one: the phones go too.
+			if err := repos.DeleteUserPushDevices(ctx, tx, tok.UserID); err != nil {
+				return Session{}, err
+			}
 			if err := tx.Commit(ctx); err != nil {
 				return Session{}, err
 			}

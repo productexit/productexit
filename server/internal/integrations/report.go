@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+
+	"github.com/productexit/productexit/server/internal/apns"
 )
 
 // States of an integration in the startup report.
@@ -109,6 +111,13 @@ func Report(get func(key string) string, production bool) []Status {
 		case "email":
 			if set("SMTP_USERNAME") != set("SMTP_PASSWORD") {
 				st.State, st.Level, st.Detail = StateIncomplete, slog.LevelError, "set both SMTP_USERNAME and SMTP_PASSWORD, or neither"
+			}
+		case "apns":
+			if st.State == StateConfigured {
+				if _, err := apns.ParseKey(get("APNS_PRIVATE_KEY")); err != nil {
+					st.State, st.Level, st.Detail = StateIncomplete, slog.LevelError,
+						"APNS_PRIVATE_KEY is set but unreadable: nothing is pushed"
+				}
 			}
 		case "stripe":
 			if st.State == StateConfigured && strings.HasPrefix(get("STRIPE_SECRET_KEY"), "sk_test_") {

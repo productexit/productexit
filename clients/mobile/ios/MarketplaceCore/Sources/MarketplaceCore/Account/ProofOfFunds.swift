@@ -114,27 +114,39 @@ public struct StatementFile: Equatable, Sendable {
         return tenths % 10 == 0 ? "\(tenths / 10) MB" : "\(tenths / 10).\(tenths % 10) MB"
     }
 
-    /// PDFs, PNGs, GIFs and WebP pictures go as they are. Any other picture (a JPEG or HEIC photo, say) becomes a JPEG
-    /// with nothing in it but the picture: where it was taken stays on the phone.
+    /// A PDF, or a GIF or WebP picture within the limit, goes as it is. A PNG is drawn again without its metadata, so
+    /// where it was taken stays on the phone. Any other picture (a JPEG or HEIC photo, say), and any picture over the
+    /// limit, becomes a JPEG with nothing in it but the picture.
     public static func prepare(_ data: Data, name: String) -> Result<StatementFile, StatementProblem> {
         guard !data.isEmpty else { return .failure(.empty) }
         let name = cleaned(name)
-        if let type = keptAsIs(data) {
-            guard data.count <= maxBytes else { return .failure(.tooLarge(bytes: data.count)) }
-            let ext = UTType(mimeType: type)?.preferredFilenameExtension ?? ""
-            let named = (name as NSString).pathExtension.isEmpty && !ext.isEmpty ? "\(name).\(ext)" : name
-            return .success(StatementFile(name: named, contentType: type, data: data))
+        let type = sniffed(data)
+        if let type, type != "image/png", data.count <= maxBytes || type == "application/pdf" {
+            guard data.count <= maxBytes else { return .failure(.tooLarge(bytes: data.count)) } // a PDF can't be made smaller
+            return .success(StatementFile(name: withExtension(name, for: type), contentType: type, data: data))
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetType(source) != nil else {
             return .failure(.unsupported)
         }
-        guard let jpeg = jpeg(source) else { return .failure(.tooLarge(bytes: data.count)) }
-        let stem = (name as NSString).deletingPathExtension
-        return .success(StatementFile(name: (stem.isEmpty ? "statement" : stem) + ".jpg", contentType: "image/jpeg", data: jpeg))
+        let isPNG = type == "image/png"
+        guard let image = picture(source, maxPixels: isPNG ? 8192 : 4096) else { return .failure(.unreadable) }
+        if isPNG, let png = encoded(image, as: .png, quality: nil), png.count <= maxBytes {
+            return .success(StatementFile(name: withExtension(name, for: "image/png"), contentType: "image/png", data: png))
+        }
+        var drawn = false
+        for quality in [0.85, 0.7, 0.5, 0.35] {
+            guard let jpeg = encoded(image, as: .jpeg, quality: quality) else { continue }
+            drawn = true
+            if jpeg.count <= maxBytes {
+                let stem = (name as NSString).deletingPathExtension
+                return .success(StatementFile(name: (stem.isEmpty ? "statement" : stem) + ".jpg", contentType: "image/jpeg", data: jpeg))
+            }
+        }
+        return .failure(drawn ? .tooLarge(bytes: data.count) : .unreadable)
     }
 
     /// The types the server sniffs for, other than JPEG.
-    private static func keptAsIs(_ data: Data) -> String? {
+    private static func sniffed(_ data: Data) -> String? {
         let bytes = [UInt8](data.prefix(12))
         func starts(_ prefix: [UInt8]) -> Bool { bytes.starts(with: prefix) }
         if starts(Array("%PDF-".utf8)) { return "application/pdf" }
@@ -144,21 +156,27 @@ public struct StatementFile: Equatable, Sendable {
         return nil
     }
 
-    /// Big enough to read a statement, small enough to send.
-    private static func jpeg(_ source: CGImageSource) -> Data? {
+    private static func withExtension(_ name: String, for type: String) -> String {
+        let ext = UTType(mimeType: type)?.preferredFilenameExtension ?? ""
+        return (name as NSString).pathExtension.isEmpty && !ext.isEmpty ? "\(name).\(ext)" : name
+    }
+
+    /// The right way up, and no larger than a statement needs. Nil when it can't be drawn.
+    private static func picture(_ source: CGImageSource, maxPixels: Int) -> CGImage? {
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4096,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ] as CFDictionary
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-        for quality in [0.85, 0.7, 0.5, 0.35] {
-            let data = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-            guard CGImageDestinationFinalize(destination) else { return nil }
-            if data.length <= maxBytes { return data as Data }
-        }
-        return nil
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    }
+
+    /// The picture alone: no metadata is copied.
+    private static func encoded(_ image: CGImage, as type: UTType, quality: Double?) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+        let options = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary }
+        CGImageDestinationAddImage(destination, image, options)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
     /// The file's own name, short enough for the form around it.
@@ -189,6 +207,18 @@ public final class ProofOfFundsForm {
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: BuyerAPI
     @ObservationIgnored private let userID: String?
+
+    /// What closing the screen should do.
+    public enum Closing: Sendable {
+        /// Nothing would be lost.
+        case close
+        /// A chosen statement hasn't been sent: ask first.
+        case ask
+        /// It is being sent: no closing until it has its answer.
+        case wait
+    }
+
+    public var closing: Closing { isWorking ? .wait : file != nil ? .ask : .close }
 
     public init(session: SessionModel, proof: ProofState? = nil) {
         self.session = session
@@ -248,9 +278,11 @@ public final class ProofOfFundsForm {
                 profile = try await api.upload(file)
             } catch where error.mayHaveWorked {
                 // Only a statement that is waiting now, and wasn't before, can be this one.
-                guard wasWaiting == false, let latest = try? await api.profile(), session.user?.id == userID, latest.proof.pending else {
-                    throw error
+                guard wasWaiting == false else {
+                    notice = "\(error.userMessage) We couldn't tell whether your statement arrived. Uploading it again replaces the one waiting for review."
+                    return false
                 }
+                guard let latest = try? await api.profile(), session.user?.id == userID, latest.proof.pending else { throw error }
                 profile = latest
             }
             proof = profile.proof

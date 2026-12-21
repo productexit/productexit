@@ -270,6 +270,12 @@ public final class BuyerProfileDraft {
     }
 
     public var hasChanges: Bool { !edited.isEmpty }
+    /// The saved maximum budget, as the website says it. Nil when none is saved.
+    public var budgetSellersSee: String? {
+        original.budgetMaxCents.map {
+            "Budget up to \(Money(cents: $0, currency: "USD").formatted(trimZeroFraction: true, locale: Locale(identifier: "en_US"))) is what sellers see."
+        }
+    }
     public var firstProblem: Field? { Field.allCases.first { problems[$0] != nil } }
     /// What VoiceOver says when a save fails.
     public var announcement: String? {
@@ -429,12 +435,31 @@ public final class BuyerProfileDraft {
         }
     }
 
-    /// Whether the server holds what was sent, give or take the order of a list.
+    /// Whether the server holds what was sent, give or take the order of a list and how the server tidies a link
+    /// (it adds `https://` and lower-cases the host).
     private static func same(_ one: BuyerProfileUpdate, _ other: BuyerProfileUpdate) -> Bool {
-        var one = one, other = other
-        (one.categories, one.businessModels) = (one.categories.sorted(), one.businessModels.sorted())
-        (other.categories, other.businessModels) = (other.categories.sorted(), other.businessModels.sorted())
-        return one == other
+        func tidied(_ update: BuyerProfileUpdate) -> BuyerProfileUpdate {
+            var update = update
+            (update.categories, update.businessModels) = (update.categories.sorted(), update.businessModels.sorted())
+            (update.linkedinUrl, update.websiteUrl) = (looseLink(update.linkedinUrl), looseLink(update.websiteUrl))
+            return update
+        }
+        return tidied(one) == tidied(other)
+    }
+
+    static func looseLink(_ link: String) -> String {
+        var link = link.trimmed.lowercased()
+        for scheme in ["https://", "http://"] where link.hasPrefix(scheme) { link.removeFirst(scheme.count) }
+        if let hash = link.firstIndex(of: "#") { link = String(link[..<hash]) }
+        while link.hasSuffix("/") { link.removeLast() }
+        return link
+    }
+
+    /// Their adds and removes, applied to the server's list as it is now, so what the website added meanwhile stays.
+    private static func merged(server: [String], original: [String], mine: [String]) -> [String] {
+        let removed = Set(original).subtracting(mine)
+        let kept = server.filter { !removed.contains($0) }
+        return kept + mine.filter { !original.contains($0) && !kept.contains($0) }
     }
 
     private func take(_ field: Field, from source: BuyerProfileUpdate, into update: inout BuyerProfileUpdate) {
@@ -446,8 +471,9 @@ public final class BuyerProfileDraft {
         case .budgetMax: update.budgetMaxCents = source.budgetMaxCents
         case .minMrr: update.minMrrCents = source.minMrrCents
         case .maxMrr: update.maxMrrCents = source.maxMrrCents
-        case .categories: update.categories = source.categories
-        case .businessModels: update.businessModels = source.businessModels
+        case .categories: update.categories = Self.merged(server: update.categories, original: original.categories, mine: source.categories)
+        case .businessModels:
+            update.businessModels = Self.merged(server: update.businessModels, original: original.businessModels, mine: source.businessModels)
         case .acquisitions: update.acquisitionsCount = source.acquisitionsCount
         case .linkedin: update.linkedinUrl = source.linkedinUrl
         case .website: update.websiteUrl = source.websiteUrl

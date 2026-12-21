@@ -17,9 +17,13 @@ struct ProofOfFundsView: View {
     @State private var taken: Data?
     @AccessibilityFocusState private var isStatusFocused: Bool
     @Environment(\.openURL) private var openURL
+    private let isSheet: Bool
 
-    init(session: SessionModel, proof: ProofState? = nil) {
+    /// - Parameter isSheet: the first screen of a sheet, which then has a Done button that asks before a chosen
+    ///   statement is lost. Otherwise it is pushed, and going back asks.
+    init(session: SessionModel, proof: ProofState? = nil, isSheet: Bool = false) {
         _form = State(initialValue: ProofOfFundsForm(session: session, proof: proof))
+        self.isSheet = isSheet
     }
 
     var body: some View {
@@ -52,8 +56,7 @@ struct ProofOfFundsView: View {
         .navigationTitle("Proof of funds")
         .refreshable { await form.load() }
         .task { await form.load() }
-        .asksBeforeLeaving(form.file != nil && !form.isWorking)
-        .staysWhile(form.isWorking)
+        .modifier(Closing(form: form, isSheet: isSheet))
         .confirmationDialog("Your statement", isPresented: $isChoosing) {
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo", action: openCamera) }
             Button("Choose from your photos") { isInLibrary = true }
@@ -170,6 +173,36 @@ struct ProofOfFundsView: View {
         Task {
             await form.choose(data: taken, name: "statement.jpg")
             opened()
+        }
+    }
+}
+
+/// Pushed, going back asks before a chosen statement is lost. As a sheet, Done does, and is gone while it uploads.
+private struct Closing: ViewModifier {
+    let form: ProofOfFundsForm
+    let isSheet: Bool
+    @State private var isAsking = false
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        if isSheet {
+            content
+                .interactiveDismissDisabled(form.closing != .close)
+                .toolbar {
+                    if form.closing != .wait {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { if form.closing == .ask { isAsking = true } else { dismiss() } }
+                                .confirmationDialog("Leave without uploading?", isPresented: $isAsking, titleVisibility: .visible) {
+                                    Button("Discard the statement", role: .destructive) { dismiss() }
+                                    Button("Keep it", role: .cancel) {}
+                                }
+                        }
+                    }
+                }
+        } else {
+            content
+                .asksBeforeLeaving(form.closing == .ask)
+                .staysWhile(form.closing == .wait)
         }
     }
 }

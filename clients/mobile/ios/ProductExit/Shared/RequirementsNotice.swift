@@ -65,13 +65,13 @@ private struct RequirementSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch action {
-                case .verifyIdentity: IdentityView(session: session)
-                case .addProofOfFunds: ProofOfFundsView(session: session)
-                }
+            switch action {
+            case .verifyIdentity:
+                IdentityView(session: session)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            case .addProofOfFunds:
+                ProofOfFundsView(session: session, isSheet: true) // its own Done, which asks before a statement is lost
             }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

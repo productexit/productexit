@@ -80,7 +80,40 @@ struct BuyerProfileTests {
         #expect(await draft.save())
         let sent = try #require(puts.first)
         #expect(sent["companyName"] as? String == "Acme Holdings" && sent["about"] as? String == "Developer tools only.")
-        #expect(sent["categories"] as? [String] == ["space_travel"])
+        // Their removal applies to the website's list, and what the website added stays.
+        #expect(sent["categories"] as? [String] == ["space_travel", "finance"])
+    }
+
+    @Test func addsAndRemovesApplyToTheServersCurrentLists() async throws {
+        let draft = try await draft()
+        draft.toggle(category: "space_travel")
+        draft.toggle(category: "legal")
+        draft.toggle(model: "seat_based")
+        server[profilePath] = profile(["categories": ["finance", "space_travel"], "businessModels": []])
+        #expect(await draft.save())
+        let sent = try #require(puts.first)
+        #expect(sent["categories"] as? [String] == ["finance", "legal"])
+        #expect(sent["businessModels"] as? [String] == ["seat_based"])
+    }
+
+    @Test func aLostAnswerAllowsForTheServerTidyingLinks() async throws {
+        let draft = try await draft()
+        draft.linkedin = "linkedin.com/in/acme2/"
+        draft.website = "Example.com"
+        server.answer("PUT \(profilePath)", with: .error(502, "BAD_GATEWAY", "Bad gateway."))
+        server[profilePath] = profile(["linkedinUrl": "https://linkedin.com/in/acme2", "websiteUrl": "https://example.com"])
+        #expect(await draft.save())
+        #expect(draft.notice == nil && draft.linkedin == "https://linkedin.com/in/acme2" && draft.website == "https://example.com")
+    }
+
+    @Test func saysWhatBudgetSellersSee() async throws {
+        let draft = try await draft()
+        #expect(draft.budgetSellersSee == nil) // no maximum saved
+        draft.budgetMax = "750,000"
+        #expect(draft.budgetSellersSee == nil) // not saved yet
+        server.answer("PUT \(profilePath)", with: profile(["budgetMaxCents": 75_000_000]))
+        #expect(await draft.save())
+        #expect(draft.budgetSellersSee == "Budget up to $750,000 is what sellers see.")
     }
 
     @Test func showsWhatTheServerSaved() async throws {
@@ -232,13 +265,18 @@ struct ProofOfFundsTests {
 
     private static let pdf = Data("%PDF-1.7\n".utf8)
 
-    private func picture(_ type: UTType) throws -> Data {
+    private func picture(_ type: UTType, width: Int = 40, height: Int = 30, noise: Bool = false) throws -> Data {
         let context = try #require(CGContext(
-            data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
         context.setFillColor(CGColor(red: 0, green: 0.5, blue: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        if noise {
+            var random = SystemRandomNumberGenerator()
+            let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            for index in 0..<(width * height * 4) { bytes[index] = UInt8.random(in: 0...255, using: &random) }
+        }
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try #require(context.makeImage()), [
@@ -290,9 +328,14 @@ struct ProofOfFundsTests {
 
         await form.choose(data: Self.pdf, name: "Bank \"May\".pdf")
         #expect(form.file?.contentType == "application/pdf" && form.file?.name == "Bank \"May\".pdf" && form.notice == nil)
-        let png = try picture(.png)
-        await form.choose(data: png, name: "IMG_1.PNG")
-        #expect(form.file?.contentType == "image/png" && form.file?.data == png)
+        await form.choose(data: try picture(.png), name: "IMG_1.PNG")
+        let file = try #require(form.file)
+        #expect(file.contentType == "image/png" && file.name == "IMG_1.PNG")
+        // Still a PNG, without where it was taken.
+        let source = try #require(CGImageSourceCreateWithData(file.data as CFData, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.png.identifier)
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        #expect(properties[kCGImagePropertyGPSDictionary] == nil)
     }
 
     @Test func otherPicturesBecomeJPEGsWithNoTraceOfWhereTheyWereTaken() async throws {
@@ -306,6 +349,22 @@ struct ProofOfFundsTests {
             let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
             #expect(properties[kCGImagePropertyGPSDictionary] == nil)
         }
+    }
+
+    @Test func aPictureOverTheLimitIsMadeSmaller() async throws {
+        let form = ProofOfFundsForm(session: session)
+        let big = try picture(.png, width: 2400, height: 2400, noise: true)
+        #expect(big.count > StatementFile.maxBytes)
+        await form.choose(data: big, name: "scan.png")
+        let file = try #require(form.file)
+        #expect(file.contentType == "image/jpeg" && file.name == "scan.jpg" && file.data.count <= StatementFile.maxBytes)
+    }
+
+    @Test func aPictureThatCantBeDrawnIsUnreadableNotTooLarge() async {
+        let form = ProofOfFundsForm(session: session)
+        // A JPEG's first bytes, then nothing a picture can be drawn from.
+        await form.choose(data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]) + Data("JFIF".utf8) + Data(count: 40), name: "broken.jpg")
+        #expect(form.file == nil && form.notice == StatementProblem.unreadable.message)
     }
 
     // MARK: Uploading
@@ -350,6 +409,32 @@ struct ProofOfFundsTests {
         server[proofPath] = .error(502, "BAD_GATEWAY", "Bad gateway.")
         #expect(await !form.upload())
         #expect(form.notice == "Bad gateway." && form.file != nil)
+    }
+
+    @Test func aLostAnswerWhileOneIsWaitingSaysAnotherReplacesIt() async throws {
+        server[profilePath] = profile(proof: ["status": "pending", "pending": true])
+        let form = ProofOfFundsForm(session: session)
+        await form.load()
+        await form.choose(data: Self.pdf, name: "May.pdf")
+        server[proofPath] = .error(502, "BAD_GATEWAY", "Bad gateway.")
+        #expect(await !form.upload())
+        #expect(form.notice == "Bad gateway. We couldn't tell whether your statement arrived. Uploading it again replaces the one waiting for review.")
+        #expect(form.file != nil)
+    }
+
+    @Test func closingAsksWhileAFileWaitsAndNotWhileItUploads() async throws {
+        let form = ProofOfFundsForm(session: session)
+        #expect(form.closing == .close)
+        await form.choose(data: Self.pdf, name: "May.pdf")
+        #expect(form.closing == .ask)
+        server.hold(proofPath)
+        server[proofPath] = profile(proof: ["status": "pending", "pending": true])
+        let uploading = Task { await form.upload() }
+        await server.waitForRequest(to: proofPath)
+        #expect(form.closing == .wait)
+        server.release(proofPath)
+        #expect(await uploading.value)
+        #expect(form.closing == .close)
     }
 
     // MARK: Where it stands

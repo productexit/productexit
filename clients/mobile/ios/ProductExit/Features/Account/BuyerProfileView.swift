@@ -147,7 +147,7 @@ private struct BuyerProfileForm: View {
             text("Maximum budget (USD)", .budgetMax, text: $draft.budgetMax, keyboard: .numbersAndPunctuation)
             text("Minimum MRR you'll consider (USD)", .minMrr, text: $draft.minMrr, keyboard: .numbersAndPunctuation)
             text("Maximum MRR you'll consider (USD)", .maxMrr, text: $draft.maxMrr, keyboard: .numbersAndPunctuation)
-            Text("Sellers see your maximum budget.").font(.peSmall).foregroundStyle(Color.peTextSecondary)
+            if let budget = draft.budgetSellersSee { Text(budget).font(.peSmall).foregroundStyle(Color.peTextSecondary) }
         }
     }
 

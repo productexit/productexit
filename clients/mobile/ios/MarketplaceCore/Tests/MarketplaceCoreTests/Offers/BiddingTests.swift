@@ -282,8 +282,6 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         ("VALIDATION_FAILED", 400, "Bid must be between $1 and $100,000,000.", true),
         ("USER_BLOCKED", 403, "You can't bid on this listing.", false),
         ("SANCTIONS_CHECK_FAILED", 403, "We can't take bids from your country of residence.", false),
-        ("BUYER_REQUIREMENTS_NOT_MET", 403, "This seller asks buyers for a verified identity.", false),
-        ("IDENTITY_REQUIRED", 403, "Verify your identity to bid this much.", false),
         ("CONFLICT", 409, "This auction has ended.", false),
         ("RATE_LIMITED", 429, "Too many requests.", false),
     ] as [(String, Int, String, Bool)])
@@ -310,6 +308,32 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         model.update(try withViewerBid(5_712_000)) // not theirs to hear about
         #expect(model.result == nil)
         #expect(model.amountText == "58,000")
+    }
+
+    @Test func requirementRefusalsOpenWhatIsMissing() async throws {
+        let recorder = Recorder()
+        recorder.placeError = APIError.response(.init(
+            status: 403, code: "BUYER_REQUIREMENTS_NOT_MET", message: "This seller requires a verified identity and proof of funds.",
+            missing: ["identity", "proof_of_funds"]
+        ))
+        recorder.next = [try auction()]
+        let model = bidding(try auction(), recorder)
+        await model.place(amountCents: 5_712_000)
+        #expect(model.requirements?.message == "This seller requires a verified identity and proof of funds.")
+        #expect(model.requirements?.actions == [.verifyIdentity, .addProofOfFunds])
+        #expect(model.formError == nil)
+        #expect(model.fieldError == nil)
+        #expect(recorder.reloads == 1)
+
+        recorder.placeError = APIError.response(.init(status: 403, code: "IDENTITY_REQUIRED", message: "Verify your identity to bid this much."))
+        recorder.next = [try auction()]
+        await model.place(amountCents: 5_712_000)
+        #expect(model.requirements?.actions == [.verifyIdentity])
+        #expect(model.requirements?.afterwards == "Then try again.")
+
+        model.acknowledged = true
+        #expect(model.review()) // trying again starts clean
+        #expect(model.requirements == nil)
     }
 
     // MARK: Standing and reserve

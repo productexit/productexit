@@ -57,6 +57,7 @@ private struct AuctionBidForm: View {
             amountField
             acknowledgement
             if let notice = bidding.formError { NoticeView(text: notice) }
+            if let requirements = bidding.requirements { RequirementsFailure(requirements: requirements) }
             SubmitButton(title: "Place bid", isWorking: bidding.isPlacing) {
                 signInPrompt.require { review() }
             }
@@ -189,7 +190,7 @@ private struct AuctionBidForm: View {
                 spoken = .amount
                 announce(bidding.fieldError)
             } else {
-                announce(bidding.formError)
+                announce(bidding.formError ?? bidding.requirements?.message)
             }
         }
     }

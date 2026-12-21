@@ -53,6 +53,9 @@ public final class Bidding {
     public private(set) var acknowledgementError: String?
     /// Why the bid as a whole was refused, or that nobody knows yet whether it went through.
     public private(set) var formError: String?
+    /// A refusal for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: the server's message and what would fix it.
+    /// `formError` stays nil then.
+    public private(set) var requirements: Requirements?
     /// What came of the last bid, once the listing was read again.
     public private(set) var result: String?
     /// Waiting for the person to confirm this bid.
@@ -145,6 +148,7 @@ public final class Bidding {
     public func review() -> Bool {
         guard !isPlacing else { return false }
         formError = nil
+        requirements = nil
         result = nil
         let amount: Int64
         if amountText.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -184,6 +188,7 @@ public final class Bidding {
         defer { isPlacing = false }
         formError = nil
         fieldError = nil
+        requirements = nil
         result = nil
         unconfirmed = nil
         let endsBefore = auction?.endsAt
@@ -205,6 +210,10 @@ public final class Bidding {
             let unanswered = error.isNetwork || error.status.map { $0 >= 500 } ?? (error.response == nil)
             if unanswered {
                 lost(amountCents, fresh: fresh, endsBefore: endsBefore)
+                return
+            }
+            if let missing = Requirements(error: error) {
+                requirements = missing
                 return
             }
             switch code {
@@ -238,6 +247,7 @@ public final class Bidding {
         result = nil
         formError = nil
         fieldError = nil
+        requirements = nil
         confirming = nil
         unconfirmed = nil
     }

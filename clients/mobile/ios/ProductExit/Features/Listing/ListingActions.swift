@@ -74,6 +74,7 @@ struct NDACard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Hidden until the NDA is approved: \(nda.hidden.joined(separator: ", "))")
             }
+            NDAActions(nda: nda)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

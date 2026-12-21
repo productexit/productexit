@@ -57,7 +57,7 @@ extension ListingSections {
     @Test func everySectionOfTheWebPageWhenTheListingHasIt() throws {
         let page = try sections("fixed-buyer")
         #expect(page.ids == [
-            "header", "price", "actions", "gallery", "metrics", "saasMetrics", "traffic", "disclaimer", "mrr", "about",
+            "header", "price", "actions", "dataRoom", "gallery", "metrics", "saasMetrics", "traffic", "disclaimer", "mrr", "about",
             "links", "inclusions", "tech", "code", "terms", "verification", "seller",
         ])
         #expect(page.title == "Briefwell")

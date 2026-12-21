@@ -14,6 +14,8 @@ struct ListingPage: View {
     @State private var coming: ComingPage?
     @State private var profileID: String?
     @State private var isReporting = false
+    /// Counted for sections that refresh with the page (the data room).
+    @State private var refreshes = 0
     @State private var isAsking = false
     /// Held, so its fee terms are asked once.
     @State private var offers: OffersAPI?
@@ -51,7 +53,7 @@ struct ListingPage: View {
             .onChange(of: settings.displayCurrency) { Task { await page.reload() } }
             .onChange(of: scenePhase) {
                 // It may have changed while the app was away. Not a new visit.
-                if scenePhase == .active, page.listing != nil { Task { await page.reload() } }
+                if scenePhase == .active, page.listing != nil { Task { await refresh() } }
             }
             .onChange(of: page.state) { old, new in
                 // The page was replaced by a message: VoiceOver should start again from the top.
@@ -59,6 +61,14 @@ struct ListingPage: View {
             }
             .comingNotice($coming)
             .navigationDestination(item: $profileID) { ProfileRoute(userID: $0) }
+            .environment(\.reloadListing, ReloadListing { [page] in await page.reload() })
+            .environment(\.listingRefreshes, refreshes)
+    }
+
+    /// Pull to refresh and back to the foreground: the page and what refreshes with it.
+    private func refresh() async {
+        refreshes += 1
+        await page.reload()
     }
 
     @ViewBuilder
@@ -79,7 +89,7 @@ struct ListingPage: View {
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable { await page.reload() }
+            .refreshable { await refresh() }
         case .loaded(let listing):
             loaded(listing)
         }
@@ -107,7 +117,7 @@ struct ListingPage: View {
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
-        .refreshable { await page.reload() }
+        .refreshable { await refresh() }
         .environment(\.offerContext, offers.map { offers in
             OfferContext(
                 listing: listing, api: offers,
@@ -184,6 +194,7 @@ private struct ListingSectionView: View {
         case .earlyAccess(let text): Callout(text: text, systemImage: "clock", tone: .amber)
         case .price(let price): PriceCard(price: price)
         case .actions(let area): ListingActions(area: area, coming: $coming, message: message)
+        case .dataRoom(let listingID): ListingDataRoomSection(listingID: listingID, listing: listing)
         case .gallery(let gallery): Gallery(gallery: gallery, name: listing.name)
         case .metrics(let grid): MetricsGridView(grid: grid)
         case .saasMetrics(let figures): SaaSMetricsView(figures: figures)

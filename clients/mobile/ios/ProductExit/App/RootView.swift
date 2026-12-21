@@ -41,7 +41,10 @@ struct RootView: View {
         .environment(signIn)
         .environment(settings) // for listings opened from public pages
         .stepUpPrompt(client: session.client)
-        .onChange(of: session.user?.id) { signIn.sessionChanged() }
+        .onChange(of: session.user?.id) {
+            signIn.sessionChanged()
+            ProtectedFile.removeAll() // nothing one person opened stays for the next
+        }
         .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }
         .onChange(of: session.phase, initial: true) { Task { await notices.sessionChanged() } }
         .onChange(of: notices.current, initial: true) { noticesWindow.update() }

@@ -4,7 +4,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; making an offer or buying at the asking price, and answering the seller's counter | Bids, NDAs and watching: the website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; making an offer or buying at the asking price, and answering the seller's counter | Bids and watching: the website |
 | **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
 | **Offers** (the Deals tab until stage 3) | Real: every negotiation, newest first, with its history; withdraw, accept, counter back or decline | Deal rooms: accepting opens `ComingNotice` for `/deals/<id>` |
 | **Saved, Sell** | Placeholders that say what will be there | The website |
@@ -188,6 +188,23 @@ Offers live in `MarketplaceCore/Offers`: `OfferForm`, `CounterForm` and `OfferRe
 answer may have been lost (`mayHaveWorked`) they read where the negotiation stands (`OfferStanding`, from the listing's
 `viewer` or from `MyOffers`) before anything can be sent again; while nobody can tell, the only button is "Check again".
 The listing page hands them the listing and a non-counting re-read through `\.offerContext` (`OfferPanel.swift`).
+
+**NDAs and the data room.** The NDA card's button comes from `NDANotice.action`, which follows the server's state
+(no button once the listing has ended, or once they signed). `NDASheet` signs through `NDAFlow` and then reads the listing
+again through `@Environment(\.reloadListing)`; their signed copy (`SignedNDACopies`, from `/me/signed-documents`) opens
+from the card. The data room is its own section (`.dataRoom`) for a signed-in buyer, read again whenever the listing
+changes; the server's 404 means nothing is shared with them, and the section shows nothing.
+
+**Signing anything.** `SignatureForm` (`MarketplaceCore/App/ESignConsent.swift`) holds the consent from
+`GET /api/v1/esign-consent` and the typed name, and `ConsentBox` shows it. Agreeing counts only for the wording and the
+document on screen: send the `documentHash` that came with the text, read the document again on `DOCUMENT_CHANGED`, and
+the consent on `ESIGN_CONSENT_OUTDATED`, and have them agree again. A custom NDA's PDF is the document: `NDAFlow` checks its SHA-256
+against `documentHash` and allows no agreement until it has loaded and matches. Never send a name, consent or hash the person didn't see.
+
+**Files.** A file someone opens is a `ProtectedFile`: complete file protection, in a folder of its own under
+`tmp/protected/`, removed when `FileViewer` closes, or at once if the screen that asked for it has gone by the time it
+arrives. `ProtectedFile.removeAll()` runs at launch and whenever the person changes, for what a crash left. `FileViewer` shows QuickLook without its own share button, and adds Share only when
+the file allows it; from a data room that fetches a download copy, which the server refuses for a view-only folder.
 
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own

@@ -39,7 +39,7 @@ extension ListingSections {
         }
 
         init(_ d: ListingDetail, now: Date, format: Format) {
-            nda = d.nda.map { NDANotice($0, viewer: d.viewer, sellerName: d.seller.displayName) }
+            nda = d.nda.map { NDANotice($0, viewer: d.viewer, sellerName: d.seller.displayName, listingID: d.id, listingStatus: d.status) }
             let isSeller = d.viewer?.isSeller == true
             canMessage = !isSeller
             // In the website's words. The seller is never asked for their own listing's.
@@ -94,8 +94,16 @@ extension ListingSections {
         /// They see everything already.
         public let unlocked: Bool
         public let isSeller: Bool
+        public let listingID: String
+        /// Signing, or signing in to sign (NDA.swift).
+        public let action: Action
+        /// Their signed copy opens from the card.
+        public let showsSignedCopies: Bool
 
-        init(_ nda: ListingDetail.NDA, viewer: ListingDetail.Viewer?, sellerName: String) {
+        init(_ nda: ListingDetail.NDA, viewer: ListingDetail.Viewer?, sellerName: String, listingID: String, listingStatus: ListingStatus) {
+            self.listingID = listingID
+            action = Self.action(nda, viewer: viewer, listingStatus: listingStatus)
+            showsSignedCopies = Self.showsSignedCopies(nda, viewer: viewer)
             hidden = nda.hidden.compactMap(Self.label)
             status = nda.status
             unlocked = nda.unlocked

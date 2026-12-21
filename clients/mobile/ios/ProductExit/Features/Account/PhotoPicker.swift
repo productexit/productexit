@@ -107,14 +107,16 @@ private struct PhotoPicker: ViewModifier {
 }
 
 /// The system's camera.
-private struct Camera: UIViewControllerRepresentable {
+struct Camera: UIViewControllerRepresentable {
+    /// The selfie camera, for a profile photo. The other is for a document.
+    var front = true
     /// With nil when they cancel.
     let onFinish: (Data?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let camera = UIImagePickerController()
         camera.sourceType = .camera
-        if UIImagePickerController.isCameraDeviceAvailable(.front) { camera.cameraDevice = .front }
+        if front, UIImagePickerController.isCameraDeviceAvailable(.front) { camera.cameraDevice = .front }
         camera.delegate = context.coordinator
         return camera
     }

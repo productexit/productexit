@@ -6,7 +6,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 |---|---|---|
 | **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs, messages and watching: the website |
 | **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
-| **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
+| **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
 People can be unblocked in Account, and blocked on the website for now: `BlockAction` is ready for the conversations and
@@ -143,6 +143,11 @@ again, so leave the form as it was for another tap.
 To try that against a local server, run `SKIP_EMAIL_VERIFICATION=false make dev`.
 
 `USER_BLOCKED` needs nothing at all: show the error's `userMessage`, and don't guess who blocked whom.
+
+`BUYER_REQUIREMENTS_NOT_MET` and `IDENTITY_REQUIRED` (an NDA, an offer or a bid): `Requirements(error:)` is nil for any other
+error; when it isn't, show `RequirementsFailure(requirements:)` in place of the message, which opens Identity or Proof of
+funds in a sheet. On a listing, `RequirementsNotice(requirements:)` takes its `buyerRequirements` and says what the seller
+asks, never whether this buyer has it.
 
 Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
 `LegalDocumentView(client:kind:)` shows any legal document.

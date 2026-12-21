@@ -56,7 +56,8 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
     public let viewer: Viewer?
     /// Nil when the listing needs no NDA.
     public let nda: NDA?
-    public let buyerRequirements: BuyerRequirements
+    /// What the seller asks of buyers. `ListingRequirements` says it in words.
+    public let buyerRequirements: ListingBuyerRequirements
     /// A signed letter of intent still has exclusivity left. The status stays `underOffer`.
     public let underLoi: Bool
     public let domainUnverified: Bool
@@ -245,11 +246,6 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
 
         public enum Kind: String, ServerEnum { case builtin, custom, unknown }
         public enum Status: String, ServerEnum { case unsigned = "none", pending, approved, declined, unknown }
-    }
-
-    public struct BuyerRequirements: Decodable, Hashable, Sendable {
-        public let requireIdentity: Bool
-        public let requireProofOfFunds: Bool
     }
 }
 

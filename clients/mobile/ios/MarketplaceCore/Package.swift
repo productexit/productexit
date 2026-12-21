@@ -9,7 +9,11 @@ let package = Package(
     dependencies: [.package(path: "../../../shared/ProductExitKit")],
     targets: [
         .target(name: "MarketplaceCore", dependencies: ["ProductExitKit"]),
-        .testTarget(name: "MarketplaceCoreTests", dependencies: ["MarketplaceCore"]),
+        .testTarget(
+            name: "MarketplaceCoreTests", dependencies: ["MarketplaceCore"],
+            // Answers captured from a real API with demo data.
+            resources: [.copy("Listing/Fixtures")]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

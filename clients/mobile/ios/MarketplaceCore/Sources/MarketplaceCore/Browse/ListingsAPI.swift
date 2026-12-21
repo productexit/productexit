@@ -9,8 +9,7 @@ public final class ListingsAPI {
     private let client: APIClient
     private let deviceCurrency: String?
     private let chosenCurrency: @MainActor () -> String?
-    /// What the server converts prices to. Nil until it has said.
-    private var supported: [String]?
+    private let currencies: SupportedCurrencies
 
     /// - Parameter chosenCurrency: what they chose in their account to see prices in, if they did.
     public init(
@@ -20,6 +19,7 @@ public final class ListingsAPI {
         self.client = client
         deviceCurrency = preferredCurrency
         self.chosenCurrency = chosenCurrency
+        currencies = SupportedCurrencies(client: client)
     }
 
     public func page(text: String, offset: Int) async throws -> ListingPage {
@@ -33,22 +33,8 @@ public final class ListingsAPI {
         return try await client.get("/api/v1/listings", query: query)
     }
 
-    private struct Settings: Decodable {
-        let supportedCurrencies: [String]
-    }
-
     /// The person's currency, if the server converts to it: it refuses a search that names any other.
     private func displayCurrency() async throws -> String? {
-        guard let wanted = chosenCurrency() ?? deviceCurrency else { return nil }
-        if supported == nil {
-            do {
-                let settings: Settings = try await client.get("/api/v1/settings")
-                supported = settings.supportedCurrencies
-            } catch let error as APIError where !error.isNetwork {
-                return nil // Converted prices are a nicety. Ask again with the next page.
-            }
-            // Without a connection the search would fail too, after a second timeout.
-        }
-        return supported?.contains(wanted) == true ? wanted : nil
+        try await currencies.supported(chosenCurrency() ?? deviceCurrency)
     }
 }

@@ -4,8 +4,8 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out. A listing's own page has only what its card has | The website |
-| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. `AskSellerSheet` asks a listing's seller | Notifications (Activity) |
+| **Browse** | Real, and works signed out, with each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs and watching: the website |
+| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
 | **Saved, Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
@@ -68,8 +68,8 @@ xcrun devicectl device process launch --console --device "$PHONE" com.productexi
 Config/                    build settings, Info.plist keys, the API address check
 ProductExit/               the app; Xcode picks up new files here by itself
   App/                     launch and tabs
-  Shared/                  SignedInContent (asks for sign-in), NotInTheAppYet, FormScreen, SearchPicker, BrowserSheet,
-                           ShareSheet, BlockAction, and covers for secrets
+  Shared/                  SignedInContent (asks for sign-in), NotInTheAppYet, ComingNotice, FormScreen, SearchPicker,
+                           BrowserSheet, ShareSheet, BlockAction, and covers for secrets
   Features/<domain>/       one folder per domain
 MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
 ../../shared/ProductExitKit  API client, session, sign-in form, money, brand; shared with the admin app
@@ -152,3 +152,21 @@ Signup needs Terms and a Privacy Policy in force on the server; without both the
 
 `@Environment(SessionModel.self)` gives any view the session and its `client`. ProductExitKit's README has the rest.
 Never hide or decide on the phone what the server enforces, such as what an NDA hides.
+
+## The listing page
+
+`ListingPage` opens any `ListingRoute`: a full id, a short id or a `/listings/<slug>-<shortId>` path, as links and
+notifications have them, keeping a path's `share` token (sent on every load) and `src` tag (sent on the visit that
+counts). `ListingSections` decides what it shows and in what order, from the server's answer alone: a section the NDA
+hides arrives empty and is left out. A listing counts as a visit for the seller's analytics once while the app runs
+(`ListingVisits.shared`), with `ref=internal` when it was opened from inside the app (`ListingRoute(inApp:)`); call
+`reload()` after an action, which sends `view=0`. The page reads itself again when the app comes back to the
+foreground, and redraws on a clock while an auction runs (`isLive`), so bidding goes when it ends.
+
+The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is where making an offer, bidding,
+signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under
+offer" or "This is your listing", so a new button goes in the case that allows it.
+
+A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
+(`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own
+sign-in. Give `ComingPage` a sentence for a new path.

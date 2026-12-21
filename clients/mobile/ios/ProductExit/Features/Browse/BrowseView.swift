@@ -7,7 +7,8 @@ struct BrowseView: View {
     @Environment(SessionModel.self) private var session
     @State private var search: ListingSearch
     @State private var text = ""
-    @State private var path: [Listing] = []
+    @State private var path: [ListingRoute] = []
+    @State private var detailAPI: ListingDetailAPI
 
     private let settings: NotificationSettings
 
@@ -15,6 +16,7 @@ struct BrowseView: View {
         self.settings = settings
         let api = ListingsAPI(client: client, chosenCurrency: { settings.displayCurrency })
         _search = State(initialValue: ListingSearch { try await api.page(text: $0, offset: $1) })
+        _detailAPI = State(initialValue: ListingDetailAPI(client: client))
     }
 
     private struct SearchKey: Equatable {
@@ -36,7 +38,7 @@ struct BrowseView: View {
             .scrollDismissesKeyboard(.immediately)
             .tabHeader()
             .navigationTitle("Browse") // for the back button
-            .navigationDestination(for: Listing.self) { ListingDetailView(listing: $0) }
+            .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: detailAPI, settings: settings) }
         }
         .task(id: SearchKey(text: text, personID: session.user?.id)) {
             await search.show(text, personID: session.user?.id)
@@ -142,7 +144,7 @@ private struct BrowseResults: View {
             case .loaded(let listings):
                 grid {
                     ForEach(listings) { listing in
-                        NavigationLink(value: listing) { ListingCard(listing: listing) }
+                        NavigationLink(value: ListingRoute(listing)) { ListingCard(listing: listing) }
                             .buttonStyle(.card)
                     }
                 }

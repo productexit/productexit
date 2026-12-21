@@ -4,7 +4,7 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out, with each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs, messages and watching: the website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs, messages and watching: the website |
 | **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
@@ -146,6 +146,11 @@ To try that against a local server, run `SKIP_EMAIL_VERIFICATION=false make dev`
 
 Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
 `LegalDocumentView(client:kind:)` shows any legal document.
+
+Browse prices: a search asks for the person's currency once (`ListingsAPI.priceCurrency`) and sends it on every page,
+so a list is never half converted. Price bounds carry the currency they were typed in (`ListingFilter.currency`, set by
+`FilterDraft`), and saved searches keep it. Unlike the website's category pages, the app's send the currency too, for
+converted prices.
 
 `@Environment(SessionModel.self)` gives any view the session and its `client`. ProductExitKit's README has the rest.
 Never hide or decide on the phone what the server enforces, such as what an NDA hides.

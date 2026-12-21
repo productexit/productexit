@@ -42,10 +42,8 @@ extension ListingSections {
             nda = d.nda.map { NDANotice($0, viewer: d.viewer, sellerName: d.seller.displayName, listingID: d.id, listingStatus: d.status) }
             let isSeller = d.viewer?.isSeller == true
             canMessage = !isSeller
-            var requirements: [String] = []
-            if !isSeller, d.buyerRequirements.requireIdentity { requirements.append("A verified identity") }
-            if !isSeller, d.buyerRequirements.requireProofOfFunds { requirements.append("Proof of funds") }
-            self.requirements = requirements
+            // In the website's words. The seller is never asked for their own listing's.
+            requirements = isSeller ? [] : ListingRequirements(d.buyerRequirements)?.items.map(\.text) ?? []
             offer = Self.offer(d, now: now, format: format)
         }
 

@@ -137,11 +137,7 @@ public struct ListingSections: Sendable {
             self.title = title
             category = format.category(d.category)
             stage = d.stage
-            stageLabel = switch d.stage {
-            case .preRevenue: "Pre-revenue"
-            case .postRevenue: "Post-revenue"
-            case .unknown: nil
-            }
+            stageLabel = d.stage.label
             var badges: [Badge] = []
             if d.auction != nil { badges.append(.auction) }
             switch d.plan {
@@ -156,12 +152,7 @@ public struct ListingSections: Sendable {
             if d.domainUnverified { badges.append(.unverifiedDomain) }
             self.badges = badges
             tagline = d.tagline
-            let billing: String? = switch d.billingModel {
-            case .subscription: "Subscription"
-            case .usageBased: "Usage-based"
-            case .seatBased: "Seat-based"
-            case .unknown: nil
-            }
+            let billing = d.billingModel.label
             let listed = "listed \(Format.timeAgo(d.publishedAt, now: now))"
             subtitle = (billing.map { "\($0) billing · \(listed)" } ?? listed.prefix(1).uppercased() + listed.dropFirst()) + "."
             logoPath = d.logoUrl
@@ -299,10 +290,7 @@ struct Format: Hashable, Sendable {
     }
 
     /// "food_and_beverage" is "Food & beverage", as on the cards.
-    func category(_ raw: String) -> String {
-        let words = raw.replacing("_and_", with: " & ").replacing("_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
+    func category(_ raw: String) -> String { CategoryName.label(raw) }
 
     func longDate(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale, timeZone: timeZone))

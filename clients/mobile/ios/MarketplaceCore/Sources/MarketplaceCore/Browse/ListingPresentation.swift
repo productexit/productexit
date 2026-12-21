@@ -41,10 +41,7 @@ public struct ListingPresentation: Sendable {
     }
 
     /// "food_and_beverage" is "Food & beverage". Works for categories added later.
-    public var category: String {
-        let words = listing.category.replacing("_and_", with: " & ").replacing("_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
+    public var category: String { CategoryName.label(listing.category) }
 
     public var stage: String? {
         switch listing.stage {

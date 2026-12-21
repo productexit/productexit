@@ -4,12 +4,13 @@ import ProductExitKit
 
 /// Searches the marketplace a page at a time.
 ///
-/// The screen calls `show` from `.task(id:)`, which cancels the previous search when the text changes.
-/// The newest search wins, whatever order the answers arrive in.
+/// The screen calls `show` from `.task(id:)`, which cancels the previous search when the filter changes.
+/// The newest search wins, whatever order the answers arrive in. Typing waits for a pause; any other change of
+/// the filter searches at once.
 @MainActor
 @Observable
 public final class ListingSearch {
-    public typealias Fetch = @MainActor (_ text: String, _ offset: Int) async throws -> ListingPage
+    public typealias Fetch = @MainActor (_ filter: ListingFilter, _ offset: Int) async throws -> ListingPage
 
     /// Where to load from next. A new value means a new load, so use it as the `.task(id:)` of the list's footer.
     public struct NextPage: Hashable, Sendable {
@@ -19,7 +20,7 @@ public final class ListingSearch {
     }
 
     private struct Request: Equatable {
-        let text: String
+        let filter: ListingFilter
         let personID: String?
     }
 
@@ -52,10 +53,15 @@ public final class ListingSearch {
         self.fetch = fetch
     }
 
-    /// Shows the listings matching `text`. Does nothing when they are already on screen.
+    /// What the results on screen answer. Nil before the first answer, and after one for another filter failed.
+    public var shownFilter: ListingFilter? { shown?.filter }
+
+    /// Shows the listings matching `filter`. Does nothing when they are already on screen.
     /// - Parameter personID: who is signed in. Pro buyers see more, so a different person starts afresh.
-    public func show(_ text: String, personID: String?) async {
-        let request = Request(text: Self.normalized(text), personID: personID)
+    public func show(_ filter: ListingFilter, personID: String?) async {
+        var filter = filter
+        filter.text = Self.normalized(filter.text)
+        let request = Request(filter: filter, personID: personID)
         let previous = wanted
         wanted = request
         if request == shown {
@@ -71,7 +77,7 @@ public final class ListingSearch {
             nextPage = nil
             nextPageError = nil
             reloadError = nil
-        } else if let previous, previous != request, !request.text.isEmpty {
+        } else if let previous, previous != request, Self.onlyTyped(from: previous.filter, to: request.filter) {
             do {
                 try await sleep(debounce)
                 try Task.checkCancellation() // it may have been replaced just as the wait ended
@@ -93,7 +99,7 @@ public final class ListingSearch {
     public func loadMore(_ page: NextPage) async {
         guard page == nextPage, nextPageError == nil, let shown, let listings = state.value else { return }
         do {
-            let more = try await fetch(shown.text, page.offset)
+            let more = try await fetch(shown.filter, page.offset)
             guard page == nextPage else { return }
             state = .loaded(Self.merged(listings, more.listings))
             nextPage = following(more, at: page.offset)
@@ -119,7 +125,7 @@ public final class ListingSearch {
         isSearching = request != shown
         if showsLoading, state.value == nil { state = .loading }
         do {
-            let page = try await fetch(request.text, 0)
+            let page = try await fetch(request.filter, 0)
             guard mine == latest else { return }
             isSearching = false
             reloadError = nil
@@ -149,6 +155,13 @@ public final class ListingSearch {
     private static func normalized(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(100)))
+    }
+
+    /// Only the text changed, and some is left: they are typing.
+    private static func onlyTyped(from old: ListingFilter, to new: ListingFilter) -> Bool {
+        var old = old
+        old.text = new.text
+        return old == new && !new.text.isEmpty
     }
 
     private func following(_ page: ListingPage, at offset: Int) -> NextPage? {

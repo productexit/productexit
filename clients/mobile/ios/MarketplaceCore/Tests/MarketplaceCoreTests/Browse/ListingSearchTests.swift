@@ -10,11 +10,13 @@ private struct Offline: Error {}
 private final class FakeListings {
     struct Call: Equatable { let text: String; let offset: Int }
     private(set) var calls: [Call] = []
+    private(set) var filters: [ListingFilter] = []
     private var waiting: [Int: CheckedContinuation<ListingPage, any Error>] = [:]
 
-    func fetch(_ text: String, _ offset: Int) async throws -> ListingPage {
+    func fetch(_ filter: ListingFilter, _ offset: Int) async throws -> ListingPage {
         let index = calls.count
-        calls.append(Call(text: text, offset: offset))
+        calls.append(Call(text: filter.text, offset: offset))
+        filters.append(filter)
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { waiting[index] = $0 }
@@ -57,6 +59,15 @@ private final class FakeDebounce {
         precondition(waiting != nil, "nothing is waiting")
         waiting?.resume()
         waiting = nil
+    }
+}
+
+extension ListingSearch {
+    /// A search for text alone.
+    func show(_ text: String, personID: String?) async {
+        var filter = ListingFilter()
+        filter.text = text
+        await show(filter, personID: personID)
     }
 }
 
@@ -236,5 +247,53 @@ struct ListingSearchTests {
         try await api.answer(1, ["early"])
         await shown
         #expect(ids == ["early"])
+    }
+
+    private func filter(_ change: (inout ListingFilter) -> Void) -> ListingFilter {
+        var filter = ListingFilter()
+        change(&filter)
+        return filter
+    }
+
+    @Test func aFilterChangeSearchesAtOnceWithTheWholeFilter() async throws {
+        try await start(["a"])
+        debounce.isHeld = true // a wait would never end
+        let legal = filter { $0.categories = ["legal"]; $0.sort = .priceAsc }
+        async let shown: Void = search.show(legal, personID: nil)
+        try await api.answer(1, ["law"])
+        await shown
+        #expect(api.filters.last == legal && ids == ["law"] && search.shownFilter == legal)
+        // Typing after it waits, and keeps the category.
+        let typed = Task { await search.show(filter { $0.categories = ["legal"]; $0.sort = .priceAsc; $0.text = "x" }, personID: nil) }
+        await debounce.end()
+        try await api.answer(2, ["x"])
+        await typed.value
+        #expect(api.filters.last?.categories == ["legal"] && api.filters.last?.text == "x")
+    }
+
+    @Test func aFilterChangeWhileAPageLoadsDropsTheOldAnswer() async throws {
+        try await start(["a"])
+        let old = Task { await search.show(filter { $0.stage = .preRevenue }, personID: nil) }
+        await api.wait(for: 1)
+        let new = Task { await search.show(filter { $0.stage = .postRevenue }, personID: nil) }
+        try await api.answer(2, ["post"])
+        await new.value
+        try await api.answer(1, ["pre"])
+        await old.value
+        #expect(ids == ["post"] && search.shownFilter?.stage == .postRevenue)
+    }
+
+    @Test func aNextPageOfTheOldFilterIsDropped() async throws {
+        try await start(["a"], total: 3)
+        let page = try #require(search.nextPage)
+        let more = Task { await search.loadMore(page) }
+        await api.wait(for: 1)
+        async let shown: Void = search.show(filter { $0.revenueVerified = true }, personID: nil)
+        try await api.answer(2, ["v"], total: 1)
+        await shown
+        try await api.answer(1, ["old"], total: 3)
+        await more.value
+        #expect(ids == ["v"] && search.nextPage == nil)
+        #expect(api.filters[1] == ListingFilter()) // the page asked for the filter it continued
     }
 }

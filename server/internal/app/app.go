@@ -203,6 +203,11 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		WithDocuments(blobs)
 	go notifications.RunSender(closerCtx, 15*time.Second)
 
+	// New notifications go to the iPhone app through APNs (APNS_* settings,
+	// read live; unset means no push). Titles are fixed text per kind.
+	pushSvc := service.NewPushService(pool, logger, integrationStore)
+	go pushSvc.RunSender(closerCtx, 15*time.Second)
+
 	// Executed PDFs of signed documents, made once everyone required has signed.
 	executed := service.NewExecutedDocumentService(pool, logger, blobs)
 	go executed.RunGenerator(closerCtx, time.Minute)
@@ -340,6 +345,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Legal:             service.NewLegalService(pool),
 			Watch:             watchSvc,
 			Blocks:            service.NewBlockService(pool),
+			Push:              pushSvc,
 			Analytics:         analytics,
 			MFA:               mfaSvc,
 			Account:           accountSvc,

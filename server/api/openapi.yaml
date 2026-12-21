@@ -2013,6 +2013,52 @@ paths:
       responses:
         "204": { description: Not blocked by the caller }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/push-devices:
+    put:
+      summary: Register the iPhone app's device for push notifications
+      description: >
+        Idempotent. A token another account registered moves to the caller, so
+        a phone that switches account only hears about the one signed in; a
+        token APNs reported gone is live again. New notifications are then
+        pushed with a fixed title per kind (never names, amounts or message
+        text), the unread count as the badge, and the notification's link and
+        id. More than three at once become one "You have N updates" push.
+        Kinds whose email preference the caller turned off, product news, the digest and seller reports
+        are not pushed. Password reset, suspension and deletion remove every
+        device of the account. 400 VALIDATION_FAILED for a token that isn't
+        hex or an unknown environment.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, environment]
+              properties:
+                token: { type: string, description: "The APNs device token, hex (64 or more characters)" }
+                environment:
+                  type: string
+                  enum: [sandbox, production]
+                  description: sandbox for development builds, production for TestFlight and the App Store
+      responses:
+        "204": { description: Registered }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/me/push-devices/{token}:
+    delete:
+      summary: Stop push notifications to one of the caller's devices
+      description: >
+        The app calls it before signing out. Only the caller's own device is
+        removed; another account's token, or an unknown one, changes nothing
+        and still answers 204.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Not registered to the caller }
+        "401": { $ref: "#/components/responses/Error" }
   /api/v1/me/conversations:
     get:
       summary: The caller's inbox, newest activity first

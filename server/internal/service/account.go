@@ -117,6 +117,9 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, userID); err != nil {
 			return err
 		}
+		if err := repos.DeleteUserPushDevices(ctx, tx, userID); err != nil {
+			return err
+		}
 		return repos.AddAudit(ctx, tx, userID, "account.deletion_requested", "user", userID, map[string]any{"scheduledFor": when})
 	})
 	if err != nil {

@@ -73,8 +73,8 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 }
 
 // ClearPersonalRecords removes the things that are the owner's alone: saved
-// searches, watchlist, buyer profile, proof of funds, notifications and open
-// verification or reset links. Blocks go in both directions: a deleted account
+// searches, watchlist, buyer profile, proof of funds, notifications, push
+// devices and open verification or reset links. Blocks go in both directions: a deleted account
 // can't contact anyone. Deal, agreement and message rows stay.
 func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
@@ -88,6 +88,7 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM proof_of_funds WHERE user_id = $1`,
 		`DELETE FROM proof_documents WHERE user_id = $1`,
 		`DELETE FROM notifications WHERE user_id = $1`,
+		`DELETE FROM push_devices WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
 		`DELETE FROM password_reset_tokens WHERE user_id = $1`,
 		`DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_id = $1`,

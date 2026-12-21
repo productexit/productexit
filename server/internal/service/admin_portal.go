@@ -207,6 +207,9 @@ func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID,
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, targetID); err != nil {
 			return err
 		}
+		if err := repos.DeleteUserPushDevices(ctx, tx, targetID); err != nil {
+			return err
+		}
 		// Take them out of the market: listings, offers, bids; open deals are flagged.
 		cleanup, err := suspendMarketActivity(ctx, tx, actorID, targetID)
 		if err != nil {

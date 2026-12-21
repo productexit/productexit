@@ -4713,6 +4713,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Register the iPhone app's device for push notifications
+         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Password reset, suspension and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The APNs device token, hex (64 or more characters) */
+                        token: string;
+                        /**
+                         * @description sandbox for development builds, production for TestFlight and the App Store
+                         * @enum {string}
+                         */
+                        environment: "sandbox" | "production";
+                    };
+                };
+            };
+            responses: {
+                /** @description Registered */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push-devices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Stop push notifications to one of the caller's devices
+         * @description The app calls it before signing out. Only the caller's own device is removed; another account's token, or an unknown one, changes nothing and still answers 204.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Not registered to the caller */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/conversations": {
         parameters: {
             query?: never;

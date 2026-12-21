@@ -54,6 +54,7 @@ type Deps struct {
 	Legal          *service.LegalService
 	Watch          *service.WatchService
 	Blocks         *service.BlockService
+	Push           *service.PushService
 	Buyers         *service.BuyerService
 	DataRoom       *service.DataRoomService
 	GitHub         *service.GitHubService
@@ -263,6 +264,7 @@ func NewHandler(d Deps) http.Handler {
 
 			h.messageRoutes(r)
 			h.blockRoutes(r)
+			h.pushRoutes(r)
 			h.studioRoutes(r)
 			h.boostStudioRoutes(r)
 			h.ndaRoutes(r)

@@ -116,6 +116,7 @@ struct ListingPage: View {
             .padding(20)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
+            .environment(\.auctionPanel, AuctionPanelContext(listing: listing) { [page] in await page.reloaded() })
         }
         .refreshable { await refresh() }
         .environment(\.offerContext, offers.map { offers in

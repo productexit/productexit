@@ -118,7 +118,7 @@ public final class DataExport {
         let file = folder.appending(path: "productexit-export.zip")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            try data.write(to: file, options: ProtectedWrite.options)
             step = .ready(file)
         } catch {
             removeFile()

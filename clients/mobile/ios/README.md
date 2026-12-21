@@ -206,6 +206,16 @@ against `documentHash` and allows no agreement until it has loaded and matches. 
 arrives. `ProtectedFile.removeAll()` runs at launch and whenever the person changes, for what a crash left. `FileViewer` shows QuickLook without its own share button, and adds Share only when
 the file allows it; from a data room that fetches a download copy, which the server refuses for a view-only folder.
 
+Bidding is `AuctionPanel`, in the `.bidding` case, over `Bidding` (MarketplaceCore `Offers/`). It takes the listing and
+the page's reload from `\.auctionPanel`, which `ListingPage` sets. The minimum is always the server's
+`minNextBidCents`, never worked out on the phone. After every bid, whatever the answer, the listing is read again
+before the panel says what happened, and a bid whose answer was lost is looked for on the listing, never sent again.
+The page's reload for it is `ListingPageModel.reloaded()`, which is nil when the read failed, so the old listing is never
+taken for a fresh one. While the page is on screen and the app is active it reads the listing every 15 s (`view=0`) and
+once more when the phone's clock reaches the end, and stops only when the server says the auction is closed, so a bid at
+the end that moves it on is seen. The form goes when the phone's clock says it ended. `AuctionClock` gives the time
+left, the page's only countdown while bidding, and its spoken words change at most once a minute.
+
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own
 sign-in. Give `ComingPage` a sentence for a new path.

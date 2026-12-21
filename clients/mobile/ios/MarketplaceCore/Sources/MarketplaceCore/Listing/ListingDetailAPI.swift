@@ -200,6 +200,11 @@ public final class ListingPageModel {
     @ObservationIgnored private let visits: ListingVisits
     @ObservationIgnored private let visitKey: String
     @ObservationIgnored private var latest = 0
+    /// What the newest read gave, once it has finished: nil when it failed. For a read that it overtook.
+    @ObservationIgnored private var newest: (id: Int, listing: ListingDetail?)?
+    @ObservationIgnored private var awaitingNewest: [CheckedContinuation<ListingDetail?, Never>] = []
+
+    private enum Outcome { case shown, failed, overtaken }
 
     /// - Parameters:
     ///   - visitKey: the listing's short id. A listing counts as a visit once while the app runs, whichever page opens it.
@@ -218,10 +223,18 @@ public final class ListingPageModel {
     /// For pull to refresh, "Try again", a changed currency, and after an action.
     public func reload() async { await load() }
 
-    /// Reads the listing again after an action and returns what the server sent, or nil when that read failed: the page
-    /// then keeps what it showed, with `reloadError`, so a stale page is never taken for a fresh answer.
-    @discardableResult
-    public func reloaded() async -> ListingDetail? { await load() }
+    /// The same, saying what was read: nil when the read failed, even though the page keeps showing the last listing.
+    /// A read overtaken by a newer one answers with what that newer one read. For an action that must know whether the
+    /// listing it shows is fresh.
+    public func reloaded() async -> ListingDetail? {
+        switch await load() {
+        case .shown: return listing
+        case .failed: return nil
+        case .overtaken:
+            if let newest, newest.id == latest { return newest.listing }
+            return await withCheckedContinuation { awaitingNewest.append($0) }
+        }
+    }
 
     /// Someone else signed in, or out: what they may see and do differs, so nothing of the last person's stays up.
     public func personChanged() async {
@@ -231,23 +244,26 @@ public final class ListingPageModel {
     }
 
     @discardableResult
-    private func load() async -> ListingDetail? {
+    private func load() async -> Outcome {
         latest += 1
         let mine = latest
         let counts = !visits.counted.contains(visitKey)
         do {
             // Its own task: SwiftUI cancels a refresh when the view that started it goes away.
             let listing = try await Task { try await fetch(counts) }.value
-            // A newer load owns the screen, but this answer is still the server's.
-            guard mine == latest else { return listing }
+            guard mine == latest else { return .overtaken }
             if counts { visits.counted.insert(visitKey) }
             reloadError = nil
             state = .loaded(listing)
-            return listing
+            settle(mine, listing)
+            return .shown
         } catch is CancellationError {
-            return nil
+            guard mine == latest else { return .overtaken }
+            settle(mine, nil)
+            return .failed
         } catch {
-            guard mine == latest else { return nil }
+            guard mine == latest else { return .overtaken }
+            defer { settle(mine, nil) }
             if error.code == .notFound || (error as? APIError)?.status == 404 {
                 // Gone while it was open, too: nothing it showed can be done any more.
                 state = .missing(message: error.userMessage)
@@ -257,8 +273,16 @@ public final class ListingPageModel {
             } else {
                 state = .failed(message: error.userMessage)
             }
-            return nil
+            return .failed
         }
+    }
+
+    /// The newest read finished: reads it overtook get its answer.
+    private func settle(_ id: Int, _ listing: ListingDetail?) {
+        newest = (id, listing)
+        let waiting = awaitingNewest
+        awaitingNewest = []
+        for continuation in waiting { continuation.resume(returning: listing) }
     }
 }
 
@@ -379,7 +403,7 @@ public final class MetricsExport {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: fileName)
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try data.write(to: url, options: ProtectedWrite.options)
             file = url
         } catch is CancellationError {
         } catch {

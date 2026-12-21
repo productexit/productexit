@@ -8,47 +8,22 @@ struct ThreadRoute: Hashable {
     let id: String
 }
 
-/// The listing a conversation is about.
-struct ThreadListing: Hashable {
-    let id: String
-    let name: String
-}
-
 extension View {
     /// Where the inbox and links open a conversation. Its listing opens from inside it.
-    func threadDestination(onRead: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
-        modifier(ThreadDestination(onRead: onRead))
+    func threadDestination(settings: NotificationSettings, onRead: @escaping @MainActor (String) -> Void = { _ in }) -> some View {
+        modifier(ThreadDestination(settings: settings, onRead: onRead))
     }
 }
 
 private struct ThreadDestination: ViewModifier {
+    let settings: NotificationSettings
     let onRead: @MainActor (String) -> Void
     @Environment(SessionModel.self) private var session
 
     func body(content: Content) -> some View {
-        content.navigationDestination(for: ThreadRoute.self) { ThreadView(session: session, id: $0.id, onRead: onRead) }
-    }
-}
-
-/// The one place a thread opens its listing. The listing page needs a marketplace card, which a conversation doesn't have,
-/// so until the page can load by id (`ListingRoute`) this says where it is.
-private struct ListingDestination: View {
-    let listing: ThreadListing
-    @Environment(\.apiBaseURL) private var baseURL
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        FormScreen {
-            PageTitle(listing.name)
-            MessageCard(
-                title: "On the website for now",
-                message: "The whole listing page is coming to the app. Until then, it's on the website.",
-                systemImage: "safari", actionTitle: "Open the website"
-            ) {
-                openURL(baseURL.appending(path: "listings/\(listing.id)"))
-            }
+        content.navigationDestination(for: ThreadRoute.self) {
+            ThreadView(session: session, id: $0.id, settings: settings, onRead: onRead)
         }
-        .navigationTitle(listing.name)
     }
 }
 
@@ -64,16 +39,28 @@ struct ThreadView: View {
     @State private var saving: AttachmentFile?
     @State private var isSaving = false
     @State private var isAskingToClose = false
+    @State private var listingAPI: ListingDetailAPI
+    /// The bottom of the messages is on screen, so a new one scrolls into view. Otherwise a button says it came.
+    @State private var isAtBottom = true
+    @State private var hasNewMessage = false
+    private let settings: NotificationSettings
     /// Where VoiceOver goes when the reply area changes under it.
     @AccessibilityFocusState private var isOnReply: Bool
     private let close: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionModel.self) private var session
 
-    /// - Parameter close: for a thread at the top of a sheet: a Done button, which asks before a reply is lost.
-    init(session: SessionModel, id: String, onRead: @escaping @MainActor (String) -> Void = { _ in }, close: (() -> Void)? = nil) {
+    /// - Parameters:
+    ///   - draft: a message that may not have arrived, to send from here if it didn't.
+    ///   - close: for a thread at the top of a sheet: a Done button, which asks before a reply is lost.
+    init(
+        session: SessionModel, id: String, settings: NotificationSettings, draft: Composer? = nil,
+        onRead: @escaping @MainActor (String) -> Void = { _ in }, close: (() -> Void)? = nil
+    ) {
         self.close = close
-        _thread = State(initialValue: MessageThread(session: session, id: id, onRead: onRead))
+        self.settings = settings
+        _thread = State(initialValue: MessageThread(session: session, id: id, draft: draft, onRead: onRead))
+        _listingAPI = State(initialValue: ListingDetailAPI(client: session.client))
     }
 
     var body: some View {
@@ -90,7 +77,8 @@ struct ThreadView: View {
                     let reportable = reportable(conversation)
                     BlockAction(
                         userID: other.id, name: other.displayName, isBlocked: conversation.blockedByMe,
-                        report: reportable.map { message in { @MainActor in report(message) } }
+                        report: reportable.map { message in { @MainActor in report(message) } },
+                        reportTitle: "Report their latest message"
                     ) { _ in Task { await thread.load() } }
                 }
             }
@@ -107,7 +95,7 @@ struct ThreadView: View {
             }
         }
         .modifier(LeavingAsks(hasDraft: thread.composer.hasDraft, isInSheet: close != nil))
-        .navigationDestination(for: ThreadListing.self) { ListingDestination(listing: $0) }
+        .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: listingAPI, settings: settings) }
         .task(id: scenePhase) {
             // Only while it is on screen and the app is in front.
             guard scenePhase == .active else { return }
@@ -118,7 +106,7 @@ struct ThreadView: View {
         }
         .sheet(item: $reporting) { message in
             if let reportForm {
-                ReportMessageSheet(form: reportForm, preview: MessageMarkdown.preview(message.body)) {}
+                ReportMessageSheet(form: reportForm, preview: message.reportPreview) {}
             }
         }
         .quickLookPreview($preview)
@@ -161,8 +149,36 @@ struct ThreadView: View {
                 }
                 .refreshable { await thread.load() }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: conversation.messages.last?.id, initial: true) { _, last in
-                    if let last { scroller.scrollTo(last, anchor: .bottom) }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 60
+                } action: { _, atBottom in
+                    isAtBottom = atBottom
+                    if atBottom { hasNewMessage = false }
+                }
+                .onChange(of: conversation.messages.last?.id, initial: true) { old, last in
+                    guard let last else { return }
+                    // The first time, their own message, or while they're reading the newest: show it. Otherwise say so.
+                    let isMine = conversation.messages.last.map(thread.isMine) ?? false
+                    if old == nil || isAtBottom || isMine {
+                        scroller.scrollTo(last, anchor: .bottom)
+                    } else {
+                        hasNewMessage = true
+                        announce("New message from \(conversation.summary.other.displayName)")
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if hasNewMessage, let last = conversation.messages.last?.id {
+                        Button {
+                            withAnimation { scroller.scrollTo(last, anchor: .bottom) }
+                            hasNewMessage = false
+                        } label: {
+                            Label("New message", systemImage: "arrow.down").font(.pe(15, .semibold)).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.brand)
+                        .fixedSize()
+                        .padding(.bottom, 12)
+                        .accessibilityHint("Scrolls to the newest message")
+                    }
                 }
             }
             Hairline()
@@ -177,7 +193,7 @@ struct ThreadView: View {
     private func header(_ conversation: Conversation) -> some View {
         let summary = conversation.summary
         return VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(value: ThreadListing(id: summary.listingId, name: summary.listingName)) {
+            NavigationLink(value: ListingRoute(inApp: summary.listingId)) {
                 HStack(spacing: 12) {
                     ProfileAvatar(name: summary.other.displayName, photo: summary.other.avatarUrl, size: 40)
                     VStack(alignment: .leading, spacing: 2) {

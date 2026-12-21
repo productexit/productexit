@@ -121,7 +121,7 @@ from the top. Leave out what doesn't work yet.
   `BlockedPeopleView` says when empty.
 - Message attachments are fetched with the person's sign-in and written to a file of their own
   (`AttachmentFile`, complete file protection) only for Quick Look or for moving to Files, then removed. A thread's
-  listing opens in one place, `ListingDestination` in `ThreadView.swift`: point it at the listing page once that loads by id.
+  listing opens the listing page through `ListingRoute(inApp:)`.
 - `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
 
 ## Add a screen

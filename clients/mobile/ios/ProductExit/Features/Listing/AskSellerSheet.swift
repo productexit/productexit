@@ -4,59 +4,76 @@ import SwiftUI
 
 /// "Message the seller": a question about one listing. Once it is sent, the sheet shows the conversation it is in.
 ///
-///     .sheet(isPresented: $isAsking) { AskSellerSheet(listingID: listing.id, listingName: listing.name) }
-///
-/// Open it through `SignInPrompt.require`, so they sign in first; signed out, it asks them to.
+/// The listing page opens it through `SignInPrompt.require`, so they sign in first; signed out, it asks them to.
 struct AskSellerSheet: View {
     let listingID: String
     let listingName: String
+    let sellerName: String
+    let settings: NotificationSettings
     @Environment(SessionModel.self) private var session
 
     var body: some View {
         NavigationStack {
             SignedInContent(title: "Message the seller", prompt: "Sign in to message the seller.", systemImage: "bubble.left") { _ in
-                AskSellerForm(session: session, listingID: listingID, listingName: listingName)
+                AskSellerForm(session: session, listingID: listingID, listingName: listingName, sellerName: sellerName, settings: settings)
             }
         }
     }
 }
 
+/// The conversation to show once the question has gone, and whether it may not be in it.
+private struct Shown: Equatable {
+    let id: String
+    let isUnconfirmed: Bool
+}
+
 private struct AskSellerForm: View {
     let listingName: String
-    @State private var composer: Composer
-    @State private var sent: SentMessage?
+    let sellerName: String
+    let settings: NotificationSettings
+    @State private var question: SellerQuestion
+    @State private var shown: Shown?
     @State private var isAsking = false
     @Environment(\.dismiss) private var dismiss
 
-    init(session: SessionModel, listingID: String, listingName: String) {
+    init(session: SessionModel, listingID: String, listingName: String, sellerName: String, settings: NotificationSettings) {
         self.listingName = listingName
-        _composer = State(initialValue: Composer(session: session, destination: .listing(listingID)))
+        self.sellerName = sellerName
+        self.settings = settings
+        _question = State(initialValue: SellerQuestion(session: session, listingID: listingID))
     }
 
     var body: some View {
         Group {
-            if let sent {
-                SentThread(conversationID: sent.conversationId)
+            if let shown {
+                SentThread(conversationID: shown.id, settings: settings, draft: shown.isUnconfirmed ? question.composer : nil)
             } else {
                 form
             }
         }
-        .interactiveDismissDisabled(sent == nil && (composer.hasDraft || composer.isSending))
+        .interactiveDismissDisabled(shown == nil && (question.composer.hasDraft || question.composer.isSending))
     }
+
+    private var composer: Composer { question.composer }
 
     private var form: some View {
         FormScreen {
-            Text("Your message goes to the seller. You'll be told when they reply, and the conversation is in your Inbox.")
+            Text("Your message goes to \(sellerName). You'll be told when they reply, and the conversation is in your Inbox.")
                 .foregroundStyle(Color.peTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ComposerView(
                 composer: composer, label: "Your question", placeholder: "What would you like to know?", submitTitle: "Send message"
             ) {
                 Task {
-                    if let answer = await composer.send() {
+                    switch await question.send() {
+                    case .sent(let id):
                         announce("Sent. Here is the conversation.")
-                        sent = answer
-                    } else {
+                        shown = Shown(id: id, isUnconfirmed: false)
+                    case .unconfirmed(let id):
+                        // It may be there already: they see the conversation, with their message kept under it.
+                        announce(Composer.unconfirmed)
+                        shown = Shown(id: id, isUnconfirmed: true)
+                    case .notSent:
                         announce(composer.sendProblem)
                     }
                 }
@@ -78,10 +95,12 @@ private struct AskSellerForm: View {
 /// The conversation the question went into, to carry on in.
 private struct SentThread: View {
     let conversationID: String
+    let settings: NotificationSettings
+    let draft: Composer?
     @Environment(SessionModel.self) private var session
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ThreadView(session: session, id: conversationID) { _ in } close: { dismiss() }
+        ThreadView(session: session, id: conversationID, settings: settings, draft: draft) { _ in } close: { dismiss() }
     }
 }

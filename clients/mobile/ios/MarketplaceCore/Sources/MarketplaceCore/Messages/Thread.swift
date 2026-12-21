@@ -14,6 +14,14 @@ public struct ChatMessage: Decodable, Hashable, Identifiable, Sendable {
     public var likedByMe: Bool
     public var reportedByMe: Bool
     public let attachments: [MessageAttachment]
+
+    /// Which message is being reported, in a line: its words, or when it was sent and its files when it has no words.
+    public var reportPreview: String {
+        let words = MessageMarkdown.preview(body)
+        guard words.isEmpty else { return words }
+        let files = attachments.map(\.filename).joined(separator: ", ")
+        return files.isEmpty ? "Sent \(createdAt.messageTime())" : "Sent \(createdAt.messageTime()): \(files)"
+    }
 }
 
 /// The API's `Conversation`: a summary, its latest messages oldest first, and for the seller the buyer's card.
@@ -139,9 +147,12 @@ public struct BuyerCardText: Sendable {
 @Observable
 public final class MessageThread {
     public let id: String
-    public private(set) var state = Loadable<Conversation>.loading
+    /// Once someone else is signed in, it fails with `Conversations.otherAccount` and shows nothing of the person it was for.
+    public var state: Loadable<Conversation> { isStillTheirs ? loaded : .failed(message: Conversations.otherAccount) }
     /// Why it couldn't be read again, while the older one stays on screen.
-    public private(set) var reloadError: String?
+    public var reloadError: String? { isStillTheirs ? lastReloadError : nil }
+    private var loaded = Loadable<Conversation>.loading
+    private var lastReloadError: String?
     /// Why a like didn't change.
     public var notice: String?
     /// Messages whose like is being changed.
@@ -157,14 +168,16 @@ public final class MessageThread {
     @ObservationIgnored private var latest = 0
     @ObservationIgnored private var hasSettings = false
 
+    /// - Parameter draft: a message that may not have arrived, to send from here if it didn't.
     /// - Parameter onRead: told when the server has marked it read, so the inbox can say so at once.
-    public init(session: SessionModel, id: String, onRead: @escaping @MainActor (String) -> Void = { _ in }) {
+    public init(session: SessionModel, id: String, draft: Composer? = nil, onRead: @escaping @MainActor (String) -> Void = { _ in }) {
         self.session = session
         self.id = id
         self.onRead = onRead
         api = MessagesAPI(client: session.client)
         userID = session.user?.id
         composer = Composer(session: session, destination: .conversation(id))
+        if let draft { composer.adopt(draft) }
     }
 
     public var conversation: Conversation? { state.value }
@@ -174,21 +187,21 @@ public final class MessageThread {
         guard isStillTheirs else { return }
         latest += 1
         let mine = latest
-        if case .failed = state { state = .loading }
+        if case .failed = loaded { loaded = .loading }
         do {
             let conversation = try await Task { [api, id] in try await api.conversation(id) }.value
             guard mine == latest, isStillTheirs else { return }
-            reloadError = nil
-            state = .loaded(conversation)
+            lastReloadError = nil
+            loaded = .loaded(conversation)
             if conversation.summary.unreadCount > 0 { await markRead() }
         } catch is CancellationError {
         } catch {
             guard mine == latest, isStillTheirs else { return }
-            if state.value == nil {
-                state = .failed(message: error.code == .notFound
+            if loaded.value == nil {
+                loaded = .failed(message: error.code == .notFound
                     ? "This conversation doesn't exist, or it isn't yours." : error.userMessage)
             } else {
-                reloadError = error.userMessage
+                lastReloadError = error.userMessage
             }
         }
         if !hasSettings, conversation?.summary.role == .seller { await loadSettings() }
@@ -257,7 +270,7 @@ public final class MessageThread {
             try await api.markRead(id)
             guard isStillTheirs, var conversation else { return }
             conversation = conversation.read()
-            state = .loaded(conversation)
+            loaded = .loaded(conversation)
             onRead(id)
         } catch {
             // The next load tries again.
@@ -274,7 +287,7 @@ public final class MessageThread {
     private func update(_ messageID: String, _ change: (inout ChatMessage) -> Void) {
         guard var conversation, let index = conversation.messages.firstIndex(where: { $0.id == messageID }) else { return }
         change(&conversation.messages[index])
-        state = .loaded(conversation)
+        loaded = .loaded(conversation)
     }
 
     private var isStillTheirs: Bool { userID != nil && session.user?.id == userID }

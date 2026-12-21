@@ -66,7 +66,11 @@ struct ComposerView: View {
             guard case .success(let files) = result else {
                 return composer.couldNotAdd("That file couldn't be opened. Try another one.")
             }
-            for file in files { composer.add(fileAt: file) }
+            Task {
+                isReading = true
+                await composer.add(filesAt: files)
+                isReading = false
+            }
         }
         .fullScreenCover(isPresented: $isTaking) {
             MessageCamera { data in

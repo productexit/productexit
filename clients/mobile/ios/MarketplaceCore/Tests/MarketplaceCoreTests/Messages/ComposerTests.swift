@@ -51,6 +51,19 @@ struct ComposerTests {
         #expect(composer.fileProblem == "\"f6.pdf\" wasn't added: a message can have up to 5 files.")
     }
 
+    @Test func severalRefusedFilesAreEachNamed() async {
+        let composer = await composer()
+        composer.add([
+            file("big.mov", bytes: Composer.maxFileBytes + 1), file("huge.mov", bytes: Composer.maxFileBytes + 1), file("a.pdf"),
+            file("empty.txt", bytes: 0),
+        ])
+        #expect(composer.files.map(\.name) == ["a.pdf"])
+        #expect(composer.fileProblem == "3 files weren't added. \"big.mov\" and \"huge.mov\" are larger than 10 MB. \"empty.txt\" is empty.")
+        composer.add((1...7).map { file("f\($0).pdf") })
+        #expect(composer.files.count == 5)
+        #expect(composer.fileProblem == "3 files weren't added. \"f5.pdf\", \"f6.pdf\" and \"f7.pdf\" weren't added: a message can have up to 5 files.")
+    }
+
     @Test func aFileOver10MBIsRefusedByNameBeforeSending() async {
         let composer = await composer()
         composer.add([file("big.mov", bytes: Composer.maxFileBytes + 1), file("ok.pdf")])
@@ -76,11 +89,11 @@ struct ComposerTests {
         try handle.close()
         try Data("hello".utf8).write(to: small)
 
-        composer.add(fileAt: big)
-        #expect(composer.files.isEmpty && composer.fileProblem == "\"recording.mov\" is larger than 10 MB.")
-        composer.add(fileAt: small)
+        await composer.add(filesAt: [big, small])
         #expect(composer.files.map(\.name) == ["notes.txt"] && composer.files.first?.contentType == "text/plain")
-        #expect(composer.fileProblem == nil)
+        #expect(composer.fileProblem == "\"recording.mov\" is larger than 10 MB.")
+        await composer.add(filesAt: [small])
+        #expect(composer.files.count == 2 && composer.fileProblem == nil)
     }
 
     @Test(arguments: [
@@ -155,6 +168,14 @@ struct ComposerTests {
         #expect(format(.bold, "make **this** bold", selecting: "this") == ("make this bold", "this"))
         #expect(format(.link, "our site", selecting: "site") == ("our [site](https://)", "https://"))
         #expect(format(.bold, "end ", selecting: nil) == ("end ****", ""))
+    }
+
+    @Test func italicInsideBoldKeepsTheBold() {
+        #expect(format(.italic, "**bold**", selecting: "bold") == ("***bold***", "bold"))
+        #expect(format(.italic, "***bold***", selecting: "bold") == ("**bold**", "bold"))
+        #expect(format(.bold, "***both***", selecting: "both") == ("*both*", "both"))
+        #expect(format(.bold, "*it*", selecting: "it") == ("***it***", "it"))
+        #expect(format(.italic, "*it*", selecting: "it") == ("it", "it"))
     }
 
     @Test func listsAndQuotesMarkEveryLine() {

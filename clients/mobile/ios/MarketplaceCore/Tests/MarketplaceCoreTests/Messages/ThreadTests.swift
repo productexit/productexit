@@ -76,6 +76,7 @@ struct ThreadTests {
         let thread = await thread()
         await thread.load()
         let form = thread.reportForm(for: try messages(thread)[0])
+        #expect(try messages(thread)[0].reportPreview == "Hello")
 
         #expect(await !form.submit())
         #expect(form.reasonProblem == "Choose a reason.")
@@ -93,6 +94,15 @@ struct ThreadTests {
             == ["reason": "scam", "details": "Asked me to pay outside escrow."])
         let reported = try messages(thread)[0]
         #expect(reported.reportedByMe && !thread.canReport(reported))
+    }
+
+    @Test func aMessageWithOnlyFilesSaysWhenAndWhich() async throws {
+        let file = #"{"id":"a1","filename":"deck.pdf","contentType":"application/pdf","sizeBytes":10,"previewable":true}"#
+        server[path] = Fixture.conversation(messages: [Fixture.message("m2", from: "u2", body: "", attachments: file)])
+        let thread = await thread()
+        await thread.load()
+        let preview = try messages(thread)[0].reportPreview
+        #expect(preview.hasPrefix("Sent ") && preview.hasSuffix(": deck.pdf"))
     }
 
     @Test func aRefusedReportStaysOpenWithTheReason() async throws {
@@ -154,6 +164,19 @@ struct ThreadTests {
         await thread.load()
         #expect(thread.conversation?.buyer == nil)
         #expect(server.requests(to: "/api/v1/settings").isEmpty)
+    }
+
+    @Test func aThreadLoadedBeforeAnAccountChangeIsCleared() async {
+        let session = await server.signedIn("u1")
+        let thread = MessageThread(session: session, id: "c1")
+        server[path] = Fixture.conversation(messages: [Fixture.message("m1", from: "u2")])
+        await thread.load()
+        #expect(thread.conversation != nil)
+        await session.signOut()
+        await server.signIn("u3", to: session)
+        #expect(thread.conversation == nil && thread.blockedLine == nil)
+        guard case .failed(let message) = thread.state else { Issue.record("not failed"); return }
+        #expect(message == Conversations.otherAccount)
     }
 
     @Test func someoneElsesThreadIsntShownToTheNextPerson() async {

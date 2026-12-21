@@ -60,6 +60,21 @@ struct ConversationsTests {
         #expect(inbox.state.value?.isEmpty == true)
     }
 
+    @Test func anInboxLoadedBeforeAnAccountChangeIsCleared() async {
+        let session = await server.signedIn("u1")
+        let inbox = Conversations(session: session)
+        server[path] = Fixture.inbox(Fixture.summary(unread: 1))
+        await inbox.load()
+        #expect(inbox.state.value?.count == 1 && inbox.unreadCount == 1)
+        await session.signOut()
+        #expect(inbox.state.value == nil && inbox.unreadCount == 0)
+        await server.signIn("u3", to: session)
+        await inbox.load()
+        #expect(inbox.state.value == nil && inbox.unreadCount == 0)
+        guard case .failed(let message) = inbox.state else { Issue.record("not failed"); return }
+        #expect(message == Conversations.otherAccount)
+    }
+
     @Test func anotherPersonsInboxIsNeverShown() async {
         let session = await server.signedIn("u1")
         let inbox = Conversations(session: session)
@@ -148,11 +163,20 @@ struct ConversationsTests {
     }
 
     @Test func namesStayInTheirFolder() {
-        #expect(AttachmentFile.safeName("../../etc/passwd", contentType: "text/plain") == "etcpasswd.txt")
-        #expect(AttachmentFile.safeName("..hidden.pdf", contentType: "application/pdf") == "hidden.pdf")
-        #expect(AttachmentFile.safeName("report", contentType: "application/pdf") == "report.pdf")
-        #expect(AttachmentFile.safeName("", contentType: "application/octet-stream") == "file")
-        #expect(AttachmentFile.safeName("photo.jpeg", contentType: "image/jpeg") == "photo.jpeg")
+        #expect(AttachmentFile.safeName("../../etc/passwd", contentType: "text/plain", isPreview: false) == "etcpasswd.txt")
+        #expect(AttachmentFile.safeName("..hidden.pdf", contentType: "application/pdf", isPreview: true) == "hidden.pdf")
+        #expect(AttachmentFile.safeName("report", contentType: "application/pdf", isPreview: true) == "report.pdf")
+        #expect(AttachmentFile.safeName("", contentType: "application/octet-stream", isPreview: false) == "file")
+        #expect(AttachmentFile.safeName("photo.jpeg", contentType: "image/jpeg", isPreview: true) == "photo.jpeg")
+    }
+
+    /// The server's type comes from the bytes, which can't tell an Office file or JSON from a zip or text.
+    @Test func aSavedFileKeepsTheSendersName() {
+        #expect(AttachmentFile.safeName("Financials.xlsx", contentType: "application/zip", isPreview: false) == "Financials.xlsx")
+        #expect(AttachmentFile.safeName("data.json", contentType: "text/plain; charset=utf-8", isPreview: false) == "data.json")
+        #expect(AttachmentFile.safeName("README", contentType: "text/plain; charset=utf-8", isPreview: false) == "README.txt")
+        // Quick Look goes by the extension, so a preview gets the one its bytes need.
+        #expect(AttachmentFile.safeName("scan.png", contentType: "image/jpeg", isPreview: true) == "scan.png.jpeg")
     }
 
     @Test func aFileIsRemovedAfterwards() throws {

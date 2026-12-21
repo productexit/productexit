@@ -42,7 +42,9 @@ public struct AttachmentFile: Hashable, Identifiable, Sendable {
     public static func write(_ data: Data, for attachment: MessageAttachment) throws -> AttachmentFile {
         let folder = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: safeName(attachment.filename, contentType: attachment.contentType))
+        let url = folder.appending(path: safeName(
+            attachment.filename, contentType: attachment.contentType, isPreview: attachment.opening == .preview
+        ))
         try data.write(to: url, options: [.completeFileProtection, .withoutOverwriting])
         return AttachmentFile(url: url)
     }
@@ -53,8 +55,10 @@ public struct AttachmentFile: Hashable, Identifiable, Sendable {
     /// Every one, for a fresh start.
     public static func removeAll() { try? FileManager.default.removeItem(at: folder) }
 
-    /// A name that stays inside its folder, with an extension Quick Look can tell the type from.
-    static func safeName(_ filename: String, contentType: String) -> String {
+    /// A name that stays inside its folder. A file to save keeps the sender's name: the server's type comes from the bytes,
+    /// which can't tell a spreadsheet from a zip, so an extension is added only when there is none. A preview gets the
+    /// extension its type needs, since Quick Look goes by it.
+    static func safeName(_ filename: String, contentType: String, isPreview: Bool) -> String {
         var name = String(String.UnicodeScalarView(filename.unicodeScalars.filter {
             $0 != "/" && $0 != "\\" && $0 != ":" && $0.properties.generalCategory != .control
         }))
@@ -62,9 +66,11 @@ public struct AttachmentFile: Hashable, Identifiable, Sendable {
         while name.hasPrefix(".") { name.removeFirst() }
         if name.isEmpty { name = "file" }
         if name.count > 120 { name = String(name.suffix(120)) }
-        if let wanted = UTType(mimeType: contentType), let ext = wanted.preferredFilenameExtension,
-           UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: wanted) != true {
-            name += ".\(ext)"
+        let mime = contentType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? contentType
+        let current = (name as NSString).pathExtension
+        if let wanted = UTType(mimeType: mime), let ext = wanted.preferredFilenameExtension {
+            let fits = UTType(filenameExtension: current)?.conforms(to: wanted) == true
+            if current.isEmpty || (isPreview && !fits) { name += ".\(ext)" }
         }
         return name
     }

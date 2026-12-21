@@ -121,12 +121,19 @@ public enum MessageDestination: Hashable, Sendable {
 @MainActor
 @Observable
 public final class Conversations {
-    public private(set) var state = Loadable<[ConversationSummary]>.loading
+    /// Once someone else is signed in, it fails with `otherAccount` and shows nothing of the person it was for.
+    public var state: Loadable<[ConversationSummary]> { isStillTheirs ? loaded : .failed(message: Self.otherAccount) }
     /// Why the list couldn't be read again, while an older one stays on screen.
-    public private(set) var reloadError: String?
+    public var reloadError: String? { isStillTheirs ? lastReloadError : nil }
     /// Conversations with unread messages, for a badge. From the list once it has loaded, or from `loadUnreadCount`.
-    public private(set) var unreadCount = 0
+    public var unreadCount: Int { isStillTheirs ? count : 0 }
 
+    /// What a screen made for one account says once another is signed in, or nobody is.
+    public nonisolated static let otherAccount = "You're no longer signed in to the account these messages are for."
+
+    private var loaded = Loadable<[ConversationSummary]>.loading
+    private var lastReloadError: String?
+    private var count = 0
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: MessagesAPI
     /// Whose inbox this is. Nothing is shown to anyone else.
@@ -143,33 +150,34 @@ public final class Conversations {
         guard isStillTheirs else { return }
         latest += 1
         let mine = latest
-        if case .failed = state { state = .loading }
+        if case .failed = loaded { loaded = .loading }
         do {
             // Its own task: changing `state` can remove the view whose `.task` or refresh this is, as in `Loader`.
             let list = try await Task { [api] in try await api.conversations() }.value
             guard mine == latest, isStillTheirs else { return }
-            reloadError = nil
-            state = .loaded(list)
-            unreadCount = list.count { $0.unreadCount > 0 }
+            lastReloadError = nil
+            loaded = .loaded(list)
+            count = list.count { $0.unreadCount > 0 }
         } catch is CancellationError {
         } catch {
             guard mine == latest, isStillTheirs else { return }
-            if state.value == nil { state = .failed(message: error.userMessage) } else { reloadError = error.userMessage }
+            if loaded.value == nil { loaded = .failed(message: error.userMessage) } else { lastReloadError = error.userMessage }
         }
     }
 
     /// Only the count, for a badge on a screen that doesn't show the list. A failure keeps the last count.
     public func loadUnreadCount() async {
-        guard isStillTheirs, let count = try? await api.unreadCount(), isStillTheirs else { return }
-        unreadCount = count
+        guard isStillTheirs, let fresh = try? await api.unreadCount(), isStillTheirs else { return }
+        count = fresh
     }
 
     /// A conversation was read on its own screen: its row and the count say so before the next load.
     public func markedRead(_ id: String) {
-        guard var list = state.value, let index = list.firstIndex(where: { $0.id == id }), list[index].unreadCount > 0 else { return }
+        guard isStillTheirs, var list = loaded.value, let index = list.firstIndex(where: { $0.id == id }), list[index].unreadCount > 0
+        else { return }
         list[index] = list[index].read()
-        state = .loaded(list)
-        unreadCount = list.count { $0.unreadCount > 0 }
+        loaded = .loaded(list)
+        count = list.count { $0.unreadCount > 0 }
     }
 
     private var isStillTheirs: Bool { userID != nil && session.user?.id == userID }

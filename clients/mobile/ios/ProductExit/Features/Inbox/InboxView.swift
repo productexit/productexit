@@ -11,12 +11,14 @@ enum InboxSegment: String, CaseIterable, Identifiable {
 
 /// Messages about listings, newest first. Needs an account.
 struct InboxView: View {
+    /// For the listing pages a conversation opens.
+    let settings: NotificationSettings
     @Environment(SessionModel.self) private var session
 
     var body: some View {
         NavigationStack {
             SignedInContent(title: "Inbox", prompt: "Sign in to see your messages.", systemImage: "tray") { _ in
-                InboxContent(session: session)
+                InboxContent(session: session, settings: settings)
             }
             .tabHeader()
             .navigationTitle("Inbox") // for the back button
@@ -25,11 +27,15 @@ struct InboxView: View {
 }
 
 private struct InboxContent: View {
+    let settings: NotificationSettings
     @State private var conversations: Conversations
     @State private var segment = InboxSegment.messages
     @Environment(\.scenePhase) private var scenePhase
 
-    init(session: SessionModel) { _conversations = State(initialValue: Conversations(session: session)) }
+    init(session: SessionModel, settings: NotificationSettings) {
+        self.settings = settings
+        _conversations = State(initialValue: Conversations(session: session))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,7 +56,7 @@ private struct InboxContent: View {
             }
         }
         .background(Color.pePage.ignoresSafeArea())
-        .threadDestination { conversations.markedRead($0) }
+        .threadDestination(settings: settings) { conversations.markedRead($0) }
         .onAppear { AttachmentFile.removeAll() } // any left from a thread closed in a hurry
         .task(id: scenePhase) {
             // Only while it is on screen and the app is in front.

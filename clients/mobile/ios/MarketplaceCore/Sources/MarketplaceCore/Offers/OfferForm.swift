@@ -163,6 +163,8 @@ public final class OfferForm {
     /// Refused for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: the server's words and what would fix it, in
     /// place of the form's notice.
     public private(set) var requirements: Requirements?
+    /// The last refusal that reloaded the page.
+    private var reloadedRefusal: String?
 
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let initialAmount: String
@@ -214,7 +216,7 @@ public final class OfferForm {
 
     /// How it ended, for the page behind the sheet. Nil while nothing has, or when the problem is a field's own.
     public var note: OfferFormNote? {
-        formNote(sent: status == .sent, success: "Your offer is with the seller.", requirements: requirements, notice: notice)
+        formNote(sent: status == .sent, success: "Your offer is with the seller.", requirements: requirements, notice: notice ?? reloadedRefusal)
     }
 
     /// What they typed, as it will be read.
@@ -263,6 +265,8 @@ public final class OfferForm {
                 } else {
                     problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
                 }
+                // A refusal that reloads the page may close the sheet, so it is the note too, whatever field shows it.
+                if error.code != .validationFailed { reloadedRefusal = OfferRefusal.text(error) }
                 // Refused because the listing changed under them: the page shows how it is now.
                 if error.code != .validationFailed { await changed() }
             }
@@ -311,6 +315,7 @@ public final class OfferForm {
         if marking {
             self.problems = problems
             requirements = nil
+            reloadedRefusal = nil
         }
         guard problems.isEmpty, let amount else { return nil }
         return MakeOfferRequest(amountCents: amount, message: note, currency: currency, saleType: saleType == .share ? .share : nil)
@@ -351,6 +356,8 @@ public final class CounterForm {
     /// Refused for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: the server's words and what would fix it, in
     /// place of the form's notice.
     public private(set) var requirements: Requirements?
+    /// The last refusal that reloaded the page.
+    private var reloadedRefusal: String?
 
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let initialAmount: String
@@ -391,7 +398,7 @@ public final class CounterForm {
     public var notice: String? { problems[.form] }
     /// How it ended, for the screen behind the sheet. Nil while nothing has, or when the problem is a field's own.
     public var note: OfferFormNote? {
-        formNote(sent: status == .sent, success: "Your counter-offer is with the seller.", requirements: requirements, notice: notice)
+        formNote(sent: status == .sent, success: "Your counter-offer is with the seller.", requirements: requirements, notice: notice ?? reloadedRefusal)
     }
 
     /// What they typed, as it will be read.
@@ -440,6 +447,8 @@ public final class CounterForm {
                 } else {
                     problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
                 }
+                // A refusal that reloads the page may close the sheet, so it is the note too, whatever field shows it.
+                if error.code != .validationFailed { reloadedRefusal = OfferRefusal.text(error) }
                 if error.code != .validationFailed { await changed() }
             }
         }
@@ -494,6 +503,7 @@ public final class CounterForm {
         if marking {
             problems = found
             requirements = nil
+            reloadedRefusal = nil
         }
         guard found.isEmpty, let amount else { return nil }
         return CounterRequest(

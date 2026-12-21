@@ -343,6 +343,26 @@ import Testing
         #expect(field.note == nil, "a field's own mistake stays on the field")
     }
 
+    /// A refusal shown on a field still reloads the page, which may close the sheet: its words come back as the note too.
+    @Test func aFieldRefusalThatReloadsIsAlsoTheNote() async throws {
+        let cases: [(Int, String, String, OfferField)] = [
+            (422, "CURRENCY_MISMATCH", "Offers and bids are in the listing's currency, USD.", .amount),
+            (400, "OBJECTIONABLE_CONTENT", "Remove the offensive language and try again.", .message),
+            (409, "CONFLICT", "This seller doesn't accept a share sale.", .saleType),
+        ]
+        for (status, code, message, field) in cases {
+            let server = FakeServer()
+            let changes = Changes()
+            let form = try await self.form(server, changes: changes)
+            form.acknowledged = true
+            server.answer("POST \(briefwellOffers)", with: .error(status, code, message))
+            #expect(await form.submit() == false)
+            #expect(form.problems[field] == message, "\(code)")
+            #expect(form.note == OfferFormNote(text: message, isProblem: true), "\(code)")
+            #expect(changes.count == 1, "\(code)")
+        }
+    }
+
     @Test func closingAsksOnlyWhenSomethingWasTyped() async throws {
         let server = FakeServer()
         let form = try await form(server)

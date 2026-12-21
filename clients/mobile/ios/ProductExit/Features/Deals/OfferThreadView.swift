@@ -157,7 +157,7 @@ struct OfferAnswerControls: View {
             ForEach(response.actions, id: \.self) { action in
                 button(action)
                 if action == .accept, response.canCounter {
-                    Button("Counter back") { isCountering = true }.buttonStyle(.brand(.outline))
+                    Button("Counter back") { report(nil); isCountering = true }.buttonStyle(.brand(.outline))
                 }
             }
         }

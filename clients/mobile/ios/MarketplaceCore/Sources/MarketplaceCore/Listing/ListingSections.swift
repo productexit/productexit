@@ -133,7 +133,7 @@ public struct ListingSections: Sendable {
         /// "Subscription billing · listed 6 days ago."
         public let subtitle: String
         public let logoPath: String
-        /// The heart, for anyone but the seller. Watching comes with the watchlist.
+        /// The heart, for anyone but the seller.
         public let canWatch: Bool
 
         init(_ d: ListingDetail, title: String, now: Date, format: Format) {

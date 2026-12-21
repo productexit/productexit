@@ -408,7 +408,7 @@ public final class MetricsExport {
         } catch is CancellationError {
         } catch {
             problem = switch error.code {
-            case .membershipRequired: "This needs a Pro membership."
+            case .membershipRequired: ProMembership.required
             default: error is APIError ? error.userMessage : "Couldn't save the file. Try again."
             }
         }

@@ -16,6 +16,10 @@ struct RootView: View {
     @State private var tab = AppTab.browse
     @State private var signIn: SignInPrompt
     @State private var isAccountOpen = false
+    @State private var watchlist: Watchlist
+    @State private var savedSearches: SavedSearches
+    /// A saved search to run in Browse.
+    @State private var openedSearch: ListingFilter?
 
     init(session: SessionModel, notices: AccountNotices, noticesWindow: AccountNoticesWindow, settings: NotificationSettings) {
         self.session = session
@@ -23,6 +27,9 @@ struct RootView: View {
         self.noticesWindow = noticesWindow
         self.settings = settings
         _signIn = State(initialValue: SignInPrompt(session: session))
+        let limits = FreeLimits(client: session.client)
+        _watchlist = State(initialValue: Watchlist(session: session, limits: limits))
+        _savedSearches = State(initialValue: SavedSearches(session: session, limits: limits))
     }
 
     var body: some View {
@@ -40,9 +47,17 @@ struct RootView: View {
         }
         .environment(signIn)
         .environment(settings) // for listings opened from public pages
+        .environment(watchlist)
+        .environment(savedSearches)
+        .environment(\.openInBrowse, OpenInBrowse { filter in
+            openedSearch = filter
+            tab = .browse
+        })
         .stepUpPrompt(client: session.client)
         .onChange(of: session.user?.id) {
             signIn.sessionChanged()
+            watchlist.personChanged()
+            savedSearches.personChanged()
             ProtectedFile.removeAll() // nothing one person opened stays for the next
         }
         .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }
@@ -63,9 +78,9 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $tab) {
             Tab("Browse", systemImage: "magnifyingglass", value: AppTab.browse) {
-                BrowseView(client: session.client, settings: settings)
+                BrowseView(client: session.client, settings: settings, opened: $openedSearch)
             }
-            Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView() }
+            Tab("Saved", systemImage: "heart", value: AppTab.saved) { SavedView(client: session.client, settings: settings) }
             Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView(settings: settings) }
             Tab("Offers", systemImage: "tag", value: AppTab.deals) { DealsView(client: session.client, settings: settings) }
             Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }

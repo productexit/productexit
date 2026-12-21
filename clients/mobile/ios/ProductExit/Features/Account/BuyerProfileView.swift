@@ -202,15 +202,25 @@ private struct BuyerProfileForm: View {
     }
 
     private var invitations: some View {
-        Toggle(isOn: $draft.openToInvitations) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Let sellers invite me to their listings").foregroundStyle(Color.peInk)
-                Text("When a listing fits what you buy, its seller can send you an invitation, at most five a week. They don't see who you are.")
-                    .font(.peSmall)
-                    .foregroundStyle(Color.peTextSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $draft.openToInvitations) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Let sellers invite me to their listings").foregroundStyle(Color.peInk)
+                    Text("When a listing fits what you buy, its seller can send you an invitation, at most five a week. They don't see who you are.")
+                        .font(.peSmall)
+                        .foregroundStyle(Color.peTextSecondary)
+                }
             }
+            .tint(.brand)
+            NavigationLink(value: AccountPage.invitations) {
+                Label("Your invitations", systemImage: "envelope.open")
+                    .font(.pe(15, .semibold, relativeTo: .subheadline))
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .foregroundStyle(Color.brand)
+            .accessibilityHint("Listings sellers have invited you to look at")
         }
-        .tint(.brand)
     }
 
     private func save(_ scroller: ScrollViewProxy) {

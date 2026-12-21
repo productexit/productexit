@@ -304,7 +304,7 @@ public struct ListingFilter: Hashable, Sendable {
 }
 
 /// The saved-search body's `query`, named as `GET /api/v1/listings` names them. Nil fields are left out.
-public struct SavedSearchQuery: Encodable, Hashable, Sendable {
+public struct SavedSearchQuery: Codable, Hashable, Sendable {
     public var q: String?
     public var category: [String]?
     public var billingModel: [String]?

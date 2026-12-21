@@ -5,12 +5,12 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 | | In the app now | For the rest |
 |---|---|---|
 | **Browse** | Real, and works signed out. A listing's own page has only what its card has | The website |
-| **Saved, Inbox, Deals, Sell** | Placeholders that say what will be there | The website |
+| **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. `AskSellerSheet` asks a listing's seller | Notifications (Activity) |
+| **Saved, Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
-People can be unblocked in Account, and blocked on the website for now: `BlockAction` is ready for the conversations and
-profiles of stage 2.
+People can be unblocked in Account, and blocked from a conversation's "More" menu (`BlockAction`).
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -119,6 +119,9 @@ from the top. Leave out what doesn't work yet.
   toolbar, pass a conversation's `blockedByMe` as `isBlocked`, and read the screen again in `onChange`. Don't put it
   inside another menu, whose items are gone before they can ask. When the first screen has it, change what
   `BlockedPeopleView` says when empty.
+- Message attachments are fetched with the person's sign-in and written to a file of their own
+  (`AttachmentFile`, complete file protection) only for Quick Look or for moving to Files, then removed. A thread's
+  listing opens in one place, `ListingDestination` in `ThreadView.swift`: point it at the listing page once that loads by id.
 - `NotificationSettings` is one model for the whole app, because the currency someone chose there changes Browse.
 
 ## Add a screen

@@ -202,6 +202,7 @@ struct NDASheet: View {
                 .foregroundStyle(Color.peTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let notice = flow.notice { NoticeView(text: notice) }
+            if let requirements = flow.requirements { RequirementsFailure(requirements: requirements) }
             SubmitButton(title: "Sign NDA", isWorking: flow.isWorking, action: sign)
         }
     }
@@ -228,7 +229,7 @@ struct NDASheet: View {
                 isNameFocused = true
                 announce(flow.signature.nameProblem)
             } else {
-                announce(flow.notice)
+                announce(flow.notice ?? flow.requirements?.message)
             }
         }
     }

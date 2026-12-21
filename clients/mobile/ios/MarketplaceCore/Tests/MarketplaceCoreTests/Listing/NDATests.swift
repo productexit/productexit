@@ -135,13 +135,22 @@ private func notice(status: String, unlocked: Bool = false, listing: String = "p
         #expect(server.bodies(to: signPath).last?["consentVersion"] as? String == "2027-01-01.1")
     }
 
-    /// Until Task 7 offers a way to fix it, the server's message says what is missing.
+    /// What the seller asks of buyers: the server's message, and what would fix it.
     @Test func refusalsShowTheServersMessage() async throws {
         let server = try FakeServer.withNDA()
         let flow = await readyFlow(server)
-        server.answer("POST \(signPath)", with: .error(403, "BUYER_REQUIREMENTS_NOT_MET", "The seller asks buyers to verify their identity first."))
+        server.answer("POST \(signPath)", with: .json(
+            #"{"error":{"code":"BUYER_REQUIREMENTS_NOT_MET","message":"This seller requires a verified identity.","missing":["identity"]}}"#,
+            status: 403
+        ))
         #expect(!(await flow.sign(name: "Marcus Quill")))
-        #expect(flow.notice == "The seller asks buyers to verify their identity first.")
+        #expect(flow.requirements?.message == "This seller requires a verified identity.")
+        #expect(flow.requirements?.actions == [.verifyIdentity])
+        #expect(flow.notice == nil)
+        server.answer("POST \(signPath)", with: .error(403, "USER_BLOCKED", "You can't contact this person."))
+        #expect(!(await flow.sign(name: "Marcus Quill")))
+        #expect(flow.requirements == nil)
+        #expect(flow.notice == "You can't contact this person.")
         server.answer("POST \(signPath)", with: .error(400, "VALIDATION_FAILED", "Type your full legal name to sign."))
         #expect(!(await flow.sign(name: "Marcus Quill")))
         #expect(flow.signature.nameProblem == "Type your full legal name to sign.")

@@ -27,7 +27,6 @@ extension APIErrorCode {
     public static let esignConsentOutdated: Self = "ESIGN_CONSENT_OUTDATED"
     public static let documentChanged: Self = "DOCUMENT_CHANGED"
     public static let documentHashRequired: Self = "DOCUMENT_HASH_REQUIRED"
-    public static let buyerRequirementsNotMet: Self = "BUYER_REQUIREMENTS_NOT_MET"
 }
 
 /// The consent and the typed name of one signing form. Agreeing counts only for the version that was shown: when the

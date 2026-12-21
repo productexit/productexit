@@ -139,6 +139,9 @@ public final class NDAFlow {
     public private(set) var documentChanged = false
     /// What went wrong with the whole signature, in the server's words where it gave some.
     public private(set) var notice: String?
+    /// Refused for what the seller asks of buyers (`BUYER_REQUIREMENTS_NOT_MET`, `IDENTITY_REQUIRED`): the server's
+    /// words and what would fix it, in place of `notice`.
+    public private(set) var requirements: Requirements?
     public private(set) var isWorking = false
     public private(set) var isSigned = false
     /// The version of the NDA they agreed to.
@@ -186,6 +189,7 @@ public final class NDAFlow {
     public func sign(name: String) async -> Bool {
         guard !isWorking, !isSigned else { return isSigned }
         notice = nil
+        requirements = nil
         signature.name = name
         guard let agreement else { return false }
         let request: SigningRequest
@@ -225,8 +229,12 @@ public final class NDAFlow {
         case .validationFailed:
             signature.refuseName(error.userMessage)
         default:
-            // BUYER_REQUIREMENTS_NOT_MET, USER_BLOCKED, SANCTIONS_CHECK_FAILED, an ended listing, and the rest.
-            notice = error.userMessage
+            if let requirements = Requirements(error: error) {
+                self.requirements = requirements
+            } else {
+                // USER_BLOCKED, SANCTIONS_CHECK_FAILED, an ended listing, and the rest.
+                notice = error.userMessage
+            }
         }
     }
 

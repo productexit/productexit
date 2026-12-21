@@ -72,7 +72,7 @@ public struct ListingPresentation: Sendable {
     public func auctionStatus(now: Date, spoken: Bool = false) -> String? {
         guard let auction = listing.auction else { return nil }
         var parts = [auction.bidCount == 1 ? "1 bid" : "\(auction.bidCount.formatted(.number.locale(locale))) bids"]
-        if let endsAt = auction.endsAt { parts.append(timeLeft(until: endsAt, now: now, spoken: spoken)) }
+        if let endsAt = auction.endsAt { parts.append(AuctionClock.timeLeft(until: endsAt, now: now, spoken: spoken)) }
         if auction.reserveMet { parts.append("Reserve met") }
         return parts.joined(separator: spoken ? ", " : " · ")
     }
@@ -107,18 +107,16 @@ public struct ListingPresentation: Sendable {
     }
 
     /// The logo's address: a path on the API host, or a full https one.
-    public func logoURL(base: URL) -> URL? {
-        let text = listing.logoUrl
-        if text.hasPrefix("/"), !text.hasPrefix("//") { return URL(string: text, relativeTo: base)?.absoluteURL }
-        guard let url = URL(string: text), url.scheme == "https" else { return nil }
-        return url
-    }
+    public func logoURL(base: URL) -> URL? { ImageAddress.url(listing.logoUrl, base: base) }
 
     private func money(_ cents: Int64) -> String {
         Money(cents: cents, currency: listing.currency).formatted(trimZeroFraction: true, locale: locale)
     }
+}
 
-    private func timeLeft(until end: Date, now: Date, spoken: Bool) -> String {
+/// How long an auction has left, the same on a card and on the listing's page.
+enum AuctionClock {
+    static func timeLeft(until end: Date, now: Date, spoken: Bool) -> String {
         let seconds = Int(end.timeIntervalSince(now))
         if seconds <= 0 { return "Ended" }
         if seconds < 60 { return spoken ? "less than a minute left" : "<1m left" }
@@ -129,5 +127,15 @@ public struct ListingPresentation: Sendable {
             spoken ? "\(count) \(unit)\(count == 1 ? "" : "s")" : "\(count)\(unit.prefix(1))"
         }
         return text.joined(separator: " ") + " left"
+    }
+}
+
+/// Where an image the API names is: logos, gallery images and photos.
+public enum ImageAddress {
+    /// A path on the API host, or a full https address. Nil for anything else, such as an empty one.
+    public static func url(_ text: String, base: URL) -> URL? {
+        if text.hasPrefix("/"), !text.hasPrefix("//") { return URL(string: text, relativeTo: base)?.absoluteURL }
+        guard let url = URL(string: text), url.scheme == "https" else { return nil }
+        return url
     }
 }

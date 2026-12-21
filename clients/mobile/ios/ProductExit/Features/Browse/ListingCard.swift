@@ -86,23 +86,7 @@ private struct StageBadge: View {
     }
 }
 
-// The parts are shared with the listing's own screen.
-
-/// Category, then everything worth knowing at a glance.
-struct ListingBadges: View {
-    let listing: Listing
-
-    var body: some View {
-        let shown = ListingPresentation(listing)
-        FlowLayout(spacing: 8) {
-            CategoryLabel(text: shown.category)
-            StageBadge(listing: listing)
-            ForEach(shown.badges, id: \.self) { badge in
-                Badge(badge.label, tone: badge.tone, systemImage: badge.systemImage)
-            }
-        }
-    }
-}
+// The parts are shared with the listing's own page.
 
 extension ListingPresentation.Badge {
     var tone: Badge.Tone {
@@ -197,18 +181,25 @@ struct ListingPrice: View {
 
 /// The logo, or the name's first letter on an ink tile. Decorative: the name is always beside it.
 struct ProductLogo: View {
-    let listing: Listing
+    private let name: String
+    private let logoPath: String
     @Environment(\.apiBaseURL) private var baseURL
     @ScaledMetric private var size: CGFloat
 
     init(listing: Listing, size: CGFloat = 40) {
-        self.listing = listing
+        self.init(name: listing.name, logoPath: listing.logoUrl, size: size)
+    }
+
+    /// - Parameter logoPath: as the API sends it. Empty when there is none, or an NDA hides it.
+    init(name: String, logoPath: String, size: CGFloat = 40) {
+        self.name = name
+        self.logoPath = logoPath
         _size = ScaledMetric(wrappedValue: size)
     }
 
     var body: some View {
         Group {
-            if let url = ListingPresentation(listing).logoURL(base: baseURL) {
+            if let url = ImageAddress.url(logoPath, base: baseURL) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFit().background(.white)
@@ -227,7 +218,7 @@ struct ProductLogo: View {
     }
 
     private var letter: some View {
-        Text(listing.name.prefix(1).uppercased())
+        Text(name.prefix(1).uppercased())
             .font(.custom("PEInter-ExtraBold", fixedSize: size * 0.45))
             .foregroundStyle(Color.peHeroAccent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -18,10 +18,11 @@ public struct ListingPresentation: Sendable {
     }
 
     public enum Badge: Hashable, Sendable {
-        case auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
+        case featured, auction, nda, earlyAccess, verifiedRevenue, codeScanned, unverifiedDomain
 
         public var label: String {
             switch self {
+            case .featured: "Featured"
             case .auction: "Auction"
             case .nda: "NDA"
             case .earlyAccess: "Early access"
@@ -41,17 +42,10 @@ public struct ListingPresentation: Sendable {
     }
 
     /// "food_and_beverage" is "Food & beverage". Works for categories added later.
-    public var category: String {
-        let words = listing.category.replacing("_and_", with: " & ").replacing("_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
+    public var category: String { CategoryName.label(listing.category) }
 
     public var stage: String? {
-        switch listing.stage {
-        case .preRevenue: "Pre-revenue"
-        case .postRevenue: "Post-revenue"
-        case .unknown: nil
-        }
+        listing.stage.label
     }
 
     public var price: Price {
@@ -97,6 +91,7 @@ public struct ListingPresentation: Sendable {
 
     public var badges: [Badge] {
         var badges: [Badge] = []
+        if listing.isFeatured { badges.append(.featured) }
         if listing.auction != nil { badges.append(.auction) }
         if listing.ndaRequired { badges.append(.nda) }
         if listing.earlyAccess { badges.append(.earlyAccess) }

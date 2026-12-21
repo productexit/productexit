@@ -7,6 +7,8 @@ import SwiftUI
 struct ListingActions: View {
     let area: ListingSections.ActionArea
     @Binding var coming: ComingPage?
+    /// Opens `AskSellerSheet`.
+    var message: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -15,6 +17,10 @@ struct ListingActions: View {
                 Callout(text: "The seller asks buyers for: \(area.requirements.joined(separator: ", ")).", systemImage: "person.badge.shield.checkmark", tone: .neutral)
             }
             offer
+            if area.canMessage {
+                Button(action: message) { Label("Message the seller", systemImage: "bubble.left") }
+                    .buttonStyle(.brand(.outline))
+            }
         }
     }
 

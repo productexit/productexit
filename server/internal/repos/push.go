@@ -38,7 +38,8 @@ const pushableUserSQL = `u.suspended_at IS NULL AND u.deleted_at IS NULL AND u.d
 
 // RegisterPushDevice stores a device token for the user. A token another
 // account had moves to this one, and a disabled token is live again. The user
-// keeps at most max devices: the least recently used beyond that are removed.
+// keeps at most max devices: beyond that, disabled ones go first, then the
+// least recently used; the device being registered always stays.
 // Run it in a transaction (the cap is kept under a per-user lock).
 func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, environment string, max int) error {
 	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('push_devices:' || $1::text))`, userID); err != nil {
@@ -58,8 +59,8 @@ func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, e
 	_, err = db.Exec(ctx, `
 		DELETE FROM push_devices WHERE id IN (
 		    SELECT id FROM push_devices WHERE user_id = $1
-		    ORDER BY last_used_at DESC NULLS LAST, created_at DESC, id
-		    OFFSET $2)`, userID, max)
+		    ORDER BY token = $3 DESC, disabled_at IS NULL DESC, last_used_at DESC NULLS LAST, created_at DESC, id
+		    OFFSET $2)`, userID, max, token)
 	return err
 }
 

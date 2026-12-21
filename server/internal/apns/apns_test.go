@@ -69,6 +69,9 @@ func TestSendRequest(t *testing.T) {
 	if len(alert) != 1 || aps["sound"] != "default" {
 		t.Errorf("aps = %v: want a title only and the default sound", aps)
 	}
+	if got := r.Header.Get("apns-collapse-id"); got != "n-1" {
+		t.Errorf("apns-collapse-id = %q, want the notification id", got)
+	}
 	if r.Claims["iss"] != fake.TeamID {
 		t.Errorf("claims = %v", r.Claims)
 	}

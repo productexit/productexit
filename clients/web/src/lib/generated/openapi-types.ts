@@ -4723,7 +4723,7 @@ export interface paths {
         get?: never;
         /**
          * Register the iPhone app's device for push notifications
-         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Pushes go only while the account has a live session (signed in and not expired), so a phone whose session ended gets nothing until the person signs in again. An account keeps at most 10 devices: registering another removes the least recently used. Password reset, suspension, a replayed refresh token and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment; 429 RATE_LIMITED over 30 calls an hour (shared with DELETE).
+         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Pushes go only while the account has a live session (signed in and not expired), so a phone whose session ended gets nothing until the person signs in again. An account keeps at most 10 devices: registering another removes the least recently used. Password reset, suspension, a replayed refresh token and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment; 429 RATE_LIMITED over 30 calls an hour (DELETE has its own, looser limit).
          */
         put: {
             parameters: {
@@ -4777,7 +4777,7 @@ export interface paths {
         post?: never;
         /**
          * Stop push notifications to one of the caller's devices
-         * @description The app calls it before signing out. Only the caller's own device is removed; another account's token, or an unknown one, changes nothing and still answers 204.
+         * @description The app calls it before signing out, under its own rate limit (120 an hour) so signing out isn't refused for registering often. Only the caller's own device is removed; another account's token, or an unknown one, changes nothing and still answers 204.
          */
         delete: {
             parameters: {

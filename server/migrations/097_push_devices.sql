@@ -12,6 +12,10 @@ CREATE TABLE push_devices (
 );
 CREATE INDEX push_devices_user_idx ON push_devices (user_id) WHERE disabled_at IS NULL;
 
+-- The sender pushes only to accounts with a live session; this keeps that
+-- check to the user's unrevoked tokens.
+CREATE INDEX refresh_tokens_live_user_idx ON refresh_tokens (user_id) WHERE revoked_at IS NULL;
+
 -- When the push sender handled a notification (sent, or decided not to).
 -- Everything already in the notification centre counts as handled, so turning
 -- push on never sends old news.

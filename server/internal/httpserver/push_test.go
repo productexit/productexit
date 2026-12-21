@@ -129,3 +129,42 @@ func TestPushDeviceRoutesAreRateLimited(t *testing.T) {
 		}
 	}
 }
+
+// rulesLimiter refuses only the named rules.
+type rulesLimiter map[string]bool
+
+func (l rulesLimiter) Allow(_ context.Context, key string, _ int, _ time.Duration) (bool, time.Duration) {
+	name, _, _ := strings.Cut(key, ":")
+	return !l[name], time.Minute
+}
+
+// Signing out removes the device under a looser rule of its own, so a limit on
+// registering never refuses it.
+func TestPushDeviceRemovalHasItsOwnLimit(t *testing.T) {
+	if r, ok := ratelimit.Defaults["push_device_remove_user"]; !ok || r.Limit < 120 {
+		t.Fatalf("push_device_remove_user = %+v", r)
+	}
+	pool := newUnsubscribePool(t)
+	me := insertOptionalUser(t, pool, "Me")
+	signer := auth.NewSigner("0123456789abcdef0123456789abcdef", 15*time.Minute)
+	authSvc, err := service.NewAuthService(pool, signer, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewHandler(Deps{
+		Logger: logger, DB: pool, Auth: authSvc, Signer: signer, PublicWebOrigin: "http://localhost:5173",
+		Push: service.NewPushService(pool, logger, noSettings{}), RateLimits: ratelimit.NewPolicy(rulesLimiter{"push_device_user": true}, nil),
+	})
+	access, _, err := signer.Sign(me, "x@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authz := http.Header{"Authorization": {"Bearer " + access}}
+	if rec := do(h, http.MethodPut, "/api/v1/me/push-devices", authz); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("PUT = %d, want 429", rec.Code)
+	}
+	if rec := do(h, http.MethodDelete, "/api/v1/me/push-devices/"+strings.Repeat("ab", 32), authz); rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE = %d, want 204 under its own rule", rec.Code)
+	}
+}

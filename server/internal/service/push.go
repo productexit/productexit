@@ -316,6 +316,14 @@ func (s *PushService) sendDueTo(ctx context.Context, only []uuid.UUID) (int, err
 	if _, err := repos.MarkUnpushableNotifications(ctx, s.pool, only, time.Now().Add(-pushMaxAge), pushMarkBatch); err != nil {
 		return 0, err
 	}
+	// A key APNs refused waits before signing again: claim nothing until it
+	// can try, so rows aren't marked for pushes that won't be sent.
+	if err := client.Ready(); err != nil {
+		if errors.Is(err, apns.ErrCredentials) {
+			return 0, nil
+		}
+		return 0, err
+	}
 	claimed, err := repos.ClaimPushNotifications(ctx, s.pool, only, pushBatch)
 	if err != nil || len(claimed) == 0 {
 		return 0, err
@@ -427,33 +435,46 @@ func pushPayloads(ns []repos.PushNotification, badge int) []apns.Payload {
 
 // sendToDevice sends the payloads to one device and returns how many APNs
 // accepted. A gone token disables the device and stops there. A busy answer
-// (429, 500, 503, a timeout) is tried once more after a short wait, and never
-// again after that: a push is sent at most once. Any other failure is counted
-// against the loop and the next payload is still tried. stop means APNs
-// refused the credentials, so the tick should end.
+// (429, 500, 503, a timeout) is tried once more after a short wait, after the
+// device is checked again, and never in a later tick. The retry carries the
+// same apns-collapse-id, so if a timed-out first try did arrive, the phone
+// shows it once. Any other failure is counted and the next payload is still
+// tried. stop means the tick should end: APNs refused the credentials, or was
+// still busy after the retry (the rest of the claimed rows stay marked).
 func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload) (sent int, stop bool) {
 	for _, p := range payloads {
 		done := false
 		err := safego.Call(ctx, "push to device", func() error {
-			if s.testBeforeSend != nil {
-				s.testBeforeSend(d)
-			}
+			device := apns.Device{Token: d.Token, Environment: d.Environment}
 			// The phone may have signed in to another account, or this one
 			// signed out, since the devices were read: never send there.
-			live, err := repos.PushDeviceStillLive(ctx, s.pool, d.ID, d.UserID)
-			if err != nil || !live {
-				done = err == nil
-				return err
+			// Checked before the first try and again before the retry.
+			try := func() (sentNothing bool, err error) {
+				if s.testBeforeSend != nil {
+					s.testBeforeSend(d)
+				}
+				live, err := repos.PushDeviceStillLive(ctx, s.pool, d.ID, d.UserID)
+				if err != nil || !live {
+					return true, err
+				}
+				return false, client.Send(ctx, device, p)
 			}
-			device := apns.Device{Token: d.Token, Environment: d.Environment}
-			err = client.Send(ctx, device, p)
+			skipped, err := try()
 			if apns.Retryable(err) && ctx.Err() == nil {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
 				case <-time.After(s.retryDelay):
 				}
-				err = client.Send(ctx, device, p)
+				skipped, err = try()
+				if apns.Retryable(err) {
+					done, stop = true, true // APNs is still busy: try nothing else this tick
+					return err
+				}
+			}
+			if skipped {
+				done = true
+				return err
 			}
 			switch {
 			case errors.Is(err, apns.ErrGone):

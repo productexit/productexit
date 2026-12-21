@@ -2031,7 +2031,7 @@ paths:
         Password reset, suspension, a replayed refresh token and deletion
         remove every device of the account. 400 VALIDATION_FAILED for a token
         that isn't hex or an unknown environment; 429 RATE_LIMITED over 30
-        calls an hour (shared with DELETE).
+        calls an hour (DELETE has its own, looser limit).
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2056,8 +2056,9 @@ paths:
     delete:
       summary: Stop push notifications to one of the caller's devices
       description: >
-        The app calls it before signing out. Only the caller's own device is
-        removed; another account's token, or an unknown one, changes nothing
+        The app calls it before signing out, under its own rate limit (120 an
+        hour) so signing out isn't refused for registering often. Only the
+        caller's own device is removed; another account's token, or an unknown one, changes nothing
         and still answers 204.
       security: [{ bearerAuth: [] }]
       parameters:

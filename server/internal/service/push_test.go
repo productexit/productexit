@@ -570,15 +570,16 @@ func TestPushRechecksDeviceBeforeSending(t *testing.T) {
 	}
 }
 
-// A device APNs refuses for another reason doesn't stop the others, and the
-// failure is counted.
+// A device APNs refuses for another reason (not gone, not busy) doesn't stop
+// the others, and the failure is counted. A busy answer is in
+// TestPushGivesUpWhenStillBusy.
 func TestPushOneDeviceFailing(t *testing.T) {
 	f := newPushFixture(t)
 	f.svc.retryDelay = time.Millisecond
 	ana := newUser(t, f.pool, "Ana")
 	cleanupUsers(t, f.pool, ana)
 	broken, fine := f.register(t, ana, apns.Sandbox), f.register(t, ana, apns.Production)
-	f.fake.Answer(broken, http.StatusInternalServerError, "InternalServerError")
+	f.fake.Answer(broken, http.StatusRequestEntityTooLarge, "PayloadTooLarge")
 	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
 	var sent int
 	failures := loopFailures(t, func(ctx context.Context) {
@@ -590,12 +591,12 @@ func TestPushOneDeviceFailing(t *testing.T) {
 	if sent != 1 || len(f.fake.To(fine)) != 1 || failures != 1 {
 		t.Fatalf("sent %d, fine got %d, failures %v", sent, len(f.fake.To(fine)), failures)
 	}
-	if n := len(f.fake.To(broken)); n != 2 {
-		t.Fatalf("broken device got %d tries, want the send and one retry", n)
+	if n := len(f.fake.To(broken)); n != 1 {
+		t.Fatalf("broken device got %d tries, want 1 (not retried)", n)
 	}
 	var disabled bool
 	if err := f.pool.QueryRow(context.Background(), `SELECT disabled_at IS NOT NULL FROM push_devices WHERE token = $1`, broken).Scan(&disabled); err != nil || disabled {
-		t.Fatal("a 500 disabled the device")
+		t.Fatal("a refusal disabled the device")
 	}
 }
 
@@ -660,5 +661,117 @@ func TestPushUnreadableKeyCountedOnce(t *testing.T) {
 	f.svc.settings = mapSettings{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_PRIVATE_KEY": "another bad key"}
 	if n := run(); n != 1 {
 		t.Fatalf("a different bad key counted %v", n)
+	}
+}
+
+// Still busy after the retry: the rest of the tick is given up (its rows stay
+// marked), and nothing is tried again later.
+func TestPushGivesUpWhenStillBusy(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	busy, benTok := f.register(t, ana, apns.Sandbox), f.register(t, ben, apns.Sandbox)
+	f.fake.Answer(busy, http.StatusServiceUnavailable, "ServiceUnavailable")
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/a", 2*time.Minute)
+	notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Minute)
+	f.send(t, ana, ben)
+	if len(f.fake.To(busy)) != 2 || len(f.fake.To(benTok)) != 0 || unpushed(t, f.pool, ana, ben) != 0 {
+		t.Fatalf("busy tries %d, Ben %d, unmarked %d", len(f.fake.To(busy)), len(f.fake.To(benTok)), unpushed(t, f.pool, ana, ben))
+	}
+	f.send(t, ana, ben)
+	if f.fake.Hits() != 2 {
+		t.Fatal("given-up pushes were tried again")
+	}
+}
+
+// The device is checked again before the retry too.
+func TestPushRechecksBeforeRetry(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ctx := context.Background()
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	tok := f.register(t, ana, apns.Sandbox)
+	signIn(t, f.pool, ben, time.Hour)
+	f.fake.AnswerTimes(tok, http.StatusServiceUnavailable, "ServiceUnavailable", 1)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/ana", 0)
+	checks := 0
+	f.svc.testBeforeSend = func(repos.PushDevice) {
+		if checks++; checks == 2 { // between the busy answer and the retry
+			if err := f.svc.Register(ctx, ben, tok, apns.Sandbox); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	f.send(t, ana)
+	if checks != 2 || len(f.fake.To(tok)) != 1 {
+		t.Fatalf("checks %d, tries %d: the retry went to the phone Ben signed in on", checks, len(f.fake.To(tok)))
+	}
+}
+
+// A retry carries the same collapse id as the first try, so a push that did
+// arrive twice shows once; a summary uses the newest notification's id.
+func TestPushCollapseID(t *testing.T) {
+	f := newPushFixture(t)
+	f.svc.retryDelay = time.Millisecond
+	ana, ben := newUser(t, f.pool, "Ana"), newUser(t, f.pool, "Ben")
+	cleanupUsers(t, f.pool, ana, ben)
+	anaTok, benTok := f.register(t, ana, apns.Sandbox), f.register(t, ben, apns.Sandbox)
+	f.fake.AnswerTimes(anaTok, http.StatusServiceUnavailable, "ServiceUnavailable", 1)
+	id := notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
+	var newest uuid.UUID
+	for i := range 4 {
+		newest = notify(t, f.pool, ben, emailtpl.NewMessage, "/m/b", time.Duration(4-i)*time.Minute)
+	}
+	f.send(t, ana, ben)
+	reqs := f.fake.To(anaTok)
+	if len(reqs) != 2 || reqs[0].Header.Get("apns-collapse-id") != id.String() || reqs[1].Header.Get("apns-collapse-id") != id.String() {
+		t.Fatalf("Ana's tries: %d", len(reqs))
+	}
+	if b := f.fake.To(benTok); len(b) != 1 || b[0].Header.Get("apns-collapse-id") != newest.String() {
+		t.Fatalf("summary collapse id")
+	}
+}
+
+// Eviction keeps the device being registered and removes disabled ones first.
+func TestPushDeviceCapEvictionOrder(t *testing.T) {
+	f := newPushFixture(t)
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	var toks []string
+	for range pushMaxDevices {
+		toks = append(toks, f.register(t, ana, apns.Sandbox))
+	}
+	// The others look more recently used than now (clock skew), and the newest-looking one is disabled.
+	exec(t, f.pool, `UPDATE push_devices SET last_used_at = now() + interval '1 hour' WHERE user_id = $1`, ana)
+	exec(t, f.pool, `UPDATE push_devices SET last_used_at = now() + interval '2 hours', disabled_at = now() WHERE token = $1`, toks[3])
+	added := f.register(t, ana, apns.Sandbox)
+	if _, rows := deviceOwner(t, f.pool, added); rows != 1 {
+		t.Fatal("the device being registered was evicted")
+	}
+	if _, rows := deviceOwner(t, f.pool, toks[3]); rows != 0 {
+		t.Fatal("a live device was evicted before the disabled one")
+	}
+	if n := devicesOf(t, f.pool, ana); n != pushMaxDevices {
+		t.Fatalf("%d devices", n)
+	}
+}
+
+// A key APNs refused doesn't mark rows while the client waits to sign again:
+// they stay for when it can try.
+func TestPushWaitingCredentialsLeaveRows(t *testing.T) {
+	f := newPushFixture(t)
+	other := apnstest.New(t)
+	f.svc.settings = mapSettings{"APNS_KEY_ID": f.fake.KeyID, "APNS_TEAM_ID": f.fake.TeamID, "APNS_PRIVATE_KEY": other.PEM(t)}
+	ana := newUser(t, f.pool, "Ana")
+	cleanupUsers(t, f.pool, ana)
+	f.register(t, ana, apns.Sandbox)
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/1", 0)
+	f.send(t, ana) // refused: the client now waits 20 minutes
+	notify(t, f.pool, ana, emailtpl.NewMessage, "/m/2", 0)
+	f.send(t, ana)
+	if f.fake.Hits() != 1 || unpushed(t, f.pool, ana) != 1 {
+		t.Fatalf("hits %d, unmarked %d: want the second left unclaimed", f.fake.Hits(), unpushed(t, f.pool, ana))
 	}
 }

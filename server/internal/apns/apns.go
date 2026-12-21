@@ -232,6 +232,10 @@ func (c *Client) Send(ctx context.Context, d Device, p Payload) error {
 	req.Header.Set("apns-push-type", "alert")
 	req.Header.Set("apns-priority", "10")
 	req.Header.Set("apns-expiration", strconv.FormatInt(c.now().Add(expiry).Unix(), 10))
+	if p.ID != "" {
+		// A retry after a timeout may deliver twice; the phone shows one.
+		req.Header.Set("apns-collapse-id", p.ID)
+	}
 	req.Header.Set("content-type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -263,6 +267,13 @@ func (c *Client) Send(ctx context.Context, d Device, p Payload) error {
 		c.mu.Unlock()
 	}
 	return e
+}
+
+// Ready reports whether the client can sign a provider token now: it returns
+// ErrCredentials while it waits after APNs refused the credentials.
+func (c *Client) Ready() error {
+	_, err := c.providerToken()
+	return err
 }
 
 // providerToken returns the signed JWT, reusing it for tokenLifetime.

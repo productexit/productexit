@@ -13,9 +13,7 @@ struct ListingActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let nda = area.nda { NDACard(nda: nda) }
-            if !area.requirements.isEmpty {
-                Callout(text: "The seller asks buyers for: \(area.requirements.joined(separator: ", ")).", systemImage: "person.badge.shield.checkmark", tone: .neutral)
-            }
+            if let requirements = area.buyerRequirements { RequirementsNotice(requirements: requirements) }
             offer
             if area.canMessage {
                 Button(action: message) { Label("Message the seller", systemImage: "bubble.left") }
@@ -43,12 +41,8 @@ struct ListingActions: View {
             Callout(text: text, systemImage: "hourglass", tone: .orange)
         case .closed(let text):
             Callout(text: text, systemImage: "flag.checkered", tone: .neutral)
-        case .bidding(let minimum, let standing):
-            VStack(alignment: .leading, spacing: 6) {
-                if let standing { Text(standing).font(.pe(16, .semibold)).foregroundStyle(Color.peInk) }
-                Text(minimum).font(.peSmall).foregroundStyle(Color.peTextSecondary)
-            }
-            .accessibilityElement(children: .combine)
+        case .bidding:
+            AuctionPanel()
         case .pendingOffer(let offer):
             Callout(text: offer.text, systemImage: "paperplane", tone: .brand)
         case .offers:

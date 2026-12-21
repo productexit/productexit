@@ -12,6 +12,8 @@ extension ListingSections {
         public let offer: Offer
         /// What a buyer must have before offering or bidding. Empty for the seller.
         public let requirements: [String]
+        /// The same, for `RequirementsNotice`. Nil for the seller.
+        public let buyerRequirements: ListingBuyerRequirements?
         /// Asking the seller a question. Not for the seller.
         public let canMessage: Bool
 
@@ -44,6 +46,7 @@ extension ListingSections {
             canMessage = !isSeller
             // In the website's words. The seller is never asked for their own listing's.
             requirements = isSeller ? [] : ListingRequirements(d.buyerRequirements)?.items.map(\.text) ?? []
+            buyerRequirements = isSeller ? nil : d.buyerRequirements
             offer = Self.offer(d, now: now, format: format)
         }
 
@@ -51,7 +54,9 @@ extension ListingSections {
             if let deal = d.viewer?.dealId { return .yourDeal(dealID: deal) }
             if d.viewer?.isSeller == true { return .yourListing(productID: d.viewer?.productId) }
             if let auction = d.auction {
-                let open = auction.open && d.status == .published && (auction.endsAt.map { $0 > now } ?? true)
+                // The server decides when bidding ends: past `endsAt` by this phone's clock it may still take bids, after
+                // a last-second bid moved the end on. The bidding panel says it's closing and reads the listing again.
+                let open = auction.open && d.status == .published
                 guard open else {
                     if d.status == .underOffer { return .underOffer("Auction won. A deal is in progress.") }
                     return .closed(auction.viewerStatus == .leading ? "This auction has ended. Your bid was the highest." : "This auction has ended.")

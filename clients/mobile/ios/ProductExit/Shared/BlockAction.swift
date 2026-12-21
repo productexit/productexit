@@ -12,6 +12,7 @@ struct BlockAction: View {
     private let isBlocked: Bool
     private let report: (@MainActor () -> Void)?
     private let reportTitle: String
+    private let reportNeedsAccount: Bool
     private let onChange: (Bool) -> Void
     @Environment(SessionModel.self) private var session
 
@@ -20,23 +21,25 @@ struct BlockAction: View {
     ///     this person has blocked them: the server doesn't say.
     ///   - report: opens the form for reporting them. Nil where there is nothing to report.
     ///   - reportTitle: what Report says, when it reports something of theirs rather than them.
+    ///   - reportNeedsAccount: false when reporting works signed out, such as by email.
     ///   - onChange: the server has blocked (true) or unblocked them. Read again what depends on it.
     init(
         userID: String, name: String, isBlocked: Bool = false, report: (@MainActor () -> Void)? = nil,
-        reportTitle: String = "Report", onChange: @escaping (Bool) -> Void = { _ in }
+        reportTitle: String = "Report", reportNeedsAccount: Bool = true, onChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.userID = userID
         self.name = name
         self.isBlocked = isBlocked
         self.report = report
         self.reportTitle = reportTitle
+        self.reportNeedsAccount = reportNeedsAccount
         self.onChange = onChange
     }
 
     var body: some View {
         BlockMenu(
             session: session, userID: userID, name: name, isBlocked: isBlocked, report: report, reportTitle: reportTitle,
-            onChange: onChange
+            reportNeedsAccount: reportNeedsAccount, onChange: onChange
         )
             .id(userID) // a different person gets fresh state
     }
@@ -46,6 +49,7 @@ private struct BlockMenu: View {
     let isBlocked: Bool
     let report: (@MainActor () -> Void)?
     let reportTitle: String
+    let reportNeedsAccount: Bool
     let onChange: (Bool) -> Void
     @State private var blocking: Blocking
     @State private var question: Blocking.Question?
@@ -54,18 +58,19 @@ private struct BlockMenu: View {
 
     init(
         session: SessionModel, userID: String, name: String, isBlocked: Bool, report: (@MainActor () -> Void)?,
-        reportTitle: String, onChange: @escaping (Bool) -> Void
+        reportTitle: String, reportNeedsAccount: Bool, onChange: @escaping (Bool) -> Void
     ) {
         self.isBlocked = isBlocked
         self.report = report
         self.reportTitle = reportTitle
+        self.reportNeedsAccount = reportNeedsAccount
         self.onChange = onChange
         _blocking = State(initialValue: Blocking(session: session, userID: userID, name: name, isBlocked: isBlocked))
     }
 
     var body: some View {
         Menu {
-            if let report { Button(reportTitle, systemImage: "flag") { signIn.require(report) } }
+            if let report { Button(reportTitle, systemImage: "flag") { reportNeedsAccount ? signIn.require(report) : report() } }
             Button(blocking.next.verb, systemImage: "hand.raised", role: blocking.next == .block ? .destructive : nil) {
                 signIn.require {
                     question = blocking.question()

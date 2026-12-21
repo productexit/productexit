@@ -50,7 +50,7 @@ extension ListingSections {
     @Test func everySectionOfTheWebPageWhenTheListingHasIt() throws {
         let page = try sections("fixed-buyer")
         #expect(page.ids == [
-            "header", "price", "actions", "gallery", "metrics", "saasMetrics", "traffic", "disclaimer", "mrr", "about",
+            "header", "price", "actions", "dataRoom", "gallery", "metrics", "saasMetrics", "traffic", "disclaimer", "mrr", "about",
             "links", "inclusions", "tech", "code", "terms", "verification", "seller",
         ])
         #expect(page.title == "Briefwell")
@@ -140,11 +140,22 @@ extension ListingSections {
         let price = try #require(page.price)
         #expect(price.label == "Current bid")
         #expect(price.amount == "$56,000")
-        #expect(price.auctionStatus(now: captured) == "3 bids · 1d 23h left · Reserve not met")
-        #expect(price.auctionStatus(now: captured, spoken: true) == "3 bids, 1 day 23 hours left, Reserve not met")
+        // The bidding panel has the only countdown while bids are open.
+        #expect(price.auctionStatus(now: captured) == "3 bids · Reserve not met")
+        #expect(price.auctionStatus(now: captured, spoken: true) == "3 bids, Reserve not met")
         #expect(page.actions?.offer == .bidding(minimum: "Minimum bid $57,120", standing: nil))
-        let ended = try sections("auction-anon", now: captured.addingTimeInterval(3 * 86_400))
-        #expect(ended.actions?.offer == .closed("This auction has ended."))
+        let seller = try sections("auction-anon") { $0["viewer"] = ["isSeller": true, "watching": false, "productId": "p1"] }
+        #expect(seller.price?.auctionStatus(now: captured) == "3 bids · 1d 23h left · Reserve not met")
+        #expect(seller.price?.auctionStatus(now: captured, spoken: true) == "3 bids, 1 day 23 hours left, Reserve not met")
+        // The server decides when bidding ends, not this phone's clock: past the end it may still take bids.
+        let pastTheEnd = try sections("auction-anon", now: captured.addingTimeInterval(3 * 86_400))
+        #expect(pastTheEnd.actions?.offer == .bidding(minimum: "Minimum bid $57,120", standing: nil))
+        let closed = try sections("auction-anon") { listing in
+            var auction = listing["auction"] as! [String: Any]
+            auction["open"] = false
+            listing["auction"] = auction
+        }
+        #expect(closed.actions?.offer == .closed("This auction has ended."))
         let leading = try sections("auction-anon") { listing in
             var auction = listing["auction"] as! [String: Any]
             auction["viewerStatus"] = "leading"
@@ -196,6 +207,10 @@ extension ListingSections {
         let requirements: [String: Any] = ["requireIdentity": true, "requireProofOfFunds": true, "proofTier": "50k_250k"]
         #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = requirements }.actions?.requirements == ["Verified identity", "Proof of funds ($50k–$250k or above)"])
         #expect(try sections("nda-seller") { $0["buyerRequirements"] = requirements }.actions?.requirements == [])
+        // The notice is for buyers only.
+        #expect(try sections("nda-seller") { $0["buyerRequirements"] = requirements }.actions?.buyerRequirements == nil)
+        #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = requirements }.actions?.buyerRequirements
+            == ListingBuyerRequirements(requireIdentity: true, requireProofOfFunds: true, proofTier: .from50kTo250k))
         let nothing: [String: Any] = ["requireIdentity": false, "requireProofOfFunds": false, "proofTier": ""]
         #expect(try sections("fixed-buyer") { $0["buyerRequirements"] = nothing }.actions?.requirements == [])
         let decoded = try detail("fixed-buyer") { $0["buyerRequirements"] = requirements }

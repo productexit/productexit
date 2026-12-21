@@ -13,7 +13,10 @@ struct ListingPage: View {
     @Environment(Watchlist.self) private var watchlist
     @State private var page: ListingPageModel
     @State private var coming: ComingPage?
+    @State private var profileID: String?
     @State private var isReporting = false
+    /// Counted for sections that refresh with the page (the data room).
+    @State private var refreshes = 0
     @State private var isAsking = false
 
     private let api: ListingDetailAPI
@@ -40,7 +43,7 @@ struct ListingPage: View {
             .onChange(of: settings.displayCurrency) { Task { await page.reload() } }
             .onChange(of: scenePhase) {
                 // It may have changed while the app was away. Not a new visit.
-                if scenePhase == .active, page.listing != nil { Task { await page.reload() } }
+                if scenePhase == .active, page.listing != nil { Task { await refresh() } }
             }
             .onChange(of: page.state) { old, new in
                 // The page was replaced by a message: VoiceOver should start again from the top.
@@ -51,6 +54,15 @@ struct ListingPage: View {
                 if case .loaded(let listing) = page.state { watchlist.heard(listingID: listing.id, watching: listing.viewer?.watching == true) }
             }
             .comingNotice($coming)
+            .navigationDestination(item: $profileID) { ProfileRoute(userID: $0) }
+            .environment(\.reloadListing, ReloadListing { [page] in await page.reload() })
+            .environment(\.listingRefreshes, refreshes)
+    }
+
+    /// Pull to refresh and back to the foreground: the page and what refreshes with it.
+    private func refresh() async {
+        refreshes += 1
+        await page.reload()
     }
 
     @ViewBuilder
@@ -71,7 +83,7 @@ struct ListingPage: View {
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable { await page.reload() }
+            .refreshable { await refresh() }
         case .loaded(let listing):
             loaded(listing)
         }
@@ -98,8 +110,9 @@ struct ListingPage: View {
             .padding(20)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
+            .environment(\.auctionPanel, AuctionPanelContext(listing: listing) { [page] in await page.reloaded() })
         }
-        .refreshable { await page.reload() }
+        .refreshable { await refresh() }
         .navigationTitle(shown.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -128,7 +141,7 @@ struct ListingPage: View {
     private func sections(_ shown: ListingSections, listing: ListingDetail) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(shown.sections) { section in
-                ListingSectionView(section: section, listing: listing, api: api, coming: $coming) {
+                ListingSectionView(section: section, listing: listing, api: api, coming: $coming, openProfile: { profileID = $0 }) {
                     signInPrompt.require { isAsking = true }
                 }
             }
@@ -146,6 +159,7 @@ private struct ListingSectionView: View {
     let listing: ListingDetail
     let api: ListingDetailAPI
     @Binding var coming: ComingPage?
+    var openProfile: (String) -> Void = { _ in }
     var message: () -> Void = {}
 
     var body: some View {
@@ -154,6 +168,7 @@ private struct ListingSectionView: View {
         case .earlyAccess(let text): Callout(text: text, systemImage: "clock", tone: .amber)
         case .price(let price): PriceCard(price: price)
         case .actions(let area): ListingActions(area: area, coming: $coming, message: message)
+        case .dataRoom(let listingID): ListingDataRoomSection(listingID: listingID, listing: listing)
         case .gallery(let gallery): Gallery(gallery: gallery, name: listing.name)
         case .metrics(let grid): MetricsGridView(grid: grid)
         case .saasMetrics(let figures): SaaSMetricsView(figures: figures)
@@ -168,7 +183,7 @@ private struct ListingSectionView: View {
         case .code(let code): CodeSection(code: code)
         case .terms(let terms): TermsCard(terms: terms)
         case .verification(let verification): VerificationCard(verification: verification)
-        case .seller(let seller): SellerCard(seller: seller) { coming = .profile(seller.id) }
+        case .seller(let seller): SellerCard(seller: seller) { openProfile(seller.id) }
         }
     }
 }

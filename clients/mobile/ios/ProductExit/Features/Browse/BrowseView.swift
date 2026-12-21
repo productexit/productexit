@@ -14,6 +14,7 @@ struct BrowseView: View {
     @State private var filter = ListingFilter()
     @State private var path = NavigationPath()
     @State private var showsFilters = false
+    @State private var publicPage: PublicPage?
     @AccessibilityFocusState private var filtersFocused: Bool
 
     private let settings: NotificationSettings
@@ -78,7 +79,8 @@ struct BrowseView: View {
                 _ = await (results, strip, list)
             }
             .scrollDismissesKeyboard(.immediately)
-            .tabHeader()
+            .tabHeader { PublicMenu(page: $publicPage) } // the tab's header has no navigation bar
+            .navigationDestination(item: $publicPage) { PublicPageView(page: $0) }
             .navigationTitle("Browse") // for the back button
             .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: detailAPI, settings: settings) }
             // Cards in Browse, the featured strip and category pages push the card itself.

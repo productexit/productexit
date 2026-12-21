@@ -4,14 +4,14 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share, report and the watch heart; "Save this search" once something narrows the results | Offers, bids and NDAs: the website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; signing its NDA, and its data room; the watch heart; "Save this search" once something narrows the results | Offers and bids: the website |
 | **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
 | **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete) and Invitations (say why one isn't for you). Invitations are also linked from the buyer profile | |
 | **Deals, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
-People can be unblocked in Account, and blocked from a conversation's "More" menu (`BlockAction`).
+People can be unblocked in Account, and blocked from a public profile or a conversation's "More" menu (`BlockAction`).
 
 It runs on a real iPhone, never a simulator, so only devices are offered as destinations.
 
@@ -118,8 +118,14 @@ from the top. Leave out what doesn't work yet.
   works once: never store or log its address. When it closes, the server is asked how it went.
 - `BlockAction(userID:name:)` is a person's "More" menu: Report, if you give it one, and Block or Unblock. Put it in a
   toolbar, pass a conversation's `blockedByMe` as `isBlocked`, and read the screen again in `onChange`. Don't put it
-  inside another menu, whose items are gone before they can ask. When the first screen has it, change what
+  inside another menu, whose items are gone before they can ask. Profiles have it; when conversations do, change what
   `BlockedPeopleView` says when empty.
+- Public pages (`Features/Public`, models in `MarketplaceCore/Public`) work signed out: profiles, recently sold, success
+  stories, guides, the valuation calculator and the weekly digest. Browse's header has `PublicMenu` (Sold, Guides,
+  Valuation, the digest), and `.publicMenu()` puts it in a navigation bar's toolbar; `ProfileRoute(userID:)` is someone's profile, for any
+  `NavigationLink`. Both work in a stack whose `path` is typed. `PublicLinkTarget` says where a link on a public page goes
+  (`PublicLinks` does it for markdown): the app's own page, a listing, `ComingNotice` for the rest of the website, Safari
+  for other sites. A profile's Report emails support, signed in or not: there is no endpoint for reporting a person yet.
 - Message attachments are fetched with the person's sign-in and written to a file of their own
   (`AttachmentFile`, complete file protection) only for Quick Look or for moving to Files, then removed. A thread's
   listing opens the listing page through `ListingRoute(inApp:)`.
@@ -177,6 +183,33 @@ foreground, and redraws on a clock while an auction runs (`isLive`), so bidding 
 The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is where making an offer, bidding,
 signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under
 offer" or "This is your listing", so a new button goes in the case that allows it.
+
+**NDAs and the data room.** The NDA card's button comes from `NDANotice.action`, which follows the server's state
+(no button once the listing has ended, or once they signed). `NDASheet` signs through `NDAFlow` and then reads the listing
+again through `@Environment(\.reloadListing)`; their signed copy (`SignedNDACopies`, from `/me/signed-documents`) opens
+from the card. The data room is its own section (`.dataRoom`) for a signed-in buyer, read again whenever the listing
+changes; the server's 404 means nothing is shared with them, and the section shows nothing.
+
+**Signing anything.** `SignatureForm` (`MarketplaceCore/App/ESignConsent.swift`) holds the consent from
+`GET /api/v1/esign-consent` and the typed name, and `ConsentBox` shows it. Agreeing counts only for the wording and the
+document on screen: send the `documentHash` that came with the text, read the document again on `DOCUMENT_CHANGED`, and
+the consent on `ESIGN_CONSENT_OUTDATED`, and have them agree again. A custom NDA's PDF is the document: `NDAFlow` checks its SHA-256
+against `documentHash` and allows no agreement until it has loaded and matches. Never send a name, consent or hash the person didn't see.
+
+**Files.** A file someone opens is a `ProtectedFile`: complete file protection, in a folder of its own under
+`tmp/protected/`, removed when `FileViewer` closes, or at once if the screen that asked for it has gone by the time it
+arrives. `ProtectedFile.removeAll()` runs at launch and whenever the person changes, for what a crash left. `FileViewer` shows QuickLook without its own share button, and adds Share only when
+the file allows it; from a data room that fetches a download copy, which the server refuses for a view-only folder.
+
+Bidding is `AuctionPanel`, in the `.bidding` case, over `Bidding` (MarketplaceCore `Offers/`). It takes the listing and
+the page's reload from `\.auctionPanel`, which `ListingPage` sets. The minimum is always the server's
+`minNextBidCents`, never worked out on the phone. After every bid, whatever the answer, the listing is read again
+before the panel says what happened, and a bid whose answer was lost is looked for on the listing, never sent again.
+The page's reload for it is `ListingPageModel.reloaded()`, which is nil when the read failed, so the old listing is never
+taken for a fresh one. While the page is on screen and the app is active it reads the listing every 15 s (`view=0`) and
+once more when the phone's clock reaches the end, and stops only when the server says the auction is closed, so a bid at
+the end that moves it on is seen. The form goes when the phone's clock says it ended. `AuctionClock` gives the time
+left, the page's only countdown while bidding, and its spoken words change at most once a minute.
 
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own

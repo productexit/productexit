@@ -46,6 +46,7 @@ struct RootView: View {
                 .signInSheet(signIn, session: session, isHere: true) // a view can't present over its own sheet
         }
         .environment(signIn)
+        .environment(settings) // for listings opened from public pages
         .environment(watchlist)
         .environment(savedSearches)
         .environment(\.openInBrowse, OpenInBrowse { filter in
@@ -57,6 +58,7 @@ struct RootView: View {
             signIn.sessionChanged()
             watchlist.personChanged()
             savedSearches.personChanged()
+            ProtectedFile.removeAll() // nothing one person opened stays for the next
         }
         .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }
         .onChange(of: session.phase, initial: true) { Task { await notices.sessionChanged() } }

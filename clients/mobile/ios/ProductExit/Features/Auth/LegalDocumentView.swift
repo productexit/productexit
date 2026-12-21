@@ -56,7 +56,8 @@ struct LegalDocumentView: View {
     }
 }
 
-private struct LegalBlockView: View {
+/// One block of markdown from `LegalText`, in the brand's type. Guides use it too.
+struct LegalBlockView: View {
     let block: LegalText.Block
 
     var body: some View {

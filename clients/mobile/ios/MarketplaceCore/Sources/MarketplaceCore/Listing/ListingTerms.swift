@@ -85,10 +85,10 @@ extension ListingSections {
 
 /// Someone's reviews in a line, for the seller card and the buyer card alike.
 enum RatingText {
-    /// "4.5 (3 reviews)", or "No reviews yet".
+    /// "4.5 (3 reviews)", or "No reviews yet". Rounded as the website's `toFixed(1)`: 4.25 is 4.3.
     static func summary(average: Double?, count: Int, locale: Locale) -> String {
         guard let average, count > 0 else { return "No reviews yet" }
-        let stars = average.formatted(.number.precision(.fractionLength(1)).locale(locale))
+        let stars = JSNumber.fixed(average, digits: 1).replacing(".", with: locale.decimalSeparator ?? ".")
         return "\(stars) (\(count) \(count == 1 ? "review" : "reviews"))"
     }
 }

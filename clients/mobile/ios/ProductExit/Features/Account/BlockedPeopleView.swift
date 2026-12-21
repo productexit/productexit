@@ -16,7 +16,7 @@ struct BlockedPeopleView: View {
                 list: blocked.state,
                 empty: EmptyMessage(
                     title: "You haven't blocked anyone",
-                    message: "To block someone, open a conversation with them in your Inbox, tap More and choose Block.",
+                    message: "To block someone, open their profile, or a conversation with them in your Inbox, tap More and choose Block.",
                     systemImage: "hand.raised"
                 ),
                 retry: blocked.load

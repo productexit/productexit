@@ -37,36 +37,7 @@ public struct PublicProfile: Decodable, Sendable, Identifiable {
 
 /// What someone looks for as a buyer.
 public struct PublicBuyer: Decodable, Sendable {
-    public enum Kind: String, ServerEnum {
-        case none = "", individual, company, fund, searchFund = "search_fund", unknown
-
-        public var label: String? {
-            switch self {
-            case .individual: "Individual"
-            case .company: "Company"
-            case .fund: "Fund"
-            case .searchFund: "Search fund"
-            case .none, .unknown: nil
-            }
-        }
-    }
-
-    /// The band of the funds they proved. Never an amount.
-    public enum ProofTier: String, ServerEnum {
-        case none = "", under50k = "under_50k", from50kTo250k = "50k_250k", from250kTo1m = "250k_1m", over1m = "1m_plus", unknown
-
-        public var label: String? {
-            switch self {
-            case .under50k: "Under $50k"
-            case .from50kTo250k: "$50k–$250k"
-            case .from250kTo1m: "$250k–$1m"
-            case .over1m: "$1m+"
-            case .none, .unknown: nil
-            }
-        }
-    }
-
-    public let buyerType: Kind
+    public let buyerType: BuyerType
     public let companyName: String
     public let about: String
     let budgetMinCents: Int64?
@@ -80,7 +51,10 @@ public struct PublicBuyer: Decodable, Sendable {
     public let proofTier: ProofTier
 
     /// "Fund · Acme Capital".
-    public var kindLine: String { [buyerType.label, companyName.isEmpty ? nil : companyName].compactMap { $0 }.joined(separator: " · ") }
+    public var kindLine: String {
+        let kind = BuyerType.choices.contains(buyerType) ? buyerType.label : nil
+        return [kind, companyName.isEmpty ? nil : companyName].compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// "Budget $50,000–$250,000", "Budget from $50,000", or nil when they gave none.
     public func budget(locale: Locale = .current) -> String? {
@@ -93,17 +67,17 @@ public struct PublicBuyer: Decodable, Sendable {
         }
     }
 
-    public var categoryLabels: [String] { categories.map(PublicLabels.category) }
+    public var categoryLabels: [String] { categories.map { BuyerChoices.label(category: $0) } }
 
     /// "Subscription, Seat-based".
     public var businessModelsText: String? {
-        businessModels.isEmpty ? nil : businessModels.map(PublicLabels.billingModel).joined(separator: ", ")
+        businessModels.isEmpty ? nil : businessModels.map { BuyerChoices.label(model: $0) }.joined(separator: ", ")
     }
 
     /// "Proof of funds $250k–$1m", or nil without verified funds.
     public var proofText: String? {
         guard proofOfFunds else { return nil }
-        return ["Proof of funds", proofTier.label].compactMap { $0 }.joined(separator: " ")
+        return ["Proof of funds", proofTier.label].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     /// Their LinkedIn and website, when they are web addresses.
@@ -141,9 +115,8 @@ public struct TrackRecord: Decodable, Sendable {
 
     public var volume: String { volumeBand.isEmpty ? "None yet" : "\(volumeBand) total" }
 
-    public var rating: String {
-        guard let ratingAverage, ratingCount > 0 else { return "No reviews yet" }
-        return "\(JSNumber.fixed(ratingAverage, digits: 1)) (\(ratingCount) \(ratingCount == 1 ? "review" : "reviews"))"
+    public func rating(locale: Locale = .current) -> String {
+        RatingText.summary(average: ratingAverage, count: ratingCount, locale: locale)
     }
 
     /// How many of five stars to fill, as the website rounds the average. Nil with no reviews.
@@ -223,21 +196,6 @@ public enum ReviewAnswerKind: Sendable {
 }
 
 enum PublicLabels {
-    /// "food_and_beverage" is "Food & beverage".
-    static func category(_ raw: String) -> String {
-        let words = raw.replacing("_and_", with: " & ").replacing("_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
-
-    static func billingModel(_ raw: String) -> String {
-        switch raw {
-        case "subscription": "Subscription"
-        case "usage_based": "Usage-based"
-        case "seat_based": "Seat-based"
-        default: category(raw)
-        }
-    }
-
     /// "under an hour", "about 3 hours", "about 2 days", rounded as the website rounds.
     static func responseTime(_ seconds: Int) -> String {
         if seconds < 3600 { return "under an hour" }

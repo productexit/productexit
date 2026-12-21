@@ -178,7 +178,7 @@ private struct TrackRecordSection: View {
                 PublicFact("Deals as buyer", "\(profile.track.dealsAsBuyer)")
                 PublicFact("Deal volume", profile.track.volume)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    PublicFact("Rating", profile.track.rating)
+                    PublicFact("Rating", profile.track.rating())
                     if let stars = profile.track.stars, let label = profile.track.starsLabel {
                         ReviewStars(value: stars, label: label)
                     }

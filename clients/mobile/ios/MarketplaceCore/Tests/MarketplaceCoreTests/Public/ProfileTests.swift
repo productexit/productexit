@@ -77,7 +77,7 @@ struct PublicProfileTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         #expect(person.name == "Sam Lee" && person.subtitle(calendar: calendar) == "Founder · member since 2024")
-        #expect(person.track.rating == "4.8 (1 review)" && person.track.volume == "$100k–$500k total")
+        #expect(person.track.rating(locale: Locale(identifier: "en_US")) == "4.8 (1 review)" && person.track.volume == "$100k–$500k total")
         #expect(person.track.responseTime == "about 2 hours (median, 90 days)")
         #expect(person.track.recentDeals.map(\.line) == ["Sold a SaaS business in analytics"])
         let buyer = try #require(person.buyer)
@@ -98,7 +98,7 @@ struct PublicProfileTests {
         let model = model()
         await model.load()
         let track = try #require(model.profile?.track)
-        #expect(track.rating == "4.3 (2 reviews)" && track.stars == 4 && track.starsLabel == "4.3 out of 5")
+        #expect(track.rating(locale: Locale(identifier: "en_US")) == "4.3 (2 reviews)" && track.stars == 4 && track.starsLabel == "4.3 out of 5")
         server[profilePath] = profile(reviews: [reviewJSON("a")], average: "4.5")
         await model.load()
         #expect(model.profile?.track.stars == 5) // Math.round
@@ -112,7 +112,7 @@ struct PublicProfileTests {
         let model = model()
         await model.load()
         let person = try #require(model.profile)
-        #expect(person.name == "sam" && person.subtitle().hasPrefix("member since ") && person.track.rating == "No reviews yet")
+        #expect(person.name == "sam" && person.subtitle().hasPrefix("member since ") && person.track.rating() == "No reviews yet")
     }
 
     /// The server leaves them out. One that slipped through is still not shown, nor one not yet published.

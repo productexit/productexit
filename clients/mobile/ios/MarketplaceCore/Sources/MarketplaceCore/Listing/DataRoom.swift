@@ -301,7 +301,7 @@ public enum ProtectedFile {
         if URL(filePath: file).pathExtension.isEmpty, let ext = fileExtension(mime: mime, data: data) { file += ".\(ext)" }
         let url = folder.appending(path: file)
         do {
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try data.write(to: url, options: ProtectedWrite.options)
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error

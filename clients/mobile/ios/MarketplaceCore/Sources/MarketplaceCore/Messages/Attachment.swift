@@ -45,7 +45,7 @@ public struct AttachmentFile: Hashable, Identifiable, Sendable {
         let url = folder.appending(path: safeName(
             attachment.filename, contentType: attachment.contentType, isPreview: attachment.opening == .preview
         ))
-        try data.write(to: url, options: [.completeFileProtection, .withoutOverwriting])
+        try data.write(to: url, options: ProtectedWrite.options(.withoutOverwriting))
         return AttachmentFile(url: url)
     }
 

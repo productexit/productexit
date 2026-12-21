@@ -369,7 +369,7 @@ public final class MetricsExport {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: fileName)
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try data.write(to: url, options: ProtectedWrite.options)
             file = url
         } catch is CancellationError {
         } catch {

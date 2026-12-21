@@ -534,6 +534,86 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         #expect(views.allSatisfy { $0 == "0" })
     }
 
+    /// The phone passes the end while the server still takes bids: the page keeps bidding, and a read with a new end
+    /// brings the form back.
+    @Test func pastThePhonesEndThePageKeepsBiddingUntilTheServerSays() async throws {
+        let server = FakeServer()
+        let end = captured.addingTimeInterval(60)
+        func answer(endsAt: Date, open: Bool = true) throws -> HTTPResponse {
+            var root = try #require(try JSONSerialization.jsonObject(with: fixture("auction-anon")) as? [String: Any])
+            var listing = root["listing"] as! [String: Any]
+            var auction = listing["auction"] as! [String: Any]
+            auction["endsAt"] = endsAt.formatted(.iso8601)
+            auction["open"] = open
+            listing["auction"] = auction
+            root["listing"] = listing
+            return HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: root))
+        }
+        server[bioframe] = try answer(endsAt: end)
+        let api = ListingDetailAPI(client: server.session().client)
+        let page = ListingPageModel { try await api.load(idOrPath: "20000103-0000-4000-8000-000000000103", currency: nil, counted: $0) }
+        await page.loadIfNeeded()
+        let later = end.addingTimeInterval(2) // the phone's clock, past the end
+        let model = Bidding(
+            listing: try #require(page.listing), now: { later }, locale: us, timeZone: denver,
+            place: { _, _ in }, reload: { await page.reloaded() }
+        )
+        var shown = ListingSections(try #require(page.listing), now: later)
+        #expect(shown.actions?.isBidding == true) // the panel and its poll stay
+        #expect(shown.isLive)
+        #expect(!model.isLive) // the form is hidden: the countdown says it's closing
+
+        // The server still says open, with the old end.
+        _ = await page.reloaded()
+        shown = ListingSections(try #require(page.listing), now: later)
+        #expect(shown.actions?.isBidding == true)
+
+        // A last-second bid moved the end on.
+        server[bioframe] = try answer(endsAt: later.addingTimeInterval(600))
+        model.update(try #require(await page.reloaded()))
+        shown = ListingSections(try #require(page.listing), now: later)
+        #expect(shown.actions?.isBidding == true)
+        #expect(model.isLive) // the form is back
+
+        // The server closes it.
+        server[bioframe] = try answer(endsAt: later, open: false)
+        model.update(try #require(await page.reloaded()))
+        #expect(ListingSections(try #require(page.listing), now: later).actions?.isBidding == false)
+    }
+
+    @Test func pastTheEndTheBoxSaysClosingUntilTheServerCloses() throws {
+        let listing = try auction { $0["viewerStatus"] = "leading" }
+        let end = try #require(listing.auction?.endsAt)
+        let model = bidding(listing, Recorder(), now: end.addingTimeInterval(1))
+        #expect(model.isClosing(at: end.addingTimeInterval(1)))
+        #expect(!model.isClosing(at: end.addingTimeInterval(-1)))
+        #expect(model.endedText(at: end.addingTimeInterval(1)) == "This auction is closing.")
+        #expect(model.endAnnouncement(at: end.addingTimeInterval(1)) == "This auction is closing. Your bid was the highest.")
+        let closed = bidding(try auction { $0["viewerStatus"] = "leading"; $0["open"] = false }, Recorder(), now: end.addingTimeInterval(-60))
+        #expect(closed.endedText(at: end.addingTimeInterval(-60)) == "This auction has ended.")
+        #expect(closed.endAnnouncement(at: end.addingTimeInterval(-60)) == "This auction has ended. Your bid was the highest.")
+    }
+
+    @Test func anOvertakenReReadIsAnsweredByTheReadThatOvertookIt() async throws {
+        let server = FakeServer()
+        server[bioframe] = HTTPResponse(status: 200, body: try fixture("auction-anon"))
+        let api = ListingDetailAPI(client: server.session().client)
+        let page = ListingPageModel { try await api.load(idOrPath: "20000103-0000-4000-8000-000000000103", currency: nil, counted: $0) }
+        await page.loadIfNeeded()
+        // The first re-read is held; a second one overtakes it and answers.
+        server.hold(bioframe)
+        let first = Task { await page.reloaded() }
+        await server.waitForRequest(to: bioframe)
+        while server.requests(to: bioframe).count < 2 { await Task.yield() }
+        let second = Task { await page.reloaded() }
+        while server.requests(to: bioframe).count < 3 { await Task.yield() }
+        server.release(bioframe)
+        let overtaken = await first.value
+        let latest = await second.value
+        #expect(latest != nil)
+        #expect(overtaken == latest) // not nil: the listing that overtook it is the answer
+    }
+
     // MARK: The request
 
     @Test func theAPISendsOnlyTheDocumentedFields() async throws {

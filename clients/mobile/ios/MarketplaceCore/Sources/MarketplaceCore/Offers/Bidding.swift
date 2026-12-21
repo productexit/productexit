@@ -137,6 +137,23 @@ public final class Bidding {
         return auction?.endsAt.map { $0 > date } ?? false
     }
 
+    /// Past its end by `date`, while the server still takes bids: a last-second bid may have moved the end on, and the
+    /// next read says.
+    public func isClosing(at date: Date) -> Bool {
+        guard serverOpen, let end = auction?.endsAt else { return false }
+        return end <= date
+    }
+
+    /// The countdown box once bids aren't taken at `date`.
+    public func endedText(at date: Date) -> String {
+        isClosing(at: date) ? "This auction is closing." : Self.ended
+    }
+
+    /// What VoiceOver hears when bidding stops: the end and the viewer's standing, together.
+    public func endAnnouncement(at date: Date) -> String {
+        [endedText(at: date), standing].compactMap(\.self).joined(separator: " ")
+    }
+
     /// What the server said when it was last read: open and published. Polling follows this, not the phone's clock,
     /// so a bid at the end that moved the end on is seen.
     private var serverOpen: Bool { auction?.open == true && listing.status == .published }

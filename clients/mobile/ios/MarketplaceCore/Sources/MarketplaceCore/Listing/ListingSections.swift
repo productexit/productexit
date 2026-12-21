@@ -61,7 +61,7 @@ public struct ListingSections: Sendable {
     public let path: String
     /// Anyone but the seller can report it.
     public let canReport: Bool
-    /// An auction is running: what the page offers changes when it ends, so it needs a clock.
+    /// The server says the auction is taking bids: the page redraws on a clock and the bidding panel reads it again.
     public let isLive: Bool
 
     private let detail: ListingDetail
@@ -74,7 +74,8 @@ public struct ListingSections: Sendable {
         title = Self.title(of: detail, format: format)
         path = detail.path
         canReport = detail.viewer?.isSeller != true
-        isLive = detail.auction.map { $0.open && ($0.endsAt.map { $0 > now } ?? false) } ?? false
+        // As the server says, whatever this phone's clock says: see `ActionArea`.
+        isLive = detail.status == .published && detail.auction?.open == true
         sections = Self.sections(detail, title: title, now: now, format: format)
     }
 

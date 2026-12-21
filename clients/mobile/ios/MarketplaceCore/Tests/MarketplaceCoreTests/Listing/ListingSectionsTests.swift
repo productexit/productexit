@@ -147,8 +147,15 @@ extension ListingSections {
         let seller = try sections("auction-anon") { $0["viewer"] = ["isSeller": true, "watching": false, "productId": "p1"] }
         #expect(seller.price?.auctionStatus(now: captured) == "3 bids · 1d 23h left · Reserve not met")
         #expect(seller.price?.auctionStatus(now: captured, spoken: true) == "3 bids, 1 day 23 hours left, Reserve not met")
-        let ended = try sections("auction-anon", now: captured.addingTimeInterval(3 * 86_400))
-        #expect(ended.actions?.offer == .closed("This auction has ended."))
+        // The server decides when bidding ends, not this phone's clock: past the end it may still take bids.
+        let pastTheEnd = try sections("auction-anon", now: captured.addingTimeInterval(3 * 86_400))
+        #expect(pastTheEnd.actions?.offer == .bidding(minimum: "Minimum bid $57,120", standing: nil))
+        let closed = try sections("auction-anon") { listing in
+            var auction = listing["auction"] as! [String: Any]
+            auction["open"] = false
+            listing["auction"] = auction
+        }
+        #expect(closed.actions?.offer == .closed("This auction has ended."))
         let leading = try sections("auction-anon") { listing in
             var auction = listing["auction"] as! [String: Any]
             auction["viewerStatus"] = "leading"

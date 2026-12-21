@@ -33,6 +33,8 @@ private struct AuctionBidForm: View {
     let listing: ListingDetail
     @State private var bidding: Bidding
     @State private var isReadingTerms = false
+    /// The standing their own bid left, which its outcome already announced.
+    @State private var ownBidStanding: String??
     @FocusState private var isAmountFocused: Bool
     @AccessibilityFocusState private var spoken: Spoken?
     @Environment(SessionModel.self) private var session
@@ -53,11 +55,13 @@ private struct AuctionBidForm: View {
             VStack(alignment: .leading, spacing: 16) {
                 countdown(at: context.date)
                 if live { form }
+                // Outside the form, so a last-second bid's outcome stays when the form goes.
+                outcome
             }
             .onChange(of: live) {
                 if !live {
                     spoken = .clock // what had focus is gone
-                    announce("This auction has ended.")
+                    announce(bidding.endAnnouncement(at: context.date))
                 }
             }
         }
@@ -72,7 +76,14 @@ private struct AuctionBidForm: View {
         .onChange(of: listing) { bidding.update(listing) }
         .onChange(of: session.user?.id) { bidding.personChanged() }
         // As the website's role="status": VoiceOver hears when they're outbid, or lead again.
-        .onChange(of: bidding.standing) { _, standing in announce(standing) }
+        // Not while their own bid's outcome is said, nor at the end, which says it with the end.
+        .onChange(of: bidding.standing) { _, standing in
+            if bidding.isPlacing || standing == ownBidStanding {
+                ownBidStanding = nil
+                return
+            }
+            if bidding.isLive { announce(standing) }
+        }
         .confirmationDialog(
             bidding.confirming?.title ?? "", isPresented: isConfirming, titleVisibility: .visible, presenting: bidding.confirming
         ) { confirmation in
@@ -98,13 +109,8 @@ private struct AuctionBidForm: View {
         if let standing = bidding.standing {
             Callout(text: standing, systemImage: bidding.viewerStatus == .leading ? "crown" : "arrow.up.circle", tone: bidding.viewerStatus == .leading ? .brand : .orange)
         }
-        if let result = bidding.result {
-            SuccessLabel(result).accessibilityFocused($spoken, equals: .result)
-        }
         amountField
         acknowledgement
-        if let notice = bidding.formError { NoticeView(text: notice) }
-        if let requirements = bidding.requirements { RequirementsFailure(requirements: requirements) }
         SubmitButton(title: "Place bid", isWorking: bidding.isPlacing) {
             signInPrompt.require { review() }
         }
@@ -112,6 +118,16 @@ private struct AuctionBidForm: View {
             .font(.peSmall)
             .foregroundStyle(Color.peTextMuted)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// What came of their bid, and why it was refused.
+    @ViewBuilder
+    private var outcome: some View {
+        if let result = bidding.result {
+            SuccessLabel(result).accessibilityFocused($spoken, equals: .result)
+        }
+        if let notice = bidding.formError { NoticeView(text: notice) }
+        if let requirements = bidding.requirements { RequirementsFailure(requirements: requirements) }
     }
 
     // MARK: Parts
@@ -123,7 +139,7 @@ private struct AuctionBidForm: View {
                 Text(clock.text).font(.peMono(24, relativeTo: .title2)).foregroundStyle(Color.peInk)
                 if let ends = bidding.ends { Text(ends).font(.peSmall).foregroundStyle(Color.peTextMuted) }
             } else {
-                Text("This auction has ended.").font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
+                Text(bidding.endedText(at: date)).font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
             }
         }
         .padding(16)
@@ -137,7 +153,7 @@ private struct AuctionBidForm: View {
 
     private func spokenCountdown(at date: Date) -> String {
         guard let clock = bidding.clock(at: date), !clock.hasEnded else {
-            return "This auction has ended."
+            return bidding.endedText(at: date)
         }
         return ["Time left: \(clock.spoken).", bidding.ends.map { "\($0)." }].compactMap(\.self).joined(separator: " ")
     }
@@ -199,6 +215,7 @@ private struct AuctionBidForm: View {
         isAmountFocused = false
         Task {
             await bidding.place(amountCents: cents)
+            ownBidStanding = .some(bidding.standing)
             if bidding.result != nil {
                 spoken = .result
                 announce(bidding.result)

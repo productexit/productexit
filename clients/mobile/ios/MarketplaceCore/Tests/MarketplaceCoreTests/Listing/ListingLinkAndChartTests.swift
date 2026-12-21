@@ -149,7 +149,14 @@ private func query(_ server: FakeServer, _ path: String, _ index: Int) -> [Strin
     @Test func thePageKnowsWhenItNeedsAClock() throws {
         let auction = try detail("auction-anon")
         #expect(ListingSections(auction, now: captured).isLive)
-        #expect(!ListingSections(auction, now: captured.addingTimeInterval(3 * 86_400)).isLive)
+        #expect(ListingSections(auction, now: captured.addingTimeInterval(3 * 86_400)).isLive) // until the server closes it
+        let closed = try detail("auction-anon") { listing in
+            var a = listing["auction"] as! [String: Any]
+            a["open"] = false
+            listing["auction"] = a
+        }
+        #expect(!ListingSections(closed, now: captured).isLive)
+        #expect(!ListingSections(try detail("auction-anon") { $0["status"] = "under_offer" }, now: captured).isLive)
         #expect(!ListingSections(try detail("fixed-buyer"), now: captured).isLive)
     }
 }

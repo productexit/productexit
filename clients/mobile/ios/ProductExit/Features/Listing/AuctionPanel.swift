@@ -14,9 +14,10 @@ extension EnvironmentValues {
     @Entry var auctionPanel: AuctionPanelContext?
 }
 
-/// Bidding on a live auction, in the listing's action area: time left, how the viewer's bid stands, the bid field
-/// with the server's minimum, the terms to acknowledge, a confirmation, and the website's notes. The price card above
-/// has the current bid, the bid count and the reserve; the bid history below has the last 20 bids by alias.
+/// Bidding on a live auction, in the listing's action area: time left (the page's only countdown while bidding), how
+/// the viewer's bid stands, the bid field with the server's minimum, the terms to acknowledge, a confirmation, and the
+/// website's notes. The price card above has the current bid, the bid count and the reserve; the bid history below has
+/// the last 20 bids by alias.
 struct AuctionPanel: View {
     @Environment(\.auctionPanel) private var context
     @Environment(SessionModel.self) private var session
@@ -38,7 +39,7 @@ private struct AuctionBidForm: View {
     @Environment(SignInPrompt.self) private var signInPrompt
     @Environment(\.scenePhase) private var scenePhase
 
-    private enum Spoken: Hashable { case amount, acknowledgement, result }
+    private enum Spoken: Hashable { case clock, amount, acknowledgement, result }
 
     init(listing: ListingDetail, api: BidsAPI, reload: @escaping @MainActor () async -> ListingDetail?) {
         self.listing = listing
@@ -46,35 +47,32 @@ private struct AuctionBidForm: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            countdown
-            if let standing = bidding.standing {
-                Callout(text: standing, systemImage: bidding.viewerStatus == .leading ? "crown" : "arrow.up.circle", tone: bidding.viewerStatus == .leading ? .brand : .orange)
+        // One clock for the countdown and the form: the form goes in the second the box says the auction ended.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let live = bidding.isLive(at: context.date)
+            VStack(alignment: .leading, spacing: 16) {
+                countdown(at: context.date)
+                if live { form }
             }
-            if let result = bidding.result {
-                SuccessLabel(result).accessibilityFocused($spoken, equals: .result)
+            .onChange(of: live) {
+                if !live {
+                    spoken = .clock // what had focus is gone
+                    announce("This auction has ended.")
+                }
             }
-            amountField
-            acknowledgement
-            if let notice = bidding.formError { NoticeView(text: notice) }
-            if let requirements = bidding.requirements { RequirementsFailure(requirements: requirements) }
-            SubmitButton(title: "Place bid", isWorking: bidding.isPlacing) {
-                signInPrompt.require { review() }
-            }
-            Text(Bidding.notes)
-                .font(.peSmall)
-                .foregroundStyle(Color.peTextMuted)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-        // Only while the page is on screen and the app is active; it also stops by itself when the auction ends.
+        // Only while the page is on screen and the app is active; it also stops by itself when the server says the
+        // auction is closed.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             await bidding.poll()
         }
         .onChange(of: listing) { bidding.update(listing) }
         .onChange(of: session.user?.id) { bidding.personChanged() }
+        // As the website's role="status": VoiceOver hears when they're outbid, or lead again.
+        .onChange(of: bidding.standing) { _, standing in announce(standing) }
         .confirmationDialog(
             bidding.confirming?.title ?? "", isPresented: isConfirming, titleVisibility: .visible, presenting: bidding.confirming
         ) { confirmation in
@@ -95,35 +93,53 @@ private struct AuctionBidForm: View {
         .asksBeforeLeaving(!bidding.amountText.isEmpty)
     }
 
+    @ViewBuilder
+    private var form: some View {
+        if let standing = bidding.standing {
+            Callout(text: standing, systemImage: bidding.viewerStatus == .leading ? "crown" : "arrow.up.circle", tone: bidding.viewerStatus == .leading ? .brand : .orange)
+        }
+        if let result = bidding.result {
+            SuccessLabel(result).accessibilityFocused($spoken, equals: .result)
+        }
+        amountField
+        acknowledgement
+        if let notice = bidding.formError { NoticeView(text: notice) }
+        if let requirements = bidding.requirements { RequirementsFailure(requirements: requirements) }
+        SubmitButton(title: "Place bid", isWorking: bidding.isPlacing) {
+            signInPrompt.require { review() }
+        }
+        Text(Bidding.notes)
+            .font(.peSmall)
+            .foregroundStyle(Color.peTextMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     // MARK: Parts
 
-    private var countdown: some View {
-        TimelineView(.periodic(from: .now, by: bidding.clock?.refreshInterval ?? 60)) { context in
-            VStack(alignment: .leading, spacing: 4) {
-                if let clock = bidding.clock(at: context.date), !clock.hasEnded {
-                    Text("Time left").font(.peSmall).foregroundStyle(Color.peTextMuted)
-                    Text(clock.text).font(.peMono(24, relativeTo: .title2)).foregroundStyle(Color.peInk)
-                    if let ends = bidding.ends { Text(ends).font(.peSmall).foregroundStyle(Color.peTextMuted) }
-                } else {
-                    Text("This auction has ended.").font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
-                }
-                if let reserve = bidding.reserve { Text(reserve).font(.peSmall).foregroundStyle(Color.peTextSecondary) }
+    private func countdown(at date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let clock = bidding.clock(at: date), !clock.hasEnded {
+                Text("Time left").font(.peSmall).foregroundStyle(Color.peTextMuted)
+                Text(clock.text).font(.peMono(24, relativeTo: .title2)).foregroundStyle(Color.peInk)
+                if let ends = bidding.ends { Text(ends).font(.peSmall).foregroundStyle(Color.peTextMuted) }
+            } else {
+                Text("This auction has ended.").font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.peInset, in: .rect(cornerRadius: 12))
-            // The words change once a minute at most, however often the digits do.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spokenCountdown(at: context.date))
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.peInset, in: .rect(cornerRadius: 12))
+        // The words change once a minute at most, however often the digits do.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenCountdown(at: date))
+        .accessibilityFocused($spoken, equals: .clock)
     }
 
     private func spokenCountdown(at date: Date) -> String {
         guard let clock = bidding.clock(at: date), !clock.hasEnded else {
-            return ["This auction has ended.", bidding.reserve].compactMap(\.self).joined(separator: " ")
+            return "This auction has ended."
         }
-        return ["Time left: \(clock.spoken).", bidding.ends.map { "\($0)." }, bidding.reserve.map { "\($0)." }]
-            .compactMap(\.self).joined(separator: " ")
+        return ["Time left: \(clock.spoken).", bidding.ends.map { "\($0)." }].compactMap(\.self).joined(separator: " ")
     }
 
     private var amountField: some View {

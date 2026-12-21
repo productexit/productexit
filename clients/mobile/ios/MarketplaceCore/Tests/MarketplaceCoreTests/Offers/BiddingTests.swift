@@ -51,6 +51,21 @@ private final class SleepLog: Sendable {
     var all: [Duration] { list.withLock { $0 } }
 }
 
+/// A clock that a poll's waits move on.
+private final class TestClock: Sendable {
+    private let state: Mutex<(now: Date, slept: [Duration])>
+    init(_ now: Date) { state = Mutex((now, [])) }
+    var now: Date { state.withLock { $0.now } }
+    var slept: [Duration] { state.withLock { $0.slept } }
+    func sleep(_ duration: Duration) async throws {
+        state.withLock {
+            $0.slept.append(duration)
+            $0.now += TimeInterval(duration.components.seconds) + TimeInterval(duration.components.attoseconds) / 1e18
+        }
+        await Task.yield()
+    }
+}
+
 @MainActor
 private final class Recorder {
     var placed: [(Int64, String)] = []
@@ -236,11 +251,65 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         let model = bidding(try auction(), recorder)
         await model.place(amountCents: 5_712_000)
         #expect(model.formError == "We couldn't tell whether your bid of $57,120 went through. We'll check when the connection is back.")
-        model.update(try auction()) // not there yet: still unknown
-        #expect(model.result == nil)
         model.update(try withViewerBid(5_712_000, status: "outbid", minimum: 6_000_000))
         #expect(model.formError == nil)
         #expect(model.result == "Your bid of $57,120 was placed, but someone has since bid more.")
+    }
+
+    @Test func aLaterReadWithoutTheBidSaysItDidntGoThrough() async throws {
+        let recorder = Recorder()
+        recorder.placeError = APIError.network(URLError(.notConnectedToInternet))
+        let model = bidding(try auction(), recorder)
+        await model.place(amountCents: 5_712_000)
+        model.update(try auction()) // read, and the bid isn't there
+        #expect(model.formError == "Your bid of $57,120 didn't go through. Try again.")
+        #expect(model.result == nil)
+        model.update(try withViewerBid(5_712_000)) // a later bid of theirs is not this one's answer
+        #expect(model.result == nil)
+    }
+
+    /// The page keeps showing the last listing when a read fails: that is no answer about the bid.
+    @Test func aFailedReReadOfThePageIsNoAnswer() async throws {
+        let server = FakeServer()
+        server[bioframe] = HTTPResponse(status: 200, body: try fixture("auction-anon"))
+        let api = ListingDetailAPI(client: server.session().client)
+        let page = ListingPageModel { try await api.load(idOrPath: "20000103-0000-4000-8000-000000000103", currency: nil, counted: $0) }
+        await page.loadIfNeeded()
+        let model = Bidding(
+            listing: try #require(page.listing), now: { captured }, locale: us, timeZone: denver,
+            place: { _, _ in
+                server.failure = URLError(.notConnectedToInternet) // and the re-read fails too
+                throw APIError.network(URLError(.networkConnectionLost))
+            },
+            reload: { await page.reloaded() }
+        )
+        await model.place(amountCents: 5_712_000)
+        #expect(page.listing != nil) // the page still shows the old listing
+        #expect(model.formError == "We couldn't tell whether your bid of $57,120 went through. We'll check when the connection is back.")
+    }
+
+    @Test func aCancelledSendIsCheckedOnTheListing() async throws {
+        let recorder = Recorder()
+        recorder.placeError = CancellationError()
+        recorder.next = [try withViewerBid(5_712_000)]
+        let model = bidding(try auction(), recorder)
+        await model.place(amountCents: 5_712_000)
+        #expect(recorder.reloads == 1)
+        #expect(model.result == "Your bid of $57,120 is the highest.")
+    }
+
+    @Test func theFormRefusesOnceThePhonesClockSaysEnded() async throws {
+        let recorder = Recorder()
+        let listing: ListingDetail = try auction() // the server still said open
+        let model = bidding(listing, recorder, now: listing.auction!.endsAt!.addingTimeInterval(1))
+        model.acknowledged = true
+        #expect(!model.review())
+        #expect(model.formError == "This auction has ended.")
+        await model.place(amountCents: 5_712_000)
+        #expect(recorder.placed.isEmpty)
+        #expect(model.formError == "This auction has ended.")
+        #expect(!model.isLive(at: listing.auction!.endsAt!))
+        #expect(model.isLive(at: listing.auction!.endsAt!.addingTimeInterval(-1)))
     }
 
     @Test func aRetryOfABidThatLandedSaysItWasPlaced() async throws {
@@ -349,11 +418,16 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
     }
 
     @Test func theReserveIsOnlyMetOrNot() throws {
-        // Even if a server ever sent the amount, nothing here reads it.
+        // Said on the price card above the panel. Even if a server ever sent the amount, nothing reads it.
         for met in [true, false] {
-            let model = bidding(try auction { $0["reserveMet"] = met; $0["reservePriceCents"] = 9_999_900 }, Recorder())
-            #expect(model.reserve == (met ? "Reserve met" : "Reserve not met"))
-            let shown = [model.reserve, model.minimumText, model.placeholder, model.standing, Bidding.notes, model.clock?.text, model.clock?.spoken]
+            let listing = try auction { $0["reserveMet"] = met; $0["reservePriceCents"] = 9_999_900 }
+            let price = try #require(ListingSections(listing, now: captured, locale: us, timeZone: denver).sections.lazy.compactMap {
+                if case .price(let p) = $0 { p } else { nil }
+            }.first)
+            let status = try #require(price.auctionStatus(now: captured))
+            #expect(status.hasSuffix(met ? "· Reserve met" : "· Reserve not met"))
+            let model = bidding(listing, Recorder())
+            let shown = [status, price.amount, model.minimumText, model.placeholder, model.standing, Bidding.notes, model.clock?.text, model.clock?.spoken, model.ends]
             #expect(shown.allSatisfy { !($0 ?? "").contains("99,999") })
         }
     }
@@ -391,14 +465,51 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         #expect(!model.isLive)
     }
 
-    @Test func pollingStopsWhenTheClockPassesTheEnd() async throws {
+    @Test func pollingReadsAgainAtTheEndAndStopsWhenTheServerCloses() async throws {
+        let clock = TestClock(captured)
         let recorder = Recorder()
+        recorder.next = [try auction { $0["open"] = false }]
         let model = Bidding(
-            listing: try auction(), now: { captured.addingTimeInterval(3 * 86_400) }, locale: us, timeZone: denver,
-            place: { _, _ in }, reload: { await recorder.reload() }, sleep: { _ in await Task.yield() }
+            listing: try auction { $0["endsAt"] = captured.addingTimeInterval(5).formatted(.iso8601) },
+            now: { clock.now }, locale: us, timeZone: denver,
+            place: { _, _ in }, reload: { await recorder.reload() }, sleep: { try await clock.sleep($0) }
         )
         await model.poll()
-        #expect(recorder.reloads == 0)
+        #expect(recorder.reloads == 1)
+        #expect(clock.slept.count == 1)
+        #expect(clock.slept[0] <= .seconds(5) + .milliseconds(10) && clock.slept[0] >= .seconds(5))
+    }
+
+    @Test func aLateBidExtendsTheEndAndPollingCarriesOn() async throws {
+        let clock = TestClock(captured)
+        let recorder = Recorder()
+        recorder.next = [
+            try auction { $0["endsAt"] = captured.addingTimeInterval(605).formatted(.iso8601) }, // someone bid at the end
+            try auction { $0["endsAt"] = captured.addingTimeInterval(605).formatted(.iso8601) },
+            try auction { $0["open"] = false },
+        ]
+        let model = Bidding(
+            listing: try auction { $0["endsAt"] = captured.addingTimeInterval(5).formatted(.iso8601) },
+            now: { clock.now }, locale: us, timeZone: denver,
+            place: { _, _ in }, reload: { await recorder.reload() }, sleep: { try await clock.sleep($0) }
+        )
+        await model.poll()
+        #expect(recorder.reloads == 3)
+        #expect(Array(clock.slept.dropFirst()) == [.seconds(15), .seconds(15)])
+    }
+
+    @Test func pollingCarriesOnPastThePhonesEndUntilTheServerCloses() async throws {
+        // This phone's clock runs ahead: the server still takes bids.
+        let clock = TestClock(captured.addingTimeInterval(3 * 86_400))
+        let recorder = Recorder()
+        recorder.next = [try auction(), try auction { $0["open"] = false }]
+        let model = Bidding(
+            listing: try auction(), now: { clock.now }, locale: us, timeZone: denver,
+            place: { _, _ in }, reload: { await recorder.reload() }, sleep: { try await clock.sleep($0) }
+        )
+        await model.poll()
+        #expect(recorder.reloads == 2)
+        #expect(clock.slept == [.seconds(15), .seconds(15)])
     }
 
     /// Through the page, as the app does it: a poll is never a visit.
@@ -469,10 +580,5 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
         }
         #expect(changes.count == 120) // every minute, from 1 hour 59 minutes down to less than one
         #expect(zip(changes, changes.dropFirst()).allSatisfy { $1 - $0 >= 60 })
-    }
-
-    @Test func itTicksEverySecondOnlyInTheLastHour() {
-        #expect(AuctionClock(endsAt: captured.addingTimeInterval(3599), now: captured).refreshInterval == 1)
-        #expect(AuctionClock(endsAt: captured.addingTimeInterval(3600), now: captured).refreshInterval == 60)
     }
 }

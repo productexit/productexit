@@ -13,9 +13,7 @@ struct ListingActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let nda = area.nda { NDACard(nda: nda) }
-            if !area.requirements.isEmpty {
-                Callout(text: "The seller asks buyers for: \(area.requirements.joined(separator: ", ")).", systemImage: "person.badge.shield.checkmark", tone: .neutral)
-            }
+            if let requirements = area.buyerRequirements { RequirementsNotice(requirements: requirements) }
             offer
             if area.canMessage {
                 Button(action: message) { Label("Message the seller", systemImage: "bubble.left") }

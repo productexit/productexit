@@ -92,8 +92,10 @@ public struct ListingSections: Sendable {
                     + "Until then it's shown to Pro buyers and people the seller shares it with."
             ))
         }
-        list.append(.price(Price(d, format: format)))
-        list.append(.actions(ActionArea(d, now: now, format: format)))
+        let area = ActionArea(d, now: now, format: format)
+        // While bidding, the panel's "Time left" is the only countdown.
+        list.append(.price(Price(d, format: format, showsClock: !area.isBidding)))
+        list.append(.actions(area))
         if let gallery = Gallery(d) { list.append(.gallery(gallery)) }
         list.append(.metrics(MetricsGrid(d, now: now, format: format)))
         let saas = d.saasMetrics.compactMap { SaaSFigure($0, format: format) }
@@ -185,8 +187,11 @@ public struct ListingSections: Sendable {
         let auction: AuctionDetail?
         let locale: Locale
         let format: Format
+        /// Time left and the end date. Off while the bidding panel shows them.
+        let showsClock: Bool
 
-        init(_ d: ListingDetail, format: Format) {
+        init(_ d: ListingDetail, format: Format, showsClock: Bool = true) {
+            self.showsClock = showsClock
             let cents: Int64
             if let auction = d.auction {
                 label = auction.currentBidCents == nil ? "Starting bid" : "Current bid"
@@ -214,7 +219,7 @@ public struct ListingSections: Sendable {
 
         /// "Ends December 23, 2026 at 9:24 AM", beside the countdown while the auction runs.
         public func ends(now: Date) -> String? {
-            guard let auction, auction.open, let end = auction.endsAt, end > now else { return nil }
+            guard showsClock, let auction, auction.open, let end = auction.endsAt, end > now else { return nil }
             return "Ends \(format.dateTime(end))"
         }
 
@@ -223,7 +228,7 @@ public struct ListingSections: Sendable {
         public func auctionStatus(now: Date, spoken: Bool = false) -> String? {
             guard let auction else { return nil }
             var parts = [auction.bidCount == 1 ? "1 bid" : "\(auction.bidCount.formatted(.number.locale(locale))) bids"]
-            if let endsAt = auction.endsAt { parts.append(AuctionCountdown.timeLeft(until: endsAt, now: now, spoken: spoken)) }
+            if showsClock, let endsAt = auction.endsAt { parts.append(AuctionCountdown.timeLeft(until: endsAt, now: now, spoken: spoken)) }
             parts.append(auction.reserveMet ? "Reserve met" : "Reserve not met")
             return parts.joined(separator: spoken ? ", " : " · ")
         }

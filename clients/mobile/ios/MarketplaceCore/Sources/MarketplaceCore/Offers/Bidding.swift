@@ -2,6 +2,11 @@ import Foundation
 import Observation
 import ProductExitKit
 
+extension ListingSections.ActionArea {
+    /// Bids are open to this visitor: the bidding panel is showing.
+    public var isBidding: Bool { if case .bidding = offer { true } else { false } }
+}
+
 /// `POST /api/v1/listings/{id}/bids`.
 @MainActor
 public final class BidsAPI {
@@ -84,6 +89,11 @@ public final class Bidding {
         self.listing = listing
         self.now = now
         format = Format(currency: listing.currency, locale: locale, timeZone: timeZone)
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .currency
+        formatter.currencyCode = listing.currency
+        currencySymbol = formatter.currencySymbol ?? listing.currency
         send = place
         self.reload = reload
         self.sleep = sleep
@@ -104,14 +114,8 @@ public final class Bidding {
     public var minimumText: String { "Minimum bid \(money(minimumNextBid))" }
     /// The minimum in whole units, as the field's placeholder: "57,120".
     public var placeholder: String { Self.wholeUnits(minimumNextBid, currency: listing.currency, locale: format.locale) }
-    /// The currency's symbol, before the field.
-    public var currencySymbol: String {
-        let formatter = NumberFormatter()
-        formatter.locale = format.locale
-        formatter.numberStyle = .currency
-        formatter.currencyCode = listing.currency
-        return formatter.currencySymbol ?? listing.currency
-    }
+    /// The currency's symbol, before the field. Worked out once: a listing's currency doesn't change.
+    public let currencySymbol: String
 
     public var viewerStatus: AuctionDetail.ViewerStatus { auction?.viewerStatus ?? .notBidding }
 
@@ -124,14 +128,18 @@ public final class Bidding {
         }
     }
 
-    /// "Reserve met" or "Reserve not met". The reserve itself is never sent to buyers.
-    public var reserve: String? { auction.map { $0.reserveMet ? "Reserve met" : "Reserve not met" } }
-
     /// Taking bids: open on the server, published, and before its end by this phone's clock.
-    public var isLive: Bool {
-        guard let auction, auction.open, listing.status == .published else { return false }
-        return auction.endsAt.map { $0 > now() } ?? false
+    public var isLive: Bool { isLive(at: now()) }
+
+    /// The same at `date`, for a view's clock: the form goes in the second the countdown says "Ended".
+    public func isLive(at date: Date) -> Bool {
+        guard serverOpen else { return false }
+        return auction?.endsAt.map { $0 > date } ?? false
     }
+
+    /// What the server said when it was last read: open and published. Polling follows this, not the phone's clock,
+    /// so a bid at the end that moved the end on is seen.
+    private var serverOpen: Bool { auction?.open == true && listing.status == .published }
 
     public var clock: AuctionClock? { clock(at: now()) }
 
@@ -150,6 +158,10 @@ public final class Bidding {
         formError = nil
         requirements = nil
         result = nil
+        guard isLive else {
+            formError = Self.ended
+            return false
+        }
         let amount: Int64
         if amountText.trimmingCharacters(in: .whitespaces).isEmpty {
             amount = minimumNextBid
@@ -184,6 +196,10 @@ public final class Bidding {
     /// sent sends nothing, and a bid whose answer was lost is never sent again by itself.
     public func place(amountCents: Int64) async {
         guard !isPlacing else { return }
+        guard isLive else {
+            formError = Self.ended
+            return
+        }
         isPlacing = true
         defer { isPlacing = false }
         formError = nil
@@ -196,6 +212,8 @@ public final class Bidding {
         do {
             try await send(amountCents, listing.currency)
         } catch is CancellationError {
+            // It may have gone before the request was dropped: the listing tells.
+            lost(amountCents, fresh: await read(), endsBefore: endsBefore)
             return
         } catch let error as APIError {
             let fresh = await read()
@@ -234,10 +252,10 @@ public final class Bidding {
     /// The page has the listing as it now is: after a reload, a poll or another person signing in.
     public func update(_ fresh: ListingDetail) {
         listing = fresh
-        if let cents = unconfirmed, Self.hasViewerBid(cents, in: fresh) {
+        // A read that worked is the answer to a bid whose answer was lost: it's there, or it isn't.
+        if let cents = unconfirmed {
             unconfirmed = nil
-            formError = nil
-            result = placed(money(cents), in: fresh, endsBefore: nil)
+            lost(cents, fresh: fresh, endsBefore: nil)
         }
     }
 
@@ -252,19 +270,28 @@ public final class Bidding {
         unconfirmed = nil
     }
 
-    /// Reads the listing again every 15 seconds while the auction runs. Run it from the view's `.task` while the
-    /// app is active: it stops when the task is cancelled (the screen went, or the app left the foreground) and
-    /// when the auction ends.
+    /// Reads the listing again every 15 seconds while the server says the auction is open, and once more as soon as
+    /// this phone's clock reaches its end, so a bid at the end that moved it on is seen. Run it from the view's `.task`
+    /// while the app is active: it stops when the task is cancelled (the screen went, or the app left the foreground)
+    /// and when the server says the auction is closed.
     public func poll(every interval: Duration = Bidding.pollInterval) async {
-        while isLive, !Task.isCancelled {
-            do { try await sleep(interval) } catch { return }
-            guard isLive, !Task.isCancelled else { return }
+        while serverOpen, !Task.isCancelled {
+            var wait = interval
+            if let end = auction?.endsAt {
+                let left = end.timeIntervalSince(now())
+                if left > 0, left < Double(interval.components.seconds) {
+                    wait = .milliseconds(Int64((left * 1000).rounded(.up)))
+                }
+            }
+            do { try await sleep(wait) } catch { return }
+            guard !Task.isCancelled else { return }
             _ = await read()
         }
     }
 
     // MARK: Plumbing
 
+    private static let ended = "This auction has ended."
     private static let bidTooLow: APIErrorCode = "BID_TOO_LOW"
     private static let currencyMismatch: APIErrorCode = "CURRENCY_MISMATCH"
 
@@ -284,6 +311,7 @@ public final class Bidding {
         }
         if Self.hasViewerBid(cents, in: fresh) {
             amountText = ""
+            formError = nil
             result = placed(amount, in: fresh, endsBefore: endsBefore)
         } else {
             formError = "Your bid of \(amount) didn't go through. Try again."

@@ -93,7 +93,7 @@ struct ListingPage: View {
             .padding(20)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
-            .environment(\.auctionPanel, AuctionPanelContext(listing: listing) { [page] in await page.reload(); return page.listing })
+            .environment(\.auctionPanel, AuctionPanelContext(listing: listing) { [page] in await page.reloaded() })
         }
         .refreshable { await page.reload() }
         .navigationTitle(shown.title)

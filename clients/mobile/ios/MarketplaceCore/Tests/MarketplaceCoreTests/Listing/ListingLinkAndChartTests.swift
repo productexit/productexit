@@ -135,9 +135,13 @@ private func query(_ server: FakeServer, _ path: String, _ index: Int) -> [Strin
 
 @Suite struct AuctionEndTests {
     @Test func theEndIsShownBesideTheCountdown() throws {
-        let page = ListingSections(try detail("auction-anon"), now: captured, locale: us, timeZone: denver)
+        // The seller sees it on the price card. A bidder sees it in the bidding panel instead (`Bidding.ends`).
+        let seller = try detail("auction-anon") { $0["viewer"] = ["isSeller": true, "watching": false, "productId": "p1"] }
+        let page = ListingSections(seller, now: captured, locale: us, timeZone: denver)
         let price = try #require(page.sections.lazy.compactMap { if case .price(let p) = $0 { p } else { nil } }.first)
         #expect(price.ends(now: captured)?.replacing("\u{202F}", with: " ") == "Ends December 23, 2026 at 9:24 AM")
+        let bidder = ListingSections(try detail("auction-anon"), now: captured, locale: us, timeZone: denver)
+        #expect(bidder.sections.lazy.compactMap { if case .price(let p) = $0 { p } else { nil } }.first?.ends(now: captured) == nil)
         #expect(price.ends(now: captured.addingTimeInterval(3 * 86_400)) == nil)
     }
 

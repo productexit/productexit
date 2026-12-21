@@ -218,6 +218,12 @@ public final class ListingPageModel {
     /// For pull to refresh, "Try again", a changed currency, and after an action.
     public func reload() async { await load() }
 
+    /// The same, saying what was read: nil when the read failed (or was overtaken), even though the page keeps showing
+    /// the last listing. For an action that must know whether the listing it shows is fresh.
+    public func reloaded() async -> ListingDetail? {
+        await load() ? listing : nil
+    }
+
     /// Someone else signed in, or out: what they may see and do differs, so nothing of the last person's stays up.
     public func personChanged() async {
         state = .loading
@@ -225,20 +231,24 @@ public final class ListingPageModel {
         await load()
     }
 
-    private func load() async {
+    /// - Returns: whether this read is the one now showing.
+    @discardableResult
+    private func load() async -> Bool {
         latest += 1
         let mine = latest
         let counts = !visits.counted.contains(visitKey)
         do {
             // Its own task: SwiftUI cancels a refresh when the view that started it goes away.
             let listing = try await Task { try await fetch(counts) }.value
-            guard mine == latest else { return }
+            guard mine == latest else { return false }
             if counts { visits.counted.insert(visitKey) }
             reloadError = nil
             state = .loaded(listing)
+            return true
         } catch is CancellationError {
+            return false
         } catch {
-            guard mine == latest else { return }
+            guard mine == latest else { return false }
             if error.code == .notFound || (error as? APIError)?.status == 404 {
                 // Gone while it was open, too: nothing it showed can be done any more.
                 state = .missing(message: error.userMessage)
@@ -248,6 +258,7 @@ public final class ListingPageModel {
             } else {
                 state = .failed(message: error.userMessage)
             }
+            return false
         }
     }
 }

@@ -9,8 +9,6 @@ public struct AuctionClock: Hashable, Sendable {
     /// minute, so VoiceOver never reads a number that is already out of date.
     public let spoken: String
     public let hasEnded: Bool
-    /// How often `text` changes: every second in the last hour, every minute before.
-    public let refreshInterval: TimeInterval
 
     public init(endsAt: Date, now: Date) {
         // Whole seconds, rounded down, as the website.
@@ -19,7 +17,6 @@ public struct AuctionClock: Hashable, Sendable {
         guard total > 0 else {
             text = "Ended"
             spoken = "Ended"
-            refreshInterval = 60
             return
         }
         let days = total / 86_400, hours = total % 86_400 / 3600, minutes = total % 3600 / 60, seconds = total % 60
@@ -33,7 +30,6 @@ public struct AuctionClock: Hashable, Sendable {
             text = "\(minutes)m \(seconds)s"
             spoken = minutes == 0 ? "Less than a minute left" : Self.words([(minutes, "minute")])
         }
-        refreshInterval = total < 3600 ? 1 : 60
     }
 
     /// "1 day 3 hours left", leaving out a zero after the first.

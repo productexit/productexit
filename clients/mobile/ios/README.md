@@ -4,9 +4,10 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 
 | | In the app now | For the rest |
 |---|---|---|
-| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report | Offers, bids, NDAs and watching: the website |
+| **Browse** | Real, and works signed out: search, filters and sorting (removable chips under the search field), stage tabs, the result total, categories with their own pages, and the featured strip; each listing's whole page to read: figures, MRR chart, photos, links, tech, seller, share and report; making an offer or buying at the asking price, and answering the seller's counter | Bids, NDAs and watching: the website |
 | **Inbox** | Real: messages about listings, with files, likes, reporting and blocking. "Message the seller" on a listing opens `AskSellerSheet` | Notifications (Activity) |
-| **Saved, Deals, Sell** | Placeholders that say what will be there | The website |
+| **Offers** (the Deals tab until stage 3) | Real: every negotiation, newest first, with its history; withdraw, accept, counter back or decline | Deal rooms: accepting opens `ComingNotice` for `/deals/<id>` |
+| **Saved, Sell** | Placeholders that say what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
@@ -176,6 +177,11 @@ foreground, and redraws on a clock while an auction runs (`isLive`), so bidding 
 The action area (`ListingSections.ActionArea`, `ListingActions` in the view) is where making an offer, bidding,
 signing the NDA, asking the seller and watching go. It already says what the server's state allows, such as "Under
 offer" or "This is your listing", so a new button goes in the case that allows it.
+
+Offers live in `MarketplaceCore/Offers`: `OfferForm`, `CounterForm` and `OfferResponse` ignore a second tap, and when an
+answer may have been lost (`mayHaveWorked`) they read where the negotiation stands (`OfferStanding`, from the listing's
+`viewer` or from `MyOffers`) before anything can be sent again; while nobody can tell, the only button is "Check again".
+The listing page hands them the listing and a non-counting re-read through `\.offerContext` (`OfferPanel.swift`).
 
 A page of the website the app doesn't have yet, such as a deal room, Studio or a profile, opens `ComingNotice`
 (`.comingNotice($page)`): one sentence on where it is, and "Open the website" in Safari, because the website has its own

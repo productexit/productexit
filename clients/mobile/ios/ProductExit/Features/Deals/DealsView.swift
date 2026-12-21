@@ -18,7 +18,7 @@ struct DealsView: View {
     }
 }
 
-private struct ThreadRoute: Hashable { let id: String }
+private struct OfferThreadRoute: Hashable { let id: String }
 
 private struct OffersList: View {
     let settings: NotificationSettings
@@ -42,7 +42,7 @@ private struct OffersList: View {
             }
             LoadableView(list: offers.state, empty: MyOffers.empty, retry: offers.load) { threads in
                 List(threads) { thread in
-                    NavigationLink(value: ThreadRoute(id: thread.threadId)) { OfferRow(summary: OfferThreadSummary(thread)) }
+                    NavigationLink(value: OfferThreadRoute(id: thread.threadId)) { OfferRow(summary: OfferThreadSummary(thread)) }
                 }
                 .listStyle(.plain)
             }
@@ -52,7 +52,7 @@ private struct OffersList: View {
         .navigationTitle("Offers")
         .task { await offers.load() } // each time it appears: an answer may have come
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await offers.load() } } }
-        .navigationDestination(for: ThreadRoute.self) { OfferThreadView(threadID: $0.id, offers: offers, api: api) }
+        .navigationDestination(for: OfferThreadRoute.self) { OfferThreadView(threadID: $0.id, offers: offers, api: api) }
         .navigationDestination(for: ListingRoute.self) { ListingPage(route: $0, api: detailAPI, settings: settings) }
     }
 }

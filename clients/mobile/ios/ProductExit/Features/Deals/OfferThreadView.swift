@@ -136,6 +136,7 @@ struct OfferAnswerControls: View {
                     Button("Open your deal room") { coming = ComingPage(path: path) }.buttonStyle(.brand)
                 }
             }
+            if let missing = response.requirements { RequirementsFailure(requirements: missing) }
             if let notice = response.notice { NoticeView(text: notice) }
             if response.isUnconfirmed {
                 SubmitButton(title: "Check again", isWorking: response.working != nil) { Task { await response.checkAgain() } }
@@ -197,7 +198,7 @@ struct OfferAnswerControls: View {
                 isResultFocused = true
                 if let path = response.dealPath { coming = ComingPage(path: path) }
             } else {
-                announce(response.notice)
+                announce(response.requirements?.message ?? response.notice)
             }
         }
     }

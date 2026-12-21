@@ -146,6 +146,7 @@ struct OfferFormSheet: View {
             if let problem = form.problems[.acknowledgement] { ProblemText(problem) }
             LinkButton("Read the Terms") { isReadingTerms = true }
         }
+        if let missing = form.requirements { RequirementsFailure(requirements: missing) }
         if let notice = form.notice { NoticeView(text: notice) }
         if form.status == .unconfirmed {
             SubmitButton(title: "Check again", isWorking: form.isWorking) { Task { await form.checkAgain(); after() } }
@@ -160,7 +161,7 @@ struct OfferFormSheet: View {
             announce("Your offer is with the seller.") // the page now shows it
         } else {
             focused = form.problems.keys.first { $0 != .form }
-            announce(form.problems[.form] ?? form.problems.values.first)
+            announce(form.requirements?.message ?? form.problems[.form] ?? form.problems.values.first)
         }
     }
 }

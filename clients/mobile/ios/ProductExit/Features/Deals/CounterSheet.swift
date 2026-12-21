@@ -60,6 +60,7 @@ struct CounterSheet: View {
             TextField("", text: $form.expiresText).keyboardType(.numberPad)
         }
         Text("The seller can accept, decline or counter back.").font(.peSmall).foregroundStyle(Color.peTextSecondary)
+        if let missing = form.requirements { RequirementsFailure(requirements: missing) }
         if let notice = form.notice { NoticeView(text: notice) }
         if form.status == .unconfirmed {
             SubmitButton(title: "Check again", isWorking: form.isWorking) { Task { await form.checkAgain(); after() } }
@@ -110,7 +111,7 @@ struct CounterSheet: View {
             isResultFocused = true // the form is gone
         } else {
             focused = form.problems.keys.first { $0 != .form }
-            announce(form.problems.values.first)
+            announce(form.requirements?.message ?? form.problems.values.first)
         }
     }
 }

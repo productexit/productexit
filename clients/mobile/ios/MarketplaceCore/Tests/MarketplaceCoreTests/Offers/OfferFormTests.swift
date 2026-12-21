@@ -185,9 +185,6 @@ import Testing
             (422, "CURRENCY_MISMATCH", "Offers and bids are in the listing's currency, USD.", .amount, "Offers and bids are in the listing's currency, USD."),
             (409, "CONFLICT", "This seller doesn't accept a share sale.", .saleType, "This seller doesn't accept a share sale."),
             (400, "VALIDATION_FAILED", "Choose an asset sale or a share sale.", .saleType, "Choose an asset sale or a share sale."),
-            (403, "BUYER_REQUIREMENTS_NOT_MET", "This seller asks buyers to verify their identity first.", .form, "This seller asks buyers to verify their identity first."),
-            (403, "IDENTITY_REQUIRED", "Verify your identity to bid, make an offer or sign a deal of $50,000 or more.", .form,
-             "Verify your identity to bid, make an offer or sign a deal of $50,000 or more."),
             (403, "USER_BLOCKED", "You can't contact this person.", .form, "You can't contact this person."),
             (403, "SANCTIONS_CHECK_FAILED", "We can't take part in this.", .form, "We can't take part in this."),
             (403, "MEMBERSHIP_REQUIRED", "Upgrade to Pro.", .form, "This needs a Pro membership."),
@@ -207,6 +204,28 @@ import Testing
             // Anything but a field's mistake may mean the listing changed: the page reads it again.
             #expect(changes.count == (code == "VALIDATION_FAILED" ? 0 : 1), "\(code)")
         }
+    }
+
+    /// What's missing opens from the form, with the server's words (`RequirementsFailure`).
+    @Test func missingRequirementsSayWhatWouldFixThem() async throws {
+        let server = FakeServer()
+        let form = try await form(server)
+        form.acknowledged = true
+        server.answer("POST \(briefwellOffers)", with: .json(
+            #"{"error":{"code":"BUYER_REQUIREMENTS_NOT_MET","message":"This seller asks buyers to verify their identity and show proof of funds.","missing":["identity","proof_of_funds"]}}"#,
+            status: 403
+        ))
+        #expect(await form.submit() == false)
+        #expect(form.requirements?.message == "This seller asks buyers to verify their identity and show proof of funds.")
+        #expect(form.requirements?.actions == [.verifyIdentity, .addProofOfFunds])
+        #expect(form.problems.isEmpty)
+        server.answer("POST \(briefwellOffers)", with: .error(403, "IDENTITY_REQUIRED", "Verify your identity to make an offer of $50,000 or more."))
+        #expect(await form.submit() == false)
+        #expect(form.requirements?.actions == [.verifyIdentity])
+        #expect(form.requirements?.afterwards == "Then try again.")
+        server.answer("POST \(briefwellOffers)", with: offerRefJSON("o1", 13_200_000))
+        #expect(await form.submit())
+        #expect(form.requirements == nil)
     }
 
     @Test func closingAsksOnlyWhenSomethingWasTyped() async throws {

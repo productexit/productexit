@@ -125,6 +125,9 @@ public final class OfferForm {
 
     public private(set) var status = Status.editing
     public private(set) var problems: [OfferField: String] = [:]
+    /// Refused for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: the server's words and what would fix it, in
+    /// place of the form's notice.
+    public private(set) var requirements: Requirements?
 
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let initialAmount: String
@@ -198,7 +201,11 @@ public final class OfferForm {
                 await confirm(after: error)
             } else {
                 status = .editing
-                problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
+                if let missing = Requirements(error: error) {
+                    requirements = missing
+                } else {
+                    problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
+                }
                 // Refused because the listing changed under them: the page shows how it is now.
                 if error.code != .validationFailed { await changed() }
             }
@@ -231,6 +238,7 @@ public final class OfferForm {
 
     private func validated() -> MakeOfferRequest? {
         problems = [:]
+        requirements = nil
         let amount = amountCents
         if kind == .offer {
             if amount == nil {
@@ -277,6 +285,9 @@ public final class CounterForm {
 
     public private(set) var status = Status.editing
     public private(set) var problems: [OfferField: String] = [:]
+    /// Refused for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: the server's words and what would fix it, in
+    /// place of the form's notice.
+    public private(set) var requirements: Requirements?
 
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let initialAmount: String
@@ -348,7 +359,11 @@ public final class CounterForm {
                 await confirm(request)
             } else {
                 status = .editing
-                problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
+                if let missing = Requirements(error: error) {
+                    requirements = missing
+                } else {
+                    problems[OfferRefusal.field(error)] = OfferRefusal.text(error)
+                }
                 if error.code != .validationFailed { await changed() }
             }
         }
@@ -400,7 +415,10 @@ public final class CounterForm {
         let terms = termsNote.trimmingCharacters(in: .whitespacesAndNewlines)
         if note.unicodeScalars.count > Self.maxText { found[.message] = "Use at most \(Self.maxText.formatted()) characters." }
         if terms.unicodeScalars.count > Self.maxText { found[.termsNote] = "Use at most \(Self.maxText.formatted()) characters." }
-        if marking { problems = found }
+        if marking {
+            problems = found
+            requirements = nil
+        }
         guard found.isEmpty, let amount else { return nil }
         return CounterRequest(
             amountCents: amount, inspectionDays: inspection.value, supportDays: support.value,
@@ -438,6 +456,8 @@ public final class OfferResponse {
     /// What they are doing now.
     public private(set) var working: Action?
     public private(set) var notice: String?
+    /// Refused for `BUYER_REQUIREMENTS_NOT_MET` or `IDENTITY_REQUIRED`: shown in place of `notice`.
+    public private(set) var requirements: Requirements?
     /// Nothing can be done until `checkAgain` finds out whether the last action happened.
     public private(set) var isUnconfirmed = false
     /// What happened, once it did.
@@ -533,6 +553,7 @@ public final class OfferResponse {
         working = action
         lastAction = action
         notice = nil
+        requirements = nil
         defer { working = nil }
         do {
             let deal = try await perform(action)
@@ -543,7 +564,7 @@ public final class OfferResponse {
             if error.mayHaveWorked {
                 await confirm(action)
             } else {
-                notice = OfferRefusal.text(error)
+                if let missing = Requirements(error: error) { requirements = missing } else { notice = OfferRefusal.text(error) }
                 await changed()
             }
         }

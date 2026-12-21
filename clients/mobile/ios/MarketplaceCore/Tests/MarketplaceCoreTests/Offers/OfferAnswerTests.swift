@@ -136,11 +136,14 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         let answer = await response(server, changes: changes)
         server[accept] = .error(403, "IDENTITY_REQUIRED", "Verify your identity to bid, make an offer or sign a deal of $50,000 or more.")
         #expect(await answer.run(.accept) == false)
-        #expect(answer.notice == "Verify your identity to bid, make an offer or sign a deal of $50,000 or more.")
+        #expect(answer.notice == nil)
+        #expect(answer.requirements?.message == "Verify your identity to bid, make an offer or sign a deal of $50,000 or more.")
+        #expect(answer.requirements?.actions == [.verifyIdentity])
         #expect(changes.count == 1)
         server[accept] = .error(409, "CONFLICT", "This offer has expired.")
         #expect(await answer.run(.accept) == false)
         #expect(answer.notice == "This offer has expired.")
+        #expect(answer.requirements == nil)
         #expect(server.requests(to: briefwellPath).isEmpty, "a refusal is not checked as a lost answer")
     }
 }
@@ -264,7 +267,6 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
             (400, "VALIDATION_FAILED", "An offer can stay open for 1 to 30 days.", .expiry),
             (400, "VALIDATION_FAILED", "The amount must be between $1 and $100,000,000.", .amount),
             (409, "CONFLICT", "This negotiation has reached its limit of 10 rounds. Accept or decline the current offer.", .form),
-            (403, "IDENTITY_REQUIRED", "Verify your identity first.", .form),
         ]
         for (status, code, message, field) in cases {
             let server = FakeServer()
@@ -273,5 +275,11 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
             #expect(await form.submit() == false)
             #expect(form.problems == [field: message], "\(message)")
         }
+        let server = FakeServer()
+        let form = await form(server)
+        server[counter] = .error(403, "IDENTITY_REQUIRED", "Verify your identity first.")
+        #expect(await form.submit() == false)
+        #expect(form.problems.isEmpty)
+        #expect(form.requirements?.actions == [.verifyIdentity])
     }
 }

@@ -133,6 +133,24 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         }
     }
 
+    /// A thread missing from the buyer's offers says nothing about what happened to it.
+    @Test func aThreadMissingFromMyOffersIsAChangeNotAnAnswer() async throws {
+        let server = FakeServer()
+        let session = await server.signedIn()
+        server["/api/v1/me/offers"] = .json(#"{"offers":[]}"#)
+        let offers = MyOffers(api: OffersAPI(client: session.client))
+        for action in [OfferResponse.Action.withdraw, .decline] {
+            let answer = OfferResponse(
+                offerID: counterID, amountCents: 14_300_000, currency: "USD", awaiting: .buyer, locale: enUS,
+                perform: { _ in throw APIError.network(URLError(.timedOut)) },
+                recheck: { await offers.standing(of: "40000000-0000-4000-8000-000000000002") }, changed: {}
+            )
+            #expect(await answer.run(action) == false)
+            #expect(answer.done == nil)
+            #expect(answer.notice == "This negotiation has changed. Look at where it stands now.")
+        }
+    }
+
     @Test func aLostAnswerThatDidNothingCanBeTriedAgain() async throws {
         let server = FakeServer()
         let answer = await response(server)
@@ -318,6 +336,44 @@ private let counter = "/api/v1/offers/\(counterID)/counter"
         await form.checkAgain()
         #expect(form.status == .sent)
         #expect(server.requests(to: counter).count == 1)
+    }
+
+    /// A sheet may close under its result (the reload replaces what opened it), so every ending comes back as a note
+    /// for the screen behind it.
+    @Test func everyEndingHandsBackANote() async throws {
+        let server = FakeServer()
+        let sent = await form(server)
+        #expect(sent.note == nil) // nothing has happened yet
+        server[counter] = offerRefJSON("n1", 14_300_000)
+        #expect(await sent.submit())
+        #expect(sent.note == OfferFormNote(text: "Your counter-offer is with the seller.", isProblem: false))
+
+        let refused = await form(server)
+        server[counter] = .error(409, "CONFLICT", "This offer has expired.")
+        #expect(await refused.submit() == false)
+        #expect(refused.note == OfferFormNote(text: "This offer has expired.", isProblem: true))
+
+        let changed = await form(server)
+        server[counter] = .error(502, "UNKNOWN", "Bad gateway")
+        server[briefwellPath] = try listingJSON { $0["viewer"] = viewer(pending: nil) }
+        #expect(await changed.submit() == false)
+        #expect(changed.note == OfferFormNote(text: "This negotiation has changed. Close this and look at where it stands.", isProblem: true))
+
+        let unsure = await form(server)
+        server[briefwellPath] = .error(503, "UNAVAILABLE", "Try again soon.")
+        #expect(await unsure.submit() == false)
+        #expect(unsure.note?.isProblem == true)
+        #expect(unsure.note?.text.hasPrefix("We couldn't tell") == true)
+
+        let missing = await form(server)
+        server[counter] = .error(403, "IDENTITY_REQUIRED", "Verify your identity first.")
+        #expect(await missing.submit() == false)
+        #expect(missing.note == OfferFormNote(text: "Verify your identity first.", isProblem: true))
+
+        let field = await form(server)
+        field.inspectionText = "0"
+        #expect(await field.submit() == false)
+        #expect(field.note == nil, "a field's own mistake stays on the field")
     }
 
     @Test func refusalsLandOnTheirFields() async {

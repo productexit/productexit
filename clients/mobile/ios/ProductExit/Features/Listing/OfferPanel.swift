@@ -144,7 +144,7 @@ struct OfferFormSheet: View {
                     .font(.peMono(17))
                     .focused($focused, equals: .amount)
                     .accessibilityLabel(forField: "Your offer in \(form.currency)", problem: form.problems[.amount])
-                    .accessibilityValue(form.amountPreview ?? form.amountText)
+                    .accessibilityHint(form.amountPreview ?? "") // the value stays what they typed
             }
         case .askingPrice:
             Text("Offer the full asking price of \(form.askingPrice). The seller confirms, then you both sign the agreements.")
@@ -215,8 +215,9 @@ struct OfferFormSheet: View {
     }
 
     private func after() {
+        // Every ending goes over the page's action area too: a reload may close this sheet before it is read here.
+        report(form.note.map { OfferNote(text: $0.text, isProblem: $0.isProblem) })
         if form.status == .sent {
-            report(OfferNote(text: "Your offer is with the seller.", isProblem: false)) // over the page's new action area
             dismiss()
         } else {
             focused = form.firstProblem

@@ -307,6 +307,42 @@ import Testing
         #expect(form.firstProblem == .message)
     }
 
+    /// Every ending comes back as a note for the page behind the sheet, which a reload may have closed.
+    @Test func everyEndingHandsBackANote() async throws {
+        let server = FakeServer()
+        let sent = try await form(server)
+        sent.acknowledged = true
+        server[briefwellOffers] = offerRefJSON("o1", 13_200_000)
+        #expect(sent.note == nil)
+        #expect(await sent.submit())
+        #expect(sent.note == OfferFormNote(text: "Your offer is with the seller.", isProblem: false))
+
+        let refused = try await form(server)
+        refused.acknowledged = true
+        server.answer("POST \(briefwellOffers)", with: .error(409, "CONFLICT", "This listing isn't accepting offers right now."))
+        #expect(await refused.submit() == false)
+        #expect(refused.note == OfferFormNote(text: "This listing isn't accepting offers right now.", isProblem: true))
+
+        let lost = try await form(server)
+        lost.acknowledged = true
+        server.answer("POST \(briefwellOffers)", with: .error(500, "INTERNAL", "Something went wrong."))
+        #expect(await lost.submit() == false)
+        #expect(lost.note == OfferFormNote(text: "Your offer didn't reach the seller. You can send it again.", isProblem: true))
+
+        let unsure = try await form(server)
+        unsure.acknowledged = true
+        server[briefwellPath] = .error(503, "UNAVAILABLE", "Try again soon.")
+        #expect(await unsure.submit() == false)
+        #expect(unsure.note == OfferFormNote(
+            text: "We couldn't tell whether your offer reached the seller. Check again before sending another.", isProblem: true
+        ))
+
+        let field = try await form(FakeServer())
+        field.amountText = ""
+        #expect(await field.submit() == false)
+        #expect(field.note == nil, "a field's own mistake stays on the field")
+    }
+
     @Test func closingAsksOnlyWhenSomethingWasTyped() async throws {
         let server = FakeServer()
         let form = try await form(server)

@@ -71,7 +71,8 @@ private func threads(_ name: String) throws -> [OfferThread] {
         server["/api/v1/me/offers"] = HTTPResponse(status: 200, body: try fixture("offers-accepted"))
         #expect(await offers.standing(of: thread)
             == OfferStanding(pendingOfferID: nil, dealID: "986a1243-a8d0-4854-b0ad-81c0db0d9424", threadStatus: .accepted))
-        #expect(await offers.standing(of: "gone") == OfferStanding(pendingOfferID: nil, dealID: nil))
+        // Gone from the list: the source has statuses, so a missing one is unknown, never "nothing pending".
+        #expect(await offers.standing(of: "gone") == OfferStanding(pendingOfferID: nil, dealID: nil, threadStatus: .unknown))
         server["/api/v1/me/offers"] = .error(503, "UNAVAILABLE", "Try again soon.")
         #expect(await offers.standing(of: thread) == nil) // never taken for an answer
     }

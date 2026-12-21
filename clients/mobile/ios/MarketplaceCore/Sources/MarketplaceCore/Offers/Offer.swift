@@ -87,12 +87,14 @@ public struct OfferStanding: Equatable, Sendable {
         self.init(pendingOfferID: offer?.id, awaiting: offer?.awaiting ?? .unknown, amountCents: offer?.amountCents, dealID: viewer?.dealId)
     }
 
-    /// From the buyer's offers. Nil when the thread isn't among them.
+    /// From the buyer's offers. A thread that isn't among them has status `unknown`, which settles no answer.
     public init(_ thread: OfferThread?) {
         let pending = thread?.status == .pending
         self.init(
             pendingOfferID: pending ? thread?.id : nil, awaiting: pending ? thread?.awaiting ?? .unknown : .unknown,
-            amountCents: pending ? thread?.amountCents : nil, dealID: thread?.dealId, threadStatus: thread?.status
+            amountCents: pending ? thread?.amountCents : nil, dealID: thread?.dealId,
+            // This source has statuses: a thread missing from it is unknown, never "nothing pending".
+            threadStatus: thread?.status ?? .unknown
         )
     }
 }

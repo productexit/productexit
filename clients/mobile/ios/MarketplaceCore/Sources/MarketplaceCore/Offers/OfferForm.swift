@@ -51,6 +51,23 @@ public enum AmountText {
     }
 }
 
+/// How a form ended, for the screen behind its sheet: a reload may close the sheet before anyone reads it there.
+public struct OfferFormNote: Equatable, Sendable {
+    public let text: String
+    public let isProblem: Bool
+
+    public init(text: String, isProblem: Bool) {
+        self.text = text
+        self.isProblem = isProblem
+    }
+}
+
+func formNote(sent: Bool, success: String, requirements: Requirements?, notice: String?) -> OfferFormNote? {
+    if sent { return OfferFormNote(text: success, isProblem: false) }
+    if let text = requirements?.message ?? notice { return OfferFormNote(text: text, isProblem: true) }
+    return nil
+}
+
 // MARK: Where a refusal goes
 
 /// Which part of a form the server's refusal is about.
@@ -194,6 +211,11 @@ public final class OfferForm {
 
     /// What goes wrong with the whole form.
     public var notice: String? { problems[.form] }
+
+    /// How it ended, for the page behind the sheet. Nil while nothing has, or when the problem is a field's own.
+    public var note: OfferFormNote? {
+        formNote(sent: status == .sent, success: "Your offer is with the seller.", requirements: requirements, notice: notice)
+    }
 
     /// What they typed, as it will be read.
     public var amountPreview: String? { kind == .offer ? MarketplaceCore.amountPreview(amountText, currency: currency, locale: locale) : nil }
@@ -367,6 +389,11 @@ public final class CounterForm {
 
     public var current: String { Money(cents: currentCents, currency: currency).formatted(trimZeroFraction: true, locale: locale) }
     public var notice: String? { problems[.form] }
+    /// How it ended, for the screen behind the sheet. Nil while nothing has, or when the problem is a field's own.
+    public var note: OfferFormNote? {
+        formNote(sent: status == .sent, success: "Your counter-offer is with the seller.", requirements: requirements, notice: notice)
+    }
+
     /// What they typed, as it will be read.
     public var amountPreview: String? { MarketplaceCore.amountPreview(amountText, currency: currency, locale: locale) }
     /// Where the focus goes after a refusal.

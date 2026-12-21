@@ -46,7 +46,7 @@ struct CounterSheet: View {
     private var fields: some View {
         // As it will be read, so "1,5" showing as $15 is caught before sending.
         field("Your price (\(form.currency))", hint: [form.amountPreview, "Currently \(form.current)."].compactMap(\.self).joined(separator: " "), key: .amount) {
-            TextField("", text: $form.amountText).keyboardType(.decimalPad)
+            TextField("", text: $form.amountText).keyboardType(.decimalPad).accessibilityHint(form.amountPreview ?? "")
         }
         field("Inspection period, days (optional)", hint: form.inspectionHint, key: .inspection) {
             TextField("", text: $form.inspectionText).keyboardType(.numberPad)
@@ -111,9 +111,10 @@ struct CounterSheet: View {
     }
 
     private func after() {
+        // Every ending goes to the screen behind too: a reload may close this sheet before it is read here.
+        report(form.note.map { OfferNote(text: $0.text, isProblem: $0.isProblem) })
         if form.status == .sent {
             isResultFocused = true // the form is gone
-            report(OfferNote(text: "Your counter-offer is with the seller.", isProblem: false))
         } else {
             focused = form.firstProblem
             announce(form.requirements?.message ?? form.problems.values.first)

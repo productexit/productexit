@@ -1,8 +1,13 @@
 import Foundation
 
-/// What the bot check is for. The server refuses a token made for something else.
+/// What the bot check is for. The server refuses a token made for something else. As in `server/internal/turnstile`.
 public enum BotCheckAction: String, Sendable {
     case login, signup
+    /// Working out a valuation, which stores nothing.
+    case valuation
+    /// Emailing the valuation report, which stores the figures with the address.
+    case valuationReport = "valuation_report"
+    case newsletter
 }
 
 /// Cloudflare's bot check, which the server may require at sign-in and signup. It is a web page: `BotCheckView` shows it.

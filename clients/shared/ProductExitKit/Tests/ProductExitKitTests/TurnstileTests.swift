@@ -39,7 +39,10 @@ import Testing
     }
 
     /// The server checks the action.
-    @Test(arguments: [(BotCheckAction.login, "action: 'login'"), (.signup, "action: 'signup'")])
+    @Test(arguments: [
+        (BotCheckAction.login, "action: 'login'"), (.signup, "action: 'signup'"), (.valuation, "action: 'valuation'"),
+        (.valuationReport, "action: 'valuation_report'"), (.newsletter, "action: 'newsletter'"),
+    ])
     func thePageNamesTheKeyAndTheAction(action: BotCheckAction, text: String) {
         let html = Turnstile.html(siteKey: "0x4AAA", action: action)
         #expect(html.contains("sitekey: '0x4AAA'"))

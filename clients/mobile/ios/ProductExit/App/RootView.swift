@@ -39,6 +39,7 @@ struct RootView: View {
                 .signInSheet(signIn, session: session, isHere: true) // a view can't present over its own sheet
         }
         .environment(signIn)
+        .environment(settings) // for listings opened from public pages
         .stepUpPrompt(client: session.client)
         .onChange(of: session.user?.id) { signIn.sessionChanged() }
         .onChange(of: session.user?.id, initial: true) { Task { await settings.sessionChanged() } }

@@ -152,20 +152,21 @@ import Testing
         for path in Self.methodCalls.keys.sorted() { #expect((spec[path]?.count ?? 0) > 1, "\(path) has one method now") }
     }
 
-    /// Saved and Inbox are real now: neither says it isn't in the app yet.
-    @Test func noPlaceholderTabsLeft() throws {
-        let app = repository.appending(path: "clients/mobile/ios/ProductExit/Features")
-        for tab in ["Saved", "Inbox"] {
-            let files = try FileManager.default.contentsOfDirectory(at: app.appending(path: tab), includingPropertiesForKeys: nil)
-                .filter { $0.pathExtension == "swift" }
-            #expect(!files.isEmpty, "no views in \(tab)")
-            for file in files {
-                let text = try String(contentsOf: file, encoding: .utf8)
-                #expect(!text.contains("NotInTheAppYet"), "\(tab)/\(file.lastPathComponent) is a placeholder")
-                #expect(!text.localizedCaseInsensitiveContains("not in the app yet"), "\(tab)/\(file.lastPathComponent)")
+    /// App Review refuses an app that reads as unfinished (guideline 2.1): nothing on screen says something is still to come.
+    @Test func nothingSaysItIsStillToCome() throws {
+        let app = repository.appending(path: "clients/mobile/ios/ProductExit")
+        let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 20, "no views found")
+        for file in files {
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                for phrase in ["NotInTheAppYet", "not in the app yet", "for now", "coming soon"] {
+                    #expect(!line.localizedCaseInsensitiveContains(phrase), "\(file.lastPathComponent): \(line)")
+                }
             }
         }
-        let root = try String(contentsOf: repository.appending(path: "clients/mobile/ios/ProductExit/App/RootView.swift"), encoding: .utf8)
+        let root = try String(contentsOf: app.appending(path: "App/RootView.swift"), encoding: .utf8)
         #expect(root.contains("SavedView(") && root.contains("InboxView("))
     }
 

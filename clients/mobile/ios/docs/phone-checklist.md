@@ -34,8 +34,8 @@ often leave it on. **Going online** means turning both back.
 ## Sitting 1: an account, from nothing
 
 1. Open the app. **You should see** listings, without being asked to log in.
-2. Tap Saved, Inbox, Deals and Sell at the bottom. **You should see** one sentence on each about what will be there, and
-   that it's on the website until then.
+2. Tap Saved, Inbox and Offers at the bottom. **You should see** a way to log in on each, and one sentence saying what
+   for.
 3. Tap the round picture at the top right. **You should see** Account, with "Log in" and "Create an account". If
    somebody is already logged in there, sign out first.
 4. Tap "Create an account", then scroll down and tap "Create account" with nothing filled in. **You should see** the

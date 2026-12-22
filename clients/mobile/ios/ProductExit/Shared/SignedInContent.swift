@@ -49,19 +49,6 @@ struct SignedInContent<Content: View>: View {
     }
 }
 
-/// Stands in for a tab nobody has written yet. It works signed out: nobody should sign in for this.
-struct NotInTheAppYet: View {
-    let title: String
-    let message: String
-    let systemImage: String
-
-    var body: some View {
-        TabMessage(title: title) {
-            MessageCard(title: "Not in the app yet", message: message, systemImage: systemImage)
-        }
-    }
-}
-
 /// A tab's heading over a message.
 private struct TabMessage<Message: View>: View {
     let title: String

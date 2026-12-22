@@ -11,7 +11,7 @@ struct MetricsGridView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let source = grid.verifiedBy { SourceLine(text: source, isCurrent: grid.isCurrent) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: 1, alignment: .topLeading)], spacing: 1) {
+            FilledGrid(minimumWidth: columnWidth, spacing: 1) {
                 ForEach(grid.figures) { figure in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(figure.label).font(.peSmall).foregroundStyle(Color.peTextMuted).fixedSize(horizontal: false, vertical: true)
@@ -25,7 +25,7 @@ struct MetricsGridView: View {
                         }
                     }
                     .padding(16)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
                     .background(Color.peSurface)
                     .accessibilityElement(children: .combine)
                 }
@@ -34,6 +34,43 @@ struct MetricsGridView: View {
             .clipShape(.rect(cornerRadius: 16))
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.peBorder) }
         }
+    }
+}
+
+/// As many equal columns as fit. The cells of a row share its height and a short last row fills the width, so the
+/// background shows only as the lines between them.
+private struct FilledGrid: Layout {
+    let minimumWidth: CGFloat
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.map { $0.isFinite ? $0 : minimumWidth * 2 } ?? minimumWidth * 2
+        let frames = frames(width: width, subviews: subviews)
+        return CGSize(width: width, height: frames.last?.maxY ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let columns = max(1, Int((width + spacing) / (minimumWidth + spacing)))
+        var frames: [CGRect] = []
+        var y: CGFloat = 0
+        for start in stride(from: 0, to: subviews.count, by: columns) {
+            let row = subviews[start ..< min(start + columns, subviews.count)]
+            let cell = (width - spacing * CGFloat(row.count - 1)) / CGFloat(row.count)
+            let height = row.map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            for index in 0 ..< row.count {
+                frames.append(CGRect(x: CGFloat(index) * (cell + spacing), y: y, width: cell, height: height))
+            }
+            y += height + spacing
+        }
+        return frames
     }
 }
 

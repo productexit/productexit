@@ -2,13 +2,35 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
+/// A card that opens its listing, with the watch heart in its top corner, as on the website. The heart sits over the
+/// link rather than inside it, so tapping it never opens the listing, and VoiceOver reaches it after the card.
+struct WatchableListingCard<Value: Hashable>: View {
+    let listing: Listing
+    /// What the link pushes: a `ListingRoute`, or in Browse's featured strip the `Listing` itself.
+    let value: Value
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            NavigationLink(value: value) { ListingCard(listing: listing, roomForHeart: true) }
+                .buttonStyle(.card)
+            WatchHeart(listingID: listing.id, name: listing.name)
+                .padding(.top, 8)
+                .padding(.trailing, 8)
+        }
+    }
+}
+
 /// Follows the web's `listing-card.tsx`.
 struct ListingCard: View {
     let listing: Listing
+    /// The top corner is kept free for a `WatchHeart` laid over the card.
+    var roomForHeart = false
+    /// The heart's frame less the card's padding, growing with it.
+    @ScaledMetric(relativeTo: .title2) private var heartReserve = 36.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            CardHeader(listing: listing)
+            CardHeader(listing: listing).padding(.trailing, roomForHeart ? heartReserve : 0)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     ProductLogo(listing: listing)
@@ -86,27 +108,12 @@ private struct StageBadge: View {
     }
 }
 
-// The parts are shared with the listing's own screen.
-
-/// Category, then everything worth knowing at a glance.
-struct ListingBadges: View {
-    let listing: Listing
-
-    var body: some View {
-        let shown = ListingPresentation(listing)
-        FlowLayout(spacing: 8) {
-            CategoryLabel(text: shown.category)
-            StageBadge(listing: listing)
-            ForEach(shown.badges, id: \.self) { badge in
-                Badge(badge.label, tone: badge.tone, systemImage: badge.systemImage)
-            }
-        }
-    }
-}
+// The parts are shared with the listing's own page.
 
 extension ListingPresentation.Badge {
     var tone: Badge.Tone {
         switch self {
+        case .featured: .amber
         case .auction: .ink
         case .nda: .orange
         case .earlyAccess: .amber
@@ -117,7 +124,7 @@ extension ListingPresentation.Badge {
 
     var systemImage: String? {
         switch self {
-        case .auction, .earlyAccess, .unverifiedDomain: nil
+        case .featured, .auction, .earlyAccess, .unverifiedDomain: nil
         case .nda: "lock"
         case .verifiedRevenue: "checkmark.seal"
         case .codeScanned: "checkmark.shield"
@@ -197,18 +204,25 @@ struct ListingPrice: View {
 
 /// The logo, or the name's first letter on an ink tile. Decorative: the name is always beside it.
 struct ProductLogo: View {
-    let listing: Listing
+    private let name: String
+    private let logoPath: String
     @Environment(\.apiBaseURL) private var baseURL
     @ScaledMetric private var size: CGFloat
 
     init(listing: Listing, size: CGFloat = 40) {
-        self.listing = listing
+        self.init(name: listing.name, logoPath: listing.logoUrl, size: size)
+    }
+
+    /// - Parameter logoPath: as the API sends it. Empty when there is none, or an NDA hides it.
+    init(name: String, logoPath: String, size: CGFloat = 40) {
+        self.name = name
+        self.logoPath = logoPath
         _size = ScaledMetric(wrappedValue: size)
     }
 
     var body: some View {
         Group {
-            if let url = ListingPresentation(listing).logoURL(base: baseURL) {
+            if let url = ImageAddress.url(logoPath, base: baseURL) {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFit().background(.white)
@@ -227,7 +241,7 @@ struct ProductLogo: View {
     }
 
     private var letter: some View {
-        Text(listing.name.prefix(1).uppercased())
+        Text(name.prefix(1).uppercased())
             .font(.custom("PEInter-ExtraBold", fixedSize: size * 0.45))
             .foregroundStyle(Color.peHeroAccent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

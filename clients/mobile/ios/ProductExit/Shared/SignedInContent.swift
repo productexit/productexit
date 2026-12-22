@@ -1,12 +1,6 @@
+import MarketplaceCore
 import ProductExitKit
 import SwiftUI
-
-/// Whether the app's one sign-in sheet is up. Set it to ask for a sign-in from anywhere.
-@MainActor
-@Observable
-final class SignInPrompt {
-    var isPresented = false
-}
 
 /// For a tab that needs an account: its content when signed in, and otherwise a way to sign in.
 struct SignedInContent<Content: View>: View {
@@ -45,21 +39,25 @@ struct SignedInContent<Content: View>: View {
 
     private func signIn(message: String) -> some View {
         TabMessage(title: title) {
-            MessageCard(title: "Sign in", message: message, systemImage: systemImage, actionTitle: "Log in") {
-                signInPrompt.isPresented = true
+            VStack(spacing: 12) {
+                MessageCard(title: "Sign in", message: message, systemImage: systemImage, actionTitle: "Log in") {
+                    signInPrompt.present(.login)
+                }
+                LinkButton("New here? Create an account") { signInPrompt.present(.signup) }
             }
         }
     }
 }
 
-/// Stands in for a screen nobody has written yet.
-struct NotBuiltYet: View {
+/// Stands in for a tab nobody has written yet. It works signed out: nobody should sign in for this.
+struct NotInTheAppYet: View {
     let title: String
     let message: String
+    let systemImage: String
 
     var body: some View {
         TabMessage(title: title) {
-            MessageCard(title: "Not built yet", message: message, systemImage: "hammer")
+            MessageCard(title: "Not in the app yet", message: message, systemImage: systemImage)
         }
     }
 }

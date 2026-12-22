@@ -5,6 +5,7 @@ Swift 6, iOS 18 (and macOS 15, only so the tests run without a device). No depen
 
 ```sh
 swift test
+PE_LIVE_API=http://localhost:18080 swift test --filter LiveAPITests  # against a development API with the demo data
 xcodebuild -scheme ProductExitKit -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -83,15 +84,20 @@ struct HomeView: View {
 
 | | |
 |---|---|
-| `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `signOut()`, `reject(message:)` |
+| `SessionModel` | `@MainActor @Observable`. `phase`, `user`, `errorMessage`, `isWorking`, `client`, `restore()`, `signIn(email:password:)`, `submit(_: SecondFactor)`, `cancelMFA()`, `clearError()`, `signUp(_: Signup)`, `changePassword(current:new:)`, `refreshUser()`, `signOut()`, `reject(message:)` |
 | `APIClient` | `get` / `post` / `put` / `patch` / `delete` (typed), `request`, `send` (no content), `data` (files), `upload` (forms with files) |
 | `.stepUpPrompt(client:)` | On the signed-in root: asks for a fresh code on `MFA_STEP_UP_REQUIRED`, then sends the request again. It closes if they sign out or someone else signs in. Or set your own with `client.stepUp.setPrompt` (or `usePrompt`, from a view's `.task`) and `client.confirmStepUp`; its task is cancelled when it should close |
+| `client.onRefusal { code, userID in }` | Hears of every refused request, for what the whole app handles in one place, such as `.emailNotVerified` |
 | `APIError` | `.response(Response)`, `.network`, `.decoding`, `.invalidRequest`, `.storage`, `.sessionChanged`; and `status`, `code`, `message`, `missing`, `retryAfter`. Cancelled requests throw `CancellationError` |
 | `APIErrorCode` | `.mfaRequired`, `.mfaStepUpRequired`, `.emailNotVerified`, `.rateLimited`…, or any string: `error.code == "PURCHASE_REQUIRED"` |
 | `AuthSession` | The actor underneath. Apps need only `SessionModel` |
+| `BotCheck`, `BotCheckView(check:client:action:)` | Cloudflare's bot check for a form of your own (`.signup`, `.valuation`, `.valuationReport`, `.newsletter`: the actions in `server/internal/turnstile`); `SignInView` has its own. `load` it, send `token` once `allowsSubmit()`, then `reset()` |
 | `Money` | `Money(cents:currency:).formatted(trimZeroFraction:locale:)`, `.formattedApproximate()` for `displayPriceCents` |
 | `ServerEnum` | `enum Status: String, ServerEnum { case open, closed, unknown }`: values it doesn't know become `.unknown` |
-| `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens |
+| `Loader`, `LoadableView`, `MessageView`, `SignInView` | Screens. `SignInView(…, email:footer:)` shares the typed email and adds links under the form |
+| `LabeledField`, `SubmitButton`, `LinkButton`, `NoticeView`, `ProblemText` | Parts of a form |
+| `SecondFactorForm` | Asks for an authenticator or recovery code. Send the `SecondFactor` it gives as `factor.fields` |
+| `.brandHeader(suffix:trailing:)` | The logo bar above a tab's first screen, with a button at its end if you give one |
 | `Color.brand`, `.brandFill`, `.brandPressed`, `.brandInk`, `.brandTint`, `.buttonStyle(.brand)` | Look |
 
 Paths are plain and unencoded (`"/api/v1/listings/\(id)"`); query items are separate and may repeat. Dates decode with
@@ -102,10 +108,14 @@ or without fractional seconds. The server refuses unknown JSON fields, so send o
 In `AuthSession`, whose comment explains how they hold across awaits. Don't work around them:
 
 - The access token is in memory. The refresh token is in the Keychain, filed by API origin, and goes only to
-  `/api/v1/auth/*`. `APIClient` refuses the paths that write it.
-- Requests that write it run one at a time, and finish even if the caller is cancelled. Each new token is saved before
+  `/api/v1/auth/*`, with one exception: `POST /api/v1/me/password`, because the server ends every session but the one
+  whose cookie comes with the change. `APIClient` refuses the paths that carry or write it.
+- Requests that carry or write it run one at a time, and finish even if the caller is cancelled. Each new token is saved before
   it is used. Concurrent 401s share one refresh.
 - Only a 401 or 403 from refresh, `ACCOUNT_SUSPENDED`, or signing out ends the session. Being offline never does.
+- A password change refreshes first, so the token it sends is the live one. If it was sent and the
+  answer is lost or unclear, it throws `PasswordChangeUnconfirmed`: the person stays signed in, but the password may
+  have changed, so show its `message`. An `APIError`, `.network` included, means the password didn't change.
 - A sign-in or sign-out beats a refresh in flight, and no request is ever retried as a different person.
 
 iOS keeps Keychain items when an app is deleted, so reinstalling can restore a sign-in.

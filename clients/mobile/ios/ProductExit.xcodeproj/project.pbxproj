@@ -13,14 +13,14 @@
 
 /* Begin PBXFileReference section */
 		5E0000000000000000000005 /* ProductExit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ProductExit.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		5E000000000000000000000F /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
-		5E000000000000000000000A /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Base.xcconfig"; sourceTree = "<group>"; };
-		5E0000000000000000000008 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Debug.xcconfig"; sourceTree = "<group>"; };
-		5E0000000000000000000009 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Release.xcconfig"; sourceTree = "<group>"; };
-		5E000000000000000000000B /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Local.xcconfig.example"; sourceTree = "<group>"; };
+		5E0000000000000000000008 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		5E0000000000000000000009 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		5E000000000000000000000A /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		5E000000000000000000000B /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = Local.xcconfig.example; sourceTree = "<group>"; };
 		5E000000000000000000000C /* Info-Debug.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Debug.plist"; sourceTree = "<group>"; };
 		5E000000000000000000000D /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
 		5E000000000000000000000E /* check-api-url.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "check-api-url.sh"; sourceTree = "<group>"; };
+		5E000000000000000000000F /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -54,6 +54,14 @@
 			);
 			sourceTree = "<group>";
 		};
+		5E0000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5E0000000000000000000005 /* ProductExit.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
 		5E0000000000000000000007 /* Config */ = {
 			isa = PBXGroup;
 			children = (
@@ -66,14 +74,6 @@
 				5E000000000000000000000E /* check-api-url.sh */,
 			);
 			path = Config;
-			sourceTree = "<group>";
-		};
-		5E0000000000000000000004 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				5E0000000000000000000005 /* ProductExit.app */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -194,12 +194,14 @@
 		5E0000000000000000000018 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = 5HUWV9W4G7;
 			};
 			name = Debug;
 		};
 		5E0000000000000000000019 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = 5HUWV9W4G7;
 			};
 			name = Release;
 		};

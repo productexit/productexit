@@ -38,10 +38,15 @@ import Testing
         }
     }
 
-    @Test func thePageNamesTheKeyAndTheLoginAction() {
-        let html = Turnstile.html(siteKey: "0x4AAA")
+    /// The server checks the action.
+    @Test(arguments: [
+        (BotCheckAction.login, "action: 'login'"), (.signup, "action: 'signup'"), (.valuation, "action: 'valuation'"),
+        (.valuationReport, "action: 'valuation_report'"), (.newsletter, "action: 'newsletter'"),
+    ])
+    func thePageNamesTheKeyAndTheAction(action: BotCheckAction, text: String) {
+        let html = Turnstile.html(siteKey: "0x4AAA", action: action)
         #expect(html.contains("sitekey: '0x4AAA'"))
-        #expect(html.contains("action: 'login'")) // the server checks it
+        #expect(html.contains(text))
     }
 
     @Test func events() {

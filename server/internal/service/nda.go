@@ -161,6 +161,9 @@ func (s *NDAService) Sign(ctx context.Context, listingID, signerID uuid.UUID, si
 		if err != nil {
 			return err
 		}
+		if err := requireNotBlocked(ctx, tx, signerID, g.SellerID); err != nil {
+			return err
+		}
 		parties := NDAParties{
 			Discloser: g.SellerName, Recipient: signedName, ListingID: listingID.String(),
 			ListingURL: s.listingURL(listingID), Date: now.Format("January 2, 2006"),
@@ -257,6 +260,12 @@ func (s *NDAService) Decide(ctx context.Context, ownerID, signatureID uuid.UUID,
 			}
 		}
 		if err := repos.SetNDASignatureStatus(ctx, tx, signatureID, status); err != nil {
+			return err
+		}
+		// Deciding is the seller's own access control, so a block doesn't stop
+		// it. Each change of mind would be another notice, so the buyer gets none.
+		blocked, err := repos.Blocked(ctx, tx, ownerID, before.Signer.ID)
+		if err != nil || blocked {
 			return err
 		}
 		return notifyNDADecision(ctx, tx, ownerID, before, approve)

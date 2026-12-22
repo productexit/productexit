@@ -97,6 +97,13 @@ func (s *BuyerService) Save(ctx context.Context, userID uuid.UUID, in BuyerProfi
 	if err != nil {
 		return models.BuyerProfile{}, err
 	}
+	stored, err := repos.GetBuyerProfile(ctx, s.pool, userID)
+	if err != nil && !errors.Is(err, repos.ErrNotFound) {
+		return models.BuyerProfile{}, err
+	}
+	if err := requireCleanText(changedText(stored.CompanyName, &row.CompanyName), changedText(stored.About, &row.About)); err != nil {
+		return models.BuyerProfile{}, err
+	}
 	if err := repos.UpsertBuyerProfile(ctx, s.pool, userID, row); err != nil {
 		return models.BuyerProfile{}, err
 	}

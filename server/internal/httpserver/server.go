@@ -53,6 +53,8 @@ type Deps struct {
 	Categories     *service.CategoryService
 	Legal          *service.LegalService
 	Watch          *service.WatchService
+	Blocks         *service.BlockService
+	Push           *service.PushService
 	Buyers         *service.BuyerService
 	DataRoom       *service.DataRoomService
 	GitHub         *service.GitHubService
@@ -261,6 +263,8 @@ func NewHandler(d Deps) http.Handler {
 			r.With(h.limitUser("listing_report")).Post("/listings/{listingId}/report", withUser(h.reportListing))
 
 			h.messageRoutes(r)
+			h.blockRoutes(r)
+			h.pushRoutes(r)
 			h.studioRoutes(r)
 			h.boostStudioRoutes(r)
 			h.ndaRoutes(r)

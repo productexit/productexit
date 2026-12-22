@@ -1,6 +1,11 @@
 package integrations
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -16,6 +21,19 @@ func statusOf(t *testing.T, report []Status, name string) Status {
 	}
 	return report[i]
 }
+
+// testP8 is a throwaway P-256 key in App Store Connect's .p8 form.
+var testP8 = func() string {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		panic(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}()
 
 func TestReport(t *testing.T) {
 	smtp := map[string]string{"SMTP_HOST": "smtp.test", "EMAIL_FROM": "a@b.test"}
@@ -64,6 +82,10 @@ func TestReport(t *testing.T) {
 			"meta_ads", StateConfigured, slog.LevelInfo, nil},
 		{"x optional", nil, "x", StateNotConfigured, slog.LevelWarn, []string{"X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"}},
 		{"x set", map[string]string{"X_API_KEY": "a", "X_API_SECRET": "b", "X_ACCESS_TOKEN": "c", "X_ACCESS_SECRET": "d"}, "x", StateConfigured, slog.LevelInfo, nil},
+		{"apns optional", nil, "apns", StateNotConfigured, slog.LevelWarn, []string{"APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY"}},
+		{"apns without the key", map[string]string{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T"}, "apns", StateIncomplete, slog.LevelError, []string{"APNS_PRIVATE_KEY"}},
+		{"apns set", map[string]string{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_PRIVATE_KEY": testP8}, "apns", StateConfigured, slog.LevelInfo, nil},
+		{"apns unreadable key", map[string]string{"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_PRIVATE_KEY": "p8"}, "apns", StateIncomplete, slog.LevelError, nil},
 		{"local storage", nil, "file_storage", StateConfigured, slog.LevelWarn, nil},
 		{"s3 complete", map[string]string{"STORAGE_DRIVER": "S3", "S3_BUCKET": "b", "S3_ACCESS_KEY_ID": "a", "S3_SECRET_ACCESS_KEY": "s"},
 			"file_storage", StateConfigured, slog.LevelInfo, nil},

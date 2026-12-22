@@ -105,6 +105,13 @@ func (s *StudioService) UpdateStats(ctx context.Context, ownerID, productID uuid
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
+		stored, err := repos.TractionSignals(ctx, tx, productID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(addedText(tractionLabels(stored), tractionLabels(traction))...); err != nil {
+			return err
+		}
 		costs := in.MonthlyCostsCents
 		if costs != nil {
 			// A figure that matches the account inventory stays linked to it.
@@ -126,6 +133,14 @@ func (s *StudioService) UpdateStats(ctx context.Context, ownerID, productID uuid
 		return models.StudioProduct{}, err
 	}
 	return s.Product(ctx, ownerID, productID)
+}
+
+func tractionLabels(signals []models.TractionSignal) []string {
+	labels := make([]string, len(signals))
+	for i, t := range signals {
+		labels[i] = t.Label
+	}
+	return labels
 }
 
 // SaveLogo stores a JPEG, PNG or WebP logo for the product.

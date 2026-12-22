@@ -43,6 +43,7 @@ export const conversationSchema = z.object({
   ...summaryShape,
   messages: z.array(chatMessageSchema),
   buyer: buyerSummarySchema.nullable(),
+  blockedByMe: z.boolean(),
 })
 export type Conversation = z.infer<typeof conversationSchema>
 

@@ -162,8 +162,12 @@ public struct BrandHeader<Trailing: View>: View {
 
 extension View {
     /// Puts the brand header above a tab's first screen, in place of the navigation bar.
-    public func brandHeader(suffix: String? = nil) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { BrandHeader(suffix: suffix) }
+    public func brandHeader(suffix: String? = nil) -> some View { brandHeader(suffix: suffix) { EmptyView() } }
+
+    /// With something at its far end, such as a button.
+    public func brandHeader(suffix: String? = nil, @ViewBuilder trailing: () -> some View) -> some View {
+        let header = BrandHeader(suffix: suffix, trailing: trailing)
+        return safeAreaInset(edge: .top, spacing: 0) { header }
             .background(Color.pePage.ignoresSafeArea())
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)

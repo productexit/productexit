@@ -65,6 +65,9 @@ type ConversationSummary struct {
 type Conversation struct {
 	ConversationSummary
 	Messages []ChatMessage `json:"messages"`
+	// BlockedByMe is whether the viewer blocked the other person. Being blocked
+	// by them is never shown.
+	BlockedByMe bool `json:"blockedByMe"`
 	// Buyer is the other person when the viewer is the seller. Null for the buyer.
 	Buyer *BuyerSummary `json:"buyer"`
 }

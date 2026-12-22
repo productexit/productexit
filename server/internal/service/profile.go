@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,11 +187,46 @@ func (s *ProfileService) Reviews(ctx context.Context, id uuid.UUID, limit int, c
 	return page, nil
 }
 
+// CheckText refuses a profile edit with objectionable new text. The HTTP
+// handler calls it before an email change, which is saved first, so a refused
+// edit changes nothing. Update checks again.
+func (s *ProfileService) CheckText(ctx context.Context, userID uuid.UUID, first, last, about string, expertise []string) error {
+	stored, err := repos.GetUserByID(ctx, s.pool, userID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return apierr.Unauthorized("Account not found.")
+	}
+	if err != nil {
+		return err
+	}
+	first, last, about = strings.TrimSpace(first), strings.TrimSpace(last), strings.TrimSpace(about)
+	display := fullName(first, last)
+	var name []string
+	if stored.FirstName == "" && stored.LastName == "" {
+		// The account has only a display name, which may be saved again in two parts.
+		name = []string{changedText(stored.DisplayName, &display)}
+	} else {
+		name = []string{changedText(stored.FirstName, &first), changedText(stored.LastName, &last)}
+		if first != stored.FirstName && last != stored.LastName {
+			name = append(name, display) // a phrase can span the two
+		}
+	}
+	items := make([]string, len(expertise))
+	for i, item := range expertise {
+		items[i] = strings.TrimSpace(item)
+	}
+	return requireCleanText(slices.Concat(name, addedText(stored.Expertise, items), []string{changedText(stored.About, &about)})...)
+}
+
+func fullName(first, last string) string { return first + " " + last }
+
 // Update saves the owner's profile. The display name becomes "First Last". It
 // never touches the email address: only AuthService.ChangeEmail may.
 func (s *ProfileService) Update(ctx context.Context, userID uuid.UUID, first, last, about string, expertise []string) (models.User, error) {
 	fields, err := cleanProfile(first, last, about, expertise)
 	if err != nil {
+		return models.User{}, err
+	}
+	if err := s.CheckText(ctx, userID, fields.first, fields.last, fields.about, fields.expertise); err != nil {
 		return models.User{}, err
 	}
 	user, err := repos.UpdateProfile(ctx, s.pool, userID, fields.first, fields.last, fields.display, fields.about, fields.expertise)
@@ -390,7 +426,7 @@ func cleanProfile(first, last, about string, expertise []string) (profileFields,
 	if last == "" || utf8.RuneCountInString(last) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("Last name is required (max %d characters).", maxDisplayNameLen))
 	}
-	display := first + " " + last
+	display := fullName(first, last)
 	if utf8.RuneCountInString(display) > maxDisplayNameLen {
 		return profileFields{}, apierr.Validation(fmt.Sprintf("First and last name together must be %d characters or fewer.", maxDisplayNameLen))
 	}

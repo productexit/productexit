@@ -3250,6 +3250,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["Deal"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -3597,7 +3598,9 @@ export interface paths {
         head?: never;
         /**
          * Update the current user's profile
-         * @description Changing `email` needs `currentPassword`. It clears `emailVerified`,
+         * @description Changing `email` needs `currentPassword` and, with two-factor on, a
+         *     fresh code (`403 MFA_STEP_UP_REQUIRED`). Sending the address the
+         *     account already has needs neither. A change clears `emailVerified`,
          *     emails a confirmation link to the new address and a notice to the old
          *     one. Fails with `409 EMAIL_TAKEN` when another account has the address,
          *     and `409 EMAIL_LOCKED_BY_DEAL` while the user is a party to a deal in
@@ -3628,6 +3631,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };
@@ -4601,6 +4605,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the caller has blocked, newest first
+         * @description Never says who has blocked the caller.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blocked people */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            blocks: components["schemas"]["BlockedPerson"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/blocks/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Block someone
+         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open and completed deals go on; in a cancelled or refunded deal, messages and answers are refused too. Pending offers can still be accepted, declined or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Blocked */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /**
+         * Unblock someone
+         * @description Idempotent. Contact stays refused if the other person has blocked the caller.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: components["parameters"]["UserId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Not blocked by the caller */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Register the iPhone app's device for push notifications
+         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Pushes go only while the account has a live session (signed in and not expired), so a phone whose session ended gets nothing until the person signs in again. An account keeps at most 10 devices: registering another removes the least recently used. Password reset, suspension, a replayed refresh token and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment; 429 RATE_LIMITED over 30 calls an hour (DELETE has its own, looser limit).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The APNs device token, hex (64 or more characters) */
+                        token: string;
+                        /**
+                         * @description sandbox for development builds, production for TestFlight and the App Store
+                         * @enum {string}
+                         */
+                        environment: "sandbox" | "production";
+                    };
+                };
+            };
+            responses: {
+                /** @description Registered */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push-devices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Stop push notifications to one of the caller's devices
+         * @description The app calls it before signing out, under its own rate limit (120 an hour) so signing out isn't refused for registering often. Only the caller's own device is removed; another account's token, or an unknown one, changes nothing and still answers 204.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Not registered to the caller */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/conversations": {
         parameters: {
             query?: never;
@@ -4730,7 +4935,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reply in a conversation */
+        /**
+         * Reply in a conversation
+         * @description Sending also marks this thread's bell notifications read for the caller.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4756,6 +4964,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };
@@ -4775,7 +4984,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark a conversation read for the caller */
+        /**
+         * Mark a conversation read for the caller
+         * @description Also marks this thread's bell notifications read.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -11421,8 +11633,8 @@ export interface paths {
         };
         put?: never;
         /**
-         * Save a marketplace search (at most 20 per person)
-         * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, revenueVerified, codeScanPassed) and is validated with the same rules. New listings that match are alerted per alertFrequency.
+         * Save a marketplace search (free plan up to freeSavedSearchLimit from /settings, else 403 MEMBERSHIP_REQUIRED; members at most 200, else 409)
+         * @description query uses the same parameter names as GET /listings (q, category, billingModel, stage, listingType, techStack, minPriceCents, maxPriceCents, currency, revenueVerified, codeScanPassed), with the metric floors in basis points (maxChurnBps, minNrrBps, minGrowthBps, minMarginBps), and is validated with the same rules. New listings that match are alerted per alertFrequency.
          */
         post: {
             parameters: {
@@ -11450,6 +11662,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -11744,6 +11957,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -12143,6 +12357,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["DataRoom"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
@@ -12392,6 +12607,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["DataRoom"];
                 400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
@@ -15842,6 +16058,18 @@ export interface components {
             displayName: string;
             avatarUrl: string;
         };
+        BlockedPerson: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @description Empty when there is no photo */
+            avatarUrl: string;
+            /**
+             * Format: date-time
+             * @description When the caller blocked them
+             */
+            createdAt: string;
+        };
         ConversationSummary: {
             /** Format: uuid */
             id: string;
@@ -15861,6 +16089,8 @@ export interface components {
             unreadCount: number;
         };
         Conversation: components["schemas"]["ConversationSummary"] & {
+            /** @description Whether the caller blocked the other person. False when only the other person blocked the caller. */
+            blockedByMe: boolean;
             messages: components["schemas"]["ChatMessage"][];
             /** @description The buyer, when the caller is the seller. Null for the buyer. Never includes an email. */
             buyer: components["schemas"]["BuyerSummary"] | null;
@@ -15879,7 +16109,7 @@ export interface components {
         ErrorResponse: {
             error: {
                 /**
-                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified.
+                 * @description IDENTITY_REQUIRED (403) is returned by bids, offers, buyer counter-offers, a buyer accepting a counter, a buyer raising the price in a letter of intent and a buyer signing the letter or a deal agreement when the amount is at or above platform_settings.identity_required_amount_cents (USD, default 1000000, 0 disables) and the caller's kycStatus is not verified. USER_BLOCKED (403) is returned when the caller or the other person has blocked the other; it doesn't say which. OBJECTIONABLE_CONTENT (400) is returned when text other people would read (messages, offer and counter-offer notes, handover notes, data-room questions, answers and folder names, names and profiles, listing text, reviews and replies) holds a slur, sexual solicitation or threat. Nothing is saved, and the message never quotes the text.
                  * @example UNAUTHORIZED
                  */
                 code: string;
@@ -19030,6 +19260,14 @@ export interface components {
             currency?: string;
             revenueVerified?: boolean;
             codeScanPassed?: boolean;
+            /** @description maxChurn in basis points (250 = 2.5%) */
+            maxChurnBps?: number;
+            /** @description minNrr in basis points */
+            minNrrBps?: number;
+            /** @description minGrowth in basis points */
+            minGrowthBps?: number;
+            /** @description minMargin in basis points */
+            minMarginBps?: number;
         };
         SavedSearch: {
             /** Format: uuid */

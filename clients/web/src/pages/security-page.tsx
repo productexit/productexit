@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Field, FormError, SubmitButton } from '../components/form'
+import { BlockedList } from '../features/blocks/blocked-list'
 import { useAuth } from '../features/auth/auth-context'
 import {
   useConfirmMfaSetup,
@@ -12,7 +13,7 @@ import {
 } from '../features/security/api'
 import { longDateTime } from '../lib/format'
 
-/** Settings → Security: turn two-factor on or off, and manage recovery codes. */
+/** Settings → Security: turn two-factor on or off, manage recovery codes, and see who you blocked. */
 export function SecurityPage() {
   const status = useMfaStatus()
   const [codes, setCodes] = useState<string[] | null>(null)
@@ -53,6 +54,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <h1 className="text-3xl font-bold">Security</h1>
       <p className="mt-2 text-slate-600">Add a second step to sign-in with an authenticator app.</p>
       {children}
+      <BlockedList />
     </div>
   )
 }

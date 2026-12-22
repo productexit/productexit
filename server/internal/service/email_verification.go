@@ -204,19 +204,17 @@ func (s *AuthService) ResendVerification(ctx context.Context, userID uuid.UUID) 
 	return nil
 }
 
-// ChangeEmail switches the account to a new address. It needs the current
-// password, clears verification, sends a link to the new address and a notice
+// ChangeEmail switches the account to a new address. It needs a fresh second
+// factor when two-factor is on and the current password, clears verification, sends a link to the new address and a notice
 // to the old one. It returns the updated user. A same-address call is a no-op.
 func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmail, currentPassword string) (models.User, error) {
 	newEmail = normalizeEmail(newEmail)
 	if err := validEmail(newEmail); err != nil {
 		return models.User{}, err
 	}
-	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
-		return models.User{}, err
-	}
-	// Checked before the transaction, and only when the address changes, so an
-	// ordinary profile save never counts as a password attempt.
+	// The code and the password are checked before the transaction, and only when
+	// the address changes: every profile save names it, so an ordinary one must
+	// neither need a fresh code nor count as a password attempt.
 	current, err := repos.GetUserByID(ctx, s.pool, userID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return models.User{}, apierr.Unauthorized("Account not found.")
@@ -226,6 +224,9 @@ func (s *AuthService) ChangeEmail(ctx context.Context, userID uuid.UUID, newEmai
 	}
 	if sameEmail(current.Email, newEmail) {
 		return current, nil
+	}
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
+		return models.User{}, err
 	}
 	if err := s.checkCurrentPassword(ctx, userID, currentPassword, current.PasswordHash, "Current password is incorrect."); err != nil {
 		return models.User{}, err

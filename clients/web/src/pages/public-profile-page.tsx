@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { useAuth } from '../features/auth/auth-context'
+import { ProfileBlock } from '../features/blocks/profile-block'
 import { buyerTypeLabel, tierLabel } from '../features/buyers/labels'
 import { billingModelLabel, categoryLabel } from '../features/marketplace/labels'
 import { profileName, usePublicProfile } from '../features/profile/api'
@@ -48,6 +49,11 @@ export function PublicProfilePage() {
             {[person.headline, `member since ${new Date(person.memberSince).getFullYear()}`].filter(Boolean).join(' · ')}
           </p>
         </div>
+        {auth.status === 'authenticated' && !mine && (
+          <div className="ml-auto">
+            <ProfileBlock person={{ id: person.id, name }} />
+          </div>
+        )}
       </div>
 
       {(person.identityVerified || person.backgroundClear) && (

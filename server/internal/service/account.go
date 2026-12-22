@@ -117,6 +117,9 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, userID); err != nil {
 			return err
 		}
+		if err := repos.DeleteUserPushDevices(ctx, tx, userID); err != nil {
+			return err
+		}
 		return repos.AddAudit(ctx, tx, userID, "account.deletion_requested", "user", userID, map[string]any{"scheduledFor": when})
 	})
 	if err != nil {
@@ -558,6 +561,7 @@ nda_signatures.json NDA signatures you made
 signatures.json     the audit record of each document you signed: time, IP address, browser and text
 signed_documents.json  your executed copies of signed documents; the PDFs are in files/signed-documents/
 reviews.json        reviews you wrote, and published reviews of you
+blocked_people.json people you have blocked
 notifications.json  notifications sent to you
 entitlements.json   purchases and memberships you hold
 files/              files you uploaded or sent: avatar, proof of funds, message attachments

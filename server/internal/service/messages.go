@@ -73,6 +73,9 @@ func (s *MessageService) Inquire(ctx context.Context, buyerID, listingID uuid.UU
 		if listing.SellerID == buyerID {
 			return apierr.Forbidden("You can't message yourself about your own listing.")
 		}
+		if err := requireNotBlocked(ctx, tx, buyerID, listing.SellerID); err != nil {
+			return err
+		}
 		if err := checkRate(ctx, tx, buyerID); err != nil {
 			return err
 		}
@@ -104,6 +107,9 @@ func (s *MessageService) Reply(ctx context.Context, userID, conversationID uuid.
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		conv, err := partyConversation(ctx, tx, conversationID, userID)
 		if err != nil {
+			return err
+		}
+		if err := requireNotBlocked(ctx, tx, conv.BuyerID, conv.SellerID); err != nil {
 			return err
 		}
 		if err := checkRate(ctx, tx, userID); err != nil {
@@ -143,7 +149,11 @@ func (s *MessageService) Conversation(ctx context.Context, userID, id uuid.UUID)
 	if err != nil {
 		return models.Conversation{}, err
 	}
-	conv := models.Conversation{ConversationSummary: sum, Messages: msgs}
+	blockedByMe, err := repos.HasBlocked(ctx, s.pool, userID, sum.Other.ID)
+	if err != nil {
+		return models.Conversation{}, err
+	}
+	conv := models.Conversation{ConversationSummary: sum, Messages: msgs, BlockedByMe: blockedByMe}
 	if sum.Role == "seller" {
 		cards, err := repos.BuyerSummaries(ctx, s.pool, []uuid.UUID{sum.Other.ID})
 		if err != nil {
@@ -161,7 +171,8 @@ func (s *MessageService) MarkRead(ctx context.Context, userID, id uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	return repos.MarkConversationRead(ctx, s.pool, conv, userID)
+	// With the thread's bell notifications, in one transaction.
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return repos.MarkConversationRead(ctx, tx, conv, userID) })
 }
 
 // SetLike likes or unlikes someone else's message.
@@ -245,6 +256,9 @@ func prepareMessage(body string, files []UploadedFile) (string, []repos.NewAttac
 	}
 	if utf8.RuneCountInString(body) > MaxMessageChars {
 		return "", nil, apierr.Validation("Message must be 4,000 characters or fewer.")
+	}
+	if err := requireCleanText(body); err != nil {
+		return "", nil, err
 	}
 	if len(files) > MaxAttachments {
 		return "", nil, apierr.Validation("Attach at most 5 files per message.")

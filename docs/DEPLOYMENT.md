@@ -218,7 +218,11 @@ www.<domain> {
 
 `sudo systemctl reload caddy`. Leave Caddy's access log off (the default): the
 Escrow.com webhook URL carries its token in the path, and nginx already skips
-logging that location. nginx sends HSTS and the other security headers.
+logging that location. nginx sends HSTS and the other security headers. nginx's own access log (the web container's output)
+does record `DELETE /api/v1/me/push-devices/<device token>`, the iPhone app's
+sign-out call. A device token only reaches that phone through Product Exit's
+APNs key, but don't keep these logs long: the container log rotation above
+(5 × 50 MB) is the limit, and don't ship them anywhere that keeps them.
 
 ### 6. First start and first admin
 
@@ -298,7 +302,9 @@ start clean.
 * Keep `waitlist_mode` on and the site out of search engines: in the Caddyfile
   add `header X-Robots-Tag "noindex"` inside the site block (remove it at go-live).
   Optionally add Caddy `basic_auth` too, with `@webhooks path /api/v1/webhooks/*`
-  and `/api/v1/oauth/*` exempted so partner callbacks still arrive.
+  and `/api/v1/oauth/*` exempted so partner callbacks still arrive. Exempt
+  `/.well-known/apple-app-site-association` as well, or Apple can't read it and
+  links don't open the iPhone app.
 * Use **test credentials only**: Stripe test mode (Billing, Identity, Connect),
   a test GitHub App, Checkr's test key, and the Escrow.com **sandbox**. Because
   `APP_ENV=production`, Escrow.com defaults to the live API: set

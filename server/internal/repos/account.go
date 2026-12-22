@@ -73,8 +73,9 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 }
 
 // ClearPersonalRecords removes the things that are the owner's alone: saved
-// searches, watchlist, buyer profile, proof of funds, notifications and open
-// verification or reset links. Deal, agreement and message rows stay.
+// searches, watchlist, buyer profile, proof of funds, notifications, push
+// devices and open verification or reset links. Blocks go in both directions: a deleted account
+// can't contact anyone. Deal, agreement and message rows stay.
 func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
 		`DELETE FROM watchlist WHERE user_id = $1`,
@@ -87,8 +88,10 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM proof_of_funds WHERE user_id = $1`,
 		`DELETE FROM proof_documents WHERE user_id = $1`,
 		`DELETE FROM notifications WHERE user_id = $1`,
+		`DELETE FROM push_devices WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
 		`DELETE FROM password_reset_tokens WHERE user_id = $1`,
+		`DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_id = $1`,
 		`DELETE FROM buyer_team_members WHERE user_id = $1`,
 		`DELETE FROM buyer_teams WHERE owner_id = $1`,
 	}
@@ -220,7 +223,10 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 		                   WHERE r.reviewer_id = $1 OR (r.reviewee_id = $1 AND ` + visibleReviewSQL + `) ORDER BY r.created_at`,
 		"newsletter.json": `SELECT to_jsonb(s) - 'confirm_token_hash' AS doc FROM newsletter_subscribers s
 		                      WHERE s.email = (SELECT lower(email) FROM users WHERE id = $1)`,
-		"invitations.json":   `SELECT to_jsonb(i) AS doc FROM listing_invitations i WHERE i.buyer_id = $1 ORDER BY i.created_at`,
+		"invitations.json": `SELECT to_jsonb(i) AS doc FROM listing_invitations i WHERE i.buyer_id = $1 ORDER BY i.created_at`,
+		// Who the owner blocked. Never who blocked them: the app doesn't say.
+		"blocked_people.json": `SELECT jsonb_build_object('userId', u.id, 'displayName', u.display_name, 'createdAt', b.created_at) AS doc
+		                          FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = $1 ORDER BY b.created_at`,
 		"notifications.json": `SELECT to_jsonb(n) AS doc FROM notifications n WHERE n.user_id = $1 ORDER BY n.created_at`,
 		"entitlements.json":  `SELECT to_jsonb(e) AS doc FROM entitlements e WHERE e.user_id = $1 ORDER BY e.created_at`,
 	}

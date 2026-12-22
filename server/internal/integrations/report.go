@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+
+	"github.com/productexit/productexit/server/internal/apns"
 )
 
 // States of an integration in the startup report.
@@ -63,6 +65,8 @@ var checks = []check{
 		impact: "boosts are not run through the Meta Marketing API; staff run them by hand in Ads Manager"},
 	{name: "x", required: []string{"X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"}, absent: slog.LevelWarn,
 		impact: "new listings are not posted to Product Exit's X account"},
+	{name: "apns", required: []string{"APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY"}, absent: slog.LevelWarn,
+		impact: "the iPhone app gets no push notifications"},
 	{name: "resend", webhook: "RESEND_WEBHOOK_SECRET", absent: slog.LevelWarn,
 		impact: "hard bounces and spam complaints are not recorded, so those addresses keep being mailed"},
 }
@@ -107,6 +111,13 @@ func Report(get func(key string) string, production bool) []Status {
 		case "email":
 			if set("SMTP_USERNAME") != set("SMTP_PASSWORD") {
 				st.State, st.Level, st.Detail = StateIncomplete, slog.LevelError, "set both SMTP_USERNAME and SMTP_PASSWORD, or neither"
+			}
+		case "apns":
+			if st.State == StateConfigured {
+				if _, err := apns.ParseKey(get("APNS_PRIVATE_KEY")); err != nil {
+					st.State, st.Level, st.Detail = StateIncomplete, slog.LevelError,
+						"APNS_PRIVATE_KEY is set but unreadable: nothing is pushed"
+				}
 			}
 		case "stripe":
 			if st.State == StateConfigured && strings.HasPrefix(get("STRIPE_SECRET_KEY"), "sk_test_") {

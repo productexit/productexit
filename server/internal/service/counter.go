@@ -127,6 +127,9 @@ func validateCounter(ctx context.Context, db repos.DBTX, in *CounterInput) error
 	if err := checkLen("Terms note", in.TermsNote, 0, 2000); err != nil {
 		return err
 	}
+	if err := requireCleanText(in.Message, in.TermsNote); err != nil {
+		return err
+	}
 	if in.InspectionDays != nil {
 		var min int
 		if err := repos.GetSetting(ctx, db, "min_inspection_days", &min); err != nil {
@@ -162,6 +165,9 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		listing, offer, role, err := lockParty(ctx, tx, actorID, offerID)
 		if err != nil {
+			return err
+		}
+		if err := requireNotBlocked(ctx, tx, offer.BuyerID, listing.SellerID); err != nil {
 			return err
 		}
 		if listing.ListingType == models.ListingTypeAuction && listing.Status == models.ListingPublished {
@@ -248,6 +254,9 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}
 		top, err := repos.TopBid(ctx, tx, listing.ID)
 		if err != nil {
+			return err
+		}
+		if err := requireNotBlocked(ctx, tx, top.BidderID, sellerID); err != nil {
 			return err
 		}
 		expires, err := offerExpiry(ctx, tx, in.ExpiresInDays)

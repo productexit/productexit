@@ -136,7 +136,7 @@ final class Counter: Sendable {
     func next() -> Int { n.withLock { $0 += 1; return $0 } }
 }
 
-func expectAPIError(_ code: APIErrorCode? = nil, _ work: () async throws -> Void) async -> APIError? {
+func expectAPIError(_ code: APIErrorCode? = nil, isolation: isolated (any Actor)? = #isolation, _ work: () async throws -> Void) async -> APIError? {
     do { try await work(); Issue.record("expected an error"); return nil } catch let e as APIError {
         if let code { #expect(e.code == code) }
         return e

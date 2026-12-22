@@ -386,6 +386,9 @@ func (s *DataRoomService) AddFolder(ctx context.Context, ownerID, productID uuid
 	if err != nil {
 		return models.DataRoom{}, err
 	}
+	if err := requireCleanText(name); err != nil {
+		return models.DataRoom{}, err
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := s.lockOwner(ctx, tx, ownerID, productID); err != nil {
 			return err
@@ -446,7 +449,11 @@ func (s *DataRoomService) UpdateFolder(ctx context.Context, ownerID, productID, 
 		if _, err := s.lockOwner(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
-		if _, err := folderOwned(ctx, tx, productID, folderID); err != nil {
+		folder, err := folderOwned(ctx, tx, productID, folderID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(changedText(folder.Name, name)); err != nil {
 			return err
 		}
 		if access != nil {
@@ -454,7 +461,7 @@ func (s *DataRoomService) UpdateFolder(ctx context.Context, ownerID, productID, 
 				return err
 			}
 		}
-		err := repos.UpdateDataRoomFolder(ctx, tx, folderID, name, access, in.ViewOnly)
+		err = repos.UpdateDataRoomFolder(ctx, tx, folderID, name, access, in.ViewOnly)
 		if errors.Is(err, repos.ErrConflict) {
 			return apierr.Validation("A folder with that name already exists.")
 		}
@@ -780,19 +787,29 @@ func (s *DataRoomService) AskOnDeal(ctx context.Context, userID, dealID uuid.UUI
 	if err != nil {
 		return models.DataRoom{}, err
 	}
-	if _, err := s.Ask(ctx, userID, productID, folderID, question); err != nil {
+	if _, err := s.ask(ctx, userID, productID, folderID, question, true); err != nil {
 		return models.DataRoom{}, err
 	}
 	return s.Deal(ctx, userID, dealID)
 }
 
-// Ask adds a due-diligence question. Only the buyer of an active due-diligence deal can ask.
+// Ask adds a due-diligence question from outside the deal room. Only the buyer
+// of an active due-diligence deal can ask.
 func (s *DataRoomService) Ask(ctx context.Context, userID, productID uuid.UUID, folderID *uuid.UUID, question string) (models.DataRoom, error) {
+	return s.ask(ctx, userID, productID, folderID, question, false)
+}
+
+// ask adds the question. A block between the two people stops one asked on the
+// listing, but not one asked in the deal room: open deals go on.
+func (s *DataRoomService) ask(ctx context.Context, userID, productID uuid.UUID, folderID *uuid.UUID, question string, inDeal bool) (models.DataRoom, error) {
 	if err := s.mutate(ctx, userID); err != nil {
 		return models.DataRoom{}, err
 	}
 	question = strings.TrimSpace(question)
 	if err := checkLen("Question", question, 1, models.MaxQuestionChars); err != nil {
+		return models.DataRoom{}, err
+	}
+	if err := requireCleanText(question); err != nil {
 		return models.DataRoom{}, err
 	}
 	var dealID uuid.UUID
@@ -812,6 +829,11 @@ func (s *DataRoomService) Ask(ctx context.Context, userID, productID uuid.UUID, 
 			return apierr.Validation("You can ask due-diligence questions once a letter of intent is signed and diligence is underway.")
 		}
 		dealID = id
+		if !inDeal {
+			if err := requireNotBlocked(ctx, tx, userID, owner); err != nil {
+				return err
+			}
+		}
 		if folderID != nil {
 			folder, err := folderOwned(ctx, tx, productID, *folderID)
 			if err != nil {
@@ -886,6 +908,12 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 		if q.Status == models.QuestionClosed {
 			return apierr.Conflict("This question is closed.")
 		}
+		if err := requireCanAnswer(ctx, tx, q, owner); err != nil {
+			return err
+		}
+		if err := requireCleanText(changedText(q.Answer, &answer)); err != nil {
+			return err
+		}
 		if len(fileIDs) > 0 {
 			files, err := repos.DataRoomFiles(ctx, tx, q.ProductID)
 			if err != nil {
@@ -910,6 +938,19 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 		return models.DataRoom{}, err
 	}
 	return s.Studio(ctx, ownerID, productID)
+}
+
+// requireCanAnswer applies a block between the seller and whoever asked: always
+// for a question that belongs to no deal, otherwise by the state of its deal.
+func requireCanAnswer(ctx context.Context, tx pgx.Tx, q repos.DDQuestionRow, owner uuid.UUID) error {
+	if q.DealID == nil {
+		return requireNotBlocked(ctx, tx, owner, q.AskedBy)
+	}
+	deal, err := repos.GetDeal(ctx, tx, *q.DealID)
+	if err != nil {
+		return err
+	}
+	return requireNotBlockedInDeal(ctx, tx, deal.Status, owner, q.AskedBy)
 }
 
 // CloseQuestion closes a question. The asking buyer or the seller may close it.

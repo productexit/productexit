@@ -1,0 +1,425 @@
+{
+ "listing": {
+  "id": "20000104-0000-4000-8000-000000000104",
+  "path": "/listings/briefwell-20000104",
+  "status": "published",
+  "plan": "basic",
+  "domainUnverified": false,
+  "name": "Briefwell",
+  "logoUrl": "",
+  "images": [
+   {
+    "id": "2067b762-eaaf-4d02-b277-70c0113b1725",
+    "url": "/api/v1/product-images/2067b762-eaaf-4d02-b277-70c0113b1725"
+   },
+   {
+    "id": "f2847d92-7b98-4d33-98f9-10d8cfb53865",
+    "url": "/api/v1/product-images/f2847d92-7b98-4d33-98f9-10d8cfb53865"
+   }
+  ],
+  "video": {
+   "provider": "youtube",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+   "embedUrl": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
+  },
+  "socials": [
+   {
+    "platform": "github",
+    "url": "https://github.com/briefwell/app"
+   },
+   {
+    "platform": "x",
+    "url": "https://x.com/briefwell"
+   }
+  ],
+  "links": [
+   {
+    "label": "Website",
+    "url": "https://briefwell.com"
+   },
+   {
+    "label": "Docs",
+    "url": "https://briefwell.com/docs"
+   }
+  ],
+  "tagline": "Case, deadline and court-date tracking for solo law firms.",
+  "description": "Briefwell keeps a solo attorney's matters, statutory deadlines and court dates in one calendar, with reminders sent to clients by email and SMS. Customers are sticky: average tenure is over two years and monthly churn sits near 1%.",
+  "saleReason": "I built it for my partner's practice. We're relocating and I want to focus on one product.",
+  "category": "legal",
+  "billingModel": "subscription",
+  "stage": "post_revenue",
+  "techStack": [
+   "Laravel",
+   "MySQL",
+   "Vue"
+  ],
+  "listingType": "fixed_price",
+  "askingPriceCents": 13200000,
+  "saleTypesAccepted": [
+   "asset"
+  ],
+  "auction": null,
+  "currency": "USD",
+  "displayPriceCents": 12328383,
+  "displayCurrency": "EUR",
+  "publishedAt": "2026-12-14T09:24:50.970244-07:00",
+  "ageMonths": 44,
+  "metrics": {
+   "mrrCents": 440000,
+   "trailingRevenueCents": 4948907,
+   "payingCustomers": 63,
+   "churnBps": 120,
+   "nrrBps": 10100,
+   "monthlyCostsCents": 9600,
+   "revenueSource": "stripe",
+   "revenueSyncedAt": "2026-12-21T02:24:50.970244-07:00",
+   "revenueVerifiedUntil": null
+  },
+  "mrrHistory": [
+   {
+    "period": "2026-01-01",
+    "mrrCents": 385893,
+    "verified": true,
+    "revenueCents": 385893,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-02-01",
+    "mrrCents": 390524,
+    "verified": true,
+    "revenueCents": 390524,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-03-01",
+    "mrrCents": 395210,
+    "verified": true,
+    "revenueCents": 395210,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-04-01",
+    "mrrCents": 399953,
+    "verified": true,
+    "revenueCents": 399953,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-05-01",
+    "mrrCents": 404752,
+    "verified": true,
+    "revenueCents": 404752,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-06-01",
+    "mrrCents": 409609,
+    "verified": true,
+    "revenueCents": 409609,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-07-01",
+    "mrrCents": 414524,
+    "verified": true,
+    "revenueCents": 414524,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-08-01",
+    "mrrCents": 419499,
+    "verified": true,
+    "revenueCents": 419499,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-09-01",
+    "mrrCents": 424533,
+    "verified": true,
+    "revenueCents": 424533,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-10-01",
+    "mrrCents": 429627,
+    "verified": true,
+    "revenueCents": 429627,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-11-01",
+    "mrrCents": 434783,
+    "verified": true,
+    "revenueCents": 434783,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-12-01",
+    "mrrCents": 440000,
+    "verified": true,
+    "revenueCents": 440000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   }
+  ],
+  "earlyAccessUntil": null,
+  "proViewer": false,
+  "saasMetrics": [
+   {
+    "key": "growth_3m",
+    "unit": "bps",
+    "value": 120,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "growth_6m",
+    "unit": "bps",
+    "value": 120,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "gross_churn",
+    "unit": "bps",
+    "value": 120,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "nrr",
+    "unit": "bps",
+    "value": 10100,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "arpu",
+    "unit": "cents",
+    "value": 6984,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "annual_profit",
+    "unit": "cents",
+    "value": 4833707,
+    "source": "partial",
+    "na": false
+   },
+   {
+    "key": "profit_margin",
+    "unit": "bps",
+    "value": 9767,
+    "source": "partial",
+    "na": false
+   }
+  ],
+  "mrrCaveats": [
+   {
+    "source": "stripe",
+    "codes": [
+     "rebuilt_from_current_subscriptions"
+    ],
+    "note": ""
+   }
+  ],
+  "traction": [],
+  "traffic": {
+   "source": "plausible",
+   "months": [
+    {
+     "period": "2026-09-01T00:00:00Z",
+     "visitors": 4450,
+     "pageviews": 12200
+    },
+    {
+     "period": "2026-10-01T00:00:00Z",
+     "visitors": 4300,
+     "pageviews": 11800
+    },
+    {
+     "period": "2026-11-01T00:00:00Z",
+     "visitors": 4150,
+     "pageviews": 11400
+    },
+    {
+     "period": "2026-12-01T00:00:00Z",
+     "visitors": 4000,
+     "pageviews": 11000
+    }
+   ],
+   "syncedAt": "2026-12-21T07:29:30.022903-07:00",
+   "verifiedUntil": null
+  },
+  "verifications": [
+   {
+    "kind": "revenue",
+    "status": "passed",
+    "detail": "Read-only Stripe connection",
+    "verifiedAt": "2026-12-21T02:24:50.970244-07:00"
+   },
+   {
+    "kind": "traffic",
+    "status": "passed",
+    "detail": "Plausible",
+    "verifiedAt": "2026-12-21T09:29:30.024208-07:00"
+   },
+   {
+    "kind": "code_scan",
+    "status": "passed",
+    "detail": "No secrets in history, licenses OK",
+    "verifiedAt": "2026-12-21T02:24:50.970244-07:00"
+   }
+  ],
+  "inclusions": [
+   "Full source code (GitHub repo + history)",
+   "briefwell.com domain and DNS",
+   "Stripe account with 63 firms",
+   "Court-rules deadline dataset",
+   "30 days of seller support after close"
+  ],
+  "tech": {
+   "commitCount": 3970,
+   "testCoverageBps": 5200,
+   "codeScanPassed": true,
+   "languages": [
+    {
+     "name": "PHP",
+     "shareBps": 6400
+    },
+    {
+     "name": "Vue",
+     "shareBps": 2300
+    },
+    {
+     "name": "Blade",
+     "shareBps": 900
+    },
+    {
+     "name": "CSS",
+     "shareBps": 400
+    }
+   ],
+   "services": [
+    {
+     "layer": "App",
+     "service": "Laravel Forge on DigitalOcean",
+     "transfersAs": "Server and Forge account transfer",
+     "monthlyCostCents": 4800,
+     "costNote": ""
+    },
+    {
+     "layer": "Database",
+     "service": "DigitalOcean Managed MySQL",
+     "transfersAs": "Team transfer",
+     "monthlyCostCents": 3000,
+     "costNote": ""
+    },
+    {
+     "layer": "SMS",
+     "service": "Twilio",
+     "transfersAs": "Subaccount transfer",
+     "monthlyCostCents": 1800,
+     "costNote": ""
+    },
+    {
+     "layer": "Payments",
+     "service": "Stripe Billing",
+     "transfersAs": "Account ownership transfer",
+     "monthlyCostCents": null,
+     "costNote": "% of volume"
+    }
+   ],
+   "code": {
+    "verified": true,
+    "languages": [
+     {
+      "name": "Go",
+      "shareBps": 6666
+     },
+     {
+      "name": "TypeScript",
+      "shareBps": 3333
+     }
+    ],
+    "commits30d": 41,
+    "commits90d": 130,
+    "lastCommitAt": "2026-12-20T09:29:40.52547-07:00",
+    "contributors": 3,
+    "repoAgeMonths": 29,
+    "openIssues": 12,
+    "approxLines": 2250,
+    "ciConfigured": true,
+    "repoNames": [
+     "briefwell/app"
+    ],
+    "syncedAt": "2026-12-21T09:29:40.52547-07:00"
+   }
+  },
+  "seller": {
+   "id": "00000000-0000-4000-8000-00000000d3e5",
+   "displayName": "Diego M.",
+   "headline": "Backend engineer",
+   "memberSince": "2026-12-21T09:24:50.970244-07:00",
+   "productsSold": 0,
+   "identityVerified": true,
+   "backgroundClear": false,
+   "avatarUrl": "",
+   "ratingAverage": null,
+   "ratingCount": 0
+  },
+  "supportDays": 30,
+  "nonCompeteMonths": 36,
+  "inspectionDays": 7,
+  "viewer": {
+   "isSeller": false,
+   "pendingOffer": null,
+   "dealId": null,
+   "productId": null,
+   "watching": false
+  },
+  "nda": null,
+  "buyerRequirements": {
+   "requireIdentity": false,
+   "requireProofOfFunds": false,
+   "proofTier": ""
+  },
+  "underLoi": false
+ }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '../features/auth/auth-context'
+import { BlockButton } from '../features/blocks/block-button'
 import { useConversation, useInbox, useMarkRead, useReply } from '../features/messages/api'
 import { Composer } from '../features/messages/composer'
 import { MessageItem } from '../features/messages/message-item'
@@ -85,13 +86,14 @@ function Thread({ id, base }: { id: string; base: string }) {
       <header className="flex items-center gap-3 border-b border-slate-200 px-5 py-3.5">
         <Link to={base} className="text-sm font-semibold text-brand-600 lg:hidden">← Inbox</Link>
         <Avatar name={c.other.displayName} url={c.other.avatarUrl} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="truncate font-bold">{c.other.displayName}</h2>
           <p className="truncate text-sm text-slate-500">
             About <Link to={`/listings/${c.listingId}`} className="font-medium text-brand-700 hover:underline">{c.listingName}</Link>
             {' · '}{c.role === 'buyer' ? 'you are the buyer' : 'you are the seller'}
           </p>
         </div>
+        <BlockButton person={{ id: c.other.id, name: c.other.displayName }} blocked={c.blockedByMe} />
       </header>
       {c.role === 'seller' && c.buyer && (
         <div className="border-b border-slate-200 px-5 py-3">
@@ -105,14 +107,20 @@ function Thread({ id, base }: { id: string; base: string }) {
         <div ref={bottom} />
       </ul>
       <div className="border-t border-slate-200 p-4">
-        <Composer
-          label="Reply"
-          placeholder="Write a reply…"
-          submitLabel="Send"
-          pending={reply.isPending}
-          error={reply.error?.message}
-          onSend={(draft) => reply.mutateAsync(draft)}
-        />
+        {c.blockedByMe ? (
+          <p className="text-[15px] text-slate-600">
+            You blocked {c.other.displayName}, so neither of you can send messages here. Unblock them to reply.
+          </p>
+        ) : (
+          <Composer
+            label="Reply"
+            placeholder="Write a reply…"
+            submitLabel="Send"
+            pending={reply.isPending}
+            error={reply.error?.message}
+            onSend={(draft) => reply.mutateAsync(draft)}
+          />
+        )}
       </div>
     </div>
   )

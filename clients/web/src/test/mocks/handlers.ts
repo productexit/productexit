@@ -220,6 +220,7 @@ export const handlers = [
   http.get('*/api/v1/me/notifications', () => HttpResponse.json({ notifications: [], nextCursor: '' })),
   http.get('*/api/v1/me/conversations/unread', () => HttpResponse.json({ count: 0 })),
   http.post('*/api/v1/conversations/:id/read', () => new HttpResponse(null, { status: 204 })),
+  http.get('*/api/v1/me/blocks', () => HttpResponse.json({ blocks: [] })),
   http.get('*/api/v1/me/conversations', () => HttpResponse.json({ conversations: [] })),
   http.get('*/api/v1/me/buyer-profile', () => HttpResponse.json({
     profile: {

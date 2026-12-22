@@ -37,7 +37,7 @@ func ProductStats(ctx context.Context, db DBTX, productID uuid.UUID) (models.Pro
 		costs = SumServiceCosts(services)
 	}
 	st.MonthlyCostsCents = costs
-	if st.Traction, err = tractionSignals(ctx, db, productID); err != nil {
+	if st.Traction, err = TractionSignals(ctx, db, productID); err != nil {
 		return st, err
 	}
 	return st, loadSelfReportedExtras(ctx, db, productID, &st)

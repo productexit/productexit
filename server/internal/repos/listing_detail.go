@@ -85,7 +85,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if d.Metrics, err = listingMetrics(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
-	if d.Traction, err = tractionSignals(ctx, db, productID); err != nil {
+	if d.Traction, err = TractionSignals(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
 	if d.Traffic, err = ListingTraffic(ctx, db, productID); err != nil {
@@ -189,7 +189,8 @@ func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID) (models.L
 	return m, err
 }
 
-func tractionSignals(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.TractionSignal, error) {
+// TractionSignals returns a product's traction numbers in display order.
+func TractionSignals(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.TractionSignal, error) {
 	rows, err := db.Query(ctx,
 		`SELECT label, value FROM traction_signals WHERE product_id = $1 ORDER BY position, id`, productID)
 	if err != nil {

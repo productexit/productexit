@@ -315,7 +315,9 @@ type SaveSearchInput struct {
 	AlertFrequency string          `json:"alertFrequency"`
 }
 
-// SaveSearch stores a search. A person can keep at most 20.
+// SaveSearch stores a search. The free plan keeps free_saved_search_limit (GET
+// /settings' freeSavedSearchLimit; 403 MEMBERSHIP_REQUIRED beyond it), and
+// members at most maxSavedSearches (200; 409 beyond it).
 func (s *WatchService) SaveSearch(ctx context.Context, userID uuid.UUID, in SaveSearchInput) (SavedSearch, error) {
 	name := strings.TrimSpace(in.Name)
 	if err := checkLen("Name", name, 1, 100); err != nil {

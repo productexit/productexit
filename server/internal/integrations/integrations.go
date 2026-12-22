@@ -52,6 +52,7 @@ var Groups = []struct{ ID, Label, Help string }{
 	{"plausible", "Plausible", "Verified traffic. Sellers paste a read-only Plausible Stats API key for a site on their verified domain; nothing else is needed. Set the API base only for a self-hosted Plausible instance."},
 	{"meta_ads", "Meta ads (boosts)", "Paid listing boosts run from Product Exit's own Meta ad account through the Marketing API. Uses the Facebook Page ID and the Meta app secret from Social posts. With any of these unset, boosts are run by hand in Ads Manager. Set an account spending limit in Business Manager as well."},
 	{"social", "Social posts", "Product Exit's own Facebook Page and X account. New public listings are posted there when platform_settings.social_autopost is enabled; a network with its credentials unset is skipped."},
+	{"apns", "Apple push notifications", "Push notifications to the iPhone app through APNs, with a token-based key (.p8) from App Store Connect. With any of the first three unset, nothing is pushed. Alerts are short fixed titles; they never show names, amounts or messages."},
 	{"storage", "File storage", "Due-diligence files. Local disk is the default. Set the driver to s3 to use an S3-compatible bucket. Changing the driver does not move files already stored."},
 }
 
@@ -106,6 +107,11 @@ var Defs = []Def{
 	{Key: "X_API_SECRET", Group: "social", Label: "X API key secret", Secret: true},
 	{Key: "X_ACCESS_TOKEN", Group: "social", Label: "X access token", Help: "Product Exit's account token, with read and write permission", Secret: true},
 	{Key: "X_ACCESS_SECRET", Group: "social", Label: "X access token secret", Secret: true},
+
+	{Key: "APNS_KEY_ID", Group: "apns", Label: "Key ID", Help: "The 10-character ID of the APNs key in App Store Connect (Keys)"},
+	{Key: "APNS_TEAM_ID", Group: "apns", Label: "Team ID", Help: "The 10-character Apple Developer team ID"},
+	{Key: "APNS_PRIVATE_KEY", Group: "apns", Label: "Private key", Help: "The .p8 file, pasted on one line with \\n for line breaks (or base64 of the file)", Secret: true},
+	{Key: "APNS_TOPIC", Group: "apns", Label: "Topic", Help: "The app's bundle ID. Defaults to com.productexit.app"},
 
 	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local. s3 stores images, data-room files and exports in one bucket (avatars/, logos/, product-images/, og/). Switching does not copy objects"},
 	{Key: "PLAUSIBLE_API_BASE", Group: "plausible", Label: "API base URL", Help: "Defaults to https://plausible.io. Set it for a self-hosted Plausible instance; the Stats API v2 query endpoint is <base>/api/v2/query", URL: true},

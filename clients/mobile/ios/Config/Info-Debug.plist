@@ -11,6 +11,13 @@
 	<string>Product Exit connects to the development server on your Mac.</string>
 	<key>PEAPIBaseURL</key>
 	<string>$(PE_API_BASE_URL)</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict/>
+	</dict>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
 </dict>

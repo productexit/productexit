@@ -128,6 +128,10 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, passwo
 		if err := repos.RevokeAllRefreshTokens(ctx, tx, user.ID); err != nil {
 			return err
 		}
+		// Whoever had the account may have registered a phone: it goes too.
+		if err := repos.DeleteUserPushDevices(ctx, tx, user.ID); err != nil {
+			return err
+		}
 		cleared, err := clearMFA(ctx, tx, user.ID)
 		if err != nil {
 			return err

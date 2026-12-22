@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ProductExitKit
 
@@ -54,6 +55,36 @@ private let login = AuthSession.loginPath, refresh = AuthSession.refreshPath
     @Test(arguments: ["api/v1/x", "//evil.test/x", "/api/../x", "/a/./b"]) func refusesOddPaths(path: String) async {
         let rig = Rig { _ in Reply.ok }
         guard case .invalidRequest = await expectAPIError(nil, { try await rig.client.send(.get, path) }) else { Issue.record("allowed"); return }
+    }
+
+    /// Under /auth, but it needs the session like any other request.
+    @Test func confirmingAnEmailRefreshesTheSession() async throws {
+        let rig = Rig { request in
+            switch request.path {
+            case login: Reply.session(access: "stale")
+            case refresh: Reply.session(access: "fresh", refresh: "refresh-2")
+            default: request.bearer == "Bearer fresh" ? Reply.ok : Reply.unauthorized
+            }
+        }
+        try await rig.signIn()
+        try await rig.client.send(.post, "/api/v1/auth/verify-email", body: ["token": "t"])
+        #expect(rig.transport.requests(to: "/api/v1/auth/verify-email").count == 2)
+    }
+
+    @Test func refusalsAreReportedWithWhoseTheyAre() async throws {
+        let rig = Rig { request in
+            request.path == login ? Reply.session(user: "alice") : Reply.error(403, "EMAIL_NOT_VERIFIED")
+        }
+        let seen = Mutex<[String]>([])
+        rig.client.onRefusal { code, userID in seen.withLock { $0.append("\(code) \(userID)") } }
+        _ = await expectAPIError(.emailNotVerified) { try await rig.client.send(.post, "/x") }
+        #expect(seen.withLock { $0 } == []) // nobody is signed in
+        try await rig.signIn()
+        _ = await expectAPIError(.emailNotVerified) { try await rig.client.send(.post, "/x") }
+        #expect(seen.withLock { $0 } == ["EMAIL_NOT_VERIFIED alice"])
+        rig.client.onRefusal(nil)
+        _ = await expectAPIError(.emailNotVerified) { try await rig.client.send(.post, "/x") }
+        #expect(seen.withLock { $0 }.count == 1)
     }
 
     @Test func retriesOnlyOnce() async throws {

@@ -137,6 +137,8 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 // StudioProductFields are the editable product fields shown in the Studio.
 type StudioProductFields struct {
 	OwnerID      uuid.UUID
+	Name         string
+	Tagline      string
 	Description  string
 	Runbook      string
 	Category     string
@@ -151,9 +153,9 @@ type StudioProductFields struct {
 func GetStudioProductFields(ctx context.Context, db DBTX, productID uuid.UUID) (StudioProductFields, error) {
 	var f StudioProductFields
 	err := db.QueryRow(ctx, `
-		SELECT owner_id, description, runbook, category, billing_model, tech_stack, website_url, logo_file, updated_at
+		SELECT owner_id, name, tagline, description, runbook, category, billing_model, tech_stack, website_url, logo_file, updated_at
 		FROM products WHERE id = $1`, productID).
-		Scan(&f.OwnerID, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL,
+		Scan(&f.OwnerID, &f.Name, &f.Tagline, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL,
 			&f.LogoFile, &f.UpdatedAt)
 	if f.TechStack == nil {
 		f.TechStack = []string{}

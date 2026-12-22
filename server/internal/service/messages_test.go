@@ -166,3 +166,66 @@ func TestInquiryThread(t *testing.T) {
 		t.Fatalf("inbox = %+v %v", list, err)
 	}
 }
+
+// Reading a thread, or replying in it, also reads its bell notifications, so the
+// website's bell and the app's badges count a message once and drop it once.
+func TestReadingAThreadReadsItsNotifications(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	msgs := NewMessageService(pool)
+	seller, buyer := newUser(t, pool, "Seller"), newUser(t, pool, "Buyer")
+	cleanupUsers(t, pool, seller, buyer)
+	listing := publishedListing(t, pool, seller, "published")
+
+	sent, err := msgs.Inquire(ctx, buyer, listing, "Is it still for sale?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := msgs.Inquire(ctx, newUserCleaned(t, pool, "Other buyer"), listing, "Hello", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notify := func(user uuid.UUID, link string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO notifications (user_id, kind, title, body, link) VALUES ($1, 'new_message', 'New message', '', $2)`,
+			user, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unread := func(user uuid.UUID, link string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE user_id = $1 AND link = $2 AND read_at IS NULL`,
+			user, link).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	thread, elsewhere := "/messages/"+sent.ConversationID.String(), "/messages/"+other.ConversationID.String()
+	notify(seller, thread)
+	notify(seller, elsewhere)
+	notify(buyer, thread) // someone else's bell is never touched
+
+	otherBefore, buyerBefore := unread(seller, elsewhere), unread(buyer, thread)
+	if err := msgs.MarkRead(ctx, seller, sent.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if unread(seller, thread) != 0 || unread(seller, elsewhere) != otherBefore || unread(buyer, thread) != buyerBefore || buyerBefore == 0 {
+		t.Fatalf("after reading: thread %d, other thread %d, buyer %d", unread(seller, thread), unread(seller, elsewhere), unread(buyer, thread))
+	}
+
+	// Replying moves the sender's read mark too.
+	if _, err := msgs.Reply(ctx, buyer, sent.ConversationID, "Following up", nil); err != nil {
+		t.Fatal(err)
+	}
+	if unread(buyer, thread) != 0 {
+		t.Fatalf("after replying the buyer still has %d unread for the thread", unread(buyer, thread))
+	}
+}
+
+func newUserCleaned(t *testing.T, pool *pgxpool.Pool, name string) uuid.UUID {
+	t.Helper()
+	id := newUser(t, pool, name)
+	cleanupUsers(t, pool, id)
+	return id
+}

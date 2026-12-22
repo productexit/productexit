@@ -54,6 +54,9 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 	if err := checkLen("Message", message, 0, 2000); err != nil {
 		return models.OfferRef{}, err
 	}
+	if err := requireCleanText(message); err != nil {
+		return models.OfferRef{}, err
+	}
 
 	if err := requireVerifiedEmail(ctx, s.pool, buyerID); err != nil {
 		return models.OfferRef{}, err
@@ -76,6 +79,9 @@ func (s *OfferService) MakeOffer(ctx context.Context, buyerID, listingID uuid.UU
 		}
 		if listing.SellerID == buyerID {
 			return apierr.Forbidden("You can't make an offer on your own listing.")
+		}
+		if err := requireNotBlocked(ctx, tx, buyerID, listing.SellerID); err != nil {
+			return err
 		}
 		if listing.ListingType == models.ListingTypeAuction {
 			return apierr.Conflict("This listing is an auction. Place a bid instead.")

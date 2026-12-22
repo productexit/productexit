@@ -280,6 +280,44 @@ func TestLegalCompleteTextMigration(t *testing.T) {
 	}
 }
 
+// TestPrivacyIPhoneAppMigration checks migration 098, the newest Privacy Policy:
+// 095's text with the iPhone app added, and only the draft note in the way of
+// publishing it.
+func TestPrivacyIPhoneAppMigration(t *testing.T) {
+	privacy := func(file string) string {
+		raw, err := migrations.FS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := regexp.MustCompile(`(?s)\('privacy', \$md\$(.*?)\$md\$`).FindStringSubmatch(string(raw))
+		if b == nil {
+			t.Fatalf("%s has no privacy policy", file)
+		}
+		return b[1]
+	}
+	old, body := privacy("095_legal_complete_text.sql"), privacy("098_privacy_iphone_app.sql")
+	if err := legalPublishCheck(body); err == nil || len(err.Missing) != 1 || err.Missing[0] != "the DRAFT FOR LEGAL REVIEW note" {
+		t.Errorf("only the draft note may block publishing: %v", err)
+	}
+	changed := 0
+	for _, line := range strings.Split(old, "\n") {
+		if !strings.Contains(body, line) {
+			changed++
+		}
+	}
+	if changed != 0 {
+		// 1.7 only gains words at its end, so its line still has to be found up to there.
+		if changed != 1 || !strings.Contains(body, "reviews and reports, and the members you block.") {
+			t.Errorf("%d lines of 095 are missing", changed)
+		}
+	}
+	for _, want := range []string{"device token", "Apple's Push Notification service", "| Members you block |", "Keychain"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the privacy policy doesn't say %q", want)
+		}
+	}
+}
+
 // addCatalog inserts catalog rows and removes them afterwards. priceID is empty
 // for an entry that was never synced to Stripe.
 func addCatalog(t *testing.T, pool *pgxpool.Pool, key, name, kind, currency, interval, priceID, metadata string, cents int64, active bool) {

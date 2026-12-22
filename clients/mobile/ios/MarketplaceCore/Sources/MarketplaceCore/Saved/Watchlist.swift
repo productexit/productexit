@@ -194,6 +194,10 @@ public final class Watchlist {
         if state.value == nil { await load() }
     }
 
+    /// Reads the list again for the hearts on cards: on pulling down in Browse or a category page, and on coming back
+    /// to the app, so a failed load recovers and a watch made on the website shows. Signed out, it does nothing.
+    public func refreshHearts() async { await load() }
+
     /// Forgets everything when someone else is signed in. Safe to call at any time.
     public func personChanged() {
         let now = session.user?.id

@@ -5,6 +5,7 @@ import SwiftUI
 /// A category's own page, as the website's `/c/<category>`: its intro, its featured strip and its listings.
 struct CategoryView: View {
     @Environment(SessionModel.self) private var session
+    @Environment(Watchlist.self) private var watchlist
     @State private var page: Loader<CategoryPage>
     @State private var featured: Loader<[Listing]>
     @State private var search: ListingSearch
@@ -55,7 +56,8 @@ struct CategoryView: View {
             async let results: Void = search.refresh()
             async let intro: Void = page.load()
             async let strip: Void = featured.load()
-            _ = await (results, intro, strip)
+            async let hearts: Void = watchlist.refreshHearts()
+            _ = await (results, intro, strip, hearts)
         }
         .navigationTitle(shown.label)
         .navigationBarTitleDisplayMode(.inline)
@@ -66,7 +68,8 @@ struct CategoryView: View {
         .task {
             async let intro: Void = page.loadIfNeeded()
             async let strip: Void = featured.loadIfNeeded()
-            _ = await (intro, strip)
+            async let hearts: Void = watchlist.loadIfNeeded()
+            _ = await (intro, strip, hearts)
         }
     }
 

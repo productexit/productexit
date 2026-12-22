@@ -16,6 +16,7 @@ struct BrowseView: View {
     @State private var showsFilters = false
     @State private var publicPage: PublicPage?
     @Environment(AppNavigation.self) private var navigator
+    @Environment(Watchlist.self) private var watchlist
     @AccessibilityFocusState private var filtersFocused: Bool
 
     private let settings: NotificationSettings
@@ -77,7 +78,8 @@ struct BrowseView: View {
                 async let results: Void = search.refresh()
                 async let strip: Void = featured.load()
                 async let list: Void = categories.load()
-                _ = await (results, strip, list)
+                async let hearts: Void = watchlist.refreshHearts()
+                _ = await (results, strip, list, hearts)
             }
             .scrollDismissesKeyboard(.immediately)
             .tabHeader { PublicMenu(page: $publicPage) } // the tab's header has no navigation bar
@@ -100,7 +102,8 @@ struct BrowseView: View {
         .task {
             async let strip: Void = featured.loadIfNeeded()
             async let list: Void = categories.loadIfNeeded()
-            _ = await (strip, list)
+            async let hearts: Void = watchlist.loadIfNeeded() // a failure at launch is tried again here
+            _ = await (strip, list, hearts)
         }
         // A new search asks for the currency again; bounds already typed keep theirs.
         .onChange(of: settings.displayCurrency) { Task { await search.refresh() } }

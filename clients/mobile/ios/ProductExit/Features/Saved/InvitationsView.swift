@@ -51,19 +51,12 @@ struct InvitationsView: View {
                 await invitations.load()
             }
         case .loaded(let list) where list.isEmpty:
-            if showsAccountLink {
-                MessageCard(
-                    title: "No invitations yet",
-                    message: "A complete buyer profile, with invitations turned on, helps sellers find you.",
-                    systemImage: "envelope.open", actionTitle: "Open your buyer profile"
-                ) { navigator.open(.invitationSettings) }
-            } else {
-                MessageCard(
-                    title: "No invitations yet",
-                    message: "A complete buyer profile, with invitations turned on, helps sellers find you.",
-                    systemImage: "envelope.open"
-                )
-            }
+            MessageCard(
+                title: "No invitations yet",
+                message: "A complete buyer profile, with invitations turned on, helps sellers find you.",
+                systemImage: "envelope.open", actionTitle: "Open your buyer profile",
+                retry: showsAccountLink ? { navigator.open(.invitationSettings) } : nil
+            )
         case .loaded(let list):
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: 16, alignment: .top)], spacing: 20) {
                 ForEach(list) { invitation in

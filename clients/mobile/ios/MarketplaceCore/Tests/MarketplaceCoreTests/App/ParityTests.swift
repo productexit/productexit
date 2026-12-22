@@ -36,7 +36,7 @@ import Testing
         "/api/v1/auth/password": (.website, "the website's; the app sends its refresh token itself to POST /me/password, which keeps its session (AGENTS.md)"),
         "/api/v1/boosts/survey": (.website, "a page the server shows from a link in the boost email"),
         "/api/v1/email/unsubscribe": (.website, "a page the server shows from a link in an email"),
-        "/api/v1/me/background-check": (.five, "the person pays for a Checkr check first (billing)"),
+        "/api/v1/me/background-check": (.five, "background checks are stage 5 (spec)"),
         "/api/v1/avatars/{userId}": (.byAddress, "answers carry avatarUrl; ImageAddress loads it"),
         "/api/v1/logos/{productId}": (.byAddress, "answers carry logoUrl; ProductLogo loads it"),
         "/api/v1/product-images/{imageId}": (.byAddress, "answers carry each gallery image's url"),
@@ -60,9 +60,9 @@ import Testing
         "/api/v1/me/referrals": (.five, "/account/referrals opens ComingNotice"),
         "/api/v1/me/referrals/tax-form": (.five, "referral payouts"),
         "/api/v1/managed-sale/threshold": (.four, "a seller asks for a managed sale in Studio"),
-        "/api/v1/service-requests/{requestId}/cancel": (.five, "paid add-ons (assisted review, managed sale)"),
+        "/api/v1/service-requests/{requestId}/cancel": (.three, "used inside the deal room"),
         "/api/v1/service-requests/{requestId}/data-room": (.five, "paid add-ons: the reviewer's view of a data room"),
-        "/api/v1/service-requests/{requestId}/deliverable": (.five, "paid add-ons: the review's report"),
+        "/api/v1/service-requests/{requestId}/deliverable": (.three, "used inside the deal room"),
         "/api/v1/waitlist": (.website, "the website shows it instead of the marketplace while waitlist_mode is on, before launch; the app ships after"),
         "/api/v1/newsletter/confirm": (.website, "the confirmation link in the email opens the website"),
         "/api/v1/me/team": (.five, "Pro team seats: /account/team opens ComingNotice"),
@@ -83,6 +83,25 @@ import Testing
             #""/api/v1/listings/{}/data-room""#, #"path + "/questions/{}/close""#,
         ],
         "/api/v1/legal/{kind}/versions/{version}": [#""/api/v1/legal/{}""#, #""/versions/{}""#],
+    ]
+
+    /// Called paths with more than one method, by method, with how the app sends each (interpolations as `{}`). A new
+    /// method on one of them fails `everyMethodOfACalledPathIsSent` until it is sent or listed.
+    static let methodCalls: [String: [String: String]] = [
+        "/api/v1/me": ["get": #"get("/api/v1/me")"#, "patch": #".patch, "/api/v1/me","#],
+        "/api/v1/me/settings": ["get": #"get("/api/v1/me/settings")"#, "put": #"put("/api/v1/me/settings","#],
+        "/api/v1/me/buyer-profile": ["get": #"get("/api/v1/me/buyer-profile")"#, "put": #"put("/api/v1/me/buyer-profile","#],
+        "/api/v1/me/blocks/{userId}": ["put": #".put, "/api/v1/me/blocks/{}")"#, "delete": #".delete, "/api/v1/me/blocks/{}")"#],
+        "/api/v1/messages/{messageId}/like": [
+            "put": #".put, "/api/v1/messages/{}/like")"#, "delete": #".delete, "/api/v1/messages/{}/like")"#,
+        ],
+        "/api/v1/listings/{listingId}/watch": [
+            "put": #".put, "/api/v1/listings/{}/watch")"#, "delete": #".delete, "/api/v1/listings/{}/watch")"#,
+        ],
+        "/api/v1/me/saved-searches": ["get": #"get("/api/v1/me/saved-searches")"#, "post": #"post("/api/v1/me/saved-searches","#],
+        "/api/v1/me/saved-searches/{searchId}": [
+            "patch": #"patch("/api/v1/me/saved-searches/{}","#, "delete": #".delete, "/api/v1/me/saved-searches/{}")"#,
+        ],
     ]
 
     /// Not for buyers before a deal: the admin portal, other services' webhooks, Studio (stage 4) and deal rooms (stage 3).
@@ -116,6 +135,21 @@ import Testing
             #expect(!sources.contains(Self.literal(path)), "\(path) is written out now: take it off builtFromParts")
         }
         #expect(Set(Self.notCalled.keys).isDisjoint(with: Self.builtFromParts.keys))
+    }
+
+    /// Paths are matched without their method, so each method of a called path with several is checked here.
+    @Test func everyMethodOfACalledPathIsSent() throws {
+        let sources = try Self.appSources()
+        let spec = try Self.specPaths()
+        for (path, methods) in spec.sorted(by: { $0.key < $1.key })
+        where methods.count > 1 && !Self.isOutOfScope(path) && Self.isCalled(path, in: sources) {
+            let calls = Self.methodCalls[path] ?? [:]
+            #expect(Set(calls.keys) == Set(methods), "\(path): list how the app sends \(methods.sorted()) in methodCalls")
+            for (method, call) in calls.sorted(by: { $0.key < $1.key }) {
+                #expect(sources.contains(call), "\(method.uppercased()) \(path) isn't sent as \(call)")
+            }
+        }
+        for path in Self.methodCalls.keys.sorted() { #expect((spec[path]?.count ?? 0) > 1, "\(path) has one method now") }
     }
 
     /// Saved and Inbox are real now: neither says it isn't in the app yet.

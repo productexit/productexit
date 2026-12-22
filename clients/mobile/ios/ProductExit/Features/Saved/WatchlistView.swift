@@ -81,6 +81,8 @@ struct WatchHeart: View {
     @Environment(SignInPrompt.self) private var signInPrompt
     /// This heart was tapped, so this one says why it went back: the same listing may have another heart below.
     @State private var isAsking = false
+    /// Grows with the text size, so the glyph never outgrows its frame.
+    @ScaledMetric(relativeTo: .title2) private var size = 44.0
 
     var body: some View {
         let isOn = watchlist.isWatched(listingID: listingID)
@@ -96,7 +98,7 @@ struct WatchHeart: View {
             Image(systemName: isOn ? "heart.fill" : "heart")
                 .font(.title2)
                 .foregroundStyle(isOn ? Color.red : Color.peTextSecondary)
-                .frame(width: 44, height: 44)
+                .frame(width: size, height: size)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

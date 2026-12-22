@@ -91,7 +91,7 @@ app looks, sounds or moves has a test.
 `notCalled` list, each with a reason and the stage it belongs to: deal rooms and GitHub handover are stage 3, Studio and
 selling stage 4, billing, background checks, paid add-ons, referrals and Pro teams stage 5; crawler, browser and email
 pages stay on the website, and images are loaded from the addresses answers carry. A path built from parts goes in
-`builtFromParts`. It matches paths, not methods. A new endpoint for buyers therefore needs a call in the app or a line
+`builtFromParts`. It matches paths; a called path with several methods also needs each method's call in `methodCalls`. A new endpoint for buyers therefore needs a call in the app or a line
 there, and the list fails when it goes stale. The same file checks that Saved and Inbox have no placeholder left.
 
 Also not in the app, by choice: the website's launch waitlist (shown instead of the marketplace while `waitlist_mode` is
@@ -285,7 +285,9 @@ sign-in. Give `ComingPage` a sentence for a new path.
 `Watchlist` and `SavedSearches` are one each for the whole app (`RootView` puts them in the environment), so a heart on
 the listing page and the Saved tab agree, and a search saved in Browse is in Saved. A listing card gets its heart from
 `WatchableListingCard(listing:value:)`, which lays the heart over the link rather than inside it; the hearts on cards fill
-from the watchlist, which `RootView` loads once per person (`Watchlist.loadIfNeeded()`). `SaveSearchOffer` says where
+from the watchlist, which `RootView`, Browse and category pages load once per person (`Watchlist.loadIfNeeded()`), and
+read again on pulling down and on coming back to the app (`refreshHearts()`), so a failure recovers and a watch made on the
+website shows. `SaveSearchOffer` says where
 Browse and category pages offer to save a search and in what words, and `SaveSearchButton(title:filter:categoryName:)`
 is the button. Each forgets everything when someone
 else signs in (`personChanged()`) and drops an answer that arrives for the person before. `WatchHeart(listingID:name:)`

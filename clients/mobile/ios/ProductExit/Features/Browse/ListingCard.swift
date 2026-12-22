@@ -25,10 +25,12 @@ struct ListingCard: View {
     let listing: Listing
     /// The top corner is kept free for a `WatchHeart` laid over the card.
     var roomForHeart = false
+    /// The heart's frame less the card's padding, growing with it.
+    @ScaledMetric(relativeTo: .title2) private var heartReserve = 36.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            CardHeader(listing: listing).padding(.trailing, roomForHeart ? 36 : 0)
+            CardHeader(listing: listing).padding(.trailing, roomForHeart ? heartReserve : 0)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     ProductLogo(listing: listing)

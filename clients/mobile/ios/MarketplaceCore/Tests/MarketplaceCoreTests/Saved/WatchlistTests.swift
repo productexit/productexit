@@ -181,6 +181,26 @@ struct WatchlistTests {
         #expect(server.requests(to: "/api/v1/me/watchlist").count == 2)
     }
 
+    /// Pulling down in Browse or a category, or coming back to the app, reads the list again (`refreshHearts`), so a
+    /// watch made on the website fills its card's heart and a failure at launch recovers.
+    @Test func refreshingHeartsReadsTheListAgain() async {
+        let (watchlist, _) = await watchlist()
+        server["/api/v1/me/watchlist"] = .error(500, "INTERNAL", "Try again later.")
+        await watchlist.loadIfNeeded()
+        server["/api/v1/me/watchlist"] = watchlistReply((listingA, "published"))
+        await watchlist.refreshHearts()
+        #expect(watchlist.isWatched(listingID: listingA))
+        server["/api/v1/me/watchlist"] = watchlistReply((listingA, "published"), (listingB, "published"))
+        await watchlist.refreshHearts()
+        #expect(watchlist.isWatched(listingID: listingB))
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 3)
+
+        let signedOut = server.session()
+        let nobody = Watchlist(session: signedOut, limits: FreeLimits(client: signedOut.client))
+        await nobody.refreshHearts()
+        #expect(server.requests(to: "/api/v1/me/watchlist").count == 3)
+    }
+
     @Test func signedOutNothingIsWatched() async {
         let session = server.session()
         let watchlist = Watchlist(session: session, limits: FreeLimits(client: session.client))

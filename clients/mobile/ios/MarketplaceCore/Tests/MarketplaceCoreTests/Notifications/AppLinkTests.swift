@@ -143,3 +143,18 @@ import Testing
         #expect(navigation.tab == .saved && navigation.request == nil)
     }
 }
+
+@Suite struct PurchasePagesTests {
+    @Test func theNoticeNamesNoPriceAndOffersNoLink() {
+        for path in ["/pricing", "/pricing?plan=pro", "/account/billing", "/account/billing/return?x=1", "/pricing/"] {
+            #expect(PurchasePages.contains(path: path), "\(path)")
+        }
+        for path in ["/account/team", "/account", "/pricingx", "/studio", "/deals/1", "/account/billing-info"] {
+            #expect(!PurchasePages.contains(path: path), "\(path)")
+        }
+        let notice = PurchasePages.notice.lowercased()
+        #expect(!notice.contains("price") && !notice.contains("website") && !notice.contains("plan") && !notice.contains("."
+            + "com"))
+        #expect(notice.filter { $0 == "." }.count == 1)
+    }
+}

@@ -245,11 +245,11 @@ import Testing
             == "You offer the full asking price, $132,000 (one hundred thirty-two thousand USD), for Briefwell. The seller can accept, decline or counter it.")
     }
 
-    /// What was typed, as it will be read: "1,5" is 15 dollars, not one and a half.
+    /// What was typed, as it will be read: "1,5" is no amount in dollars (never 15, and never one and a half).
     @Test func theAmountIsShownAsItWillBeRead() async throws {
         let form = try await form(FakeServer())
         form.amountText = "1,5"
-        #expect(form.amountPreview == "That's $15.")
+        #expect(form.amountPreview == nil)
         form.amountText = "1.5"
         #expect(form.amountPreview == "That's $1.50.")
         form.amountText = "1.505"
@@ -402,6 +402,17 @@ import Testing
         for (text, currency, locale, cents) in cases {
             #expect(AmountText.cents(text, currency: currency, locale: locale) == cents, "\(text) \(currency)")
         }
+    }
+
+    /// A comma that isn't between groups of three is a decimal comma, which these locales don't have: refuse it
+    /// instead of reading "250,50" as 25,050.
+    @Test func aCommaDecimalIsNeverReadAsGrouping() {
+        for text in ["250,50", "25,0", "1,2345", "1,000,5", ",500", "1,,000", "1 00"] {
+            #expect(AmountText.cents(text, currency: "USD", locale: enUS) == nil, "\(text)")
+        }
+        #expect(AmountText.cents("250,50", currency: "EUR", locale: Locale(identifier: "de_DE")) == 25_050)
+        #expect(AmountText.cents("1,00,000", currency: "INR", locale: Locale(identifier: "en_IN")) == 10_000_000)
+        #expect(AmountText.cents("1,234,567", currency: "USD", locale: enUS) == 123_456_700)
     }
 
     @Test func writesAnAmountToEdit() {

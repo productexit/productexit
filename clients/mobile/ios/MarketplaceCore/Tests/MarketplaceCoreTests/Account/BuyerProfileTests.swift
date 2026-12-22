@@ -208,7 +208,7 @@ struct BuyerProfileTests {
         #expect(DollarAmount.parse("0.07") == .cents(7))
         // A Double would make this ...992.
         #expect(DollarAmount.parse("9007199254740993") == .cents(900_719_925_474_099_300))
-        for bad in ["12.345", "1e5", "-5", "50k", "1.2.3", "$", ".5", "99999999999999999999", "٣٠٠"] {
+        for bad in ["12.345", "1e5", "-5", "50k", "1.2.3", "$", ".5", "99999999999999999999", "٣٠٠", "250,50", "1,2345"] {
             #expect(DollarAmount.parse(bad) == .invalid, "\(bad)")
         }
         #expect(DollarAmount.text(nil) == "" && DollarAmount.text(0) == "0")

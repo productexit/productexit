@@ -45,7 +45,7 @@ private func draft(
         #expect(ValuationDraft.cents(fromMoney: text) == cents)
     }
 
-    @Test(arguments: ["", "$", "1.234", ".5", "5.", "-3", "1e3", "12a", "1.2.3", "90071992547409.92", "99999999999999999999999"])
+    @Test(arguments: ["", "$", "1.234", ".5", "5.", "-3", "1e3", "12a", "1.2.3", "90071992547409.92", "99999999999999999999999", "250,50", "1,2345"])
     func moneyTheWebsiteRefusesIsRefused(text: String) {
         #expect(ValuationDraft.cents(fromMoney: text) == nil)
     }

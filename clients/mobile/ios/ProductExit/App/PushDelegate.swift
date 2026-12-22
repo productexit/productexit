@@ -36,9 +36,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        let link = notification.request.content.userInfo["link"] as? String
         let shows = await MainActor.run {
             onArrival()
-            return registration?.showsArriving() ?? false
+            return registration?.showsArriving(link: link) ?? false
         }
         // Nothing for an account that isn't the one signed in here.
         return shows ? [.banner, .list, .badge, .sound] : []

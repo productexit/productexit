@@ -280,14 +280,28 @@ struct PushRegistrationTests {
     /// With the app in front, a push is shown only for the account the phone is registered for.
     @Test func aPushArrivingForAnotherAccountIsNotShown() async {
         let (session, push) = await signedInWithPush("u1")
-        #expect(push.showsArriving())
+        #expect(push.showsArriving(link: nil))
         await session.signOut()
-        #expect(!push.showsArriving())
+        #expect(!push.showsArriving(link: nil))
         await server.signIn("u2", to: session)
         await push.sessionChanged()
-        #expect(!push.showsArriving()) // not until its own token is registered
+        #expect(!push.showsArriving(link: nil)) // not until its own token is registered
         await push.received(token: tokenBytes)
-        #expect(push.showsArriving())
+        #expect(push.showsArriving(link: nil))
+    }
+
+    /// A message for the conversation already open is on screen in a moment: the banner would say it twice.
+    @Test func aPushForTheThreadOnScreenIsNotShown() async {
+        let (_, push) = await signedInWithPush("u1")
+        #expect(push.showsArriving(link: "/messages/c1"))
+        push.threadOnScreen = "c1"
+        #expect(!push.showsArriving(link: "/messages/c1"))
+        #expect(!push.showsArriving(link: "/messages/c1?src=push"))
+        #expect(push.showsArriving(link: "/messages/c2"))
+        #expect(push.showsArriving(link: nil))
+        #expect(push.showsArriving(link: "/watchlist"))
+        push.threadOnScreen = nil
+        #expect(push.showsArriving(link: "/messages/c1"))
     }
 
     @Test func theBadgeIsZeroSignedOut() async {

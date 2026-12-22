@@ -1,3 +1,4 @@
+import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
@@ -11,8 +12,11 @@ struct ComingPage: Identifiable, Hashable {
 
     init(path: String, message: String? = nil) {
         self.path = path
-        self.message = message ?? Self.message(for: path)
+        self.message = PurchasePages.contains(path: path) ? PurchasePages.notice : message ?? Self.message(for: path)
     }
+
+    /// Whether the notice may offer to open the website: not for a page where something is bought.
+    var opensWebsite: Bool { !PurchasePages.contains(path: path) }
 
     static func deal(_ id: String) -> ComingPage { ComingPage(path: "/deals/\(id)") }
     static func studio(productID: String?) -> ComingPage { ComingPage(path: productID.map { "/studio/listings/\($0)" } ?? "/studio") }
@@ -22,8 +26,6 @@ struct ComingPage: Identifiable, Hashable {
         let pages: [(prefix: String, message: String)] = [
             ("/deals", "Deal rooms are on the website for now, under Deals."),
             ("/studio", "Your listings are managed in Studio, on the website for now."),
-            ("/pricing", "Plans and prices are on the website."),
-            ("/account/billing", "Billing is in your account on the website."),
             ("/account/team", "Your team is in your account on the website."),
             ("/account/referrals", "Referrals are in your account on the website."),
             ("/account/data", "Copies of the documents you signed are in your account on the website, under Your data."),
@@ -56,19 +58,21 @@ struct ComingNotice: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Image(systemName: "safari")
+                    Image(systemName: page.opensWebsite ? "safari" : "info.circle")
                         .font(.title)
                         .foregroundStyle(Color.brand)
                         .accessibilityHidden(true)
                     Text("Not in the app yet").headingStyle().foregroundStyle(Color.peInk).accessibilityAddTraits(.isHeader)
                     Text(page.message).font(.peBody).foregroundStyle(Color.peTextSecondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Open the website") {
-                        if let url = URL(string: page.path, relativeTo: site)?.absoluteURL { openURL(url) }
-                        dismiss()
+                    if page.opensWebsite {
+                        Button("Open the website") {
+                            if let url = URL(string: page.path, relativeTo: site)?.absoluteURL { openURL(url) }
+                            dismiss()
+                        }
+                        .buttonStyle(.brand)
+                        .accessibilityHint("Opens it in Safari")
+                        .padding(.top, 8)
                     }
-                    .buttonStyle(.brand)
-                    .accessibilityHint("Opens it in Safari")
-                    .padding(.top, 8)
                 }
                 .padding(24)
                 .frame(maxWidth: 480, alignment: .leading)

@@ -351,15 +351,12 @@ public final class Bidding {
 
     private func money(_ cents: Int64) -> String { format.money(cents) }
 
-    /// Whole units of the currency, digits and grouping only, without floating point. Nil for anything else.
+    /// Whole units of the currency, digits and grouping only, read as `AmountText` does, so "250,50" is refused rather
+    /// than read as 25,050. Nil for anything else, a decimal part included.
     static func parse(_ text: String, currency: String, locale: Locale) -> Int64? {
-        let separators = Set([",", locale.groupingSeparator ?? ",", "\u{00A0}", "\u{202F}", " "].joined())
-        let digits = text.trimmingCharacters(in: .whitespaces).filter { !separators.contains($0) }
-        guard !digits.isEmpty, digits.count <= 12, digits.allSatisfy({ $0.isASCII && $0.isNumber }), let units = Int64(digits) else {
-            return nil
-        }
-        let unit = (0..<Money.fractionDigits(currency)).reduce(Int64(1)) { value, _ in value * 10 }
-        return units * unit
+        let decimal = Character(locale.decimalSeparator ?? ".")
+        guard !text.contains(decimal), text.filter(\.isNumber).count <= 12 else { return nil }
+        return AmountText.cents(text, currency: currency, locale: locale)
     }
 
     static func wholeUnits(_ cents: Int64, currency: String, locale: Locale) -> String {

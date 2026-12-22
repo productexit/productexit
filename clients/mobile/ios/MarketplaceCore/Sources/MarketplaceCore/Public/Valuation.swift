@@ -128,9 +128,13 @@ public struct ValuationDraft: Equatable, Sendable {
 
     /// "$1,234.56" is 123456. Digits with at most two after the point; `$`, commas and spaces are ignored.
     public static func cents(fromMoney text: String) -> Int64? {
-        let kept = String(text.filter { $0 != "$" && $0 != "," && !$0.isWhitespace })
-        guard let (whole, fraction) = decimal(kept) else { return nil }
-        return scaled(whole, fraction).flatMap { $0 <= maxSafeInteger ? $0 : nil }
+        var kept = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if kept.hasPrefix("$") { kept.removeFirst() }
+        guard !kept.hasSuffix("."),
+              let cents = AmountText.cents(kept, currency: "USD", locale: Locale(identifier: "en_US")),
+              cents <= maxSafeInteger
+        else { return nil }
+        return cents
     }
 
     /// "-12.5" and "30%" are -1250 and 3000 basis points. At most two digits after the point.

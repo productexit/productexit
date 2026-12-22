@@ -47,6 +47,7 @@ struct ThreadView: View {
     /// Where VoiceOver goes when the reply area changes under it.
     @AccessibilityFocusState private var isOnReply: Bool
     private let close: (() -> Void)?
+    private let id: String
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionModel.self) private var session
     @Environment(PushRegistration.self) private var push
@@ -59,6 +60,7 @@ struct ThreadView: View {
         onRead: @escaping @MainActor (String) -> Void = { _ in }, close: (() -> Void)? = nil
     ) {
         self.close = close
+        self.id = id
         self.settings = settings
         _thread = State(initialValue: MessageThread(session: session, id: id, draft: draft, onRead: onRead))
         _listingAPI = State(initialValue: ListingDetailAPI(client: session.client))
@@ -69,6 +71,8 @@ struct ThreadView: View {
             content(conversation)
         }
         .background(Color.pePage.ignoresSafeArea())
+        .onAppear { push.threadOnScreen = id }
+        .onDisappear { if push.threadOnScreen == id { push.threadOnScreen = nil } }
         .navigationTitle(thread.conversation?.summary.other.displayName ?? "Conversation")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -4935,7 +4935,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reply in a conversation */
+        /**
+         * Reply in a conversation
+         * @description Sending also marks this thread's bell notifications read for the caller.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -4981,7 +4984,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark a conversation read for the caller */
+        /**
+         * Mark a conversation read for the caller
+         * @description Also marks this thread's bell notifications read.
+         */
         post: {
             parameters: {
                 query?: never;

@@ -193,3 +193,11 @@ the app](../README.md#links-that-open-the-app); Debug builds never open these li
 51. Settings > Developer > Network Link Conditioner, "Very Bad Network". Send an offer, a bid and a message, and sign an
     NDA: each says it's sending, never sends twice, and says where it stands when the answer is lost.
 52. Open a large data-room file: it says it is loading, and Done while it loads leaves nothing behind: the next file opens normally and nothing appears in Files.
+53. Open an image attachment in a message and choose Share > Save Image: iOS asks nothing the app hasn't explained
+    ("Product Exit saves a picture to your photo library only when you choose Save Image"), the picture is in Photos,
+    and the app doesn't end. Share an image from a data-room file (FileViewer) the same way: the file is still there
+    and opens again afterwards, not removed mid-share.
+54. Open a link to `/pricing` or `/account/billing` (a guide, an email): a sheet says one sentence that it isn't
+    available in the app, with no "Open the website" button and no mention of prices.
+55. With a conversation open, a push for that same conversation shows no banner (the message appears in it); one for
+    another conversation does.

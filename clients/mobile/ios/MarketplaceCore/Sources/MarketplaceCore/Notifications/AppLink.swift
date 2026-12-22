@@ -180,3 +180,15 @@ public final class AppNavigation {
         return request.link
     }
 }
+
+/// Website pages where something is bought: the app says only that they aren't here, with no button, link or mention of
+/// what they cost (App Store guideline 3.1.1), until a stage brings in-app purchase.
+public enum PurchasePages {
+    public static let notice = "This isn't available in the app."
+
+    /// `/pricing` and `/account/billing`, with anything below them or a query.
+    public static func contains(path: String) -> Bool {
+        let page = path.prefix { $0 != "?" && $0 != "#" }
+        return ["/pricing", "/account/billing"].contains { page == $0 || page.hasPrefix($0 + "/") }
+    }
+}

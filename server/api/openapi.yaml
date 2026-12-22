@@ -2115,6 +2115,7 @@ paths:
   /api/v1/conversations/{conversationId}/messages:
     post:
       summary: Reply in a conversation
+      description: Sending also marks this thread's bell notifications read for the caller.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ConversationId" }]
       requestBody:
@@ -2135,6 +2136,7 @@ paths:
   /api/v1/conversations/{conversationId}/read:
     post:
       summary: Mark a conversation read for the caller
+      description: Also marks this thread's bell notifications read.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/ConversationId" }]
       responses:

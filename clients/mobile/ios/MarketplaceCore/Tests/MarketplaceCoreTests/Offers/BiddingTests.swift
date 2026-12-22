@@ -630,6 +630,18 @@ private func bidding(_ listing: ListingDetail, _ recorder: Recorder, now: Date =
     }
 }
 
+@MainActor @Suite struct BidAmountTests {
+    @Test func bidsAreWholeUnitsAndACommaDecimalIsRefused() {
+        #expect(Bidding.parse("57,120", currency: "USD", locale: us) == 5_712_000)
+        #expect(Bidding.parse("57120", currency: "USD", locale: us) == 5_712_000)
+        #expect(Bidding.parse("5,000", currency: "JPY", locale: us) == 5_000)
+        #expect(Bidding.parse("57.000,00", currency: "EUR", locale: Locale(identifier: "de_DE")) == nil)
+        for text in ["250,50", "250.50", "", "12a", "1,2345"] {
+            #expect(Bidding.parse(text, currency: "USD", locale: us) == nil, "\(text)")
+        }
+    }
+}
+
 @Suite struct AuctionClockTests {
     @Test(arguments: [
         (2 * 86_400 + 3 * 3600 + 59, "2d 3h", "2 days 3 hours left"),

@@ -22,6 +22,7 @@ public enum AmountText {
         let grouping: Set<Character> = Set([",", ".", " ", "'", "\u{00A0}", "\u{202F}"] + (locale.groupingSeparator.map { Array($0) } ?? []))
             .subtracting(decimal)
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.groupsAreSound(trimmed, decimal: decimal, grouping: grouping) else { return nil }
         trimmed.removeAll { grouping.contains($0) }
         let parts = trimmed.split(separator: Character(decimal), omittingEmptySubsequences: false)
         guard (1...2).contains(parts.count), let whole = parts.first, !whole.isEmpty else { return nil }
@@ -37,6 +38,22 @@ public enum AmountText {
             cents = sum
         }
         return cents
+    }
+
+    /// A separator before the decimal point must sit between groups of digits: one to three first, two or three in the
+    /// middle (Indian grouping), and three last. So "250,50", which means 250.50 where the comma is the decimal
+    /// separator, is refused where it is not, instead of being read as 25,050.
+    private static func groupsAreSound(_ text: String, decimal: String, grouping: Set<Character>) -> Bool {
+        let whole = text.split(separator: Character(decimal), maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        let groups = whole.split(omittingEmptySubsequences: false) { grouping.contains($0) }
+        guard groups.count > 1 else { return true }
+        return groups.enumerated().allSatisfy { index, group in
+            switch index {
+            case 0: (1...3).contains(group.count)
+            case groups.count - 1: group.count == 3
+            default: (2...3).contains(group.count)
+            }
+        }
     }
 
     /// `cents` as an editable amount: "132,000", with the minor digits only when there are some.
@@ -116,7 +133,7 @@ enum OfferRefusal {
 
     /// What to say: the server's message, except where the app has its own words.
     static func text(_ error: any Error) -> String {
-        error.code == .membershipRequired ? "This needs a Pro membership." : error.userMessage
+        error.code == .membershipRequired ? ProMembership.required : error.userMessage
     }
 }
 

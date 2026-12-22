@@ -170,19 +170,13 @@ public enum DollarAmount {
     /// "$1,250,000", "250 000" or "10000.50". Grouping commas and spaces and a leading $ are ignored; at most two digits
     /// after the point.
     public static func parse(_ text: String) -> Parsed {
-        var text = text.filter { $0 != "," && !$0.isWhitespace }
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .empty }
         if text.hasPrefix("$") { text.removeFirst() }
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count <= 2, let whole = parts.first, !whole.isEmpty, whole.allSatisfy(\.isASCIIDigit) else { return .invalid }
-        let fraction = parts.count == 2 ? parts[1] : ""
-        guard fraction.count <= 2, fraction.allSatisfy(\.isASCIIDigit), !(parts.count == 2 && fraction.isEmpty) else { return .invalid }
-        guard let dollars = Int64(whole), let cents = Int64(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) else {
+        guard !text.hasSuffix("."), let cents = AmountText.cents(text, currency: "USD", locale: Locale(identifier: "en_US")) else {
             return .invalid
         }
-        let (scaled, overflow) = dollars.multipliedReportingOverflow(by: 100)
-        let (total, overflowAgain) = scaled.addingReportingOverflow(cents)
-        return overflow || overflowAgain ? .invalid : .cents(total)
+        return .cents(cents)
     }
 
     /// "250,000", or "10,000.50" when there are cents. Empty for nil.

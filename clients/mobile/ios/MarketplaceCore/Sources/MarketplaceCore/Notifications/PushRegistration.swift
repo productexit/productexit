@@ -250,10 +250,15 @@ public final class PushRegistration {
         if store.account?.userID != user { store.account = PushAccount(userID: user, since: now()) }
     }
 
-    /// Whether to show a push that arrives with the app in front: only for the account the phone is registered for.
-    public func showsArriving() -> Bool {
-        guard let user = session.user?.id, let account = store.account else { return false }
-        return account.userID == user
+    /// The conversation open on screen, set by its view while it shows.
+    @ObservationIgnored public var threadOnScreen: String?
+
+    /// Whether to show a push that arrives with the app in front: only for the account the phone is registered for,
+    /// and not for the conversation already open, whose new message appears there.
+    public func showsArriving(link: String?) -> Bool {
+        guard let user = session.user?.id, let account = store.account, account.userID == user else { return false }
+        if let link, let open = threadOnScreen, AppLink(path: link) == .thread(id: open) { return false }
+        return true
     }
 
     public func tapped(_ tap: PushTap) { pendingTap = tap }

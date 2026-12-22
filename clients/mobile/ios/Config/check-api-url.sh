@@ -9,7 +9,7 @@ fail() {
 }
 
 if [ "$CONFIGURATION" = Release ]; then
-	how="Pass PE_RELEASE_API_BASE_URL=https://... to xcodebuild. See clients/mobile/ios/README.md."
+	how="Set PE_RELEASE_API_BASE_URL in Config/Release.xcconfig, or pass it to xcodebuild. See clients/mobile/ios/README.md."
 else
 	how="Set PE_DEBUG_API_BASE_URL in Config/Local.xcconfig. See clients/mobile/ios/README.md."
 fi

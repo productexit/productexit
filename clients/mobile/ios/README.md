@@ -47,7 +47,7 @@ show Cloudflare's bot check (Turnstile), in a small web view under the API's own
 |---|---|
 | Tests, on the Mac | `cd MarketplaceCore && swift test` |
 | Compile only (needs no team) | `xcodebuild -project ProductExit.xcodeproj -scheme ProductExit -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` |
-| Compile Release | the same, with `-configuration Release PE_RELEASE_API_BASE_URL=https://example.com` |
+| Compile Release | the same, with `-configuration Release`. It talks to the live site, `https://productexit.com` (`Config/Release.xcconfig`), so **what you do in it is real**; add `PE_RELEASE_API_BASE_URL=https://example.com` for another server |
 
 Without `Local.xcconfig`, add `PE_DEBUG_API_BASE_URL=http://my-mac.local:8080` to compile. A build whose address is
 missing or can't work stops with an explanation; for Release that means anything but `https://` and a host name, with no

@@ -1,6 +1,8 @@
 #include "Base.xcconfig"
 
-// No default on purpose: pass PE_RELEASE_API_BASE_URL=https://... when building.
+// The live site: https and a host name only. For another server, pass PE_RELEASE_API_BASE_URL=https://... to xcodebuild.
+// Two slashes start a comment in this file, so it is written https:/$()/
+PE_RELEASE_API_BASE_URL = https:/$()/productexit.com
 PE_API_BASE_URL = $(PE_RELEASE_API_BASE_URL)
 
 // Push from APNs's production servers (aps-environment production; TestFlight and the App Store), and links to the

@@ -126,7 +126,6 @@ struct RootView: View {
             Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { InboxView(settings: settings) }
                 .badge(counts.inbox)
             Tab("Offers", systemImage: "tag", value: AppTab.deals) { DealsView(client: session.client, settings: settings) }
-            Tab("Sell", systemImage: "storefront", value: AppTab.sell) { SellView() }
         }
         .tabViewStyle(.sidebarAdaptable)
     }

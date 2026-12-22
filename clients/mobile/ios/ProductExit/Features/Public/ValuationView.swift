@@ -9,7 +9,6 @@ struct ValuationView: View {
     @State private var valuation: Valuation
     @State private var email = ""
     @State private var consent = false
-    @State private var coming: ComingPage?
     @FocusState private var focus: ValuationDraft.Field?
     @AccessibilityFocusState private var spokenFocus: Focus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +32,6 @@ struct ValuationView: View {
                     if let estimate = valuation.estimate {
                         result(estimate).id(Focus.result)
                         report
-                        listIt
                     }
                     method
                 }
@@ -48,7 +46,6 @@ struct ValuationView: View {
         .navigationTitle("Valuation")
         .navigationBarTitleDisplayMode(.inline)
         .asksBeforeLeaving(valuation.hasEntries)
-        .comingNotice($coming)
         .task { await valuation.load() }
     }
 
@@ -210,19 +207,6 @@ struct ValuationView: View {
                 announce(valuation.emailProblem ?? valuation.reportNotice ?? valuation.reportCheck.problem)
             }
         }
-    }
-
-    private var listIt: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Ready to see what buyers would pay?").font(.pe(17, .semibold)).accessibilityAddTraits(.isHeader)
-            Text("Start a listing with these figures. Connect Stripe to turn them into verified revenue.")
-                .foregroundStyle(Color.peTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("List your SaaS") { coming = .newListing }
-                .buttonStyle(.brand)
-                .accessibilityHint("Selling is on the website for now")
-        }
-        .card()
     }
 
     private var method: some View {

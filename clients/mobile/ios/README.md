@@ -1,6 +1,6 @@
 # Product Exit for iOS
 
-The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
+The marketplace app, for buyers. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-party code.
 
 | | In the app now | For the rest |
 |---|---|---|
@@ -9,7 +9,6 @@ The buyer and seller app. SwiftUI, Swift 6, iOS 18, iPhone and iPad, no third-pa
 | **Push** | Real: alerts with a fixed title (never what anyone wrote), the app icon's badge, taps that open the notification's page | |
 | **Saved** | Real: Watching (sold and withdrawn listings stay, labelled), Searches (open one in Browse, rename, change alerts, delete; "Your saved searches" after saving one opens it) and Invitations (say why one isn't for you; its link opens the buyer profile). Invitations are also linked from the buyer profile | |
 | **Offers** (the Deals tab until stage 3) | Real: every negotiation, newest first, with its history; withdraw, accept, counter back or decline | Deal rooms: accepting opens `ComingNotice` for `/deals/<id>` |
-| **Sell** | A placeholder that says what will be there | The website |
 | **Account**, behind the photo at the top of every tab | Real: profile, photo, email, identity, buyer profile and proof of funds, password, two-factor, blocked people, emails and currency, a copy of their data, deletion, help and legal | |
 | **Getting in** | Real: signup, login, password reset, confirming an email address, agreeing to updated terms | The link in a reset email opens the website |
 
@@ -71,7 +70,7 @@ xcrun devicectl device process launch --console --device "$PHONE" com.productexi
 Config/                    build settings, Info.plist keys, the API address check
 ProductExit/               the app; Xcode picks up new files here by itself
   App/                     launch and tabs
-  Shared/                  SignedInContent (asks for sign-in), NotInTheAppYet, ComingNotice, FormScreen, SearchPicker,
+  Shared/                  SignedInContent (asks for sign-in), ComingNotice, FormScreen, SearchPicker,
                            BrowserSheet, ShareSheet, BlockAction, and covers for secrets
   Features/<domain>/       one folder per domain
 MarketplaceCore/           models and logic with no UI, tested on the Mac; a folder per domain
@@ -92,10 +91,18 @@ app looks, sounds or moves has a test.
 selling stage 4, billing, background checks, paid add-ons, referrals and Pro teams stage 5; crawler, browser and email
 pages stay on the website, and images are loaded from the addresses answers carry. A path built from parts goes in
 `builtFromParts`. It matches paths; a called path with several methods also needs each method's call in `methodCalls`. A new endpoint for buyers therefore needs a call in the app or a line
-there, and the list fails when it goes stale. The same file checks that Saved and Inbox have no placeholder left.
+there, and the list fails when it goes stale. The same file checks that nothing on screen
+says it is still to come, which App Review refuses.
 
 Also not in the app, by choice: the website's launch waitlist (shown instead of the marketplace while `waitlist_mode` is
 on), and the password reset, newsletter confirmation and unsubscribe pages that emails link to.
+
+## Version 1.0 is for buyers
+
+Selling (Studio) and deal rooms are on the website and the app doesn't promise them: there is no Sell tab, and
+`ComingNotice` says plainly where a deal room or Studio is. Nothing is sold in the app, so it has no purchase code and points
+to no page where something is bought (`PurchasePages`). `PrivacyInfo.xcprivacy` declares what the app collects and why
+it uses UserDefaults: keep it the same as the App Privacy answers in App Store Connect and the privacy policy.
 
 ## Links that open the app
 

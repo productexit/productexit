@@ -93,7 +93,7 @@ public enum AccountLink: Hashable, Sendable {
 
 /// The app's tabs.
 public enum AppTab: Hashable, Sendable {
-    case browse, saved, inbox, deals, sell
+    case browse, saved, inbox, deals
 }
 
 extension AppLink {
@@ -186,9 +186,9 @@ public final class AppNavigation {
 public enum PurchasePages {
     public static let notice = "This isn't available in the app."
 
-    /// `/pricing` and `/account/billing`, with anything below them or a query.
+    /// `/pricing`, `/account/billing` and starting a listing (where a listing plan is chosen), with anything below them or a query.
     public static func contains(path: String) -> Bool {
         let page = path.prefix { $0 != "?" && $0 != "#" }
-        return ["/pricing", "/account/billing"].contains { page == $0 || page.hasPrefix($0 + "/") }
+        return ["/pricing", "/account/billing", "/studio/listings/new"].contains { page == $0 || page.hasPrefix($0 + "/") }
     }
 }

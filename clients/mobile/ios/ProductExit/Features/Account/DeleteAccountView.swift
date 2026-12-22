@@ -83,7 +83,7 @@ struct DeleteAccountView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Something to finish first").headingStyle(18).foregroundStyle(Color.peInk).accessibilityAddTraits(.isHeader)
             Text(blockers).foregroundStyle(Color.peInk).fixedSize(horizontal: false, vertical: true)
-            Text("Your account hasn't changed. Do this on the website for now, then come back here and delete your account. If you're stuck, email \(Help.supportEmail).")
+            Text("Your account hasn't changed. Do this on the website, then come back here and delete your account. If you're stuck, email \(Help.supportEmail).")
                 .foregroundStyle(Color.peTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             LinkButton("Open the website") { openURL(site) }

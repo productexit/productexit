@@ -2,7 +2,7 @@ import MarketplaceCore
 import ProductExitKit
 import SwiftUI
 
-/// A page of the website the app doesn't have yet, such as a deal room or Studio.
+/// A page of the website the app doesn't have, such as a deal room or Studio.
 struct ComingPage: Identifiable, Hashable {
     /// On the website, such as `/deals/<id>`.
     let path: String
@@ -21,17 +21,17 @@ struct ComingPage: Identifiable, Hashable {
     static func deal(_ id: String) -> ComingPage { ComingPage(path: "/deals/\(id)") }
     static func studio(productID: String?) -> ComingPage { ComingPage(path: productID.map { "/studio/listings/\($0)" } ?? "/studio") }
 
-    /// Wording for the pages later stages bring into the app.
+    /// Says plainly where each page is. No "yet" or "for now": App Review refuses an app that reads as unfinished.
     private static func message(for path: String) -> String {
         let pages: [(prefix: String, message: String)] = [
-            ("/deals", "Deal rooms are on the website for now, under Deals."),
-            ("/studio", "Your listings are managed in Studio, on the website for now."),
+            ("/deals", "Agreements, escrow and the handover are done in your deal room on the website. Sign in there with the same account."),
+            ("/studio", "Your listings are managed in Studio, on the website. Sign in there with the same account."),
             ("/account/team", "Your team is in your account on the website."),
             ("/account/referrals", "Referrals are in your account on the website."),
             ("/account/data", "Copies of the documents you signed are in your account on the website, under Your data."),
-            ("/account", "This part of your account is on the website for now."),
+            ("/account", "This part of your account is on the website."),
         ]
-        return pages.first { path.hasPrefix($0.prefix) }?.message ?? "This is on the website for now."
+        return pages.first { path.hasPrefix($0.prefix) }?.message ?? "This is on the website."
     }
 }
 
@@ -62,7 +62,7 @@ struct ComingNotice: View {
                         .font(.title)
                         .foregroundStyle(Color.brand)
                         .accessibilityHidden(true)
-                    Text("Not in the app yet").headingStyle().foregroundStyle(Color.peInk).accessibilityAddTraits(.isHeader)
+                    Text(page.opensWebsite ? "On the website" : "Not in the app").headingStyle().foregroundStyle(Color.peInk).accessibilityAddTraits(.isHeader)
                     Text(page.message).font(.peBody).foregroundStyle(Color.peTextSecondary).fixedSize(horizontal: false, vertical: true)
                     if page.opensWebsite {
                         Button("Open the website") {

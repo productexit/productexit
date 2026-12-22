@@ -146,7 +146,7 @@ import Testing
 
 @Suite struct PurchasePagesTests {
     @Test func theNoticeNamesNoPriceAndOffersNoLink() {
-        for path in ["/pricing", "/pricing?plan=pro", "/account/billing", "/account/billing/return?x=1", "/pricing/"] {
+        for path in ["/pricing", "/pricing?plan=pro", "/account/billing", "/account/billing/return?x=1", "/pricing/", "/studio/listings/new?x=1"] {
             #expect(PurchasePages.contains(path: path), "\(path)")
         }
         for path in ["/account/team", "/account", "/pricingx", "/studio", "/deals/1", "/account/billing-info"] {

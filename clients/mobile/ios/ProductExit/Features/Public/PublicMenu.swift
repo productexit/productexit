@@ -100,8 +100,3 @@ struct PublicLinks: ViewModifier {
             .comingNotice($coming)
     }
 }
-
-extension ComingPage {
-    /// Where "List your SaaS" goes until selling is in the app.
-    static let newListing = ComingPage(path: "/studio/listings/new", message: "Listing a business is done in Studio, on the website for now.")
-}

@@ -87,7 +87,7 @@ extension ListingSections.NDANotice {
         case sign
         /// Signed out: signing needs an account.
         case signIn
-        /// The seller: the signed NDAs are reviewed in Studio, on the website for now.
+        /// The seller: the signed NDAs are reviewed in Studio, on the website.
         case reviewSigned
         /// Nothing: signed, decided, unlocked, their own listing, or the listing no longer takes signatures.
         case none

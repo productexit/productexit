@@ -34,7 +34,7 @@ struct NDAActions: View {
                     case .sign: isSigning = true
                     // Once signed in the page is read again, and says what they can do then.
                     case .signIn: signInPrompt.require {}
-                    case .reviewSigned: coming = ComingPage(path: "/studio/ndas", message: "Signed NDAs are reviewed in Studio, on the website for now.")
+                    case .reviewSigned: coming = ComingPage(path: "/studio/ndas", message: "Signed NDAs are reviewed in Studio, on the website.")
                     case .none: break
                     }
                 }

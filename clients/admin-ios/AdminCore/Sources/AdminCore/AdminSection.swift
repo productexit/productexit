@@ -20,7 +20,7 @@ public enum AdminGroup: CaseIterable, Identifiable, Sendable {
     public var sections: [AdminSection] {
         switch self {
         case .overview: [.kpis]
-        case .moderation: [.listings, .disputes, .messageReports, .reviewReports, .proofOfFunds]
+        case .moderation: [.listings, .disputes, .messageReports, .reviewReports, .proofOfFunds, .channelReviews]
         case .people: [.accounts, .managedSales, .dueDiligence, .valuationLeads, .waitlist, .referrals]
         case .billing: [.revenue, .catalog, .boosts]
         case .content: [.emails, .legal, .successStories, .categories, .social]
@@ -32,7 +32,7 @@ public enum AdminGroup: CaseIterable, Identifiable, Sendable {
 /// A section of the admin portal, with the names and hints of the web's `features/admin/nav.ts`.
 public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
     case kpis
-    case listings, disputes, messageReports, reviewReports, proofOfFunds
+    case listings, disputes, messageReports, reviewReports, proofOfFunds, channelReviews
     case accounts, managedSales, dueDiligence, valuationLeads, waitlist, referrals
     case revenue, catalog, boosts
     case emails, legal, successStories, categories, social
@@ -48,6 +48,7 @@ public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
         case .messageReports: ("Message reports", "Reported messages", "envelope.badge", false)
         case .reviewReports: ("Review reports", "Reported reviews", "star.bubble", false)
         case .proofOfFunds: ("Proof of funds", "Check buyer statements", "banknote", true)
+        case .channelReviews: ("Channel revenue reviews", "Check sellers' revenue exports", "play.rectangle", true)
         case .accounts: ("Accounts", "Look up, suspend, grant roles", "person.2", true)
         case .managedSales: ("Managed sale inquiries", "Seller enquiries, fees and brokers", "briefcase", true)
         case .dueDiligence: ("Assisted due diligence", "Reviewer assignments", "doc.text.magnifyingglass", false)
@@ -62,7 +63,7 @@ public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
         case .successStories: ("Success stories", "Write up consented sales", "quote.bubble", true)
         case .categories: ("Category pages", "Landing-page intros", "square.grid.2x2", true)
         case .social: ("Social posts", "New listings on Facebook and X", "bubble.left.and.bubble.right", false)
-        case .settings: ("Settings", "Identity check threshold", "gearshape", true)
+        case .settings: ("Settings", "Identity checks, channel listings", "gearshape", true)
         case .integrations: ("Integrations", "Stripe, Checkr, Escrow.com, Turnstile, email", "puzzlepiece.extension", true)
         case .apiKeys: ("API keys", "Partner access to listings", "key", true)
         case .audit: ("Audit log", "Money, roles, and other changes", "list.bullet.rectangle", true)

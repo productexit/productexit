@@ -46,8 +46,8 @@ type Review struct {
 	Reply         *ReviewReply `json:"reply"`
 	// Hidden is true when staff removed the review from the public profile.
 	Hidden bool `json:"hidden"`
-	// ListingName is the listing as the public may see it: "a SaaS business
-	// in {category}" while its NDA hides the identity.
+	// ListingName is the listing as the public may see it: HiddenListingName ("a
+	// SaaS business in {category}") while its NDA hides the identity.
 	ListingName string `json:"listingName"`
 }
 
@@ -112,11 +112,6 @@ func VolumeBand(totalCents int64) string {
 	default:
 		return "$1M+"
 	}
-}
-
-// HiddenListingName is how a profile refers to a listing whose NDA hides its identity.
-func HiddenListingName(category string) string {
-	return "a SaaS business in " + CategoryLabel(category)
 }
 
 // ReportedReview is a review in the staff reports queue.

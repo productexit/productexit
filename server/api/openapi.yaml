@@ -9413,13 +9413,14 @@ components:
             body: { type: string, description: Markdown }
     Deal:
       type: object
-      required: [id, reference, status, source, viewerRole, listingId, productName, buyer, seller, amountCents, askingPriceCents,
+      required: [id, assetType, reference, status, source, viewerRole, listingId, productName, buyer, seller, amountCents, askingPriceCents,
                  currency, feeBps, feeCents, escrowHeldCents, inspectionDays, supportDays, nonCompeteMonths, createdAt, agreementsSignedAt,
                  fundedAt, inspectionStartedAt, inspectionEndsAt, completedAt, items, agreements, activity, openIssue, escrow,
                  escrowAvailable, usesLoi, loi, ddEndsAt, exclusivityEndsAt, proceedRequestedAt, openAmendment, saleVisibility,
                  saleVisibilityAnswered, saleIdentityConfidential, caseStudyConsent, saleType, upfrontCents, agreementFields,
                  blanksBlockSigning]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType", description: "What is being sold. A social channel takes no earnout, and its inspection is at least 14 days." }
         agreementFields: { type: array, items: { $ref: "#/components/schemas/AgreementField" }, description: Blanks in the agreements the parties fill in }
         blanksBlockSigning: { type: boolean, description: A document with blanks left can't be signed (production) }
         saleType: { $ref: "#/components/schemas/SaleType" }

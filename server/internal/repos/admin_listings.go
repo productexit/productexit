@@ -402,6 +402,7 @@ func SellerPublishedCount(ctx context.Context, db DBTX, sellerID, exceptListing 
 
 // ModerationSignals are the facts the automated flag rules compare.
 type ModerationSignals struct {
+	AssetType       string
 	AskingCents     int64
 	MRRCents        *int64 // latest, connector rows preferred
 	SelfReportedMRR *int64
@@ -415,13 +416,13 @@ type ModerationSignals struct {
 func LoadModerationSignals(ctx context.Context, db DBTX, listingID uuid.UUID) (ModerationSignals, error) {
 	var s ModerationSignals
 	err := db.QueryRow(ctx, `
-		SELECT l.asking_price_cents, COALESCE(p.website_url, ''), u.created_at,
+		SELECT p.asset_type, l.asking_price_cents, COALESCE(p.website_url, ''), u.created_at,
 		       COALESCE((SELECT v.status = 'passed' FROM product_verifications v WHERE v.product_id = p.id AND v.kind = 'domain'), false),
 		       (SELECT mrr_cents FROM product_metrics pm WHERE pm.product_id = p.id ORDER BY period DESC, (source = 'self_reported') LIMIT 1),
 		       (SELECT mrr_cents FROM product_metrics pm WHERE pm.product_id = p.id AND source = 'self_reported' ORDER BY period DESC LIMIT 1),
 		       (SELECT mrr_cents FROM product_metrics pm WHERE pm.product_id = p.id AND source <> 'self_reported' ORDER BY period DESC LIMIT 1)
 		FROM listings l JOIN products p ON p.id = l.product_id JOIN users u ON u.id = p.owner_id
-		WHERE l.id = $1`, listingID).Scan(&s.AskingCents, &s.WebsiteURL, &s.SellerCreatedAt, &s.DomainVerified,
+		WHERE l.id = $1`, listingID).Scan(&s.AssetType, &s.AskingCents, &s.WebsiteURL, &s.SellerCreatedAt, &s.DomainVerified,
 		&s.MRRCents, &s.SelfReportedMRR, &s.ConnectorMRR)
 	return s, translate(err)
 }

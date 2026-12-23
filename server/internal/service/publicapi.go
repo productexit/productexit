@@ -179,7 +179,7 @@ func (s *PublicAPIService) Listing(ctx context.Context, ref string) (models.Publ
 
 func (s *PublicAPIService) apiListing(l models.ListingSummary) models.PublicAPIListing {
 	return models.PublicAPIListing{
-		ID: l.ID, URL: s.origin + l.Path, Name: l.Name, Tagline: l.Tagline, Category: l.Category, BillingModel: l.BillingModel,
+		ID: l.ID, URL: s.origin + l.Path, Name: l.Name, Tagline: l.Tagline, Category: l.Category, AssetType: l.AssetType, BillingModel: l.BillingModel,
 		Stage: l.Stage, TechStack: l.TechStack, ListingType: l.ListingType, Status: l.Status, AskingPriceCents: l.AskingPriceCents,
 		Auction: l.Auction, Currency: l.Currency, PublishedAt: l.PublishedAt, AgeMonths: l.AgeMonths, MRRCents: l.MRRCents,
 		PayingCustomers: l.PayingCustomers, Traction: l.Traction, RevenueVerified: l.RevenueVerified,

@@ -203,6 +203,7 @@ private struct ListingSectionView: View {
         case .dataRoom(let listingID): ListingDataRoomSection(listingID: listingID, listing: listing)
         case .gallery(let gallery): Gallery(gallery: gallery, name: listing.name)
         case .metrics(let grid): MetricsGridView(grid: grid)
+        case .channel(let channel): ChannelSection(channel: channel)
         case .saasMetrics(let figures): SaaSMetricsView(figures: figures)
         case .traffic(let traffic): TrafficView(traffic: traffic)
         case .disclaimer(let text): Text(text).font(.peSmall).foregroundStyle(Color.peTextMuted).fixedSize(horizontal: false, vertical: true)
@@ -279,7 +280,7 @@ private struct ListingHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             FlowLayout(spacing: 8) {
-                Text(header.category)
+                Text([header.type, header.category].compactMap(\.self).joined(separator: " · "))
                     .font(.peMono(12, relativeTo: .caption))
                     .foregroundStyle(Color.peTextMuted)
                     .padding(.vertical, 3)

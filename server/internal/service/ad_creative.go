@@ -36,13 +36,14 @@ const (
 )
 
 // revenueClaimAllowed is rule 3: revenue may be claimed in an ad only when a
-// connector verified it and the NDA doesn't hide financials.
+// connector verified it and the NDA doesn't hide financials, so never for a
+// channel, whose revenue staff only check by hand.
 func revenueClaimAllowed(d models.ListingDetail) bool {
 	if d.NDASettings.Hides(models.NDASectionFinancials) {
 		return false
 	}
 	for _, v := range d.Verifications {
-		if v.Kind == models.VerificationRevenue && v.Status == "passed" {
+		if v.Kind == models.VerificationRevenue && badgeShown(d, v) {
 			return true
 		}
 	}
@@ -66,7 +67,7 @@ func boostInputs(d models.ListingDetail) (models.BoostCreativeInputs, []string) 
 		Name:          socialName(d),
 		Tagline:       strings.Join(strings.Fields(d.Tagline), " "),
 		CategoryLabel: models.CategoryLabel(d.Category),
-		StageLabel:    stageText(d.Stage),
+		StageLabel:    kindText(d),
 		PriceLabel:    "Asking price",
 		PriceText:     moneyText(d.AskingPriceCents, d.Currency),
 		ShowLogo:      d.LogoURL != "",

@@ -25,7 +25,7 @@ extension ListingSections {
     public struct Verification: Hashable, Sendable {
         public let checks: [Check]
         /// Shown when there are none.
-        public let empty = "No checks completed yet. Figures are self-reported."
+        public let empty: String
 
         public struct Check: Hashable, Sendable, Identifiable {
             public let title: String
@@ -34,7 +34,11 @@ extension ListingSections {
         }
 
         init(_ d: ListingDetail) {
-            var checks = d.verifications.filter { $0.status == .passed }.compactMap { v -> Check? in
+            let isChannel = d.type == .socialChannel
+            // A channel's revenue review isn't one of these: the channel's own section says what it was.
+            empty = isChannel ? "We haven't checked the seller's identity or background."
+                : "No checks completed yet. Figures are self-reported."
+            var checks = d.verifications.filter { $0.status == .passed && !(isChannel && $0.kind == .revenue) }.compactMap { v -> Check? in
                 let title: String? = switch v.kind {
                 case .revenue: "Revenue verified"
                 case .codeScan: "Code scan passed"

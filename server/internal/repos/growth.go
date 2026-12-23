@@ -114,7 +114,8 @@ func PreviousDigestCutoff(ctx context.Context, db DBTX, week string) (*time.Time
 }
 
 // DigestListingIDs picks the listings that became public in (since, until],
-// best first: paid plans, then verified revenue, completeness and photos.
+// best first: paid plans, then verified revenue, completeness and photos. A
+// channel can't have a tech stack or metrics, so it isn't marked down for them.
 func DigestListingIDs(ctx context.Context, db DBTX, since, until time.Time, limit int) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `
 		SELECT l.id FROM listings l JOIN products p ON p.id = l.product_id
@@ -123,8 +124,8 @@ func DigestListingIDs(ctx context.Context, db DBTX, since, until time.Time, limi
 		ORDER BY `+planRankSQL+` DESC,
 		         `+verifiedSQL(models.VerificationRevenue)+` DESC,
 		         ((p.tagline <> '')::int + (p.description <> '')::int + (l.sale_reason <> '')::int
-		          + (p.logo_file <> '')::int + (cardinality(p.tech_stack) > 0)::int + (p.video_url <> '')::int
-		          + EXISTS (SELECT 1 FROM product_metrics m WHERE m.product_id = p.id)::int) DESC,
+		          + (p.logo_file <> '')::int + (cardinality(p.tech_stack) > 0 OR NOT `+notChannelSQL+`)::int + (p.video_url <> '')::int
+		          + (EXISTS (SELECT 1 FROM product_metrics m WHERE m.product_id = p.id) OR NOT `+notChannelSQL+`)::int) DESC,
 		         (SELECT count(*) FROM product_images i WHERE i.product_id = p.id) DESC,
 		         l.published_at DESC, l.id
 		LIMIT $3`, since, until, limit)

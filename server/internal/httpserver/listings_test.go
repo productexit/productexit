@@ -7,13 +7,13 @@ import (
 )
 
 func TestParseListingFilter(t *testing.T) {
-	q, _ := url.ParseQuery("q=ship&category=finance&category=government&billingModel=seat_based&stage=pre_revenue" +
+	q, _ := url.ParseQuery("q=ship&category=finance&category=government&billingModel=seat_based&assetType=api&assetType=social_channel&stage=pre_revenue" +
 		"&minPriceCents=100&maxPriceCents=900&revenueVerified=true&techStack=Go&techStack=Next.js&sort=price_asc&limit=10&offset=20")
 	f, err := parseListingFilter(q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Query != "ship" || len(f.Categories) != 2 || f.BillingModels[0] != "seat_based" || f.Stage != "pre_revenue" ||
+	if f.Query != "ship" || len(f.Categories) != 2 || f.BillingModels[0] != "seat_based" || len(f.AssetTypes) != 2 || f.Stage != "pre_revenue" ||
 		f.MinPriceCents != 100 || f.MaxPriceCents != 900 || !f.RevenueVerified || f.CodeScanPassed ||
 		len(f.TechStack) != 2 || f.Sort != "price_asc" || f.Limit != 10 || f.Offset != 20 {
 		t.Fatalf("parsed = %+v", f)
@@ -45,7 +45,7 @@ func TestPrivateRoutesRequireAuth(t *testing.T) {
 // route is public (no 401 without a token).
 func TestListListingsRejectsBadParams(t *testing.T) {
 	h, _ := newTestHandler(fakeDB{})
-	for _, query := range []string{"limit=abc", "minPriceCents=-5", "revenueVerified=maybe"} {
+	for _, query := range []string{"limit=abc", "minPriceCents=-5", "revenueVerified=maybe", "assetType=podcast"} {
 		rec := do(h, http.MethodGet, "/api/v1/listings?"+query, nil)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "VALIDATION_FAILED" {
 			t.Fatalf("%s: got %d %s", query, rec.Code, rec.Body.String())

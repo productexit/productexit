@@ -115,8 +115,8 @@ type CounterInput struct {
 	ExpiresInDays  *int   `json:"expiresInDays"`
 }
 
-// validateCounter checks the terms of a counter-offer.
-func validateCounter(ctx context.Context, db repos.DBTX, in *CounterInput) error {
+// validateCounter checks the terms of a counter-offer on a listing of assetType.
+func validateCounter(ctx context.Context, db repos.DBTX, assetType string, in *CounterInput) error {
 	if in.AmountCents <= 0 || in.AmountCents > MaxPriceCents {
 		return apierr.Validation("The amount must be between $1 and $100,000,000.")
 	}
@@ -131,11 +131,15 @@ func validateCounter(ctx context.Context, db repos.DBTX, in *CounterInput) error
 		return err
 	}
 	if in.InspectionDays != nil {
-		var min int
-		if err := repos.GetSetting(ctx, db, "min_inspection_days", &min); err != nil {
-			return fmt.Errorf("min_inspection_days: %w", err)
+		// The default is also the shortest period the parties can agree.
+		min, err := defaultInspectionDays(ctx, db, assetType)
+		if err != nil {
+			return err
 		}
 		if *in.InspectionDays < min || *in.InspectionDays > maxInspectionDays {
+			if isChannel(assetType) {
+				return apierr.Validation(fmt.Sprintf("The inspection period for a channel must be %d to %d days, because YouTube makes a new owner wait 7 days before they can become the primary owner.", min, maxInspectionDays))
+			}
 			return apierr.Validation(fmt.Sprintf("The inspection period must be %d to %d days.", min, maxInspectionDays))
 		}
 	}
@@ -181,7 +185,7 @@ func (s *OfferService) Counter(ctx context.Context, actorID, offerID uuid.UUID, 
 		if !negotiable(listing) {
 			return apierr.Conflict("This listing isn't accepting offers right now.")
 		}
-		if err := validateCounter(ctx, tx, &in); err != nil {
+		if err := validateCounter(ctx, tx, listing.AssetType, &in); err != nil {
 			return err
 		}
 		if role == "buyer" {
@@ -249,7 +253,7 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		}); err != nil {
 			return err
 		}
-		if err := validateCounter(ctx, tx, &in); err != nil {
+		if err := validateCounter(ctx, tx, listing.AssetType, &in); err != nil {
 			return err
 		}
 		top, err := repos.TopBid(ctx, tx, listing.ID)
@@ -266,7 +270,7 @@ func (s *OfferService) CounterHighBid(ctx context.Context, sellerID, productID u
 		id, err := repos.CreateOffer(ctx, tx, repos.NewOffer{
 			ListingID: listing.ID, BuyerID: top.BidderID, ProposedBy: "seller", AmountCents: in.AmountCents,
 			Currency: listing.Currency, Message: in.Message, TermsNote: in.TermsNote, ExpiresAt: expires,
-			InspectionDays: in.InspectionDays, SupportDays: in.SupportDays,
+			InspectionDays: in.InspectionDays, SupportDays: in.SupportDays, SaleType: saleTypeWithoutOffer(listing.SaleTypes),
 		})
 		if errors.Is(err, repos.ErrConflict) {
 			return apierr.Conflict("The high bidder already has an open offer on this listing.")

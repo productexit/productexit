@@ -229,6 +229,12 @@ asks, never whether this buyer has it.
 Signup needs Terms and a Privacy Policy in force on the server; without both the form says it is closed.
 `LegalDocumentView(client:kind:)` shows any legal document.
 
+What a listing sells is its `AssetType`, apart from its category; a server older than types says nothing, and the app then
+shows and offers none. A YouTube channel (`socialChannel`) has a section of its own (`ListingSections.Channel`) in place of
+MRR, SaaS metrics, tech and code. Its revenue is never called MRR or verified: staff only reviewed the seller's exports on a
+date. The filters offer channels only while `channelListingsEnabled` is on (`/settings`), and keep a type chosen before, or
+one the app doesn't know, so a saved search never gets wider.
+
 Browse prices: a search asks for the person's currency once (`ListingsAPI.priceCurrency`) and sends it on every page,
 so a list is never half converted. Price bounds carry the currency they were typed in (`ListingFilter.currency`, set by
 `FilterDraft`), and saved searches keep it. Unlike the website's category pages, the app's send the currency too, for

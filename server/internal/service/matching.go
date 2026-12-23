@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +35,7 @@ func computeBuyerMatches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID
 	}
 	matches := map[uuid.UUID]repos.BuyerMatch{}
 
-	profiles, err := repos.CandidateProfiles(ctx, tx, subject.SellerID, subject.Category, subject.BillingModel)
+	profiles, err := repos.CandidateProfiles(ctx, tx, subject)
 	if err != nil {
 		return err
 	}
@@ -104,6 +105,9 @@ func profileFits(p repos.ProfileCriteria, l repos.MatchSubject, rates fx.Rates) 
 	}
 	if !inRange(l.PriceCents, p.BudgetMin, p.BudgetMax) {
 		return false
+	}
+	if l.Channel {
+		return true // it has no MRR to compare; CandidateProfiles checked the rest
 	}
 	if p.MinMRR == nil && p.MaxMRR == nil {
 		return true
@@ -225,7 +229,7 @@ func (s *MatchingService) Invite(ctx context.Context, ownerID, productID uuid.UU
 			return errNoListingToMatch
 		}
 		card := cards[0]
-		parts := formatMoneyIn(card.PriceNow(), card.Currency)
+		parts := strings.Join(append([]string{formatMoneyIn(card.PriceNow(), card.Currency)}, channelFacts(card)...), " · ")
 		if card.MRRCents != nil && *card.MRRCents > 0 {
 			parts += " · MRR " + formatMoneyIn(*card.MRRCents, card.Currency)
 		}

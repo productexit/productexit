@@ -49,7 +49,7 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 		wordX = at.Max.X + 16
 	}
 	drawText(img, faces.bold, ogText, wordX, 78, "Product Exit")
-	label := models.CategoryLabel(d.Category) + " · " + stageText(d.Stage)
+	label := models.CategoryLabel(d.Category) + " · " + kindText(d)
 	w := font.MeasureString(faces.small, label).Ceil()
 	drawText(img, faces.small, ogMuted, ogWidth-ogMargin-w, 78, label)
 
@@ -74,9 +74,9 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	baseY := ogHeight - 150
 	fillRect(img, image.Rect(ogMargin, baseY-52, ogWidth-ogMargin, baseY-50), ogPanel)
 	x := ogMargin
-	if d.Metrics.MRRCents != nil && *d.Metrics.MRRCents > 0 {
+	if m := shownMRR(d); m != nil {
 		drawText(img, faces.small, ogMuted, x, baseY, "MRR")
-		drawText(img, faces.big, ogText, x, baseY+58, moneyText(*d.Metrics.MRRCents, d.Currency))
+		drawText(img, faces.big, ogText, x, baseY+58, moneyText(*m, d.Currency))
 		x += 340
 	}
 	askLabel := "Asking price"
@@ -89,7 +89,7 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	// Verification badges.
 	bx := ogMargin
 	for _, v := range d.Verifications {
-		if v.Status != "passed" {
+		if !badgeShown(d, v) {
 			continue
 		}
 		text := verificationText(v.Kind)
@@ -100,6 +100,30 @@ func renderOG(d models.ListingDetail, logo image.Image) ([]byte, error) {
 	}
 
 	return encodePNG(img)
+}
+
+// kindText is what a card says beside the category: the revenue stage of
+// software, or what a channel is (its stage would hint at its revenue).
+func kindText(d models.ListingDetail) string {
+	if d.AssetType == models.AssetSocialChannel {
+		return models.AssetNoun(d.AssetType)
+	}
+	return stageText(d.Stage)
+}
+
+// shownMRR is the MRR a public page or card may show, or nil. A channel has
+// none: its revenue is the seller's word and never goes on a card or in a post.
+func shownMRR(d models.ListingDetail) *int64 {
+	if m := d.Metrics.MRRCents; m != nil && *m > 0 && d.AssetType != models.AssetSocialChannel {
+		return m
+	}
+	return nil
+}
+
+// badgeShown reports whether a verification earns a badge on a card or post. A
+// channel is never "Revenue verified": staff only looked at its exports.
+func badgeShown(d models.ListingDetail, v models.Verification) bool {
+	return v.Status == "passed" && (v.Kind != models.VerificationRevenue || d.AssetType != models.AssetSocialChannel)
 }
 
 func stageText(stage string) string {
@@ -160,6 +184,9 @@ func (s *SEOService) card(ctx context.Context, d models.ListingDetail, cacheID, 
 	_, _ = fmt.Fprint(sum, variant, ogStyleVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|", d.AskingPriceCents, "|", d.Currency, "|", d.ListingType, "|", mrr, "|", d.LogoURL)
 	for _, v := range d.Verifications {
 		_, _ = fmt.Fprint(sum, "|", v.Kind, v.Status)
+	}
+	if d.AssetType == models.AssetSocialChannel {
+		_, _ = fmt.Fprint(sum, "|", d.AssetType) // drawn in place of the stage
 	}
 	key := hex.EncodeToString(sum.Sum(nil))[:16]
 	if s.images != nil {

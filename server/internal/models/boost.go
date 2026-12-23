@@ -89,7 +89,7 @@ type BoostCopy struct {
 // BoostCreativeInputs are the masked listing fields the images are drawn
 // from, frozen with the copy so the images always match the snapshot.
 type BoostCreativeInputs struct {
-	Name          string `json:"name"` // the name, or "A SaaS business in {category}"
+	Name          string `json:"name"` // the name, or HiddenListingTitle ("A SaaS business in {category}")
 	Tagline       string `json:"tagline"`
 	CategoryLabel string `json:"categoryLabel"`
 	StageLabel    string `json:"stageLabel"`

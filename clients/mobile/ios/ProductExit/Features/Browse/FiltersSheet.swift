@@ -58,6 +58,7 @@ struct FiltersSheet: View {
                         LabeledContent("Categories", value: chosenCategories)
                     }
                 }
+                typeSection
                 Section("Billing model") {
                     ForEach(BillingModel.choices, id: \.self) { model in
                         Toggle(model.label ?? model.rawValue, isOn: contains(model, in: \.billingModels))
@@ -104,6 +105,7 @@ struct FiltersSheet: View {
             .safeAreaInset(edge: .bottom) { showButton }
             .interactiveDismissDisabled(hasChanges)
             .onAppear { facets.sheetOpened() }
+            .task { await facets.loadAssetTypes() }
             .task(id: draft.result) {
                 // Counted only while every field can be read.
                 if let filter = draft.result { await facets.show(filter, personID: personID) }
@@ -155,6 +157,19 @@ struct FiltersSheet: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
+    }
+
+    /// What is being sold. Not there when the server can't filter by it.
+    @ViewBuilder
+    private var typeSection: some View {
+        let options = facets.assetTypeOptions(for: draft.choices)
+        if !options.isEmpty {
+            Section("Type") {
+                ForEach(options, id: \.self) { type in
+                    Toggle(AssetType.label(type), isOn: contains(type, in: \.assetTypes))
+                }
+            }
+        }
     }
 
     @ViewBuilder

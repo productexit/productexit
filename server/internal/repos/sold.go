@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,7 +78,7 @@ func SaleIdentityConfidential(ctx context.Context, db DBTX, dealID uuid.UUID) (b
 const soldSelectSQL = `
 	SELECT d.id, d.sale_visibility,
 	       CASE WHEN d.sale_visibility = 'full' AND NOT %s THEN p.name END,
-	       d.amount_cents, d.currency, p.category, p.billing_model, d.sale_mrr_cents,
+	       d.amount_cents, d.currency, p.asset_type, p.category, p.billing_model, d.sale_mrr_cents,
 	       FLOOR(EXTRACT(EPOCH FROM (d.completed_at - l.published_at)) / 86400)::int,
 	       d.completed_at,
 	       ARRAY(SELECT DISTINCT v.kind FROM product_verifications v
@@ -99,7 +100,7 @@ func scanSoldSale(row interface{ Scan(...any) error }) (models.SoldSale, error) 
 	var days *int
 	var completed time.Time
 	var badges []string
-	err := row.Scan(&s.ID, &vis, &name, &amount, &s.Currency, &s.Category, &s.BusinessModel, &mrr,
+	err := row.Scan(&s.ID, &vis, &name, &amount, &s.Currency, &s.AssetType, &s.Category, &s.BusinessModel, &mrr,
 		&days, &completed, &badges)
 	if err != nil {
 		return s, translate(err)
@@ -123,6 +124,12 @@ func scanSoldSale(row interface{ Scan(...any) error }) (models.SoldSale, error) 
 	s.Badges = badges
 	if s.Badges == nil {
 		s.Badges = []string{}
+	}
+	if s.AssetType == models.AssetSocialChannel {
+		// No MRR, multiple or billing model: those columns are about software.
+		s.BusinessModel = models.AssetNoun(s.AssetType)
+		s.MRRBand, s.MultipleX100 = models.MRRBandNotShown, nil
+		s.Badges = slices.DeleteFunc(s.Badges, func(b string) bool { return b == models.VerificationRevenue })
 	}
 	return s, nil
 }
@@ -159,7 +166,8 @@ func SoldSaleByDeal(ctx context.Context, db DBTX, dealID uuid.UUID) (models.Sold
 // SoldCategoryAggregates returns each category's public sample size and
 // medians, or just one category when category is not empty. Medians ignore
 // sales with no revenue or no recorded time to sell. The caller hides medians
-// below models.SoldMinSample.
+// below models.SoldMinSample. Channels sell on other terms, so they are not
+// counted: these figures feed the valuation of software.
 func SoldCategoryAggregates(ctx context.Context, db DBTX, category string) ([]models.SoldCategoryStats, error) {
 	rows, err := db.Query(ctx, `
 		WITH s AS (
@@ -170,7 +178,7 @@ func SoldCategoryAggregates(ctx context.Context, db DBTX, category string) ([]mo
 		    JOIN listings l ON l.id = d.listing_id
 		    JOIN products p ON p.id = l.product_id
 		   WHERE d.status = 'completed' AND d.completed_at IS NOT NULL AND d.sale_visibility <> 'hidden'
-		     AND ($1 = '' OR p.category = $1)
+		     AND ($1 = '' OR p.category = $1) AND `+notChannelSQL+`
 		)
 		SELECT category, count(*)::int,
 		       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY mult) * 100)::int,

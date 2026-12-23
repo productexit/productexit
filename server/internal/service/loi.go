@@ -642,6 +642,7 @@ func loiPayment(d models.Deal) string {
 
 func loiTerms(d models.Deal) LOITerms {
 	return LOITerms{
+		AssetType: d.AssetType,
 		BuyerName: d.Buyer.DisplayName, SellerName: d.Seller.DisplayName, ProductName: d.ProductName, Reference: d.Reference,
 		Amount: formatMoneyIn(d.AmountCents, d.Currency), Payment: loiPayment(d), Assets: d.LOIAssets,
 		DDDays: d.DDDays, ExclusivityDays: d.ExclusivityDays, TargetClose: signedOn(d.TargetClose),
@@ -712,7 +713,8 @@ func notifyPausedOffer(ctx context.Context, tx repos.DBTX, o repos.PausedOffer, 
 // of intent: the listing asks for one, or the price is worth the platform's
 // threshold, which is in US dollars. With no exchange rate it opens one.
 func (t dealTerms) usesLOI(listing repos.ListingForOffer, amountCents int64) bool {
-	if listing.UseLOI {
+	// A share sale always starts on a letter of intent (openDeal).
+	if listing.UseLOI || saleTypeWithoutOffer(listing.SaleTypes) == models.SaleShare {
 		return true
 	}
 	usd, ok := t.rates.USDCents(amountCents, listing.Currency)

@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type ListingForOffer struct {
 	PlanFeeBps *int
 	// SaleTypes are the sale types the seller accepts (asset, share).
 	SaleTypes []string
+	// AssetType is what is being sold (models.AssetTypes).
+	AssetType string
 }
 
 // listingFeeSQL is the success fee a deal on listing l records, or NULL for
@@ -55,15 +58,25 @@ func LockListing(ctx context.Context, db DBTX, id uuid.UUID) (ListingForOffer, e
 		       l.support_days, l.non_compete_months,
 		       l.reserve_price_cents, l.ends_at, l.current_bid_cents, l.bid_count, l.high_bidder_id,
 		       l.require_verified_identity, l.require_proof_of_funds, l.use_loi,
-		       `+listingFeeSQL+`, l.sale_types_accepted
+		       `+listingFeeSQL+`, l.sale_types_accepted, p.asset_type
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR UPDATE OF l`, id).
 		Scan(&l.ID, &l.ProductID, &l.ProductName, &l.SellerID, &l.Status, &l.ListingType, &l.AskingPriceCents, &l.Currency,
 			&l.SupportDays, &l.NonCompeteMonths,
 			&l.ReservePriceCents, &l.EndsAt, &l.CurrentBidCents, &l.BidCount, &l.HighBidderID,
-			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PlanFeeBps, &l.SaleTypes)
+			&l.RequireVerifiedIdentity, &l.RequireProofOfFunds, &l.UseLOI, &l.PlanFeeBps, &l.SaleTypes, &l.AssetType)
 	l.Currency = strings.TrimSpace(l.Currency)
 	return l, translate(err)
+}
+
+// ChannelOnBrandAccount reports whether a channel is on a Brand Account. A channel
+// with no saved details counts as not on one, so its checklist starts there.
+func ChannelOnBrandAccount(ctx context.Context, db DBTX, productID uuid.UUID) (onBrandAccount bool, err error) {
+	err = translate(db.QueryRow(ctx, `SELECT brand_account FROM channel_details WHERE product_id = $1`, productID).Scan(&onBrandAccount))
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return onBrandAccount, err
 }
 
 // NewOffer is a proposal to insert. A zero ParentID starts a thread.

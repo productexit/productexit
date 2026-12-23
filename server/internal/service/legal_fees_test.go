@@ -239,8 +239,8 @@ func TestDodoLegalDraftsMigration(t *testing.T) {
 	}
 }
 
-// TestLegalCompleteTextMigration checks migration 095, the newest Terms,
-// Privacy Policy and Acceptable Use text: nothing but the draft note may stop
+// TestLegalCompleteTextMigration checks migration 095, the first complete
+// Terms, Privacy Policy and Acceptable Use text (098 and 100 build on it): nothing but the draft note may stop
 // an admin from publishing it, and it describes the product as it runs.
 func TestLegalCompleteTextMigration(t *testing.T) {
 	raw, err := migrations.FS.ReadFile("095_legal_complete_text.sql")
@@ -280,7 +280,7 @@ func TestLegalCompleteTextMigration(t *testing.T) {
 	}
 }
 
-// TestPrivacyIPhoneAppMigration checks migration 098, the newest Privacy Policy:
+// TestPrivacyIPhoneAppMigration checks migration 098 (100 builds on it):
 // 095's text with the iPhone app added, and only the draft note in the way of
 // publishing it.
 func TestPrivacyIPhoneAppMigration(t *testing.T) {
@@ -315,6 +315,64 @@ func TestPrivacyIPhoneAppMigration(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("the privacy policy doesn't say %q", want)
 		}
+	}
+}
+
+// TestChannelLegalDraftsMigration checks migration 100, the newest Terms,
+// Acceptable Use Policy and Privacy Policy: the text of 095 and 098 with only
+// the lines below changed or added, and only the draft note in the way of
+// publishing it.
+func TestChannelLegalDraftsMigration(t *testing.T) {
+	bodies := func(file string) map[string]string {
+		out := map[string]string{}
+		for _, b := range regexp.MustCompile(`(?s)\('([a-z_]+)', \$md\$(.*?)\$md\$`).FindAllStringSubmatch(migrationSQL(t, file), -1) {
+			out[b[1]] = b[2]
+		}
+		return out
+	}
+	complete, privacy, now := bodies("095_legal_complete_text.sql"), bodies("098_privacy_iphone_app.sql"), bodies("100_channel_legal_drafts.sql")
+	if len(now) != 3 {
+		t.Fatalf("got %d documents, want 3", len(now))
+	}
+	// missing returns the lines of a that b doesn't have, blank ones aside.
+	missing := func(a, b string) []string {
+		have := map[string]bool{"": true}
+		for _, line := range strings.Split(b, "\n") {
+			have[line] = true
+		}
+		var out []string
+		for _, line := range strings.Split(a, "\n") {
+			if !have[line] {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		kind, old      string
+		removed, added []string // how each line that went away or appeared starts
+	}{
+		{models.LegalTerms, complete[models.LegalTerms], []string{"1.1 ", "5.2 "}, []string{"1.1 ", "4.7 ", "5.2 ", "5.5 "}},
+		{models.LegalAcceptableUse, complete[models.LegalAcceptableUse], []string{"1.7 "}, []string{"1.7 ", "1.8 ", "1.9 ", "1.10 "}},
+		{models.LegalPrivacy, privacy[models.LegalPrivacy],
+			[]string{"**1.4 ", "- **Our staff** ", "| Identity, background and funds checks", "**Account deletion.**"},
+			[]string{"**1.4 ", "- **Our staff** ", "| Identity, background and funds checks", "| Social media channel details", "| Channel revenue exports", "**Account deletion.**"}},
+	} {
+		body := now[c.kind]
+		if err := legalPublishCheck(body); err == nil || len(err.Missing) != 1 || err.Missing[0] != "the DRAFT FOR LEGAL REVIEW note" {
+			t.Errorf("%s: only the draft note may block publishing: %v", c.kind, err)
+		}
+		for name, diff := range map[string]struct{ got, want []string }{
+			"removed": {missing(c.old, body), c.removed}, "added": {missing(body, c.old), c.added},
+		} {
+			if !slices.EqualFunc(diff.got, diff.want, strings.HasPrefix) {
+				t.Errorf("%s: %s lines = %q, want %q", c.kind, name, diff.got, diff.want)
+			}
+		}
+	}
+	// Channels are described as optional: the setting is off when this ships.
+	if !strings.Contains(now[models.LegalTerms], "Where we offer channel listings") {
+		t.Error("the terms promise channel listings")
 	}
 }
 

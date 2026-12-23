@@ -390,8 +390,16 @@ func validDuration(rules AuctionRules, days int) bool {
 
 // formatUSD renders cents as whole dollars with separators: 1250000 → "$12,500".
 func formatUSD(cents int64) string {
-	dollars, rem := cents/100, cents%100
-	digits := fmt.Sprintf("%d", dollars)
+	out, rem := groupThousands(cents/100), cents%100
+	if rem != 0 {
+		return fmt.Sprintf("$%s.%02d", out, rem)
+	}
+	return "$" + out
+}
+
+// groupThousands writes a whole number with commas: 48,200.
+func groupThousands(n int64) string {
+	digits := fmt.Sprintf("%d", n)
 	out := make([]byte, 0, len(digits)+len(digits)/3)
 	for i, c := range []byte(digits) {
 		if i > 0 && (len(digits)-i)%3 == 0 {
@@ -399,8 +407,5 @@ func formatUSD(cents int64) string {
 		}
 		out = append(out, c)
 	}
-	if rem != 0 {
-		return fmt.Sprintf("$%s.%02d", out, rem)
-	}
-	return "$" + string(out)
+	return string(out)
 }

@@ -100,7 +100,7 @@ const dealSelect = `
 	       d.uses_loi, d.loi_assets, d.dd_days, d.exclusivity_days, d.target_close, d.loi_conditions, d.governing_law,
 	       d.loi_support_days, d.payment_structure, d.loi_buyer_signed_at, d.loi_seller_signed_at,
 	       d.loi_buyer_signed_name, d.loi_seller_signed_name, d.dd_ends_at, d.exclusivity_ends_at, d.proceed_requested_at,
-	       d.sale_type, d.upfront_cents,
+	       d.sale_type, p.asset_type, d.upfront_cents,
 	       d.sale_visibility, d.sale_visibility_answered_at, d.case_study_seller_consent_at,
 	       d.case_study_buyer_consent_at, p.nda_mode, p.nda_hidden
 	FROM deals d
@@ -123,7 +123,7 @@ func scanDeal(row interface{ Scan(...any) error }) (models.Deal, error) {
 		&d.UsesLOI, &d.LOIAssets, &d.DDDays, &d.ExclusivityDays, &d.TargetClose, &d.LOIConditions, &d.GoverningLaw,
 		&d.LOISupportDays, &d.PaymentStructure, &d.LOIBuyerSignedAt, &d.LOISellerSignedAt,
 		&d.LOIBuyerSignedName, &d.LOISellerSignedName, &d.DDEndsAt, &d.ExclusivityEndsAt, &d.ProceedRequestedAt,
-		&d.SaleType, &d.UpfrontCents,
+		&d.SaleType, &d.AssetType, &d.UpfrontCents,
 		&d.SaleVisibility, &answeredAt, &d.SellerConsentAt, &d.BuyerConsentAt, &ndaMode, &ndaHidden)
 	d.SaleVisibilityAnswered = answeredAt != nil
 	d.SaleIdentityConfidential = models.NDASettings{Mode: ndaMode, Hidden: ndaHidden}.Hides(models.NDASectionIdentity)

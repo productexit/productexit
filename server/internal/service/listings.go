@@ -130,8 +130,9 @@ func (s *ListingService) SharedDetail(ctx context.Context, listingID uuid.UUID, 
 	if err != nil {
 		return d, err
 	}
-	if err := repos.GetSetting(ctx, s.pool, "min_inspection_days", &d.InspectionDays); err != nil {
-		return d, fmt.Errorf("min_inspection_days: %w", err)
+	// What a deal opened now would record (openDeal).
+	if d.InspectionDays, err = defaultInspectionDays(ctx, s.pool, d.AssetType); err != nil {
+		return d, err
 	}
 	if d.Auction != nil {
 		rules, err := loadAuctionRules(ctx, s.pool)

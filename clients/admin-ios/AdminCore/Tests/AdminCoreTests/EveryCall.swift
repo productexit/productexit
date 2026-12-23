@@ -45,6 +45,9 @@ enum EveryCall {
         await call { _ = try await ProofsAPI.list(c, status: nil) }
         await call { _ = try await ProofsAPI.document(c, id: id) }
         await call { try await ProofsAPI.verify(c, id: id, tier: .over1m) }
+        await call { _ = try await ChannelReviewsAPI.list(c, status: .pending) }
+        await call { _ = try await ChannelReviewsAPI.file(c, reviewID: id, fileID: id) }
+        await call { try await ChannelReviewsAPI.approve(c, id: id) }
         await call { _ = try await StaffUsersAPI.page(c, text: "", cursor: nil) }
         await call { _ = try await StaffUsersAPI.detail(c, id: id) }
         await call { try await StaffUsersAPI.setRole(c, id: id, .user) }
@@ -107,6 +110,8 @@ enum EveryCall {
         await call { try await LegalAPI.discard(c, id: id) }
         await call { _ = try await SettingsAPI.identityThreshold(c) }
         await call { try await SettingsAPI.setIdentityThreshold(c, cents: 0) }
+        await call { _ = try await SettingsAPI.channelListings(c) }
+        await call { try await SettingsAPI.setChannelListings(c, enabled: true) }
         await call { _ = try await IntegrationsAPI.list(c) }
         await call { try await IntegrationsAPI.save(c, IntegrationEdits(group)) }
         await call { _ = try await IntegrationsAPI.metaAds(c) }

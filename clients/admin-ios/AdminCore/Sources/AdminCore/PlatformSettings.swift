@@ -14,8 +14,16 @@ public struct IdentityThreshold: Decodable, Equatable, Sendable {
     }
 }
 
+/// Whether social channels can be listed.
+public struct ChannelListings: Decodable, Equatable, Sendable {
+    public let enabled: Bool
+}
+
 public enum SettingsAPI {
     private static let path = "/api/v1/admin/settings/identity-threshold"
+    private static let channelsPath = "/api/v1/admin/settings/channel-listings"
     public static func identityThreshold(_ client: APIClient) async throws -> IdentityThreshold { try await client.get(path) }
     public static func setIdentityThreshold(_ client: APIClient, cents: Int64) async throws { try await client.send(.put, path, body: ["amountCents": cents]) }
+    public static func channelListings(_ client: APIClient) async throws -> ChannelListings { try await client.get(channelsPath) }
+    public static func setChannelListings(_ client: APIClient, enabled: Bool) async throws { try await client.send(.put, channelsPath, body: ["enabled": enabled]) }
 }

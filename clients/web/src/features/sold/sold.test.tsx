@@ -6,9 +6,11 @@ import { deal, dealId } from '../../test/mocks/fixtures'
 import { signedIn } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
+import { saleTitle } from './format'
+import { soldSaleSchema } from './schemas'
 
 const sale = (overrides: Record<string, unknown> = {}) => ({
-  id: '50000000-0000-4000-8000-000000000001', visibility: 'full', name: 'LedgerLoop', priceCents: 4_000_000, currency: 'USD',
+  id: '50000000-0000-4000-8000-000000000001', visibility: 'full', name: 'LedgerLoop', priceCents: 4_000_000, currency: 'USD', assetType: 'web_app',
   category: 'fintech', categoryLabel: 'Fintech', businessModel: 'subscription', mrrBand: '$1k–$5k/month', priceBand: '$25k–$50k',
   multipleX100: 333, daysToSell: 41, completedOn: '2026-11-01T10:00:00Z', badges: ['revenue'], ...overrides,
 })
@@ -22,6 +24,11 @@ const aggregates = {
 }
 
 beforeEach(() => localStorage.clear())
+
+it('names an anonymous channel sale as a channel', () => {
+  const channel = soldSaleSchema.parse(sale({ visibility: 'anonymous', name: null, priceCents: null, assetType: 'social_channel', categoryLabel: 'Media' }))
+  expect(saleTitle(channel)).toBe('Media YouTube channel')
+})
 
 describe('recently sold', () => {
   it('shows the name and price of a full sale, the band of an anonymous one, and withholds medians under five sales', async () => {

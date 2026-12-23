@@ -29,6 +29,9 @@ const (
 	ReadyListingCopy   = "listing_copy"
 	ReadyPrice         = "asking_price"
 	ReadyHandoverTerms = "handover_terms"
+	// Social channels only.
+	ReadyChannelDetails = "channel_details"
+	ReadyChannelReview  = "channel_revenue_review"
 )
 
 // NoDomainKinds are the reasons a product has no domain to verify (F-28).
@@ -56,6 +59,7 @@ type StudioProductCard struct {
 	ID               uuid.UUID       `json:"id"`
 	Name             string          `json:"name"`
 	Tagline          string          `json:"tagline"`
+	AssetType        string          `json:"assetType"`
 	Stage            string          `json:"stage"`
 	Column           string          `json:"column"`
 	ReadyCount       int             `json:"readyCount"`
@@ -272,12 +276,17 @@ type StudioProduct struct {
 	// ContentEditable is false while a deal is in progress, after an auction has
 	// ended, after a removal, or after the product is sold. The listing text
 	// and stats are frozen then.
-	ContentEditable bool             `json:"contentEditable"`
-	Tagline         string           `json:"tagline"`
-	Description     string           `json:"description"`
-	Runbook         string           `json:"runbook"`
-	Category        string           `json:"category"`
-	BillingModel    string           `json:"billingModel"`
+	ContentEditable bool   `json:"contentEditable"`
+	Tagline         string `json:"tagline"`
+	Description     string `json:"description"`
+	Runbook         string `json:"runbook"`
+	Category        string `json:"category"`
+	BillingModel    string `json:"billingModel"`
+	// AssetType is what is being sold. Channel and ChannelReview are set only for
+	// a social channel, once the seller has filled them in.
+	AssetType       string           `json:"assetType"`
+	Channel         *ChannelDetails  `json:"channel"`
+	ChannelReview   *ChannelReview   `json:"channelReview"`
 	Stage           string           `json:"stage"`
 	Column          string           `json:"column"`
 	TechStack       []string         `json:"techStack"`

@@ -4,7 +4,7 @@ import ProductExitKit
 /// The kinds of thing that wait for staff.
 public enum InboxKind: CaseIterable, Identifiable, Sendable {
     case listingReview, flaggedListing, dispute, messageReport, reviewReport, boostReview, boostRefund
-    case dueDiligence, proofOfFunds, flaggedReferral, rewardToPay, managedLead, staffTask
+    case dueDiligence, proofOfFunds, channelReview, flaggedReferral, rewardToPay, managedLead, staffTask
 
     public var id: Self { self }
 
@@ -19,6 +19,7 @@ public enum InboxKind: CaseIterable, Identifiable, Sendable {
         case .boostRefund: ("Boost refund to issue", "Refunds", "arrow.uturn.backward.circle", .boosts)
         case .dueDiligence: ("Due diligence request", "Due diligence", "doc.text.magnifyingglass", .dueDiligence)
         case .proofOfFunds: ("Proof of funds", "Proof of funds", "banknote", .proofOfFunds)
+        case .channelReview: ("Channel revenue to review", "Channels", "play.rectangle", .channelReviews)
         case .flaggedReferral: ("Flagged referral", "Referrals", "person.line.dotted.person", .referrals)
         case .rewardToPay: ("Reward to pay", "Payouts", "dollarsign.circle", .referrals)
         case .managedLead: ("Managed sale inquiry", "Inquiries", "briefcase", .managedSales)
@@ -184,6 +185,10 @@ public enum InboxAPI {
         case .proofOfFunds:
             try await ProofsAPI.list(client, status: .pending).map {
                 InboxItem(kind, $0.id, title: $0.displayName, detail: $0.email, since: $0.createdAt, route: .waiting(.proofOfFunds, id: $0.id))
+            }
+        case .channelReview:
+            try await ChannelReviewsAPI.list(client, status: .pending).map {
+                InboxItem(kind, $0.id, title: $0.productName, detail: "\($0.sellerName) · \($0.claimedRevenue.formatted(trimZeroFraction: true)) a month", since: $0.submittedAt, route: .waiting(.channelReviews, id: $0.id))
             }
         case .flaggedReferral:
             try await ReferralsAPI.flagged(client).map {

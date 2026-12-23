@@ -40,6 +40,9 @@ type PublicSettings struct {
 	// PublishRequiresKYC is platform_settings.publish_requires_kyc: a verified
 	// identity is needed before a listing can be published.
 	PublishRequiresKYC bool `json:"publishRequiresKyc"`
+	// ChannelListingsEnabled is platform_settings.channel_listings_enabled:
+	// social channels can be listed.
+	ChannelListingsEnabled bool `json:"channelListingsEnabled"`
 	// ListingReviewMode is platform_settings.listing_review_mode (off,
 	// first_listing or all): whether publishing waits for staff review.
 	ListingReviewMode string `json:"listingReviewMode"`
@@ -102,6 +105,9 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 	case "buyer", "seller", "split":
 	default:
 		out.EscrowFeePayer = "buyer" // same fallback the escrow flow uses for an unknown value
+	}
+	if out.ChannelListingsEnabled, err = channelListingsEnabled(ctx, s.pool); err != nil {
+		return out, err
 	}
 	if err := repos.GetSetting(ctx, s.pool, "publish_requires_kyc", &out.PublishRequiresKYC); err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return out, fmt.Errorf("read publish_requires_kyc: %w", err)

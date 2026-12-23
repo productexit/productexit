@@ -1,5 +1,6 @@
 import { z } from '../../lib/zod-config'
 import type { components } from '../../lib/generated/openapi-types'
+import { assetTypeSchema } from '../marketplace/schemas'
 
 const cents = z.number().int()
 const time = z.iso.datetime({ offset: true })
@@ -192,6 +193,7 @@ export type AgreementField = z.infer<typeof agreementFieldSchema>
 
 export const dealSchema = z.object({
   id: z.uuid(),
+  assetType: assetTypeSchema,
   reference: z.string(),
   status: dealStatusSchema,
   source: z.enum(['offer', 'auction']),

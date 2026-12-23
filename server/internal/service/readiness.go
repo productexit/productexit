@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
@@ -65,6 +66,9 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 	// Source repo, code scan, and the README/runbook are not listing requirements.
 	// Pre-revenue products also skip the traction step.
 	items := make([]models.ReadinessItem, 0, 7)
+	if in.AssetType == models.AssetSocialChannel {
+		return channelReadiness(in, handoverDetail)
+	}
 	if in.Stage != models.StagePreRevenue {
 		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail})
 	}
@@ -85,6 +89,33 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		items = append(items, models.ReadinessItem{Key: models.ReadyRevenueSource, Done: in.RevenueVerified, Detail: detail, Optional: true})
 	}
 	return items
+}
+
+// channelReviewMaxAge is how old a staff revenue review may be when a channel
+// is published.
+const channelReviewMaxAge = 90 * 24 * time.Hour
+
+// channelReadiness is the checklist for a social channel. It has no domain,
+// billing connector or account inventory; revenue is proved by a staff review.
+func channelReadiness(in repos.ReadinessInput, handoverDetail string) []models.ReadinessItem {
+	items := []models.ReadinessItem{
+		{Key: models.ReadyChannelDetails, Done: in.HasChannelDetails, Detail: "Channel link, audience, monetization and revenue"},
+	}
+	if in.Stage == models.StagePostRevenue {
+		done := in.ChannelReviewedAt != nil && time.Since(*in.ChannelReviewedAt) < channelReviewMaxAge
+		detail := "Upload Studio or AdSense exports for our team to review"
+		if done {
+			detail = "Reviewed by staff on " + in.ChannelReviewedAt.UTC().Format("Jan 2, 2006")
+		} else if in.ChannelReviewedAt != nil {
+			detail = "The last review is over 90 days old. Upload newer exports"
+		}
+		items = append(items, models.ReadinessItem{Key: models.ReadyChannelReview, Done: done, Detail: detail})
+	}
+	return append(items,
+		models.ReadinessItem{Key: models.ReadyListingCopy, Done: in.HasDescription && in.HasSaleReason, Detail: "Description and why you are selling"},
+		models.ReadinessItem{Key: models.ReadyPrice, Done: in.PriceConfirmed, Detail: "Fixed price or auction, set on the right, then confirm here"},
+		models.ReadinessItem{Key: models.ReadyHandoverTerms, Done: in.HasHandoverTerms && in.HandoverSigned, Detail: handoverDetail},
+	)
 }
 
 // readyCount counts the finished required items. Optional ones never count.

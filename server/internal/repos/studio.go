@@ -14,17 +14,22 @@ import (
 
 // ReadinessInput is everything the listing-readiness checklist is derived from.
 type ReadinessInput struct {
-	Stage           string
-	RepoRef         *string
-	CommitCount     *int
-	CodeScanPassed  bool
-	CodeScanDetail  string
-	RevenueVerified bool
-	RevenueSource   *string
-	HasTraction     bool
-	PlausibleRef    *string
-	DomainVerified  bool
-	DomainRef       *string
+	Stage     string
+	AssetType string
+	// Social channels: the details are filled in, and when staff last approved
+	// the revenue exports for the figures as they are now.
+	HasChannelDetails bool
+	ChannelReviewedAt *time.Time
+	RepoRef           *string
+	CommitCount       *int
+	CodeScanPassed    bool
+	CodeScanDetail    string
+	RevenueVerified   bool
+	RevenueSource     *string
+	HasTraction       bool
+	PlausibleRef      *string
+	DomainVerified    bool
+	DomainRef         *string
 	// NoDomainKind is set when the seller says the product has no domain to verify.
 	NoDomainKind         *string
 	HasRunbook           bool
@@ -55,7 +60,8 @@ const currentListingJoin = `
 	) l ON true`
 
 const studioSelect = `
-	SELECT p.id, p.name, p.tagline, p.stage,
+	SELECT p.id, p.name, p.tagline, p.stage, p.asset_type,
+	       EXISTS (SELECT 1 FROM channel_details cd WHERE cd.product_id = p.id), ` + channelReviewedAtSQL + `,
 	       gh.external_ref, gh.commit_count,
 	       COALESCE(cs.status = 'passed', false), COALESCE(cs.detail, ''),
 	       COALESCE(rv.status = 'passed', false),
@@ -117,7 +123,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 	for rows.Next() {
 		var r StudioRow
 		c, in := &r.Card, &r.Ready
-		if err := rows.Scan(&c.ID, &c.Name, &c.Tagline, &c.Stage,
+		if err := rows.Scan(&c.ID, &c.Name, &c.Tagline, &c.Stage, &c.AssetType, &in.HasChannelDetails, &in.ChannelReviewedAt,
 			&in.RepoRef, &in.CommitCount, &in.CodeScanPassed, &in.CodeScanDetail,
 			&in.RevenueVerified, &in.RevenueSource, &in.HasTraction, &in.PlausibleRef,
 			&in.DomainVerified, &in.DomainRef, &in.NoDomainKind, &in.HasRunbook, &in.ServiceCount, &in.NoThirdPartyAccounts,
@@ -127,7 +133,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal); err != nil {
 			return nil, err
 		}
-		in.Stage = c.Stage
+		in.Stage, in.AssetType = c.Stage, c.AssetType
 		c.CommitCount = in.CommitCount
 		out = append(out, r)
 	}
@@ -143,6 +149,7 @@ type StudioProductFields struct {
 	Runbook      string
 	Category     string
 	BillingModel string
+	AssetType    string
 	TechStack    []string
 	WebsiteURL   *string
 	LogoFile     string
@@ -153,9 +160,9 @@ type StudioProductFields struct {
 func GetStudioProductFields(ctx context.Context, db DBTX, productID uuid.UUID) (StudioProductFields, error) {
 	var f StudioProductFields
 	err := db.QueryRow(ctx, `
-		SELECT owner_id, name, tagline, description, runbook, category, billing_model, tech_stack, website_url, logo_file, updated_at
+		SELECT owner_id, name, tagline, description, runbook, category, billing_model, asset_type, tech_stack, website_url, logo_file, updated_at
 		FROM products WHERE id = $1`, productID).
-		Scan(&f.OwnerID, &f.Name, &f.Tagline, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.TechStack, &f.WebsiteURL,
+		Scan(&f.OwnerID, &f.Name, &f.Tagline, &f.Description, &f.Runbook, &f.Category, &f.BillingModel, &f.AssetType, &f.TechStack, &f.WebsiteURL,
 			&f.LogoFile, &f.UpdatedAt)
 	if f.TechStack == nil {
 		f.TechStack = []string{}
@@ -178,6 +185,8 @@ type NewProduct struct {
 	Category     string
 	BillingModel string
 	Stage        string
+	AssetType    string
+	NoDomainKind *string
 	TechStack    []string
 	WebsiteURL   *string
 }
@@ -186,16 +195,16 @@ type NewProduct struct {
 func CreateProduct(ctx context.Context, db DBTX, p NewProduct) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `
-		INSERT INTO products (owner_id, name, tagline, description, category, billing_model, stage, tech_stack, website_url, started_on)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, current_date) RETURNING id`,
-		p.OwnerID, p.Name, p.Tagline, p.Description, p.Category, p.BillingModel, p.Stage, p.TechStack, p.WebsiteURL).Scan(&id)
+		INSERT INTO products (owner_id, name, tagline, description, category, billing_model, stage, tech_stack, website_url, asset_type, no_domain_kind, started_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, current_date) RETURNING id`,
+		p.OwnerID, p.Name, p.Tagline, p.Description, p.Category, p.BillingModel, p.Stage, p.TechStack, p.WebsiteURL, p.AssetType, p.NoDomainKind).Scan(&id)
 	return id, translate(err)
 }
 
 // ProductPatch updates the given product fields (nil = unchanged).
 type ProductPatch struct {
 	Name, Tagline, Description, Runbook, Stage *string
-	Category, BillingModel                     *string
+	Category, BillingModel, AssetType          *string
 	TechStack                                  []string // nil = unchanged
 	WebsiteURL                                 *string  // empty clears it
 }
@@ -208,10 +217,11 @@ func UpdateProduct(ctx context.Context, db DBTX, productID uuid.UUID, p ProductP
 		    runbook = COALESCE($5, runbook), stage = COALESCE($6, stage),
 		    category = COALESCE($7, category), billing_model = COALESCE($8, billing_model),
 		    tech_stack = COALESCE($9, tech_stack),
+		    asset_type = COALESCE($11, asset_type),
 		    website_url = CASE WHEN $10::text IS NULL THEN website_url ELSE NULLIF($10, '') END,
 		    updated_at = now()
 		WHERE id = $1`, productID, p.Name, p.Tagline, p.Description, p.Runbook, p.Stage,
-		p.Category, p.BillingModel, p.TechStack, p.WebsiteURL)
+		p.Category, p.BillingModel, p.TechStack, p.WebsiteURL, p.AssetType)
 	return err
 }
 
@@ -334,11 +344,14 @@ func SellerListings(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.S
 	return out, rows.Err()
 }
 
-// CreateDraftListing starts a draft listing for a product.
+// CreateDraftListing starts a draft listing for a product. A whole company is
+// sold as shares unless the seller chooses otherwise.
 func CreateDraftListing(ctx context.Context, db DBTX, productID uuid.UUID, priceCents int64) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx,
-		`INSERT INTO listings (product_id, status, asking_price_cents) VALUES ($1, 'draft', $2) RETURNING id`,
+		`INSERT INTO listings (product_id, status, asking_price_cents, sale_types_accepted)
+		 SELECT id, 'draft', $2, CASE WHEN asset_type = 'company' THEN ARRAY['share'] ELSE ARRAY['asset'] END
+		   FROM products WHERE id = $1 RETURNING id`,
 		productID, priceCents).Scan(&id)
 	return id, translate(err)
 }

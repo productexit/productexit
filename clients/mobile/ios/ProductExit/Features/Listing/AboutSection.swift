@@ -10,7 +10,7 @@ struct AboutSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("About the product")
+            SectionTitle(about.title)
             if !about.description.isEmpty {
                 Text(isExpanded ? about.description : about.preview ?? about.description)
                     .font(.pe(17))
@@ -40,7 +40,6 @@ struct AboutSection: View {
 struct LinksSection: View {
     let links: ListingSections.Links
     @State private var leaving: ListingSections.Links.Destination?
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -50,15 +49,7 @@ struct LinksSection: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-        .confirmationDialog(
-            "You're leaving Product Exit", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } },
-            titleVisibility: .visible, presenting: leaving
-        ) { destination in
-            Button("Open \(destination.host)") { openURL(destination.url) }
-            Button("Stay here", role: .cancel) {}
-        } message: { destination in
-            Text("This link is added by the seller and goes to a site we don't control. Only continue if you trust it.\n\n\(destination.url.absoluteString)")
-        }
+        .asksBeforeOpening($leaving)
     }
 
     private func chips(_ destinations: [ListingSections.Links.Destination], title: String?) -> some View {
@@ -81,6 +72,30 @@ struct LinksSection: View {
                     .accessibilityHint("Opens \(destination.host) in Safari, after asking")
                 }
             }
+        }
+    }
+}
+
+extension View {
+    /// Says that a seller's link leaves Product Exit, and opens it only if they still want to.
+    func asksBeforeOpening(_ leaving: Binding<ListingSections.Links.Destination?>) -> some View {
+        modifier(LeavingDialog(leaving: leaving))
+    }
+}
+
+private struct LeavingDialog: ViewModifier {
+    @Binding var leaving: ListingSections.Links.Destination?
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "You're leaving Product Exit", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } },
+            titleVisibility: .visible, presenting: leaving
+        ) { destination in
+            Button("Open \(destination.host)") { openURL(destination.url) }
+            Button("Stay here", role: .cancel) {}
+        } message: { destination in
+            Text("This link is added by the seller and goes to a site we don't control. Only continue if you trust it.\n\n\(destination.url.absoluteString)")
         }
     }
 }

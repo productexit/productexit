@@ -28,6 +28,18 @@ extension ListingSections {
             func add(_ label: String, _ value: String?, selfReported: Bool) {
                 if let value { figures.append(Figure(label: label, value: value, selfReported: selfReported)) }
             }
+            if d.type == .socialChannel {
+                // The seller's own figures, reviewed or not: a review is a check on one date (`Channel.Review`).
+                add("Subscribers", d.channel?.subscribers.map(format.count), selfReported: true)
+                add("Monthly views", d.channel?.monthlyViews.map(format.count), selfReported: true)
+                add("Monthly revenue", d.channel?.monthlyRevenueCents.map(format.money), selfReported: true)
+                add("Monthly profit", d.channel?.monthlyProfitCents.map(format.money), selfReported: true)
+                add("Age", "\(d.ageMonths) mo", selfReported: false)
+                self.figures = figures
+                verifiedBy = nil
+                isCurrent = false
+                return
+            }
             if d.stage == .postRevenue {
                 add("Monthly recurring revenue", m.mrrCents.map(format.money), selfReported: unverified)
                 add("Trailing 12-mo revenue", m.trailingRevenueCents.map(format.money), selfReported: unverified)

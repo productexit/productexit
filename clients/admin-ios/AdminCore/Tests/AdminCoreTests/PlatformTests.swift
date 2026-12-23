@@ -16,6 +16,15 @@ struct PlatformTests {
         #expect(api.sent[1].json == #"{"amountCents":2500000}"#)
     }
 
+    @Test func channelListings() async throws {
+        let api = FakeAPI(always: #"{"enabled":false}"#)
+        #expect(try await !SettingsAPI.channelListings(api.client).enabled)
+        try await SettingsAPI.setChannelListings(api.client, enabled: true)
+        #expect(api.sent.map { "\($0.line) \($0.json)" } == [
+            "GET /admin/settings/channel-listings ", #"PUT /admin/settings/channel-listings {"enabled":true}"#,
+        ])
+    }
+
     private func group() throws -> IntegrationGroup {
         try decode("""
         {"id":"email","label":"Email","help":"H","settings":[

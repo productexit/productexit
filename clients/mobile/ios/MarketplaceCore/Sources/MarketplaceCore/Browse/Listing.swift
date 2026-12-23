@@ -43,6 +43,12 @@ public struct Listing: Decodable, Hashable, Sendable, Identifiable {
     public let ndaRequired: Bool
     public let earlyAccess: Bool
     private let featured: Bool?
+    private let assetType: AssetType?
+    /// Set only for a social channel.
+    public let channel: ListingChannel?
+
+    /// What is being sold. Unknown from a server that doesn't say.
+    public var type: AssetType { assetType ?? .unknown }
 
     /// A paid placement: true only in the featured strip, which the card labels.
     public var isFeatured: Bool { featured == true }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { activityTime, money } from '../../lib/format'
 import { useBuyerResponse, useCounterOffer } from './api'
+import type { AssetType } from '../marketplace/schemas'
 import { CounterDialog } from './counter-dialog'
 import { FeeSummary } from '../deals/fee-summary'
 import { usePublicSettings } from '../platform/api'
@@ -22,7 +23,12 @@ type Pending = {
  * it is the buyer's move: accept (a deal room opens), decline, or counter back.
  * Otherwise they can only withdraw.
  */
-export function BuyerOfferActions({ offer, currency, listingName }: { offer: Pending; currency: string; listingName: string }) {
+export function BuyerOfferActions({ offer, currency, listingName, assetType }: {
+  offer: Pending
+  currency: string
+  listingName: string
+  assetType: AssetType
+}) {
   const navigate = useNavigate()
   const { accept, decline, withdraw } = useBuyerResponse(offer.id)
   const counter = useCounterOffer(offer.id)
@@ -79,6 +85,7 @@ export function BuyerOfferActions({ offer, currency, listingName }: { offer: Pen
           currency={currency}
           currentCents={offer.amountCents}
           counter={counter}
+          assetType={assetType}
           onClose={() => setCountering(false)}
         />
       )}

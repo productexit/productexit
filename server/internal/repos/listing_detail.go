@@ -23,7 +23,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	var costsOverride *int64
 	var auction models.AuctionDetail
 	err := db.QueryRow(ctx, `
-		SELECT l.id, l.status, p.id, p.name, p.logo_file, p.updated_at, p.monthly_costs_cents, p.tagline, p.description, l.sale_reason, p.category, p.billing_model,
+		SELECT l.id, l.status, p.id, p.name, p.logo_file, p.updated_at, p.monthly_costs_cents, p.tagline, p.description, l.sale_reason, p.category, p.billing_model, p.asset_type, `+listingChannelSQL+`,
 		       p.stage, p.tech_stack, l.listing_type, l.asking_price_cents, l.sale_types_accepted,
 		       l.reserve_price_cents, l.current_bid_cents, l.bid_count, l.ends_at, l.high_bidder_id,
 		       l.currency, l.published_at,
@@ -43,7 +43,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1 AND l.status IN ('published', 'under_offer', 'ended')`, id).Scan(
-		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel,
+		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel, &d.AssetType, &d.Channel,
 		&d.Stage, &d.TechStack, &d.ListingType, &d.AskingPriceCents, &d.SaleTypesAccepted,
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
 		&currency, &d.PublishedAt, &d.EarlyAccessUntil, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,
@@ -62,7 +62,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		}
 		d.BuyerRequirements.ProofTier = models.TierForPrice(usd)
 	}
-	d.Path = models.ListingPath(d.ID, d.Name, d.NDASettings.Hides(models.NDASectionIdentity))
+	d.Path = models.ListingPathFor(d.AssetType, d.ID, d.Name, d.NDASettings.Hides(models.NDASectionIdentity))
 	if d.ListingType == models.ListingTypeAuction {
 		auction.StartingBidCents = d.AskingPriceCents
 		auction.ReserveMet = auction.CurrentBidCents != nil && d.ReservePriceCents != nil &&
@@ -120,6 +120,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if d.Socials, d.Links, err = LinksFor(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
+	dropSoftwareFigures(&d)
 	d.ProductID = productID
 	d.LogoURL = models.LogoURL(productID, logoFile, productUpdated)
 	return d, d.Seller.ID, nil
@@ -372,6 +373,7 @@ func ListingIDByShortID(ctx context.Context, db DBTX, short string) (uuid.UUID, 
 type SitemapListing struct {
 	ID        uuid.UUID
 	Name      string
+	AssetType string
 	NDA       models.NDASettings
 	UpdatedAt time.Time
 }
@@ -379,7 +381,7 @@ type SitemapListing struct {
 // SitemapListings returns published and under-offer listings, newest first.
 func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing, error) {
 	rows, err := db.Query(ctx, `
-		SELECT l.id, p.name, p.nda_mode, p.nda_hidden, GREATEST(l.updated_at, p.updated_at)
+		SELECT l.id, p.name, p.asset_type, p.nda_mode, p.nda_hidden, GREATEST(l.updated_at, p.updated_at)
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.status IN ('published', 'under_offer') AND `+listingPublicSQL+`
 		ORDER BY l.published_at DESC, l.id LIMIT $1`, limit)
@@ -390,7 +392,7 @@ func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing,
 	var out []SitemapListing
 	for rows.Next() {
 		var s SitemapListing
-		if err := rows.Scan(&s.ID, &s.Name, &s.NDA.Mode, &s.NDA.Hidden, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.AssetType, &s.NDA.Mode, &s.NDA.Hidden, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

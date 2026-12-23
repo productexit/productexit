@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../../lib/api'
 import { useNdaTemplate } from '../nda/api'
-import { ndaSectionHelp, ndaSectionLabel } from '../nda/labels'
+import { ndaChannelSectionHelp, ndaSectionHelp, ndaSectionLabel } from '../nda/labels'
 import { NDA_SECTIONS, type NDASection } from '../nda/schemas'
 import { useConfirmNdaBlanks, useSetNda, useUploadNdaDocument } from './api'
 import { EditorShell } from './editors'
@@ -50,6 +50,10 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
       },
     })
   }
+
+  // A channel has no tech section, unless an earlier choice hid it and needs a way back.
+  const channel = product.assetType === 'social_channel'
+  const sections = NDA_SECTIONS.filter((s) => !channel || s !== 'tech' || hidden.includes(s))
 
   function toggle(section: NDASection, on: boolean) {
     setHidden((h) => (on ? NDA_SECTIONS.filter((s) => s === section || h.includes(s)) : h.filter((s) => s !== section)))
@@ -170,7 +174,7 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
 
           <fieldset className="space-y-2 border-t border-slate-200 pt-4">
             <legend className="text-[15px] font-semibold">Hide until you approve</legend>
-            {NDA_SECTIONS.map((section) => (
+            {sections.map((section) => (
               <label key={section} className="flex items-start gap-3 text-[15px]">
                 <input
                   type="checkbox"
@@ -180,7 +184,7 @@ export function NdaEditor({ product, onDone }: { product: StudioProduct; onDone:
                 />
                 <span>
                   {ndaSectionLabel(section)}
-                  <span className="block text-sm text-slate-500">{ndaSectionHelp(section)}</span>
+                  <span className="block text-sm text-slate-500">{channel ? ndaChannelSectionHelp(section) : ndaSectionHelp(section)}</span>
                 </span>
               </label>
             ))}

@@ -4,12 +4,12 @@ import { WatchButton } from '../watch/watch-button'
 import { Link } from 'react-router'
 import { ArrowRightIcon, LockIcon } from '../../components/icons'
 import { ProductLogo } from '../../components/product-logo'
-import { timeLeft } from '../../lib/format'
+import { timeLeft, utcMonth } from '../../lib/format'
 import { approxMoney, showsConversion } from '../../lib/currency'
 import { formatMoney } from '../../lib/money'
 import { useNow } from '../../lib/use-now'
-import { categoryLabel, stageLabel } from './labels'
-import type { ListingSummary, Stage } from './schemas'
+import { assetTypeLabel, categoryLabel, stageLabel } from './labels'
+import type { ListingChannel, ListingSummary, Stage } from './schemas'
 
 const MAX_STACK_TAGS = 3
 
@@ -21,8 +21,20 @@ function formatAge(months: number): string {
 
 type Metric = { label: string; value: string }
 
+/** A channel's audience and revenue. What the NDA hides is left out. */
+function channelMetrics(channel: ListingChannel, currency: string): Metric[] {
+  const metrics: Metric[] = []
+  if (channel.subscribers !== null) metrics.push({ label: 'Subscribers', value: count.format(channel.subscribers) })
+  if (channel.monthlyViews !== null) metrics.push({ label: 'Views/mo', value: count.format(channel.monthlyViews) })
+  if (channel.monthlyRevenueCents !== null) {
+    metrics.push({ label: 'Revenue/mo', value: formatMoney(channel.monthlyRevenueCents, currency, 'en-US', { trimZeroFraction: true }) })
+  }
+  return metrics
+}
+
 /** Post-revenue cards show revenue; pre-revenue cards show traction signals. */
 function cardMetrics(listing: ListingSummary): Metric[] {
+  if (listing.channel) return channelMetrics(listing.channel, listing.currency)
   const age = { label: 'Age', value: formatAge(listing.ageMonths) }
   switch (listing.stage) {
     case 'post_revenue':
@@ -92,9 +104,13 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
   return (
     <article className="group relative flex w-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-[0_6px_24px_-12px_rgba(91,47,224,0.35)] focus-within:ring-2 focus-within:ring-brand-600">
       <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 font-mono text-xs text-slate-500">
+        <p className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500">
           {listing.featured && <FeaturedLabel />}
           {categoryLabel(listing.category)}
+          {/* Most listings are web apps, so only the others say what they are. */}
+          {listing.assetType !== 'web_app' && (
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-slate-700">{assetTypeLabel(listing.assetType)}</span>
+          )}
           <PlanBadge plan={listing.plan} />
           {listing.domainUnverified && <UnverifiedDomainBadge />}
           {listing.auction && <span className="rounded bg-ink px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">Auction</span>}
@@ -107,8 +123,8 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
             </span>
           )}
         </p>
-        <span className="flex items-center gap-1">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stageBadgeClass(listing.stage)}`}>
+        <span className="flex shrink-0 items-center gap-1">
+          <span className={`rounded-full whitespace-nowrap px-2.5 py-0.5 text-xs font-semibold ${stageBadgeClass(listing.stage)}`}>
             {stageLabel(listing.stage)}
           </span>
           <WatchButton listingId={listing.id} name={listing.name} className="-mr-1.5" />
@@ -126,14 +142,19 @@ export function ListingCard({ listing }: { listing: ListingSummary }) {
       </div>
       <p className="mt-1.5 text-slate-600">{listing.tagline}</p>
 
-      <dl className="mt-5 grid grid-cols-3 gap-3 rounded-xl bg-slate-50 px-4 py-3.5">
-        {metrics.map((m) => (
-          <div key={m.label} className="min-w-0">
-            <dt className="truncate text-xs text-slate-500">{m.label}</dt>
-            <dd className="mt-1 truncate font-mono text-[15px] font-medium text-ink">{m.value}</dd>
-          </div>
-        ))}
-      </dl>
+      {metrics.length > 0 && (
+        <dl className="mt-5 grid grid-cols-3 gap-3 rounded-xl bg-slate-50 px-4 py-3.5">
+          {metrics.map((m) => (
+            <div key={m.label} className="min-w-0">
+              <dt className="truncate text-xs text-slate-500">{m.label}</dt>
+              <dd className="mt-1 truncate font-mono text-[15px] font-medium text-ink">{m.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {listing.channel?.revenueReviewedAt && (
+        <p className="mt-2 text-xs text-slate-600">Revenue reviewed by staff {utcMonth(listing.channel.revenueReviewedAt)}</p>
+      )}
 
       {listing.techStack.length > 0 && (
         <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Tech stack">

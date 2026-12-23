@@ -1,4 +1,5 @@
 import { z } from '../../lib/zod-config'
+import { assetTypeSchema } from '../marketplace/schemas'
 
 const time = z.iso.datetime({ offset: true })
 
@@ -12,6 +13,7 @@ export const soldSaleSchema = z.object({
   name: z.string().nullable(),
   priceCents: z.number().int().nullable(),
   currency: z.string(),
+  assetType: assetTypeSchema,
   category: z.string(),
   categoryLabel: z.string(),
   businessModel: z.string(),

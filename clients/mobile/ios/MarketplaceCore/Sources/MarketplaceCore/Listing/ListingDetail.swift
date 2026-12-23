@@ -63,6 +63,12 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
     /// A signed letter of intent still has exclusivity left. The status stays `underOffer`.
     public let underLoi: Bool
     public let domainUnverified: Bool
+    private let assetType: AssetType?
+    /// Set only for a social channel.
+    public let channel: ListingChannel?
+
+    /// What is being sold. Unknown from a server that doesn't say.
+    public var type: AssetType { assetType ?? .unknown }
 
     public struct Image: Decodable, Hashable, Sendable, Identifiable {
         public let id: String

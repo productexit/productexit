@@ -53,11 +53,12 @@ public struct SavedSearch: Decodable, Hashable, Sendable, Identifiable {
 
 extension ListingFilter {
     /// The filter a saved search stands for: the inverse of `savedSearchQuery`, as the website's `fromSavedQuery`.
-    /// What this app doesn't know is left out.
+    /// What this app doesn't know is left out, but for categories and types, which it can still search by.
     public init(saved query: SavedSearchQuery) {
         self.init()
         text = query.q ?? ""
         categories = query.category ?? []
+        assetTypes = query.assetType ?? []
         billingModels = (query.billingModel ?? []).compactMap(BillingModel.init(rawValue:)).filter { $0 != .unknown }
         stage = query.stage.flatMap(ListingStage.init(rawValue:)).flatMap { $0 == .unknown ? nil : $0 }
         format = query.listingType.flatMap(ListingFormat.init(rawValue:))

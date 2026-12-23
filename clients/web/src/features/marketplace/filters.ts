@@ -1,5 +1,5 @@
-import { billingModelSchema, categorySchema, listingSortSchema, listingTypeSchema, stageSchema } from './schemas'
-import type { BillingModel, Category, ListingSort, ListingType, Stage } from './schemas'
+import { assetTypeSchema, billingModelSchema, categorySchema, listingSortSchema, listingTypeSchema, stageSchema } from './schemas'
+import type { AssetType, BillingModel, Category, ListingSort, ListingType, Stage } from './schemas'
 
 /**
  * Marketplace filters. They live in the page URL (shareable, back-button
@@ -8,6 +8,8 @@ import type { BillingModel, Category, ListingSort, ListingType, Stage } from './
  */
 export type MarketplaceFilters = {
   q: string
+  /** What is being sold. */
+  assetTypes: AssetType[]
   categories: Category[]
   billingModels: BillingModel[]
   stage: Stage | null
@@ -29,6 +31,7 @@ export type MarketplaceFilters = {
 
 export const emptyFilters: MarketplaceFilters = {
   q: '',
+  assetTypes: [],
   categories: [],
   billingModels: [],
   stage: null,
@@ -87,6 +90,7 @@ export function readFilters(params: URLSearchParams): MarketplaceFilters {
   const listingType = listingTypeSchema.safeParse(params.get('format'))
   return {
     q: params.get('q')?.trim() ?? '',
+    assetTypes: validValues(params.getAll('type'), assetTypeSchema),
     categories: validValues(params.getAll('category'), categorySchema),
     billingModels: validValues(params.getAll('billing'), billingModelSchema),
     stage: stage.success ? stage.data : null,
@@ -109,6 +113,7 @@ export function readFilters(params: URLSearchParams): MarketplaceFilters {
 export function writeFilters(f: MarketplaceFilters): URLSearchParams {
   const params = new URLSearchParams()
   if (f.q) params.set('q', f.q)
+  for (const t of f.assetTypes) params.append('type', t)
   for (const c of f.categories) params.append('category', c)
   for (const b of f.billingModels) params.append('billing', b)
   if (f.stage) params.set('stage', f.stage)
@@ -131,6 +136,7 @@ export function writeFilters(f: MarketplaceFilters): URLSearchParams {
 export function toApiQuery(f: MarketplaceFilters, limit: number): string {
   const params = new URLSearchParams()
   if (f.q) params.set('q', f.q)
+  for (const t of f.assetTypes) params.append('assetType', t)
   for (const c of f.categories) params.append('category', c)
   for (const b of f.billingModels) params.append('billingModel', b)
   if (f.stage) params.set('stage', f.stage)

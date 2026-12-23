@@ -18,6 +18,7 @@ public struct ListingSections: Sendable {
         case dataRoom(listingID: String)
         case gallery(Gallery)
         case metrics(MetricsGrid)
+        case channel(Channel)
         case saasMetrics([SaaSFigure])
         case traffic(Traffic)
         case disclaimer(String)
@@ -41,6 +42,7 @@ public struct ListingSections: Sendable {
             case .dataRoom: "dataRoom"
             case .gallery: "gallery"
             case .metrics: "metrics"
+            case .channel: "channel"
             case .saasMetrics: "saasMetrics"
             case .traffic: "traffic"
             case .disclaimer: "disclaimer"
@@ -59,7 +61,7 @@ public struct ListingSections: Sendable {
     }
 
     public let sections: [Section]
-    /// The name, or "A software business in …" while the NDA hides it.
+    /// The name, or "A software business in …" ("A YouTube channel in …") while the NDA hides it.
     public let title: String
     /// The listing's address on the website, to share.
     public let path: String
@@ -86,6 +88,7 @@ public struct ListingSections: Sendable {
     /// The listing's name as the page shows it.
     static func title(of detail: ListingDetail, format: Format) -> String {
         guard let nda = detail.nda, !nda.unlocked, nda.hidden.contains(.identity) else { return detail.name }
+        if detail.type == .socialChannel { return "A YouTube channel in \(format.category(detail.category).lowercased())" }
         return "A software business in \(format.category(detail.category).lowercased())"
     }
 
@@ -104,17 +107,23 @@ public struct ListingSections: Sendable {
         if let viewer = d.viewer, !viewer.isSeller { list.append(.dataRoom(listingID: d.id)) }
         if let gallery = Gallery(d) { list.append(.gallery(gallery)) }
         list.append(.metrics(MetricsGrid(d, now: now, format: format)))
-        let saas = d.saasMetrics.compactMap { SaaSFigure($0, format: format) }
+        // A channel has no subscriptions, tech or code, and its revenue is never MRR.
+        let isChannel = d.type == .socialChannel
+        if isChannel, let channel = d.channel { list.append(.channel(Channel(channel, format: format))) }
+        let saas = isChannel ? [] : d.saasMetrics.compactMap { SaaSFigure($0, format: format) }
         if !saas.isEmpty { list.append(.saasMetrics(saas)) }
         if let traffic = d.traffic.flatMap({ Traffic($0, now: now, format: format) }) { list.append(.traffic(traffic)) }
-        list.append(.disclaimer("Figures are provided by the seller. Badges mark what Product Exit has verified. Do your own due diligence."))
+        list.append(.disclaimer(
+            isChannel ? "Figures are provided by the seller. Do your own due diligence."
+                : "Figures are provided by the seller. Badges mark what Product Exit has verified. Do your own due diligence."
+        ))
         if let auction = d.auction { list.append(.bidHistory(BidHistory(auction, now: now, format: format))) }
-        if let chart = MRRChart(d, now: now, format: format) { list.append(.mrr(chart)) }
+        if !isChannel, let chart = MRRChart(d, now: now, format: format) { list.append(.mrr(chart)) }
         if !d.description.isEmpty || !d.saleReason.isEmpty { list.append(.about(About(d))) }
         if let links = Links(d) { list.append(.links(links)) }
         if !d.inclusions.isEmpty { list.append(.inclusions(d.inclusions)) }
-        if let tech = Tech(d, format: format) { list.append(.tech(tech)) }
-        if let code = d.tech.code { list.append(.code(Code(code, format: format))) }
+        if !isChannel, let tech = Tech(d, format: format) { list.append(.tech(tech)) }
+        if !isChannel, let code = d.tech.code { list.append(.code(Code(code, format: format))) }
         list.append(.terms(Terms(d)))
         list.append(.verification(Verification(d)))
         list.append(.seller(SellerCard(d, format: format)))
@@ -126,11 +135,13 @@ public struct ListingSections: Sendable {
     public struct Header: Hashable, Sendable {
         public let title: String
         public let category: String
+        /// "Mobile app". Nil for a web app and for a type this app doesn't know.
+        public let type: String?
         public let stage: ListingStage
         public let stageLabel: String?
         public let badges: [Badge]
         public let tagline: String
-        /// "Subscription billing · listed 6 days ago."
+        /// "Subscription billing · listed 6 days ago.", or "Listed 6 days ago." for a channel.
         public let subtitle: String
         public let logoPath: String
         /// The heart, for anyone but the seller.
@@ -139,6 +150,8 @@ public struct ListingSections: Sendable {
         init(_ d: ListingDetail, title: String, now: Date, format: Format) {
             self.title = title
             category = format.category(d.category)
+            type = d.type.listingLabel
+            let isChannel = d.type == .socialChannel
             stage = d.stage
             stageLabel = d.stage.label
             var badges: [Badge] = []
@@ -150,12 +163,12 @@ public struct ListingSections: Sendable {
             }
             if d.nda != nil { badges.append(.nda) }
             if d.earlyAccessUntil != nil { badges.append(.earlyAccess) }
-            if d.passed(.revenue) { badges.append(.verifiedRevenue) }
-            if d.passed(.codeScan) { badges.append(.codeScanned) }
-            if d.domainUnverified { badges.append(.unverifiedDomain) }
+            if !isChannel, d.passed(.revenue) { badges.append(.verifiedRevenue) }
+            if !isChannel, d.passed(.codeScan) { badges.append(.codeScanned) }
+            if !isChannel, d.domainUnverified { badges.append(.unverifiedDomain) }
             self.badges = badges
             tagline = d.tagline
-            let billing = d.billingModel.label
+            let billing = isChannel ? nil : d.billingModel.label
             let listed = "listed \(Format.timeAgo(d.publishedAt, now: now))"
             subtitle = (billing.map { "\($0) billing · \(listed)" } ?? listed.prefix(1).uppercased() + listed.dropFirst()) + "."
             logoPath = d.logoUrl
@@ -212,7 +225,7 @@ public struct ListingSections: Sendable {
             } else {
                 approximate = nil
             }
-            if let mrr = d.metrics.mrrCents, mrr > 0 {
+            if d.type != .socialChannel, let mrr = d.metrics.mrrCents, mrr > 0 {
                 let times = Double(cents) / Double(mrr * 12)
                 multiple = "≈ \(times.formatted(.number.precision(.fractionLength(1)).locale(format.locale)))× annualized revenue"
             } else {

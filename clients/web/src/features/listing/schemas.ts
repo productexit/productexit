@@ -5,7 +5,7 @@ import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
 import { listingBuyerRequirementsSchema } from '../buyers/schemas'
 import { listingCodeSchema } from '../github/schemas'
 import { listingNdaSchema } from '../nda/schemas'
-import { auctionSummarySchema, billingModelSchema, categorySchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
+import { assetTypeSchema, auctionSummarySchema, billingModelSchema, categorySchema, listingChannelSchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
 
 const cents = z.number().int()
@@ -121,6 +121,9 @@ export const listingDetailSchema = z.object({
   description: z.string(),
   saleReason: z.string(),
   category: categorySchema,
+  assetType: assetTypeSchema,
+  /** Set only for a social channel. */
+  channel: listingChannelSchema.nullable(),
   billingModel: billingModelSchema,
   stage: stageSchema,
   techStack: z.array(z.string()),

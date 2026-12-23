@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -520,7 +521,11 @@ func (s *AccountService) buildZIP(ctx context.Context, userID uuid.UUID) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range append(proofs, sent...) {
+	exports, err := repos.ChannelFilesForExport(ctx, s.pool, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(proofs, sent, exports) {
 		name := "files/" + f.ID.String() + "-" + safeFilename(f.Filename)
 		if err := put(name, f.Data); err != nil {
 			return nil, err
@@ -552,6 +557,8 @@ This ZIP holds the personal data Product Exit keeps about your account.
 
 profile.json        your account details and settings (no password or third-party identifiers)
 products.json       products you own
+channels.json       details of the social channels you own or sold
+channel_reviews.json  reviews of a channel's revenue you asked for
 listings.json       listings you made, including for products you have sold
 offers.json         offers you made, and offers on your listings (other people are shown by id)
 bids.json           bids you placed
@@ -564,7 +571,7 @@ reviews.json        reviews you wrote, and published reviews of you
 blocked_people.json people you have blocked
 notifications.json  notifications sent to you
 entitlements.json   purchases and memberships you hold
-files/              files you uploaded or sent: avatar, proof of funds, message attachments
+files/              files you uploaded or sent: avatar, proof of funds, channel revenue exports, message attachments
 
 Other people's email addresses are never included. Deal and offer records show
 counterparties by id and display name only.

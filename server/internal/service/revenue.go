@@ -138,7 +138,7 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	if !apiKeyKind(kind) {
 		return apierr.BadRequest("That source doesn't use an API key.")
 	}
-	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
+	if err := s.connectableProduct(ctx, ownerID, productID); err != nil {
 		return err
 	}
 	if err := s.heldSellerRevenue(ctx, productID, kind); err != nil {
@@ -211,12 +211,17 @@ func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productI
 	})
 }
 
-func (s *RevenueService) ownedProduct(ctx context.Context, ownerID, productID uuid.UUID) error {
+// connectableProduct returns nil when ownerID owns the product and it can have
+// a revenue connector, which a social channel can't.
+func (s *RevenueService) connectableProduct(ctx context.Context, ownerID, productID uuid.UUID) error {
 	owner, _, err := repos.LockProductOwner(ctx, s.pool, productID)
 	if errors.Is(err, repos.ErrNotFound) || (err == nil && owner != ownerID) {
 		return errProductNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return requireNotChannel(ctx, s.pool, productID)
 }
 
 // heldSellerRevenue refuses a new connection of the same kind while the
@@ -288,7 +293,7 @@ func (s *RevenueService) verifyState(state string, at time.Time) (productID, use
 
 // StripeAuthorizeURL starts the OAuth flow for one of the owner's products.
 func (s *RevenueService) StripeAuthorizeURL(ctx context.Context, ownerID, productID uuid.UUID) (string, error) {
-	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
+	if err := s.connectableProduct(ctx, ownerID, productID); err != nil {
 		return "", err
 	}
 	if err := s.heldSellerRevenue(ctx, productID, "stripe"); err != nil {
@@ -309,7 +314,7 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := s.ownedProduct(ctx, userID, productID); err != nil {
+	if err := s.connectableProduct(ctx, userID, productID); err != nil {
 		return uuid.Nil, err
 	}
 	if err := s.heldSellerRevenue(ctx, productID, "stripe"); err != nil {

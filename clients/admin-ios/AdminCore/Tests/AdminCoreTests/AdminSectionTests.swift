@@ -13,7 +13,7 @@ struct AdminSectionTests {
 
     @Test func adminSeesEverySectionOnce() {
         let all = sections(AdminSection.visible(to: .admin))
-        #expect(all.count == 24)
+        #expect(all.count == 25)
         #expect(Set(all) == Set(AdminSection.allCases))
     }
 

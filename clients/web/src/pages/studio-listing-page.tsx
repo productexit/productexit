@@ -9,6 +9,8 @@ import { CheckIcon } from '../components/icons'
 import { money, timeLeft } from '../lib/format'
 import { useNow } from '../lib/use-now'
 import { useConfirmPrice, useEndedAuctionActions, useStudioProduct, useWithdrawFromReview } from '../features/studio/api'
+import { ChannelDetailsEditor } from '../features/studio/channel-editor'
+import { ChannelRevenueReview } from '../features/studio/channel-review'
 import { DeleteListingButton } from '../features/studio/delete-listing'
 import { DomainVerify } from '../features/studio/domain-verify'
 import { NoDomainControl } from '../features/studio/no-domain'
@@ -19,7 +21,7 @@ import { FeeSummary } from '../features/deals/fee-summary'
 import { SignatureFields } from '../features/deals/signature-field'
 import { useSigning } from '../features/deals/signing'
 import { HandoverTermsEditor, ListingCopyEditor, RunbookEditor, ServicesEditor } from '../features/studio/editors'
-import { columnLabel } from '../features/studio/labels'
+import { channelReviewNote, columnLabel } from '../features/studio/labels'
 import { ListingContentPanel } from '../features/studio/listing-editor'
 import { OfferHistory } from '../features/offers/history'
 import { OfferDecision } from '../features/studio/offer-decision'
@@ -62,6 +64,10 @@ function readinessTitle(key: ReadinessKey, stage: StudioProduct['stage']): strin
       return 'Confirm price and format'
     case 'handover_terms':
       return 'Sign handover terms'
+    case 'channel_details':
+      return 'Add the channel’s details'
+    case 'channel_revenue_review':
+      return 'Get your revenue reviewed'
     default: {
       const exhaustive: never = key
       return exhaustive
@@ -84,7 +90,7 @@ function checklistItems(product: StudioProduct) {
   })
 }
 
-type EditorKey = 'runbook' | 'accounts' | 'listing_copy' | 'handover_terms' | 'domain'
+type EditorKey = 'runbook' | 'accounts' | 'listing_copy' | 'handover_terms' | 'domain' | 'channel_details' | 'channel_revenue_review'
 
 function ReadinessChecklist({ product }: { product: StudioProduct }) {
   const [editing, setEditing] = useState<EditorKey | null>(null)
@@ -92,6 +98,7 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
   const [domainRevision, setDomainRevision] = useState(0)
   const confirm = useConfirmPrice(product.id)
   const items = checklistItems(product)
+  const reviewNote = channelReviewNote(product.channelReview)
   // Recommended steps show on the list but never count towards publishing.
   const required = items.filter((r) => !r.optional)
   const done = required.filter((r) => r.done).length
@@ -99,10 +106,11 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
   const source = (kind: SourceKind) => product.sources.find((s) => s.kind === kind)
   // Names each step's button by its step ("Start" alone is ambiguous to a screen reader).
   const stepTitleId = (key: ReadinessKey) => `readiness-${product.id}-${key}`
+  const stepButtonId = (key: ReadinessKey) => `readiness-button-${product.id}-${key}`
 
   function action(key: ReadinessKey, isDone: boolean): ReactNode {
     const edit = (k: EditorKey, start: string) => (
-      <button type="button" className={actionButtonClass} aria-expanded={editing === k} aria-describedby={stepTitleId(key)} onClick={() => setEditing(editing === k ? null : k)}>
+      <button type="button" id={stepButtonId(key)} className={actionButtonClass} aria-expanded={editing === k} aria-describedby={stepTitleId(key)} onClick={() => setEditing(editing === k ? null : k)}>
         {isDone ? 'Edit' : start}
       </button>
     )
@@ -141,6 +149,10 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
         return edit('listing_copy', 'Start')
       case 'handover_terms':
         return edit('handover_terms', 'Sign')
+      case 'channel_details':
+        return edit('channel_details', 'Start')
+      case 'channel_revenue_review':
+        return edit('channel_revenue_review', product.channelReview?.status === 'pending' ? 'View' : 'Upload')
       case 'asking_price':
         return isDone ? null : (
           <button type="button" className={actionButtonClass} disabled={confirm.isPending || !product.listing} onClick={() => confirm.mutate(undefined)}
@@ -157,6 +169,8 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
 
   function editor(key: ReadinessKey): ReactNode {
     const close = () => {
+      // The editor closes with the focused button inside it, so focus goes back to the step's own button.
+      document.getElementById(stepButtonId(key))?.focus()
       setEditing(null)
       setKeepDomainResult(false)
     }
@@ -187,6 +201,10 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
         return <ListingCopyEditor product={product} onDone={close} />
       case 'handover_terms':
         return <HandoverTermsEditor product={product} onDone={close} />
+      case 'channel_details':
+        return <ChannelDetailsEditor product={product} onDone={close} />
+      case 'channel_revenue_review':
+        return <ChannelRevenueReview product={product} />
       default:
         return null
     }
@@ -222,6 +240,9 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
                 <p id={stepTitleId(item.key)} className="text-[17px] font-medium">
                   {readinessTitle(item.key, product.stage)}
                   {item.key === 'verify_domain' && product.noDomainKind && !item.done && <UnverifiedDomainBadge className="ml-2" />}
+                  {item.key === 'channel_revenue_review' && reviewNote && (
+                    <span className="ml-2 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-800">{reviewNote}</span>
+                  )}
                   <span className="sr-only">{item.done ? ' (done)' : ' (to do)'}</span>
                 </p>
                 <p className="text-sm text-slate-500">{item.detail}</p>
@@ -279,6 +300,7 @@ function OffersCard({ product }: { product: StudioProduct }) {
                       amountCents={offer.amountCents}
                       useLoi={product.listing?.useLoi}
                       feeBps={product.listing?.feeBps}
+                      assetType={product.assetType}
                     />
                   </div>
                 )}
@@ -413,6 +435,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
               currency={l.currency}
               currentCents={l.reservePriceCents ?? l.currentBidCents ?? l.askingPriceCents}
               counter={counterBid}
+              assetType={product.assetType}
               onClose={() => setCounteringBid(false)}
             />
           )}
@@ -444,7 +467,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
       ) : (status === 'published' || status === 'under_offer') && (
         <p className="mt-3 text-[15px] text-slate-600">
           {status === 'published'
-            ? 'Your listing is live. You can edit its details, stats and logo below; you can lower the price but not raise it, and the handover terms are locked while it is listed.'
+            ? `Your listing is live. You can edit its details${product.assetType === 'social_channel' ? '' : ', stats'} and logo below; you can lower the price but not raise it, and the handover terms are locked while it is listed.`
             : 'The listing is frozen while a deal is in progress.'}
         </p>
       )}
@@ -488,6 +511,8 @@ function ProductDetail({ id }: { id: string }) {
   if (product.isError) return <p role="alert" className="text-red-700">{product.error.message}</p>
   const p = product.data
   const listed = p.column === 'listed'
+  // A channel has no code, company, billing connector or SaaS metrics, so their cards don't apply.
+  const channel = p.assetType === 'social_channel'
 
   function selectTab(next: 'listing' | 'data' | 'analytics') {
     const nextParams = new URLSearchParams(params)
@@ -540,21 +565,21 @@ function ProductDetail({ id }: { id: string }) {
       <div className="space-y-6">
         <FeatureCard product={p} />
         <ListingBoostCard productId={p.id} />
-        <RevenueHandoverCard product={p} />
+        {!channel && <RevenueHandoverCard product={p} />}
         {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
         <PriceCard
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
           product={p}
         />
-        {p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}
-        <ValuationReportCard productId={p.id} />
+        {!channel && p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}
+        {!channel && <ValuationReportCard productId={p.id} />}
         {listed && <ReviewerActivityCard productId={p.id} />}
         {p.listing && <ManagedSaleForm productId={p.id} askingPriceCents={p.listing.askingPriceCents} currency={p.listing.currency} />}
         <EarlyAccessCard product={p} />
         <SocialPostsCard product={p} />
         <BuyerRequirementsCard product={p} />
-        <GitHubCard product={p} />
+        {!channel && <GitHubCard product={p} />}
         <Panel>
           <h2 className="text-xl font-bold tracking-tight">Delete listing</h2>
           <p className="mt-1 mb-3 text-[15px] text-slate-600">Permanently removes this product and its listing. This can't be undone.</p>

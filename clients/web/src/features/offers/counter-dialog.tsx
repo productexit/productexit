@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
 import { dollarsToCents, centsToText, money } from '../../lib/format'
+import type { AssetType } from '../marketplace/schemas'
 import type { CounterInput } from './api'
 
 type Mutation = { mutate: (input: CounterInput, opts: { onSuccess: () => void }) => void; isPending: boolean; error: Error | null }
@@ -23,7 +24,7 @@ export function CounterDialog({
   currency,
   currentCents,
   counter,
-  minInspectionDays = 7,
+  assetType,
   onClose,
 }: {
   title: string
@@ -31,9 +32,13 @@ export function CounterDialog({
   /** The amount on the table: the field starts here. */
   currentCents: number
   counter: Mutation
-  minInspectionDays?: number
+  /** A channel's inspection has to outlast YouTube's wait for new owners. */
+  assetType?: AssetType
   onClose: () => void
 }) {
+  const channel = assetType === 'social_channel'
+  const minInspectionDays = channel ? 14 : 7
+  const noteId = useId()
   const [amount, setAmount] = useState(() => centsToText(currentCents))
   const [inspection, setInspection] = useState('')
   const [support, setSupport] = useState('')
@@ -72,13 +77,18 @@ export function CounterDialog({
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium text-slate-700">
             Inspection period, days (optional)
-            <input value={inspection} onChange={(e) => setInspection(e.target.value)} inputMode="numeric" placeholder={`${minInspectionDays}–30`} className={input} />
+            <input value={inspection} onChange={(e) => setInspection(e.target.value)} inputMode="numeric" placeholder={`${minInspectionDays}–30`} aria-describedby={channel ? noteId : undefined} className={input} />
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Post-sale support, days (optional)
             <input value={support} onChange={(e) => setSupport(e.target.value)} inputMode="numeric" placeholder="0–365" className={input} />
           </label>
         </div>
+        {channel && (
+          <p id={noteId} className="text-sm text-slate-600">
+            A channel’s inspection is at least 14 days, because YouTube makes a new owner wait 7 days before they can become the primary owner.
+          </p>
+        )}
         <label className="block text-sm font-medium text-slate-700">
           Message (optional)
           <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} maxLength={2000} className={input} />

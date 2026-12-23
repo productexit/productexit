@@ -146,8 +146,10 @@ const (
 // Offer is a buyer's offer on a listing.
 type Offer struct {
 	// ID is the latest offer of the thread: the one to act on.
-	ID          uuid.UUID  `json:"id"`
-	ListingID   uuid.UUID  `json:"listingId"`
+	ID        uuid.UUID `json:"id"`
+	ListingID uuid.UUID `json:"listingId"`
+	// AssetType is what is being sold; it sets the shortest inspection.
+	AssetType   string     `json:"assetType"`
 	ProductName string     `json:"productName"`
 	BuyerName   string     `json:"buyerName"`
 	AmountCents int64      `json:"amountCents"`
@@ -332,6 +334,8 @@ type Deal struct {
 	PaymentStructure    string     `json:"-"`
 	// SaleType is asset or share (epic 28.1).
 	SaleType string `json:"saleType"`
+	// AssetType is what is being sold; it shapes the agreements.
+	AssetType string `json:"assetType"`
 	// Sale visibility on /sold (epic 29.1). The seller answers once the deal
 	// completes. SaleIdentityConfidential means an NDA hides the name, so only
 	// anonymous or hidden is allowed.

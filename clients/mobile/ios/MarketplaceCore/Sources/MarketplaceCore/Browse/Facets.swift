@@ -34,10 +34,13 @@ extension ListingsAPI {
 @Observable
 public final class FilterFacets {
     public typealias LoadFacets = @MainActor () async throws -> ListingFacets
+    public typealias LoadAssetTypes = @MainActor () async throws -> [AssetType]
     public typealias Count = @MainActor (ListingFilter) async throws -> Int
 
     /// Empty until they load, and if they can't: the sheet then offers only the technologies already chosen.
     public private(set) var techStacks: [ListingFacets.TechStack] = []
+    /// What can be filtered by as a type. Empty until it loads, and from a server that has no types.
+    public private(set) var assetTypes: [AssetType] = []
     /// How many listings the draft matches. Nil while counting, when it couldn't be counted, or when the price
     /// range is the wrong way round.
     public private(set) var count: Int?
@@ -53,6 +56,7 @@ public final class FilterFacets {
     }
 
     @ObservationIgnored private let loadFacets: LoadFacets
+    @ObservationIgnored private let askAssetTypes: LoadAssetTypes
     @ObservationIgnored private let countListings: Count
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
@@ -61,17 +65,21 @@ public final class FilterFacets {
     @ObservationIgnored private var counted: (filter: ListingFilter, personID: String?)?
     @ObservationIgnored private var latest = 0
 
-    public convenience init(debounce: Duration = .milliseconds(350), facets: @escaping LoadFacets, count: @escaping Count) {
-        self.init(debounce: debounce, sleep: { try await Task.sleep(for: $0) }, facets: facets, count: count)
+    public convenience init(
+        debounce: Duration = .milliseconds(350), facets: @escaping LoadFacets, assetTypes: @escaping LoadAssetTypes,
+        count: @escaping Count
+    ) {
+        self.init(debounce: debounce, sleep: { try await Task.sleep(for: $0) }, facets: facets, assetTypes: assetTypes, count: count)
     }
 
     init(
         debounce: Duration = .zero, sleep: @escaping @MainActor (Duration) async throws -> Void,
-        facets: @escaping LoadFacets, count: @escaping Count
+        facets: @escaping LoadFacets, assetTypes: @escaping LoadAssetTypes = { [] }, count: @escaping Count
     ) {
         self.debounce = debounce
         self.sleep = sleep
         loadFacets = facets
+        askAssetTypes = assetTypes
         countListings = count
     }
 
@@ -88,6 +96,17 @@ public final class FilterFacets {
     public func techOptions(for filter: ListingFilter) -> [String] {
         var seen = Set<String>()
         return (techStacks.map(\.name) + filter.techStack).filter { seen.insert($0).inserted }
+    }
+
+    /// Asked each time the sheet opens, because channels can be switched on or off. A failure keeps what was offered.
+    public func loadAssetTypes() async {
+        if let types = try? await askAssetTypes() { assetTypes = types }
+    }
+
+    /// The types to offer, as slugs: those there are, then any already chosen, so they can still be taken off.
+    public func assetTypeOptions(for filter: ListingFilter) -> [String] {
+        var seen = Set<String>()
+        return (assetTypes.map(\.rawValue) + filter.assetTypes).filter { seen.insert($0).inserted }
     }
 
     /// Loads the facets once per person (Pro buyers count early-access listings), then counts what `filter` matches.

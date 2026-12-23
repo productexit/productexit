@@ -5,7 +5,7 @@ import { useMyOffers } from '../features/deals/api'
 import { BuyerOfferActions } from '../features/offers/buyer-actions'
 import { OfferHistory } from '../features/offers/history'
 import { buyerOfferLabel } from '../features/offers/labels'
-import { useReceivedOffers } from '../features/studio/api'
+import { useReceivedOffers, useStudioProducts } from '../features/studio/api'
 import { receivedOfferStatusLabel, receivedOfferStatusTone } from '../features/studio/labels'
 import { BuyerCard } from '../features/buyers/buyer-card'
 import { OfferDecision } from '../features/studio/offer-decision'
@@ -89,7 +89,7 @@ function SentOffers({ offers }: { offers: Offer[] }) {
             )}
             {o.status === 'pending' && (
               <div className="basis-full">
-                <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} />
+                <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} assetType={o.assetType} />
               </div>
             )}
           </li>
@@ -100,6 +100,8 @@ function SentOffers({ offers }: { offers: Offer[] }) {
 }
 
 function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
+  // An offer doesn't say what is being sold, but the seller's own product does.
+  const assetType = useStudioProducts().data?.find((p) => p.id === o.productId)?.assetType
   const decidable = o.status === 'pending' && o.awaiting === 'seller' && o.listingStatus === 'published'
   return (
     <li className="py-5">
@@ -137,6 +139,7 @@ function OfferRow({ offer: o }: { offer: ReceivedOffer }) {
             amountCents={o.amountCents}
             useLoi={o.useLoi}
             feeBps={o.feeBps}
+            assetType={assetType}
           />
         </div>
       )}

@@ -170,6 +170,9 @@ func (s *GitHubService) InstallURL(ctx context.Context, ownerID, productID uuid.
 	if err := s.ownedProduct(ctx, ownerID, productID); err != nil {
 		return "", err
 	}
+	if err := requireNotChannel(ctx, s.pool, productID); err != nil {
+		return "", err
+	}
 	return c.WebBase() + "/apps/" + slug + "/installations/new?state=" + s.sign(ghState{Purpose: stateInstall, UserID: ownerID, ProductID: productID}), nil
 }
 
@@ -399,6 +402,9 @@ func (s *GitHubService) LinkRepo(ctx context.Context, ownerID, productID uuid.UU
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		if err := requireNotChannel(ctx, tx, productID); err != nil {
 			return err
 		}
 		if err := repos.LinkProductRepo(ctx, tx, productID, installationID, repoID, repo.FullName, repo.Private); err != nil {

@@ -134,6 +134,17 @@ func TestDevSeedApplies(t *testing.T) {
 		t.Errorf("Pricepeek auction state = %d bids, %d current", bids, current)
 	}
 
+	assertCount("seeded asset types", `SELECT count(*) FROM products WHERE (id, asset_type) IN (
+		('10000000-0000-4000-8000-000000000007', 'mobile_app'), ('10000000-0000-4000-8000-000000000102', 'company'),
+		('10000000-0000-4000-8000-000000000008', 'social_channel'), ('10000000-0000-4000-8000-000000000001', 'web_app'))`, 4)
+	assertCount("published channel with a counting review", `SELECT count(*) FROM listings l
+		JOIN channel_details c ON c.product_id = l.product_id
+		JOIN channel_revenue_reviews r ON r.product_id = c.product_id AND r.status = 'approved'
+		 AND r.channel_url = c.channel_url AND r.monthly_revenue_cents = c.monthly_revenue_cents
+		WHERE l.status = 'published' AND l.handover_signed_at IS NOT NULL`, 1)
+	assertCount("channel listings on in dev", `SELECT count(*) FROM platform_settings
+		WHERE key = 'channel_listings_enabled' AND value = 'true'`, 1)
+
 	// Latest month lands exactly on the stated MRR.
 	var mrr int64
 	if err := tx.QueryRow(ctx, `SELECT mrr_cents FROM product_metrics

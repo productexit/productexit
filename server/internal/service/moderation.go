@@ -64,7 +64,9 @@ func flagRiskyListing(ctx context.Context, db repos.DBTX, listingID uuid.UUID) e
 		_, err := repos.InsertListingFlag(ctx, db, listingID, "system", reason, detail, nil)
 		return err
 	}
-	if sig.MRRCents != nil && *sig.MRRCents > 0 && rules.MaxPriceToAnnualRevenue > 0 {
+	// A channel has no MRR and no domain step, so those rules don't apply to it.
+	software := sig.AssetType != models.AssetSocialChannel
+	if software && sig.MRRCents != nil && *sig.MRRCents > 0 && rules.MaxPriceToAnnualRevenue > 0 {
 		annual := float64(*sig.MRRCents) * 12
 		if float64(sig.AskingCents) > rules.MaxPriceToAnnualRevenue*annual {
 			if err := add("price_high", "Asking price is more than "+trimFloat(rules.MaxPriceToAnnualRevenue)+"x annualised revenue."); err != nil {
@@ -72,7 +74,7 @@ func flagRiskyListing(ctx context.Context, db repos.DBTX, listingID uuid.UUID) e
 			}
 		}
 	}
-	if sig.SelfReportedMRR != nil && sig.ConnectorMRR != nil && *sig.ConnectorMRR > 0 && rules.MRRMismatchPercent > 0 {
+	if software && sig.SelfReportedMRR != nil && sig.ConnectorMRR != nil && *sig.ConnectorMRR > 0 && rules.MRRMismatchPercent > 0 {
 		limit := float64(*sig.ConnectorMRR) * (1 + rules.MRRMismatchPercent/100)
 		if float64(*sig.SelfReportedMRR) >= limit {
 			if err := add("mrr_mismatch", "Self-reported MRR is "+trimFloat(rules.MRRMismatchPercent)+"% or more above the connected figure."); err != nil {
@@ -80,7 +82,7 @@ func flagRiskyListing(ctx context.Context, db repos.DBTX, listingID uuid.UUID) e
 			}
 		}
 	}
-	if sig.WebsiteURL != "" && !sig.DomainVerified {
+	if software && sig.WebsiteURL != "" && !sig.DomainVerified {
 		if err := add("domain_unverified", "A website is listed but its domain isn't verified."); err != nil {
 			return err
 		}

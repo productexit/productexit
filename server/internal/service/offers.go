@@ -327,12 +327,36 @@ func loadDealTerms(ctx context.Context, db repos.DBTX) (dealTerms, error) {
 	return t, nil
 }
 
-// forListing applies the listing plan's success fee, so it is fixed on each deal.
+// forListing applies the listing plan's success fee, so it is fixed on each deal,
+// and the inspection period for what is sold.
 func (t dealTerms) forListing(l repos.ListingForOffer) dealTerms {
 	if l.PlanFeeBps != nil {
 		t.feeBps = *l.PlanFeeBps
 	}
+	t.inspectionDays = inspectionDaysFor(l.AssetType, t.inspectionDays)
 	return t
+}
+
+// channelInspectionDays is the shortest inspection period for a social channel:
+// YouTube makes a new owner wait 7 days before they can become primary owner.
+const channelInspectionDays = 14
+
+// inspectionDaysFor is the inspection period a deal gets unless the parties
+// negotiate a longer one, from the platform's minimum (min_inspection_days).
+func inspectionDaysFor(assetType string, platformMin int) int {
+	if isChannel(assetType) {
+		return max(platformMin, channelInspectionDays)
+	}
+	return platformMin
+}
+
+// defaultInspectionDays is inspectionDaysFor with the platform's current minimum.
+func defaultInspectionDays(ctx context.Context, db repos.DBTX, assetType string) (int, error) {
+	var days int
+	if err := repos.GetSetting(ctx, db, "min_inspection_days", &days); err != nil {
+		return 0, fmt.Errorf("min_inspection_days: %w", err)
+	}
+	return inspectionDaysFor(assetType, days), nil
 }
 
 // dealOrigin is the accepted offer or winning bid a deal comes from.
@@ -348,7 +372,8 @@ type dealOrigin struct {
 	blockPlaceholders bool
 	// Terms a counter-offer negotiated; nil keeps the platform's and the listing's.
 	inspectionDays, supportDays *int
-	// saleType is asset or share; empty means asset (auctions and high bids are asset sales).
+	// saleType is asset or share. Empty (a bid names none) means
+	// saleTypeWithoutOffer: an asset sale unless the listing accepts only shares.
 	saleType string
 	// auditPool records a sanctions refusal outside this deal transaction,
 	// which rolls back when the deal is refused.
@@ -364,7 +389,10 @@ func openDeal(ctx context.Context, tx pgx.Tx, terms dealTerms, listing repos.Lis
 		return uuid.Nil, err
 	}
 	terms = terms.forListing(listing)
-	items, err := handoverTemplate(ctx, tx, listing.ProductID)
+	if o.saleType == "" {
+		o.saleType = saleTypeWithoutOffer(listing.SaleTypes)
+	}
+	items, err := handoverTemplate(ctx, tx, listing.ProductID, listing.AssetType)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -482,9 +510,16 @@ func signAtAcceptance(ctx context.Context, tx pgx.Tx, dealID, sellerID uuid.UUID
 	})
 }
 
-// handoverTemplate builds the transfer checklist from what the seller
-// connected and inventoried.
-func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]repos.NewHandoverItem, error) {
+// handoverTemplate builds the transfer checklist from what is sold and what the
+// seller connected and inventoried. A share sale adds shareHandoverItems.
+func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID, assetType string) ([]repos.NewHandoverItem, error) {
+	if isChannel(assetType) {
+		onBrandAccount, err := repos.ChannelOnBrandAccount(ctx, tx, productID)
+		if err != nil {
+			return nil, err
+		}
+		return channelHandoverItems(onBrandAccount), nil
+	}
 	sources, err := repos.ProductSources(ctx, tx, productID)
 	if err != nil {
 		return nil, err
@@ -498,11 +533,25 @@ func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]re
 		refs[s.Kind] = s.ExternalRef
 	}
 
-	repoDetail := "Repository transferred to your org, full history"
-	if ref, ok := refs["github"]; ok {
-		repoDetail = ref + " transferred to your org, full history"
+	var items []repos.NewHandoverItem
+	repo, connected := refs["github"]
+	// A company may own no code; everything else is expected to have a repository.
+	if connected || assetType != models.AssetCompany {
+		if !connected {
+			repo = "Repository"
+		}
+		items = append(items, repos.NewHandoverItem{Kind: "github_repo", Code: "GH", Title: "GitHub repository",
+			Detail: repo + " transferred to your org, full history"})
 	}
-	items := []repos.NewHandoverItem{{Kind: "github_repo", Code: "GH", Title: "GitHub repository", Detail: repoDetail}}
+	switch assetType {
+	case models.AssetMobileApp:
+		// One item for both stores, so an app on only one of them has nothing to skip.
+		items = append(items, repos.NewHandoverItem{Kind: "other", Code: "APP", Title: "App Store and Google Play app transfer",
+			Detail: "On each store the app is on: moved to your developer account with its bundle ID or package name, reviews, signing keys and push keys"})
+	case models.AssetBrowserExtension:
+		items = append(items, repos.NewHandoverItem{Kind: "other", Code: "EXT", Title: "Extension store listing transfer",
+			Detail: "Chrome Web Store, and any other store it is on: moved to your publisher account with its extension ID, users, reviews and signing key"})
+	}
 	for _, svc := range services {
 		items = append(items, repos.NewHandoverItem{
 			Kind: serviceKind(svc.Layer), Code: serviceCode(svc.Service), Title: truncate(svc.Service, 120),
@@ -524,6 +573,30 @@ func handoverTemplate(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]re
 		}
 	}
 	return items, nil
+}
+
+// channelHandoverItems are the steps that move a YouTube channel, in the order
+// they have to happen. The purchase agreement's Channel terms describe the same steps.
+func channelHandoverItems(onBrandAccount bool) []repos.NewHandoverItem {
+	var items []repos.NewHandoverItem
+	if !onBrandAccount {
+		items = append(items, repos.NewHandoverItem{Kind: "social", Code: "BA", Title: "Channel moved to a Brand Account",
+			Detail: "A channel can change owner only through a Brand Account. The seller moves it in YouTube's advanced settings, before inviting the buyer"})
+	}
+	return append(items,
+		repos.NewHandoverItem{Kind: "social", Code: "ADD", Title: "Buyer added to the Brand Account",
+			Detail: "Invited as an owner. Accept the invitation straight away: YouTube's 7-day wait starts then"},
+		repos.NewHandoverItem{Kind: "social", Code: "OWN", Title: "Primary ownership transferred to the buyer",
+			Detail: "YouTube makes a new owner wait 7 days before they can become primary owner. Confirm only once you are the primary owner"},
+		repos.NewHandoverItem{Kind: "social", Code: "OUT", Title: "Seller and other managers removed",
+			Detail: "Nobody but you and people you chose has access to the Brand Account or YouTube Studio"},
+		repos.NewHandoverItem{Kind: "social", Code: "ADS", Title: "Buyer's own AdSense linked",
+			Detail: "AdSense accounts don't transfer: link your own in YouTube Studio, so later earnings reach you. If the channel isn't monetized there is nothing to link; just confirm"},
+		repos.NewHandoverItem{Kind: "docs", Code: "FILE", Title: "Channel content files",
+			Detail: "Video source and project files, thumbnails, channel art, logos and other brand assets"},
+		repos.NewHandoverItem{Kind: "other", Code: "ACC", Title: "Linked accounts and email",
+			Detail: "Other social profiles, website and email address that go with the channel, as far as the listing includes them"},
+	)
 }
 
 // processorHandover is the checklist entry for each payment processor a seller
@@ -660,6 +733,16 @@ func saleTypeOf(t string) string {
 		return models.SaleAsset
 	}
 	return t
+}
+
+// saleTypeWithoutOffer is the sale type of a deal whose buyer didn't choose one
+// (a winning or high bid): an asset sale, unless the seller accepts only shares,
+// as a company listing does by default.
+func saleTypeWithoutOffer(accepted []string) string {
+	if len(accepted) > 0 && !slices.Contains(accepted, models.SaleAsset) {
+		return models.SaleShare
+	}
+	return models.SaleAsset
 }
 
 // parseSaleType checks the buyer's sale type against the ones the seller accepts.

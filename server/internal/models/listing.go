@@ -125,12 +125,15 @@ type TractionSignal struct {
 type ListingSummary struct {
 	ID uuid.UUID `json:"id"`
 	// Path is the canonical address, /listings/<slug>-<shortId>.
-	Path             string           `json:"path"`
-	Name             string           `json:"name"`
-	LogoURL          string           `json:"logoUrl"`
-	Tagline          string           `json:"tagline"`
-	Category         string           `json:"category"`
-	BillingModel     string           `json:"billingModel"`
+	Path         string `json:"path"`
+	Name         string `json:"name"`
+	LogoURL      string `json:"logoUrl"`
+	Tagline      string `json:"tagline"`
+	Category     string `json:"category"`
+	BillingModel string `json:"billingModel"`
+	// AssetType is what is being sold; Channel is set only for a social channel.
+	AssetType        string           `json:"assetType"`
+	Channel          *ListingChannel  `json:"channel"`
 	Stage            string           `json:"stage"`
 	TechStack        []string         `json:"techStack"`
 	ListingType      string           `json:"listingType"`

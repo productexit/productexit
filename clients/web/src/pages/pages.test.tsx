@@ -455,6 +455,8 @@ describe('studio listings', () => {
     renderApp('/studio')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'New Listing' }))
+    await user.click(await screen.findByRole('radio', { name: 'Web app or SaaS' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.type(await screen.findByLabelText("Your product's website"), 'snapcron.io')
     await user.click(screen.getByRole('button', { name: 'Auto-fill' }))
 
@@ -466,7 +468,7 @@ describe('studio listings', () => {
     await user.click(screen.getByRole('button', { name: 'Create listing' }))
     await waitFor(() =>
       expect(created[0]).toEqual({
-        name: 'Snapcron', tagline: 'Know when cron fails', description: 'Get alerted when a job fails.', category: 'developer_tools',
+        name: 'Snapcron', tagline: 'Know when cron fails', description: 'Get alerted when a job fails.', category: 'developer_tools', assetType: 'web_app',
         billingModel: 'subscription', stage: 'pre_revenue', techStack: ['Next.js', 'Stripe'], websiteUrl: 'https://snapcron.io',
       }),
     )
@@ -483,6 +485,8 @@ describe('studio listings', () => {
     renderApp('/studio')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'New Listing' }))
+    await user.click(await screen.findByRole('radio', { name: 'Web app or SaaS' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.type(await screen.findByLabelText("Your product's website"), 'nowhere.invalid')
     await user.click(screen.getByRole('button', { name: 'Auto-fill' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't read that website.")
@@ -533,7 +537,7 @@ describe('studio offers', () => {
             {
               id: '40000000-0000-4000-8000-000000000099',
               listingId: '20000000-0000-4000-8000-000000000002',
-              productName: 'Recapcast',
+              productName: 'Recapcast', assetType: 'web_app' as const,
               buyerName: 'Chase W.',
               amountCents: 24_000_000,
               currency: 'USD',
@@ -635,7 +639,7 @@ describe('studio offers', () => {
           id: '40000000-0000-4000-8000-00000000001a',
           listingId: '20000000-0000-4000-8000-000000000002',
           productId: '10000000-0000-4000-8000-000000000002',
-          productName: 'Formwell', buyerName: 'Marcus R.', amountCents: 14_500_000, currency: 'USD',
+          productName: 'Formwell', assetType: 'web_app' as const, buyerName: 'Marcus R.', amountCents: 14_500_000, currency: 'USD',
           message: 'Meet me here', status: 'pending', createdAt: '2026-11-22T00:00:00Z', decidedAt: null, dealId: null,
           askingPriceCents: 15_000_000, listingStatus: 'published', supportDays: 14, nonCompeteMonths: 12, useLoi: false, feeBps: 500, saleType: 'asset',
           buyer: {

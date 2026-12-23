@@ -34,6 +34,7 @@ type ListingFilter struct {
 	Query         string
 	Categories    []string
 	BillingModels []string
+	AssetTypes    []string
 	Stage         string
 	ListingType   string
 	// MinPriceCents and MaxPriceCents bound the price in the listing's own currency.
@@ -96,7 +97,11 @@ func (f ListingFilter) where() (string, []any) {
 		conds = append(conds, "p.category = ANY("+arg(f.Categories)+")")
 	}
 	if len(f.BillingModels) > 0 {
-		conds = append(conds, "p.billing_model = ANY("+arg(f.BillingModels)+")")
+		// A channel has no billing model; the column only holds a placeholder.
+		conds = append(conds, "p.billing_model = ANY("+arg(f.BillingModels)+") AND "+notChannelSQL)
+	}
+	if len(f.AssetTypes) > 0 {
+		conds = append(conds, "p.asset_type = ANY("+arg(f.AssetTypes)+")")
 	}
 	if f.Stage != "" {
 		conds = append(conds, "p.stage = "+arg(f.Stage))
@@ -131,7 +136,7 @@ func (f ListingFilter) where() (string, []any) {
 		if c.v != nil {
 			// column and op are constants above, never user input.
 			conds = append(conds, `EXISTS (SELECT 1 FROM product_metric_summary s WHERE s.product_id = p.id AND s.`+
-				c.column+` `+c.op+` `+arg(*c.v)+`) AND NOT `+ndaHidesSQL(models.NDASectionFinancials))
+				c.column+` `+c.op+` `+arg(*c.v)+`) AND `+notChannelSQL+` AND NOT `+ndaHidesSQL(models.NDASectionFinancials))
 		}
 	}
 	if len(f.TechStack) > 0 {
@@ -142,14 +147,19 @@ func (f ListingFilter) where() (string, []any) {
 
 func verifiedSQL(kind string) string {
 	// kind is a package constant, never user input.
-	return `EXISTS (SELECT 1 FROM product_verifications v
+	passed := `EXISTS (SELECT 1 FROM product_verifications v
 	                WHERE v.product_id = p.id AND v.kind = '` + kind + `' AND v.status = 'passed')`
+	if kind == models.VerificationRevenue {
+		// Staff check a channel's revenue exports by hand; that is never "verified".
+		return `(` + notChannelSQL + ` AND ` + passed + `)`
+	}
+	return passed
 }
 
 // summarySortSQL is a derived metric as a sort key. Listings whose financials
 // are hidden by an NDA yield NULL, so they sort last, as the MRR sort does.
 func summarySortSQL(column string) string {
-	return `(SELECT s.` + column + ` FROM product_metric_summary s WHERE s.product_id = p.id AND NOT ` +
+	return `(SELECT s.` + column + ` FROM product_metric_summary s WHERE s.product_id = p.id AND ` + notChannelSQL + ` AND NOT ` +
 		ndaHidesSQL(models.NDASectionFinancials) + `)`
 }
 
@@ -222,6 +232,7 @@ func SearchPublishedListings(ctx context.Context, db DBTX, f ListingFilter) ([]m
 
 // domainUnverifiedSQL is true for a product that has no verifiable domain and has not
 // verified one. It reads only the flag and the verification, never the domain itself.
+// A channel has no domain step and no flag, so it is never reported.
 const domainUnverifiedSQL = `(p.no_domain_kind IS NOT NULL AND NOT EXISTS (
 	SELECT 1 FROM product_verifications dv WHERE dv.product_id = p.id AND dv.kind = 'domain' AND dv.status = 'passed'))`
 
@@ -229,7 +240,7 @@ const domainUnverifiedSQL = `(p.no_domain_kind IS NOT NULL AND NOT EXISTS (
 // JOIN. Names, MRR and the like are masked by scanListingSummaries.
 func summarySelectSQL() string {
 	return `
-		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
+		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.asset_type, ` + listingChannelSQL + `, p.stage, p.tech_stack,
 		       l.listing_type, l.asking_price_cents, l.current_bid_cents, l.bid_count, l.ends_at,
 		       COALESCE(l.current_bid_cents >= l.reserve_price_cents, false),
 		       l.currency, l.published_at,
@@ -249,7 +260,7 @@ func summarySelectSQL() string {
 		LEFT JOIN LATERAL (
 		    SELECT pm.mrr_cents, pm.paying_customers
 		    FROM product_metrics pm
-		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue' AND NOT ` + ndaHidesSQL(models.NDASectionFinancials) + `
+		    WHERE pm.product_id = p.id AND p.stage = 'post_revenue' AND ` + notChannelSQL + ` AND NOT ` + ndaHidesSQL(models.NDASectionFinancials) + `
 		    ORDER BY pm.period DESC, (pm.source = 'self_reported'), pm.id DESC
 		    LIMIT 1
 		) m ON true`
@@ -267,7 +278,7 @@ func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
 		var productID uuid.UUID
 		var a models.AuctionSummary
 		var nda models.NDASettings
-		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
+		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.AssetType, &s.Channel, &s.Stage, &s.TechStack,
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,
@@ -283,7 +294,7 @@ func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
 		if s.TechStack == nil {
 			s.TechStack = []string{}
 		}
-		s.Path = models.ListingPath(s.ID, s.Name, nda.Hides(models.NDASectionIdentity))
+		s.Path = models.ListingPathFor(s.AssetType, s.ID, s.Name, nda.Hides(models.NDASectionIdentity))
 		nda.MaskSummary(&s)
 		listings = append(listings, s)
 	}

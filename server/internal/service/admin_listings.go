@@ -382,6 +382,13 @@ func (s *AdminService) ApproveReviewedListing(ctx context.Context, actorID, list
 		if err := requireSellerCanList(ctx, tx, listingID); err != nil {
 			return err
 		}
+		if isChannel, err := repos.ListingIsChannel(ctx, tx, listingID); err != nil {
+			return err
+		} else if isChannel {
+			if err := requireChannelListings(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if submittedAt != nil {
 			if same, err := repos.ReviewedSubmission(ctx, tx, listingID, *submittedAt); err != nil {
 				return err

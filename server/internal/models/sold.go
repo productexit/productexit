@@ -34,6 +34,7 @@ type SoldSale struct {
 	Name          *string `json:"name"`
 	PriceCents    *int64  `json:"priceCents"`
 	Currency      string  `json:"currency"`
+	AssetType     string  `json:"assetType"`
 	Category      string  `json:"category"`
 	CategoryLabel string  `json:"categoryLabel"`
 	BusinessModel string  `json:"businessModel"`
@@ -109,6 +110,10 @@ func CaseStudyEventKinds() []string {
 // CaseStudyEventLabel is the timeline text for a deal event kind, or "" when
 // the kind is not part of a timeline.
 func CaseStudyEventLabel(kind string) string { return caseStudyEventLabels[kind] }
+
+// MRRBandNotShown stands in for the band of a sale with no MRR to report (a
+// social channel), which is not the same as pre-revenue.
+const MRRBandNotShown = "Not shown"
 
 // MRRBand describes a monthly recurring revenue figure, in currency, as a range.
 func MRRBand(mrrCents *int64, currency string) string {

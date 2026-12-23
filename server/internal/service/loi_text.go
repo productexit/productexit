@@ -11,6 +11,8 @@ const LOITextVersion = 2
 
 // LOITerms fills in the built-in letter of intent.
 type LOITerms struct {
+	// AssetType is what is sold; only a social channel changes the wording.
+	AssetType       string
 	BuyerName       string
 	SellerName      string
 	ProductName     string
@@ -62,6 +64,12 @@ func LOIText(t LOITerms) string {
 	} else if t.SupportDays > 1 {
 		support = "The seller will provide " + itoa(t.SupportDays) + " days of transition support after closing."
 	}
+	// A lawyer must review the channel wording, like the rest of the letter.
+	product := blank(t.ProductName, "the business")
+	if isChannel(t.AssetType) {
+		product += ` (a YouTube channel, called "the business" in this LOI)`
+		assets += "\nThe channel is transferred by making the Buyer the primary owner of its Brand Account, which YouTube allows only after the Buyer has been an owner for 7 days. The Seller's AdSense account is not included."
+	}
 	fee := "If the sale completes, the Seller pays Product Exit's success fee as set out in Product Exit's fees page."
 	if t.FeeWaived {
 		fee = "Product Exit has waived its success fee on this sale."
@@ -70,7 +78,7 @@ func LOIText(t LOITerms) string {
 		"{{Fee}}", fee,
 		"{{Buyer}}", blank(t.BuyerName, "the buyer"),
 		"{{Seller}}", blank(t.SellerName, "the seller"),
-		"{{Product}}", blank(t.ProductName, "the business"),
+		"{{Product}}", product,
 		"{{Reference}}", blank(t.Reference, "[deal reference]"),
 		"{{Amount}}", blank(t.Amount, "[price]"),
 		"{{Payment}}", blank(t.Payment, "Cash at close"),

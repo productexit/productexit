@@ -24,7 +24,7 @@ struct InboxTests {
     private static let empty: [String: String] = [
         "/admin/queues": queues, "/admin/listings": #"{"listings":[],"nextCursor":""}"#, "/admin/disputes": #"{"disputes":[],"nextCursor":""}"#,
         "/admin/message-reports": #"{"reports":[]}"#, "/admin/review-reports": #"{"reviews":[]}"#, "/admin/boosts": #"{"boosts":[]}"#,
-        "/admin/service-requests": #"{"items":[]}"#, "/admin/proof-of-funds": #"{"proofs":[]}"#, "/admin/referrals": #"{"items":[]}"#,
+        "/admin/service-requests": #"{"items":[]}"#, "/admin/proof-of-funds": #"{"proofs":[]}"#, "/admin/channel-reviews": #"{"reviews":[]}"#, "/admin/referrals": #"{"items":[]}"#,
         "/admin/referral-rewards": #"{"items":[]}"#, "/admin/leads": #"{"items":[]}"#, "/admin/billing/report": #"{"tasks":[]}"#,
     ]
 
@@ -59,6 +59,7 @@ struct InboxTests {
             "/admin/queues?", "/admin/listings?status=pending_review", "/admin/listings?flagged=true", "/admin/disputes?status=open",
             "/admin/message-reports?status=open", "/admin/review-reports?status=open", "/admin/boosts?tab=to_review",
             "/admin/boosts?tab=needs_refund", "/admin/service-requests?status=requested", "/admin/proof-of-funds?status=pending",
+            "/admin/channel-reviews?status=pending",
             "/admin/referrals?", "/admin/referral-rewards?status=approved", "/admin/leads?status=new", "/admin/billing/report?days=30",
         ])
     }
@@ -106,6 +107,14 @@ struct InboxTests {
         #expect(inbox.items.map(\.id) == ["staffTask-1"])
         #expect(inbox.items[0].route == .boost("b1"))
         #expect(inbox.items[0].title == "Refund in Stripe")
+    }
+
+    @Test func channelReviewsWait() async throws {
+        let api = api(["/admin/channel-reviews": .ok(#"{"reviews":[\#(ChannelReviewTests.review())]}"#)])
+        let inbox = try await InboxAPI.load(api.client, role: .admin)
+        #expect(inbox.items.map(\.route) == [.waiting(.channelReviews, id: "r1")])
+        #expect(inbox.items[0].title == "Trail Talk")
+        #expect(inbox.count(.channelReview) == 1)
     }
 
     /// The server opens a staff task for a refund and for a new ad, so the same job would show twice.

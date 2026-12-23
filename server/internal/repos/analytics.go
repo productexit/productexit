@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // RecordListingView counts one view of a live listing. It records nothing for
@@ -221,7 +223,8 @@ type ComparableListing struct {
 // band (low <= price < high, in the same currency) with their views by people (not AI agents) and
 // engaged buyers since a time.
 // Engaged buyers are distinct people who signed an NDA, wrote, offered or bid.
-func ComparableListings(ctx context.Context, db DBTX, listingID uuid.UUID, category, currency string, low, high int64, since time.Time) ([]ComparableListing, error) {
+// Channels are compared only with channels, and software only with software.
+func ComparableListings(ctx context.Context, db DBTX, listingID uuid.UUID, assetType, category, currency string, low, high int64, since time.Time) ([]ComparableListing, error) {
 	rows, err := db.Query(ctx, `
 		SELECT l.id, COALESCE(l.published_at, l.created_at),
 		       COALESCE(v.views, 0), COALESCE(v.uniq, 0),
@@ -235,8 +238,9 @@ func ComparableListings(ctx context.Context, db DBTX, listingID uuid.UUID, categ
 		    SELECT listing_id, sum(views - agent_views)::int AS views, sum(uniq)::int AS uniq FROM (`+viewsPerDaySQL+`) x GROUP BY listing_id
 		) v ON v.listing_id = l.id
 		WHERE l.status IN ('published', 'under_offer') AND p.category = $3
-		  AND l.asking_price_cents >= $4 AND l.asking_price_cents < $5 AND l.id <> $6 AND l.currency = $7`,
-		since, nil, category, low, high, listingID, currency)
+		  AND l.asking_price_cents >= $4 AND l.asking_price_cents < $5 AND l.id <> $6 AND l.currency = $7
+		  AND (`+notChannelSQL+`) = $8`,
+		since, nil, category, low, high, listingID, currency, assetType != models.AssetSocialChannel)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +271,7 @@ func ListingEngagedBuyers(ctx context.Context, db DBTX, listingID uuid.UUID, sin
 
 // TipFacts are the listing facts the tips rules read.
 type TipFacts struct {
+	AssetType        string
 	Category         string
 	Stage            string
 	ListingType      string
@@ -283,7 +288,7 @@ type TipFacts struct {
 func ListingTipFacts(ctx context.Context, db DBTX, listingID, productID uuid.UUID) (TipFacts, error) {
 	var f TipFacts
 	err := db.QueryRow(ctx, `
-		SELECT p.category, p.stage, l.listing_type, l.asking_price_cents, l.currency,
+		SELECT p.asset_type, p.category, p.stage, l.listing_type, l.asking_price_cents, l.currency,
 		       (SELECT count(*)::int FROM product_images i WHERE i.product_id = p.id),
 		       p.video_url <> '',
 		       EXISTS (SELECT 1 FROM product_verifications rv WHERE rv.product_id = p.id AND rv.kind = 'revenue' AND rv.status = 'passed'),
@@ -299,7 +304,7 @@ func ListingTipFacts(ctx context.Context, db DBTX, listingID, productID uuid.UUI
 		    ) x
 		) r ON true
 		WHERE l.id = $1 AND p.id = $2`, listingID, productID).
-		Scan(&f.Category, &f.Stage, &f.ListingType, &f.AskingPriceCents, &f.Currency, &f.ImageCount, &f.HasVideo,
+		Scan(&f.AssetType, &f.Category, &f.Stage, &f.ListingType, &f.AskingPriceCents, &f.Currency, &f.ImageCount, &f.HasVideo,
 			&f.RevenueVerified, &f.Unanswered, &f.AvgReplyHours)
 	return f, translate(err)
 }

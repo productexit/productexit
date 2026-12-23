@@ -263,6 +263,13 @@ func checkListingPurchase(ctx context.Context, tx pgx.Tx, userID, productID uuid
 		}
 		return err
 	}
+	if product.Key == valuationKey {
+		if channel, err := repos.IsChannel(ctx, tx, productID); err != nil {
+			return err
+		} else if channel {
+			return errNoChannelReport
+		}
+	}
 	return nil
 }
 

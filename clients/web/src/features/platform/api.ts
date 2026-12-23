@@ -21,6 +21,8 @@ export const publicSettingsSchema = z.object({
   publishRequiresKyc: z.boolean().default(false),
   listingReviewMode: z.enum(['off', 'first_listing', 'all']).default('off'),
   backgroundChecks: z.boolean().default(false),
+  /** YouTube channels can be listed. */
+  channelListingsEnabled: z.boolean().default(false),
 })
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
 

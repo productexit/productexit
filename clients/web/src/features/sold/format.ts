@@ -3,7 +3,7 @@ import type { SoldSale } from './schemas'
 
 /** A sold business's name: the real name for a full sale, otherwise its category. */
 export function saleTitle(sale: SoldSale): string {
-  return sale.name ?? `${sale.categoryLabel} software business`
+  return sale.name ?? `${sale.categoryLabel} ${sale.assetType === 'social_channel' ? 'YouTube channel' : 'software business'}`
 }
 
 /** The price: the exact figure for a full sale, otherwise the range it falls in. */

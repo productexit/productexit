@@ -57,6 +57,7 @@ struct LiveTests {
         _ = await read("search") { try await AdminSearch.load(c, role: .admin, text: "a").listings }
         _ = await read("staff") { try await StaffUsersAPI.staff(c) }
         _ = await read("proofs") { try await ProofsAPI.list(c, status: nil) }
+        for status in [ChannelReviewStatus.pending, .approved, .declined] { _ = await read("channel reviews") { try await ChannelReviewsAPI.list(c, status: status) } }
         _ = await read("leads") { try await ManagedSalesAPI.leads(c, status: nil) }
         _ = await read("due diligence") { try await DueDiligenceAPI.list(c, status: nil) }
         _ = await read("valuation leads") { try await ValuationLeadsAPI.page(c, cursor: nil).items }
@@ -74,6 +75,7 @@ struct LiveTests {
         _ = await read("deliveries") { try await EmailsAPI.deliveries(c, template: nil) }
         _ = await read("legal") { try await LegalAPI.list(c) }
         _ = await read("threshold") { try await SettingsAPI.identityThreshold(c) }
+        _ = await read("channel listings") { try await SettingsAPI.channelListings(c) }
         _ = await read("integrations") { try await IntegrationsAPI.list(c).groups }
         _ = await read("meta ads") { try await IntegrationsAPI.metaAds(c) }
         _ = await read("api keys") { try await APIKeysAPI.list(c) }
@@ -128,6 +130,11 @@ struct LiveTests {
             await act("proof document") { _ = try await ProofsAPI.document(c, id: proof.id) }
             await act("verify proof") { try await ProofsAPI.verify(c, id: proof.id, tier: .under50k) }
             await act("reject proof") { try await ProofsAPI.reject(c, id: proof.id, reason: "r") }
+        }
+        if let review = try await ChannelReviewsAPI.list(c, status: .pending).first {
+            if let file = review.files.first { await act("channel file") { _ = try await ChannelReviewsAPI.file(c, reviewID: review.id, fileID: file.id) } }
+            await act("approve channel") { try await ChannelReviewsAPI.approve(c, id: review.id) }
+            await act("decline channel") { try await ChannelReviewsAPI.decline(c, id: review.id, reason: "r") }
         }
         await act("referral share") { try await StaffUsersAPI.setReferralReward(c, id: marcus.id, basisPoints: 1250) }
         await act("standard share") { try await StaffUsersAPI.setReferralReward(c, id: marcus.id, basisPoints: nil) }
@@ -185,6 +192,7 @@ struct LiveTests {
             await act("legal discard") { try await LegalAPI.discard(c, id: saved.id) }
         }
         await act("threshold") { try await SettingsAPI.setIdentityThreshold(c, cents: 2_500_000) }
+        await act("channel listings") { try await SettingsAPI.setChannelListings(c, enabled: true) }
         let group = try #require(try await IntegrationsAPI.list(c).groups.first)
         var edits = IntegrationEdits(group)
         edits[group.settings[0].key] = "x"

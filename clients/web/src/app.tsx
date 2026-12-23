@@ -44,6 +44,7 @@ const AdminDisputesPage = lazyPage(() => import('./pages/admin/disputes-page').t
 const AdminDisputePage = lazyPage(() => import('./pages/admin/dispute-page').then((m) => m.AdminDisputePage))
 const AdminReportsPage = lazyPage(() => import('./pages/admin/reports-page').then((m) => m.AdminReportsPage))
 const AdminReviewReportsPage = lazyPage(() => import('./pages/admin/review-reports-page').then((m) => m.AdminReviewReportsPage))
+const AdminChannelReviewsPage = lazyPage(() => import('./pages/admin/channel-reviews-page').then((m) => m.AdminChannelReviewsPage))
 const AdminBoostsPage = lazyPage(() => import('./pages/admin/boosts-page').then((m) => m.AdminBoostsPage))
 const AdminBoostPage = lazyPage(() => import('./pages/admin/boost-page').then((m) => m.AdminBoostPage))
 const AdminSocialPage = lazyPage(() => import('./pages/admin/social-page').then((m) => m.AdminSocialPage))
@@ -189,6 +190,7 @@ export function App() {
               <Route path="managed/:listingId" element={<AdminManagedPage />} />
               <Route path="reviews" element={<AdminReviewsPage />} />
               <Route path="proof-of-funds" element={<RequireAdmin><AdminProofOfFundsPage /></RequireAdmin>} />
+              <Route path="channel-reviews" element={<RequireAdmin><AdminChannelReviewsPage /></RequireAdmin>} />
               <Route path="case-studies" element={<RequireAdmin><AdminCaseStudiesPage /></RequireAdmin>} />
               <Route path="categories" element={<RequireAdmin><AdminCategoriesPage /></RequireAdmin>} />
             </Route>

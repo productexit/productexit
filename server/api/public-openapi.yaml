@@ -101,7 +101,7 @@ components:
             message: { type: string }
     Listing:
       type: object
-      required: [id, url, name, tagline, category, billingModel, stage, techStack, listingType, status, askingPriceCents,
+      required: [id, url, name, tagline, category, assetType, billingModel, stage, techStack, listingType, status, askingPriceCents,
         auction, currency, publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, domainUnverified, ndaRequired]
       properties:
         id: { type: string, format: uuid }
@@ -109,7 +109,8 @@ components:
         name: { type: string, description: '"Confidential listing" when an NDA hides it' }
         tagline: { type: string }
         category: { type: string }
-        billingModel: { type: string, enum: [subscription, usage_based, seat_based] }
+        assetType: { type: string, enum: [web_app, mobile_app, browser_extension, api, company, social_channel, other], description: What is being sold }
+        billingModel: { type: string, enum: [subscription, usage_based, seat_based], description: Has no meaning for a social_channel }
         stage: { type: string, enum: [pre_revenue, post_revenue] }
         techStack: { type: array, items: { type: string } }
         listingType: { type: string, enum: [fixed_price, auction] }

@@ -137,8 +137,30 @@ type NDASignature struct {
 	Buyer         BuyerSummary `json:"buyer"`
 }
 
+// maskChannel strips a channel's hidden fields. It copies, so a shared value is never changed.
+func (s NDASettings) maskChannel(c *ListingChannel) *ListingChannel {
+	if c == nil {
+		return nil
+	}
+	m := *c
+	if s.Hides(NDASectionIdentity) {
+		m.ChannelURL = nil
+	}
+	if s.Hides(NDASectionDescription) {
+		m.ContentNotes = nil
+	}
+	if s.Hides(NDASectionTraction) {
+		m.Subscribers, m.MonthlyViews = nil, nil
+	}
+	if s.Hides(NDASectionFinancials) {
+		m.MonthlyRevenueCents, m.MonthlyProfitCents, m.RevenueReviewedAt = nil, nil, nil
+	}
+	return &m
+}
+
 // MaskDetail strips every section s hides from a listing page.
 func (s NDASettings) MaskDetail(d *ListingDetail) {
+	d.Channel = s.maskChannel(d.Channel)
 	if s.Hides(NDASectionIdentity) {
 		d.Name = ConfidentialName
 		d.LogoURL = ""
@@ -182,6 +204,7 @@ func (s NDASettings) MaskDetail(d *ListingDetail) {
 // MaskSummary strips every section s hides from a marketplace card.
 func (s NDASettings) MaskSummary(x *ListingSummary) {
 	x.NDARequired = s.Required()
+	x.Channel = s.maskChannel(x.Channel)
 	if s.Hides(NDASectionIdentity) {
 		x.Name = ConfidentialName
 		x.LogoURL = ""

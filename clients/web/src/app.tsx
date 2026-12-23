@@ -17,7 +17,8 @@ import { HelpPage } from './pages/help-page'
 import { LegalPage } from './pages/legal-page'
 import { ListingPage } from './pages/listing-page'
 import { LoginPage } from './pages/login-page'
-import { MarketplacePage } from './pages/marketplace-page'
+import { HomePage } from './pages/home-page'
+import { BrowsePage } from './pages/browse-page'
 import { MessagesPage } from './pages/messages-page'
 import { NewsletterConfirmPage } from './pages/newsletter-confirm-page'
 import { NewsletterPage } from './pages/newsletter-page'
@@ -122,8 +123,8 @@ export function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route element={<RouteErrorOutlet />}>
-            <Route index element={<MarketplacePage />} />
-            <Route path="listings" element={<Redirect to="/" />} />
+            <Route index element={<HomePage />} />
+            <Route path="listings" element={<BrowsePage />} />
             <Route path="listings/:listingId" element={<ListingPage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="signup" element={<SignupPage />} />

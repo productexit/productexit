@@ -100,7 +100,7 @@ describe('saved searches', () => {
         return HttpResponse.json({ search: search(1) }, { status: 201 })
       }),
     )
-    renderApp('/?category=finance&max=50000')
+    renderApp('/listings?category=finance&max=50000')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Save search' }))
     const dialog = await screen.findByRole('dialog', { name: 'Save this search' })
@@ -133,7 +133,7 @@ describe('saved searches', () => {
     const user = userEvent.setup()
     const [first] = await within(await screen.findByRole('main')).findAllByRole('listitem')
     if (!first) throw new Error('no saved searches rendered')
-    expect(within(first).getByRole('link', { name: 'Open search' })).toHaveAttribute('href', '/?category=finance&max=50000')
+    expect(within(first).getByRole('link', { name: 'Open search' })).toHaveAttribute('href', '/listings?category=finance&max=50000')
     await user.selectOptions(within(first).getByLabelText('Alerts'), 'weekly')
     await waitFor(() => expect(calls[0]).toEqual([search(1).id, { alertFrequency: 'weekly' }]))
     const name = within(first).getByLabelText('Name')

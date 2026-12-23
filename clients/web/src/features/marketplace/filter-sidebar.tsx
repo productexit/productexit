@@ -1,8 +1,11 @@
 import { useId, useState, type ReactNode } from 'react'
 import { currencySymbol, moneyKeystrokes, symbolPadding } from '../../lib/format'
 import { usePublicSettings } from '../platform/api'
-import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
-import { assetTypeLabel, assetTypes, billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
+import { clearFilters, filterChips } from './filter-chips'
+import { parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
+import { isAllSoftware, kindOf, softwareTypes } from './kind'
+import { assetTypeLabel, assetTypes, billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes, stageLabel } from './labels'
+import { stageSchema, type AssetType } from './schemas'
 
 type Props = {
   filters: MarketplaceFilters
@@ -121,7 +124,19 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
   const [categoryQuery, setCategoryQuery] = useState('')
   const channelListings = usePublicSettings().data?.channelListingsEnabled ?? false
   // Channels stay in the list while one is selected, so a shared link's filter can be cleared.
-  const visibleTypes = assetTypes.filter((t) => t !== 'social_channel' || channelListings || filters.assetTypes.includes(t))
+  const kind = kindOf(filters.assetTypes)
+  const allSoftware = isAllSoftware(filters.assetTypes)
+  const visibleTypes = kind === 'software' && channelListings
+    ? softwareTypes
+    : assetTypes.filter((t) => t !== 'social_channel' || channelListings || filters.assetTypes.includes(t))
+  // On the Software tab every software type is on, which shows as none picked: picking one narrows to it.
+  const pickType = (t: AssetType) => {
+    if (allSoftware) return set({ assetTypes: [t] })
+    const next = toggle(filters.assetTypes, t)
+    set({ assetTypes: next.length === 0 && kind === 'software' && channelListings ? [...softwareTypes] : next })
+  }
+  // Filters about code and SaaS figures never match a channel.
+  const software = kind !== 'channel'
   const boundsCurrency = filters.currency || displayCurrency || 'USD'
 
   // Keep selected stacks visible even if they fall out of the facet list.
@@ -132,56 +147,20 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
 
   return (
     <div>
-      <FilterGroup title="Type">
+      {software && <FilterGroup title="Type">
         {visibleTypes.map((t) => (
           <Checkbox
             key={t}
             label={assetTypeLabel(t)}
-            checked={filters.assetTypes.includes(t)}
-            onChange={() => set({ assetTypes: toggle(filters.assetTypes, t) })}
+            checked={!allSoftware && filters.assetTypes.includes(t)}
+            onChange={() => pickType(t)}
           />
         ))}
-      </FilterGroup>
+      </FilterGroup>}
 
-      <FilterGroup title="Category">
-        <input
-          type="search"
-          value={categoryQuery}
-          onChange={(event) => setCategoryQuery(event.target.value)}
-          placeholder="Find a category"
-          aria-label="Find a category"
-          className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
-        />
-        {visibleCategories.map((c) => (
-          <Checkbox
-            key={c}
-            label={categoryLabel(c)}
-            checked={filters.categories.includes(c)}
-            onChange={() => set({ categories: toggle(filters.categories, c) })}
-          />
-        ))}
-        {visibleCategories.length === 0 && <p className="py-1.5 text-sm text-slate-500">No categories match.</p>}
-      </FilterGroup>
-
-      <FilterGroup title="Billing model">
-        {billingModels.map((b) => (
-          <Checkbox
-            key={b}
-            label={billingModelLabel(b)}
-            checked={filters.billingModels.includes(b)}
-            onChange={() => set({ billingModels: toggle(filters.billingModels, b) })}
-          />
-        ))}
-      </FilterGroup>
-
-      <FilterGroup title="Format">
-        {listingTypes.map((t) => (
-          <Checkbox
-            key={t}
-            label={listingTypeLabel(t)}
-            checked={filters.listingType === t}
-            onChange={() => set({ listingType: filters.listingType === t ? null : t })}
-          />
+      <FilterGroup title="Stage">
+        {stageSchema.options.map((s) => (
+          <Checkbox key={s} label={stageLabel(s)} checked={filters.stage === s} onChange={() => set({ stage: filters.stage === s ? null : s })} />
         ))}
       </FilterGroup>
 
@@ -213,7 +192,49 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
         )}
       </FilterGroup>
 
-      <FilterGroup title="Verification">
+      <FilterGroup title="Category">
+        <input
+          type="search"
+          value={categoryQuery}
+          onChange={(event) => setCategoryQuery(event.target.value)}
+          placeholder="Find a category"
+          aria-label="Find a category"
+          className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-[15px] placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+        />
+        {visibleCategories.map((c) => (
+          <Checkbox
+            key={c}
+            label={categoryLabel(c)}
+            checked={filters.categories.includes(c)}
+            onChange={() => set({ categories: toggle(filters.categories, c) })}
+          />
+        ))}
+        {visibleCategories.length === 0 && <p className="py-1.5 text-sm text-slate-500">No categories match.</p>}
+      </FilterGroup>
+
+      {software && <FilterGroup title="Billing model">
+        {billingModels.map((b) => (
+          <Checkbox
+            key={b}
+            label={billingModelLabel(b)}
+            checked={filters.billingModels.includes(b)}
+            onChange={() => set({ billingModels: toggle(filters.billingModels, b) })}
+          />
+        ))}
+      </FilterGroup>}
+
+      <FilterGroup title="Format">
+        {listingTypes.map((t) => (
+          <Checkbox
+            key={t}
+            label={listingTypeLabel(t)}
+            checked={filters.listingType === t}
+            onChange={() => set({ listingType: filters.listingType === t ? null : t })}
+          />
+        ))}
+      </FilterGroup>
+
+      {software && <FilterGroup title="Verification">
         <Checkbox
           label="Verified revenue only"
           checked={filters.revenueVerified}
@@ -224,17 +245,17 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
           checked={filters.codeScanPassed}
           onChange={() => set({ codeScanPassed: !filters.codeScanPassed })}
         />
-      </FilterGroup>
+      </FilterGroup>}
 
-      <FilterGroup title="SaaS metrics">
+      {software && <FilterGroup title="SaaS metrics">
         <PercentInput key={`churn-${filters.maxChurn}`} label="Churn at most (monthly)" value={filters.maxChurn} onCommit={(maxChurn) => set({ maxChurn })} />
         <PercentInput key={`nrr-${filters.minNrr}`} label="Net revenue retention at least" value={filters.minNrr} onCommit={(minNrr) => set({ minNrr })} />
         <PercentInput key={`growth-${filters.minGrowth}`} label="MRR growth at least (monthly)" value={filters.minGrowth} onCommit={(minGrowth) => set({ minGrowth })} />
         <PercentInput key={`margin-${filters.minMargin}`} label="Profit margin at least" value={filters.minMargin} onCommit={(minMargin) => set({ minMargin })} />
         <p className="mt-2 text-xs text-slate-500">Listings that keep their financials behind an NDA are left out when you use these.</p>
-      </FilterGroup>
+      </FilterGroup>}
 
-      {stackOptions.length > 0 && (
+      {software && stackOptions.length > 0 && (
         <FilterGroup title="Tech stack">
           <div className="flex flex-wrap gap-2">
             {stackOptions.map((tech) => {
@@ -259,10 +280,10 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
         </FilterGroup>
       )}
 
-      {hasActiveFilters(filters) && (
+      {filterChips(filters, boundsCurrency).length > 0 && (
         <button
           type="button"
-          onClick={() => onChange({ ...emptyFilters, sort: filters.sort })}
+          onClick={() => onChange(clearFilters(filters))}
           className="mt-7 text-sm font-semibold text-brand-600 hover:text-brand-800"
         >
           Clear all filters

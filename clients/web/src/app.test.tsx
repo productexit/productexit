@@ -7,10 +7,10 @@ import { server } from './test/mocks/server'
 import { renderApp } from './test/render'
 
 describe('App', () => {
-  it('renders the marketplace as the landing page', async () => {
+  it('renders the homepage with a sample of what is for sale', async () => {
     renderApp('/')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'SaaS for sale' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'For sale now' })).toBeInTheDocument()
   })
 
   it('redirects anonymous users from the studio to login', async () => {

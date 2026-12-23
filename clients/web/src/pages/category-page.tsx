@@ -30,7 +30,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
     <div className="mx-auto max-w-7xl px-6 py-12 lg:px-10">
       <nav aria-label="Breadcrumb">
         <ol className="flex gap-2 text-[15px] text-slate-600">
-          <li><Link to="/" className="hover:text-ink">Marketplace</Link> /</li>
+          <li><Link to="/listings" className="hover:text-ink">Marketplace</Link> /</li>
           <li aria-current="page" className="text-ink">{label}</li>
         </ol>
       </nav>
@@ -98,7 +98,7 @@ function EmptyCategory({ label, filters }: { label: string; filters: typeof empt
       >
         <p>
           Nothing in {name} is for sale right now. Save this category as a search and we'll email you when one is listed.{' '}
-          <Link to="/" className="font-semibold text-brand-700 hover:underline">Browse every category</Link>.
+          <Link to="/listings" className="font-semibold text-brand-700 hover:underline">Browse every category</Link>.
         </p>
       </EmptyState>
       <EmptyState title="Selling a software product?" headingLevel={2} actions={[sell, valuationAction]}>

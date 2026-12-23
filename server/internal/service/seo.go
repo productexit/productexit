@@ -167,7 +167,7 @@ type pageMeta struct {
 // own (a static file in clients/web/public).
 const defaultOGImagePath = "/og-default.png"
 
-const defaultDescription = "Buy and sell software businesses on Product Exit: verified figures, escrow-protected handovers."
+const defaultDescription = "Buy and sell software and YouTube channels on Product Exit, with escrow on every deal and a guided handover."
 
 // Render builds the page for a public path. A path with the wrong slug, or
 // the old /listings/<uuid> form, answers a 301 to the canonical address.
@@ -242,6 +242,9 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	switch {
 	case path == "/":
 		m, err := s.homeMeta(ctx)
+		return m, "", err
+	case path == "/listings":
+		m, err := s.browseMeta(ctx)
 		return m, "", err
 	case strings.HasPrefix(path, "/listings/"):
 		return s.listingMeta(ctx, strings.TrimPrefix(path, "/listings/"), path)
@@ -822,7 +825,7 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 		}
 		return urls, nil
 	case "static":
-		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
+		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/listings"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
 		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
 		}

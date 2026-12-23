@@ -9,7 +9,7 @@ export function GuidesPage() {
     <div className="mx-auto max-w-5xl px-6 py-12 lg:px-10">
       <nav aria-label="Breadcrumb">
         <ol className="flex gap-2 text-[15px] text-slate-600">
-          <li><Link to="/" className="hover:text-ink">Marketplace</Link> /</li>
+          <li><Link to="/listings" className="hover:text-ink">Marketplace</Link> /</li>
           <li aria-current="page" className="text-ink">Guides</li>
         </ol>
       </nav>

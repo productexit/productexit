@@ -35,7 +35,7 @@ describe('asset type filter', () => {
       const url = new URL(request.url)
       if (url.pathname === '/api/v1/listings') seen.push(url.searchParams.getAll('assetType'))
     })
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     const type = (await screen.findAllByRole('group', { name: 'Type' })).at(-1)!
     expect(within(type).queryByRole('checkbox', { name: 'YouTube channel' })).not.toBeInTheDocument()
@@ -45,27 +45,27 @@ describe('asset type filter', () => {
 
   it('offers channels once they are on', async () => {
     server.use(settingsWith({ channelListingsEnabled: true }))
-    renderApp('/')
-    expect((await screen.findAllByRole('checkbox', { name: 'YouTube channel' })).length).toBeGreaterThan(0)
+    renderApp('/listings')
+    expect(await screen.findByRole('button', { name: 'YouTube channels' })).toBeInTheDocument()
   })
 })
 
 describe('listing cards', () => {
   it('names the type unless it is a web app', async () => {
     card({ assetType: 'mobile_app' })
-    renderApp('/')
+    renderApp('/listings')
     expect(within(await article()).getByText('Mobile app')).toBeInTheDocument()
   })
 
   it('leaves web apps unlabelled', async () => {
     card({})
-    renderApp('/')
+    renderApp('/listings')
     expect(within(await article()).queryByText('Web app')).not.toBeInTheDocument()
   })
 
   it('shows a channel’s audience and revenue, never MRR', async () => {
     card({ assetType: 'social_channel', channel: listingChannel(), mrrCents: null })
-    renderApp('/')
+    renderApp('/listings')
     const channel = within(await article())
     expect(channel.getByText('48,200')).toBeInTheDocument()
     expect(channel.getByText('310,000')).toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('listing cards', () => {
       assetType: 'social_channel', mrrCents: null,
       channel: listingChannel({ subscribers: null, monthlyViews: null, monthlyRevenueCents: null, monthlyProfitCents: null, revenueReviewedAt: null }),
     })
-    renderApp('/')
+    renderApp('/listings')
     const channel = within(await article())
     expect(channel.queryByText('Subscribers')).not.toBeInTheDocument()
     expect(channel.queryByText('Revenue/mo')).not.toBeInTheDocument()

@@ -63,6 +63,7 @@ test('marketplace, listing, deal room and Studio load without CSP violations', a
 
   // Public pages: marketplace, a listing, and its featured video when one is set.
   await visit(page, '/', violations)
+  await visit(page, '/listings', violations)
   const listing = await firstListingPath(page)
   await visit(page, listing, violations)
   if (VIDEO_PATH) await visit(page, VIDEO_PATH, violations)

@@ -7,6 +7,7 @@ import { test, expect } from './fixtures/auth'
 
 const PUBLIC_PATHS = [
   '/',
+  '/listings',
   '/login',
   '/signup',
   '/help',

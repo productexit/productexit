@@ -55,7 +55,7 @@ test('a new buyer sees the buyer checklist and it ticks off from server state', 
     // make dev confirms the address at signup, so that step is already done.
     await expect(panel).toContainText('1 of 4 steps done')
     await expect(panel.getByRole('link', { name: 'Verify identity' })).toHaveAttribute('href', '/profile#profile-identity')
-    await expect(panel.getByRole('link', { name: 'Search the marketplace' })).toHaveAttribute('href', '/#listings')
+    await expect(panel.getByRole('link', { name: 'Search the marketplace' })).toHaveAttribute('href', '/listings')
 
     const saved = await api(page, token, 'POST', '/api/v1/me/saved-searches', {
       name: 'E2E onboarding',

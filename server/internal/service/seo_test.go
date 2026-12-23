@@ -219,6 +219,18 @@ func TestSEOEscapesAndPages(t *testing.T) {
 	if home, _ := seo.Render(ctx, "/"); !strings.Contains(home.HTML, "Buy and sell") {
 		t.Fatal("home meta missing")
 	}
+	// The marketplace has its own page and address, with or without a trailing slash.
+	for _, path := range []string{"/listings", "/listings/"} {
+		browse, err := seo.Render(ctx, path)
+		if err != nil || browse.Status != 200 || strings.Contains(browse.HTML, "noindex") ||
+			!strings.Contains(browse.HTML, "<title>Software and YouTube channels for sale · Product Exit</title>") ||
+			!strings.Contains(browse.HTML, `<link rel="canonical" href="https://productexit.test/listings" />`) {
+			t.Fatalf("%s: %v %d\n%s", path, err, browse.Status, browse.HTML)
+		}
+	}
+	if static, err := seo.Sitemap(ctx, "static"); err != nil || !strings.Contains(static, "<loc>https://productexit.test/listings</loc>") {
+		t.Fatalf("the static sitemap lacks /listings: %v", err)
+	}
 	robots := seo.Robots()
 	for _, want := range []string{"Disallow: /studio", "Disallow: /deals", "Disallow: /messages", "Disallow: /admin", "Disallow: /account", "Disallow: /profile", "Disallow: /watchlist", "Disallow: /billing", "Disallow: /github", "Disallow: /verify-email", "Disallow: /reset-password", "Disallow: /newsletter/confirm", "Sitemap: https://productexit.test/sitemap.xml"} {
 		if !strings.Contains(robots, want) {

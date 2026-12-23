@@ -5,6 +5,7 @@
       "startServerReadyPattern": "Local",
       "url": [
         "http://localhost:4173/",
+        "http://localhost:4173/listings",
         "http://localhost:4173/c/developer_tools",
         "http://localhost:4173/listings/example-00000000"
       ],

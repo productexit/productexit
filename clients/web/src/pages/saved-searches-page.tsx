@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { EmptyState } from '../components/empty-state'
 import { FormError } from '../components/form'
-import { writeFilters } from '../features/marketplace/filters'
+import { browseUrl } from '../features/marketplace/browse-url'
 import {
   alertFrequencySchema,
   frequencyLabel,
@@ -49,7 +49,7 @@ function Row({ search }: { search: SavedSearch }) {
   const update = useUpdateSavedSearch()
   const remove = useDeleteSavedSearch()
   const [name, setName] = useState(search.name)
-  const open = `/?${writeFilters(fromSavedQuery(search.query)).toString()}`
+  const open = browseUrl(fromSavedQuery(search.query))
 
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-5">

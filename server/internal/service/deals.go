@@ -20,7 +20,9 @@ import (
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
-const dealActivityLimit = 50
+// dealActivityLimit is far above what a deal gathers: it only bounds the
+// response, since nothing loads older entries.
+const dealActivityLimit = 2000
 
 var (
 	errDealNotFound = apierr.NotFound("Deal not found.")
@@ -96,7 +98,7 @@ func (s *DealService) StaffDeal(ctx context.Context, dealID uuid.UUID) (models.D
 		return d, err
 	}
 	d.ViewerRole = "staff"
-	return s.assemble(ctx, d, 200)
+	return s.assemble(ctx, d, dealActivityLimit)
 }
 
 // assemble fills in everything a deal room shows beyond the deal's own row.
@@ -391,11 +393,22 @@ func (s *DealService) PostMessage(ctx context.Context, userID, dealID uuid.UUID,
 	if err := requireCleanText(body); err != nil {
 		return models.Deal{}, err
 	}
-	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, _ string) error {
+	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, role string) error {
 		if err := requireNotBlockedInDeal(ctx, tx, d.Status, d.Buyer.ID, d.Seller.ID); err != nil {
 			return err
 		}
-		return repos.AddMessage(ctx, tx, dealID, userID, body)
+		if err := repos.AddMessage(ctx, tx, dealID, userID, body); err != nil {
+			return err
+		}
+		other := "seller"
+		if role == "seller" {
+			other = "buyer"
+		}
+		// At most one notice an hour, so a conversation isn't an email per line.
+		return notifyDeal(ctx, tx, dealID, dealNote{
+			key: emailtpl.DealMessage, to: []string{other}, suffix: ":" + time.Now().UTC().Format("2006010215"),
+			title: "New message in your {Listing} deal", body: "Open the deal room to read it and reply.",
+		})
 	})
 }
 

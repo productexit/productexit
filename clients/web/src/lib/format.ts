@@ -121,24 +121,24 @@ export function initials(name: string): string {
   return (parts.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?').slice(0, 2)
 }
 
-/** Parse a whole-dollar text input to cents. Returns null for empty/invalid. */
-export function dollarsToCents(text: string): number | null {
-  const digits = text.replace(/[^\d]/g, '')
-  if (digits === '') return null
-  const dollars = Number(digits)
-  const cents = dollars * 100
+/** What to say when a typed amount can't be read. */
+export const amountHint = 'Enter an amount like 2,500 or 2,500.50.'
+
+/**
+ * Parse a typed amount, with or without cents ("$69,466.19"), to cents. Returns
+ * null for anything it can't read for certain, so an amount is never guessed: a
+ * decimal comma ("2,50") or a minus sign is refused.
+ */
+export function moneyTextToCents(text: string): number | null {
+  const t = text.replace(/[\p{Sc}\s]/gu, '')
+  if (!/^\d+(,\d+)*(\.\d{1,2})?$/.test(t) || /,(?!\d*,)(?!\d{3}(\.|$))/.test(t)) return null
+  const cents = Math.round(Number(t.replaceAll(',', '')) * 100)
   return Number.isSafeInteger(cents) ? cents : null
 }
 
-/**
- * Parse a dollar amount that may carry cents ("$69,466.19") to cents.
- * Returns null for empty or invalid input, unlike dollarsToCents, which drops the cents.
- */
-export function moneyTextToCents(text: string): number | null {
-  const t = text.replace(/[$,\s]/g, '')
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
-  const cents = Math.round(Number(t) * 100)
-  return Number.isSafeInteger(cents) ? cents : null
+/** What a money field accepts while typing: digits, thousands commas and a decimal point. */
+export function moneyKeystrokes(text: string): string {
+  return text.replace(/[^\d,.]/g, '')
 }
 
 /** Parse a percentage ("5.4", "118%") to basis points. Returns null for empty or invalid input. */

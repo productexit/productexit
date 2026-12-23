@@ -53,6 +53,33 @@ func returnListing(ctx context.Context, tx pgx.Tx, d models.Deal) (string, error
 	return next, nil
 }
 
+// listingAfterRefund takes a listing off a refunded deal without putting it on
+// sale: a fixed-price one becomes a draft and keeps a plan already paid for, an
+// auction that ran ends so the seller can relist it.
+func listingAfterRefund(ctx context.Context, tx pgx.Tx, listingID uuid.UUID) error {
+	gone, err := removeIfSellerGone(ctx, tx, listingID)
+	if err != nil || gone {
+		return err
+	}
+	listing, err := repos.LockListing(ctx, tx, listingID)
+	if err != nil || listing.Status != models.ListingUnderOffer {
+		return err
+	}
+	if listing.ListingType == models.ListingTypeAuction {
+		return repos.SetListingStatus(ctx, tx, listingID, models.ListingEnded)
+	}
+	return listingToDraft(ctx, tx, listingID, "deal refunded")
+}
+
+// listingToDraft makes a listing that was on the market a draft again. Its page
+// is gone, so its posts on Product Exit's social pages come down.
+func listingToDraft(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, reason string) error {
+	if err := repos.SetListingStatus(ctx, tx, listingID, models.ListingDraft); err != nil {
+		return err
+	}
+	return repos.RequestSocialDeletion(ctx, tx, listingID, reason)
+}
+
 // removeIfSellerGone removes a listing whose deal just ended when its seller is
 // suspended or deleted, and reports whether it must stay off the market. A
 // suspension leaves a listing alone while its deal is past signing or disputed

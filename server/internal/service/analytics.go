@@ -511,27 +511,23 @@ func (s *AnalyticsService) queueWeeklyReports(ctx context.Context, now time.Time
 	if err != nil {
 		return err
 	}
-	for _, l := range listings {
+	return safego.Each(ctx, "weekly report", listings, func(l repos.ReportListing) error {
 		loc, err := time.LoadLocation(l.Timezone)
 		if err != nil {
 			loc = time.UTC
 		}
 		local := now.In(loc)
 		if local.Weekday() != time.Monday || local.Hour() < reportHour {
-			continue
+			return nil
 		}
 		dedupe := l.ListingID.String() + ":" + local.Format("2006-01-02")
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			if done, err := repos.DigestSentOn(ctx, tx, emailtpl.ListingWeeklyReport+":"+dedupe); err != nil || done {
 				return err
 			}
 			return s.queueReport(ctx, tx, l, dedupe, now)
 		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.ReportListing, dedupe string, now time.Time) error {

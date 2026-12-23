@@ -23,7 +23,9 @@ import (
 // IdentityOptions configures Stripe Identity.
 type IdentityOptions struct {
 	// ReturnURL is where Stripe sends the user after the hosted flow.
-	ReturnURL             string
+	ReturnURL string
+	// LoginURL is where they return after a check that finishes a two-factor reset.
+	LoginURL              string
 	WebhookSecret         string
 	AllowUnsignedWebhooks bool
 }
@@ -34,6 +36,7 @@ type IdentityService struct {
 	pool                  *pgxpool.Pool
 	stripe                *stripeidentity.Client
 	returnURL             string
+	loginURL              string
 	webhookSecret         string
 	allowUnsignedWebhooks bool
 	now                   func() time.Time
@@ -56,6 +59,7 @@ func NewIdentityService(pool *pgxpool.Pool, client *stripeidentity.Client, opts 
 		pool:                  pool,
 		stripe:                client,
 		returnURL:             opts.ReturnURL,
+		loginURL:              opts.LoginURL,
 		webhookSecret:         opts.WebhookSecret,
 		allowUnsignedWebhooks: opts.AllowUnsignedWebhooks,
 		now:                   time.Now,
@@ -85,6 +89,10 @@ func (s *IdentityService) stripeConfig() (*stripeidentity.Client, string) {
 // link is empty when there is nothing left for the user to do (Stripe is
 // already processing or has verified them); the returned user says which.
 func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.User, string, error) {
+	return s.start(ctx, userID, s.returnURL)
+}
+
+func (s *IdentityService) start(ctx context.Context, userID uuid.UUID, returnURL string) (models.User, string, error) {
 	stripe, _ := s.stripeConfig()
 	if stripe == nil {
 		return models.User{}, "", apierr.Unavailable("Identity verification is not configured. Add a Stripe secret key to enable it.")
@@ -99,17 +107,18 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 		if err != nil {
 			return err
 		}
+		atRequest, resetPending, err := repos.PendingMFAReset(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
 		// A verified account only starts again when support has asked for a two-factor reset.
-		resetPending := false
-		if u.KYCStatus == models.KYCVerified {
-			resetPending = s.resetPending(ctx, tx, userID)
-			if !resetPending {
-				return apierr.Conflict("Your identity is already verified.")
-			}
+		if u.KYCStatus == models.KYCVerified && !resetPending {
+			return apierr.Conflict("Your identity is already verified.")
 		}
 		user = u
 
-		if u.StripeIdentitySessionID != "" && !resetPending {
+		// The session on file when a reset was asked for can't finish it.
+		if u.StripeIdentitySessionID != "" && (!resetPending || u.StripeIdentitySessionID != atRequest) {
 			sess, err := stripe.GetSession(ctx, u.StripeIdentitySessionID)
 			var apiErr *stripeidentity.APIError
 			switch {
@@ -142,7 +151,7 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 		if resetPending {
 			key += "-reset-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 		}
-		sess, err := stripe.CreateSession(ctx, u.ID.String(), s.returnURL, key)
+		sess, err := stripe.CreateSession(ctx, u.ID.String(), returnURL, key)
 		if err != nil {
 			return stripeFailure(ctx, err)
 		}
@@ -157,6 +166,41 @@ func (s *IdentityService) Start(ctx context.Context, userID uuid.UUID) (models.U
 		return repos.AddAudit(ctx, tx, userID, "user.identity_verification_started", "user", userID, map[string]any{})
 	})
 	return user, link, err
+}
+
+// StartReset is Start for someone who can't give a second factor: they have
+// entered their password (challengeToken is what login answered) and support has
+// asked for their two-factor to be reset. done means the check has passed and
+// two-factor is off, so they can sign in again. With neither a link nor done,
+// Stripe is still working on the check.
+func (s *IdentityService) StartReset(ctx context.Context, challengeToken string) (link string, done bool, err error) {
+	if s.mfa == nil {
+		return "", false, apierr.Unavailable("Two-factor resets are not available.")
+	}
+	_, userID, err := s.mfa.ChallengeClaims(challengeToken)
+	if err != nil {
+		return "", false, err
+	}
+	finished := func() (bool, error) {
+		on, err := repos.MFAEnabled(ctx, s.pool, userID)
+		return !on, err
+	}
+	_, pending, err := repos.PendingMFAReset(ctx, s.pool, userID)
+	if err != nil {
+		return "", false, err
+	}
+	if !pending {
+		if done, err := finished(); err != nil || done {
+			return "", done, err // the webhook got here first
+		}
+		return "", false, apierr.Conflict("There is no two-factor reset to finish. Contact support to ask for one.")
+	}
+	_, link, err = s.start(ctx, userID, s.loginURL)
+	if err != nil {
+		return "", false, err
+	}
+	done, err = finished()
+	return link, done, err
 }
 
 // Refresh asks Stripe for the current session status. The profile page calls
@@ -219,10 +263,21 @@ func (s *IdentityService) HandleWebhook(ctx context.Context, body []byte, signat
 		return err
 	}
 	next, changed := stripeidentity.NextKYC(user.KYCStatus, ev)
-	if !changed {
+	verified := ev.Type == stripeidentity.EventVerified
+	if !changed && !verified {
 		return nil
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// An account verified before stays verified, but the check may be the one
+		// that finishes a two-factor reset.
+		if verified && s.mfa != nil {
+			if err := s.mfa.completeResetIfFresh(ctx, tx, user.ID, ev.SessionID); err != nil {
+				return err
+			}
+		}
+		if !changed {
+			return nil
+		}
 		_, err := s.apply(ctx, tx, user, ev.SessionID, next, ev.LastError)
 		return err
 	})

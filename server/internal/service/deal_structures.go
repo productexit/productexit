@@ -165,6 +165,9 @@ func (s *DealStructuresService) SaveDisclosure(ctx context.Context, sellerID, de
 	if n := len([]rune(jurisdiction)); n < 2 || n > 80 {
 		return apierr.Validation("Name the jurisdiction the company is registered in.")
 	}
+	if err := requireCleanText(jurisdiction); err != nil {
+		return err
+	}
 	if !confirmed {
 		return apierr.Validation("Confirm that the company has no undisclosed liabilities.")
 	}
@@ -470,7 +473,7 @@ func amortize(principal int64, rateBps, termMonths int, frequency string, start 
 		}
 		rows = append(rows, repos.InstallmentRow{
 			Seq:            k,
-			DueOn:          start.AddDate(0, k*monthsPer, 0),
+			DueOn:          addMonths(start, k*monthsPer),
 			PrincipalCents: int64(princPart),
 			InterestCents:  int64(interest),
 		})
@@ -676,35 +679,64 @@ func earnoutHash(c repos.DealLegalContext, e repos.EarnoutRow) string {
 	return documentHash(string(earnoutDocument(c, e)))
 }
 
-// measure works out one earnout measurement from the product's metrics. For
-// each month a connector the buyer linked after the sale wins over the
-// seller's (repos.MetricSeries); the seller's connector, held only while a
-// measurement is due, fills the months the buyer's doesn't cover (F-19).
-func (s *DealStructuresService) measure(ctx context.Context, e repos.EarnoutRow, productID uuid.UUID) (mrr, trailing int64, achieved bool, payment int64, err error) {
-	series, err := repos.MetricSeries(ctx, s.pool, productID)
+// earnoutResult is what one measurement found.
+type earnoutResult struct {
+	mrr, trailing int64
+	achieved      bool
+	payment       int64
+}
+
+// measure works out one earnout measurement from the product's metrics for the
+// full calendar months before measureOn's own: as many as the interval, so
+// consecutive measurements neither overlap nor leave a gap, and a late run gives
+// the same answer. A target looks at the last of them. ok is false while a month
+// it needs has no figures: no figures is not the same as no revenue. For each
+// month a connector the buyer linked after the sale wins over the seller's
+// (repos.MetricSeries); the seller's connector, held only while a measurement is
+// due, fills the months the buyer's doesn't cover (F-19).
+func (s *DealStructuresService) measure(ctx context.Context, e repos.EarnoutRow, productID uuid.UUID, measureOn time.Time) (r earnoutResult, ok bool, err error) {
+	series, err := repos.MetricSeries(ctx, s.pool, productID, monthOf(measureOn))
 	if err != nil {
-		return 0, 0, false, 0, err
+		return r, false, err
 	}
-	months := append([]saasmetrics.Month(nil), series.Months...)
-	sort.Slice(months, func(i, j int) bool { return months[i].Period.Before(months[j].Period) })
-	if len(months) > 0 {
-		mrr = months[len(months)-1].MRRCents
+	months := map[time.Time]saasmetrics.Month{}
+	for _, m := range series.Months {
+		months[monthOf(m.Period)] = m
 	}
-	window := e.IntervalMonths
-	for i := len(months) - 1; i >= 0 && i >= len(months)-window; i-- {
-		trailing += months[i].RevenueCents
+	last, haveLast := months[monthOf(measureOn).AddDate(0, -1, 0)]
+	r.mrr = last.MRRCents
+	haveAll := true
+	for i := 1; i <= e.IntervalMonths; i++ {
+		m, found := months[monthOf(measureOn).AddDate(0, -i, 0)]
+		haveAll = haveAll && found
+		r.trailing += m.RevenueCents
 	}
 	switch e.Kind {
 	case "mrr_target":
-		achieved = mrr >= *e.TargetMRRCents
-		if achieved {
-			payment = *e.AmountCents
+		r.achieved = r.mrr >= *e.TargetMRRCents
+		if r.achieved {
+			r.payment = *e.AmountCents
 		}
+		return r, haveLast, nil
 	case "revenue_share":
-		payment = trailing * int64(*e.PercentBps) / 10000
-		achieved = payment > 0
+		r.payment = r.trailing * int64(*e.PercentBps) / 10000
+		r.achieved = r.payment > 0
+		return r, haveAll, nil
+	default:
+		return r, false, fmt.Errorf("unknown earnout kind %q", e.Kind)
 	}
-	return mrr, trailing, achieved, payment, nil
+}
+
+// monthOf is the first day of t's month.
+func monthOf(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// addMonths is AddDate for months that stays in the month it lands in: a month
+// after 31 January is the last day of February, not 3 March.
+func addMonths(t time.Time, months int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, 0, 0, 0, 0, t.Location())
+	return first.AddDate(0, 0, min(t.Day(), first.AddDate(0, 1, -1).Day())-1)
 }
 
 // ---- 28.4 transition plan and support tracker -------------------------------
@@ -752,6 +784,13 @@ func (s *DealStructuresService) SaveTransitionPlan(ctx context.Context, sellerID
 		if d.Status == models.DealCancelled || d.Status == models.DealRefunded {
 			return apierr.Conflict("This deal is closed, so its support plan can't change.")
 		}
+		stored, _, err := repos.GetTransitionPlan(ctx, tx, dealID)
+		if err != nil {
+			return err
+		}
+		if err := requireCleanText(addedText(stored.Tasks, tasks)...); err != nil {
+			return err
+		}
 		return repos.SaveTransitionPlan(ctx, tx, dealID, sellerID, repos.TransitionPlanRow{
 			HoursPerWeek: in.HoursPerWeek, DurationWeeks: in.DurationWeeks, Channels: channels, Tasks: tasks,
 		})
@@ -788,8 +827,11 @@ func (s *DealStructuresService) LogSupportSession(ctx context.Context, sellerID,
 		return uuid.Nil, apierr.Validation("Use the session date as YYYY-MM-DD.")
 	}
 	notes = strings.TrimSpace(notes)
-	if len(notes) > 1000 {
-		return uuid.Nil, apierr.Validation("Keep the notes under 1,000 characters.")
+	if err := checkLen("Notes", notes, 0, 1000); err != nil {
+		return uuid.Nil, err
+	}
+	if err := requireCleanText(notes); err != nil {
+		return uuid.Nil, err
 	}
 	var id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -1076,6 +1118,24 @@ func (s *DealStructuresService) remindInstallments(ctx context.Context, now time
 	}
 }
 
+const (
+	earnoutImportWait  = 48 * time.Hour     // connectors import once a day
+	earnoutNoticeAfter = 7 * 24 * time.Hour // then the parties hear that figures are missing
+)
+
+// notifyEarnoutWaiting tells both parties, once per measurement, that it can't be
+// taken because months it needs have no revenue figures.
+func notifyEarnoutWaiting(ctx context.Context, pool *pgxpool.Pool, m repos.MeasurementRow) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return notifyDeal(ctx, tx, m.DealID, dealNote{
+			key: emailtpl.DealEarnoutWaiting, to: []string{"buyer", "seller"}, suffix: ":" + m.ID.String(),
+			title: "{Listing}: the earnout is waiting for revenue figures",
+			body:  "Product Exit has no revenue for part of the period. The buyer can connect a revenue source.",
+			extra: map[string]string{"Date": m.MeasureOn.Format("2 January 2006")},
+		})
+	})
+}
+
 func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Time) {
 	due, err := repos.DueMeasurements(ctx, s.pool, now)
 	if err != nil {
@@ -1083,6 +1143,10 @@ func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Ti
 		return
 	}
 	for _, m := range due {
+		// The month before is imported in full only once it is over.
+		if now.Before(monthOf(m.MeasureOn).Add(earnoutImportWait)) {
+			continue
+		}
 		d, err := repos.GetDeal(ctx, s.pool, m.DealID)
 		if err != nil {
 			scheduleFailed(ctx, "earnout measurements", err)
@@ -1098,17 +1162,25 @@ func (s *DealStructuresService) measureEarnouts(ctx context.Context, now time.Ti
 			scheduleFailed(ctx, "earnout measurements", err)
 			continue
 		}
-		mrr, trailing, achieved, payment, err := s.measure(ctx, e, productID)
+		r, ok, err := s.measure(ctx, e, productID, m.MeasureOn)
 		if err != nil {
 			scheduleFailed(ctx, "earnout measurements", err)
 			continue
 		}
-		ok, err = repos.SetMeasurementResult(ctx, s.pool, m.ID, mrr, trailing, achieved, payment)
+		if !ok {
+			if now.Sub(m.MeasureOn) >= earnoutNoticeAfter {
+				if err := notifyEarnoutWaiting(ctx, s.pool, m); err != nil {
+					scheduleFailed(ctx, "earnout measurements", err)
+				}
+			}
+			continue
+		}
+		ok, err = repos.SetMeasurementResult(ctx, s.pool, m.ID, r.mrr, r.trailing, r.achieved, r.payment)
 		if err != nil || !ok {
 			scheduleFailed(ctx, "earnout measurements", err)
 			continue
 		}
-		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(payment, d.Currency), "Date": m.MeasureOn.Format("2 January 2006")}
+		data := map[string]string{"Reference": d.Reference, "Amount": moneyWithCents(r.payment, d.Currency), "Date": m.MeasureOn.Format("2 January 2006")}
 		s.emailParties(ctx, d, emailtpl.DealEarnoutMeasured, data)
 	}
 }

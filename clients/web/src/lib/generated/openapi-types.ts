@@ -2851,6 +2851,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studio/products/{productId}/listing/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a live listing off the market and back to draft
+         * @description Owner only (404 otherwise). The listing becomes a draft again and keeps a paid plan; pending offers are declined and their buyers told, and its promotion, boosts and social posts end. 409 CONFLICT unless the listing is published, or when it is an auction that has bids.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studio/products/{productId}/listing/relist": {
         parameters: {
             query?: never;
@@ -13144,6 +13179,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login/mfa/reset-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify your identity to finish a two-factor reset support asked for
+         * @description For someone who has given their password but can't give a code. Works only while a reset is pending (mfaResetPending in the login answer; 409 CONFLICT otherwise). `url` is Stripe's hosted check. Call it again afterwards: `done` is true once the check has passed and two-factor is off, so logging in needs no code. An empty `url` with `done` false means Stripe is still checking. 20 calls an hour per user.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        mfaToken: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Where the check stands */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                            done: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                502: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/mfa": {
         parameters: {
             query?: never;
@@ -16419,6 +16507,8 @@ export interface components {
             mfaToken: string;
             /** Format: date-time */
             mfaExpiresAt: string;
+            /** @description Support asked for a two-factor reset; POST /auth/login/mfa/reset-identity can finish it. */
+            mfaResetPending?: boolean;
         };
         ErrorResponse: {
             error: {

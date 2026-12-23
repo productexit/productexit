@@ -45,7 +45,14 @@ type AccountService struct {
 	blobs     storage.Store
 	images    *storage.Images
 	webOrigin string
+	billing   *BillingService
 	now       func() time.Time
+}
+
+// WithBilling lets a deleted account's subscriptions be cancelled at Stripe.
+func (s *AccountService) WithBilling(b *BillingService) *AccountService {
+	s.billing = b
+	return s
 }
 
 // NewAccountService creates the service. blobs holds the export ZIPs.
@@ -190,6 +197,7 @@ func (s *AccountService) RunDeleter(ctx context.Context, every time.Duration) {
 // purgeDue deletes every due account. One that fails is logged and left for the
 // next pass, and the ones behind it still run.
 func (s *AccountService) purgeDue(ctx context.Context) {
+	defer s.cancelDeadSubscriptions(ctx)
 	var failed []uuid.UUID
 	for {
 		var id uuid.UUID
@@ -201,6 +209,37 @@ func (s *AccountService) purgeDue(ctx context.Context) {
 		}
 		if id == uuid.Nil {
 			return // none left, or the claim itself failed
+		}
+	}
+}
+
+// cancelDeadSubscriptions ends at Stripe what deleted accounts still pay for:
+// nobody could sign in to stop it. It runs after the deletions have committed,
+// and one that fails is tried again on the next pass.
+func (s *AccountService) cancelDeadSubscriptions(ctx context.Context) {
+	if s.billing == nil {
+		return
+	}
+	client, _ := s.billing.stripeConfig()
+	if client == nil {
+		return
+	}
+	refs, err := repos.DeletedUsersSubscriptions(ctx, s.pool)
+	if err != nil {
+		metrics.Fail(ctx, err)
+		slog.ErrorContext(ctx, "subscriptions of deleted accounts", "err", err)
+		return
+	}
+	for _, ref := range refs {
+		err := safego.Call(ctx, "cancel subscription", func() error {
+			if err := client.CancelSubscription(ctx, ref); err != nil {
+				return err
+			}
+			return repos.RevokeSubscriptionEntitlements(ctx, s.pool, ref)
+		})
+		if err != nil {
+			metrics.Fail(ctx, err)
+			slog.ErrorContext(ctx, "could not cancel a deleted account's subscription", "err", err)
 		}
 	}
 }

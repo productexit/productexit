@@ -113,14 +113,14 @@ func ownerHasRevenueSource(ctx context.Context, db repos.DBTX, productID uuid.UU
 	return !h.ConnectPrompt, nil
 }
 
-// sourcesForViewer splits a sold product's revenue links: the seller's archive
+// sourcesForViewer splits a sold product's revenue and traffic links: the seller's archive
 // shows only theirs, and the new owner sees only their own (F-19). Other
 // kinds (GitHub, domain) belong to the product and are shown to the owner.
 func sourcesForViewer(in []models.Source, archive bool) []models.Source {
 	out := make([]models.Source, 0, len(in))
 	for _, src := range in {
 		switch src.Kind {
-		case "stripe", "paddle", "lemon_squeezy", "dodo_payments":
+		case "stripe", "paddle", "lemon_squeezy", "dodo_payments", trafficKindPlausible:
 			if src.SellerHeld == archive {
 				out = append(out, src)
 			}
@@ -131,11 +131,11 @@ func sourcesForViewer(in []models.Source, archive bool) []models.Source {
 	return out
 }
 
-// revenueDisconnectAllowed checks who may disconnect a product's link of the
+// sourceDisconnectAllowed checks who may disconnect a product's link of the
 // given kind: before a sale the owner; after it, the seller only their own
 // link and the new owner only theirs. Anyone else gets 404.
-func (s *RevenueService) revenueDisconnectAllowed(ctx context.Context, userID, productID uuid.UUID, kind string) error {
-	own, err := repos.LockProductOwnership(ctx, s.pool, productID)
+func sourceDisconnectAllowed(ctx context.Context, db repos.DBTX, userID, productID uuid.UUID, kind string) error {
+	own, err := repos.LockProductOwnership(ctx, db, productID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return errProductNotFound
 	}
@@ -151,7 +151,7 @@ func (s *RevenueService) revenueDisconnectAllowed(ctx context.Context, userID, p
 	if userID != own.OwnerID && userID != own.FormerOwnerID {
 		return errProductNotFound
 	}
-	held, err := repos.SourceSellerHeld(ctx, s.pool, productID, kind)
+	held, err := repos.SourceSellerHeld(ctx, db, productID, kind)
 	if err != nil {
 		return err
 	}
@@ -163,13 +163,4 @@ func (s *RevenueService) revenueDisconnectAllowed(ctx context.Context, userID, p
 
 func errNotConnected(kind string) error {
 	return apierr.NotFound(providerName(kind) + " isn't connected to this product.")
-}
-
-// mayDisconnectRevenue is the product-level rule for a product's own
-// connections: the owner, or after a sale the former owner.
-func mayDisconnectRevenue(own repos.ProductOwnership, userID uuid.UUID) bool {
-	if own.FormerOwnerID != uuid.Nil {
-		return userID == own.FormerOwnerID
-	}
-	return userID == own.OwnerID
 }

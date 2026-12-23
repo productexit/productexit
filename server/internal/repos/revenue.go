@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/revenue"
@@ -67,6 +68,19 @@ const importFromSQL = `(SELECT date_trunc('month', ownership_transferred_at)::da
 // RevenueSource returns a product's connector link of the given kind (active or not).
 func RevenueSource(ctx context.Context, db DBTX, productID uuid.UUID, kind string) (SourceRow, error) {
 	return scanSource(db.QueryRow(ctx, `SELECT `+sourceColumns+` FROM product_sources WHERE product_id = $1 AND kind = $2`, productID, kind))
+}
+
+// LockSourceForImport locks a source and reports whether it is still connected
+// with the key an import used. An import takes minutes, so call it before
+// saving what one read: false means the seller disconnected or changed the key.
+func LockSourceForImport(ctx context.Context, db DBTX, id int64, tokenEnc string) (bool, error) {
+	var same bool
+	err := db.QueryRow(ctx, `SELECT disconnected_at IS NULL AND COALESCE(access_token_enc, '') = $2
+		FROM product_sources WHERE id = $1 FOR UPDATE`, id, tokenEnc).Scan(&same)
+	if errors.Is(translate(err), ErrNotFound) {
+		return false, nil
+	}
+	return same, err
 }
 
 // ActiveSourceByAccount finds the connected product for a processor account.
@@ -238,8 +252,9 @@ func FinancialsHiddenFor(ctx context.Context, db DBTX, listingID, userID uuid.UU
 }
 
 // MetricSeries loads a product's last 24 months, connector rows preferred over
-// self-reported ones for the same month, oldest first.
-func MetricSeries(ctx context.Context, db DBTX, productID uuid.UUID) (saasmetrics.Input, error) {
+// self-reported ones for the same month, oldest first. before leaves out that
+// month and later ones; the zero time keeps them all.
+func MetricSeries(ctx context.Context, db DBTX, productID uuid.UUID, before time.Time) (saasmetrics.Input, error) {
 	var in saasmetrics.Input
 	rows, err := db.Query(ctx, `
 		SELECT period, source <> 'self_reported', mrr_cents, revenue_cents, paying_customers, trailing_revenue_cents,
@@ -248,9 +263,9 @@ func MetricSeries(ctx context.Context, db DBTX, productID uuid.UUID) (saasmetric
 		       marketing_spend_cents, churn_bps, nrr_bps
 		FROM (
 		    SELECT DISTINCT ON (period) *
-		    FROM product_metrics WHERE product_id = $1
+		    FROM product_metrics WHERE product_id = $1 AND ($2::date IS NULL OR period < $2)
 		    ORDER BY period DESC, (source = 'self_reported'), NOT `+ownerConnectorSQL("product_metrics")+`, id DESC
-		) m ORDER BY period DESC LIMIT 24`, productID)
+		) m ORDER BY period DESC LIMIT 24`, productID, pgtype.Date{Time: before, Valid: !before.IsZero()})
 	if err != nil {
 		return in, err
 	}
@@ -277,7 +292,7 @@ func MetricSeries(ctx context.Context, db DBTX, productID uuid.UUID) (saasmetric
 
 // SaaSMetricsFor derives a product's metric panel.
 func SaaSMetricsFor(ctx context.Context, db DBTX, productID uuid.UUID) ([]models.SaaSMetric, error) {
-	in, err := MetricSeries(ctx, db, productID)
+	in, err := MetricSeries(ctx, db, productID, time.Time{})
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +310,7 @@ func ToModelMetrics(vs []saasmetrics.Value) []models.SaaSMetric {
 
 // RefreshMetricSummary recomputes the columns marketplace filters read.
 func RefreshMetricSummary(ctx context.Context, db DBTX, productID uuid.UUID) error {
-	in, err := MetricSeries(ctx, db, productID)
+	in, err := MetricSeries(ctx, db, productID, time.Time{})
 	if err != nil {
 		return err
 	}

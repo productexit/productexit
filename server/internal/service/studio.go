@@ -243,6 +243,15 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 				return p, err
 			}
 		}
+		former, err := repos.ProductFormerOwner(ctx, s.pool, productID)
+		if err != nil {
+			return p, err
+		}
+		if former != uuid.Nil && !archive {
+			// The listing is the seller's: its hidden minimum and offers stay with them.
+			listing.ReservePriceCents = nil
+			break
+		}
 		if p.Offers, err = repos.PendingOffersForListing(ctx, s.pool, listing.ID); err != nil {
 			return p, err
 		}
@@ -828,6 +837,10 @@ func (s *StudioService) Relist(ctx context.Context, ownerID, productID uuid.UUID
 			return err
 		}
 		if err := repos.SetListingStatus(ctx, tx, old.ID, models.ListingWithdrawn); err != nil {
+			return err
+		}
+		// A counter-offer to the high bidder was for the auction that is over.
+		if _, err := declineOpenOffers(ctx, tx, old); err != nil {
 			return err
 		}
 		// The promotion is not carried over: an admin promotes the new listing.

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
 import { downloadDeliverable, useDDReview, useDDReviewAction, useRequestDDReview } from './api'
 
@@ -54,6 +54,16 @@ function ReviewState({
 }) {
   const action = useDDReviewAction(dealId)
   const [downloadError, setDownloadError] = useState<Error | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  // Each step replaces the button that was pressed, so focus moves to what took its place.
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const asked = useRef(false)
+  useEffect(() => {
+    if (cancelling) confirmRef.current?.focus()
+    else if (asked.current) cancelRef.current?.focus()
+    asked.current = cancelling
+  }, [cancelling])
 
   async function openDeliverable() {
     setDownloadError(null)
@@ -96,13 +106,33 @@ function ReviewState({
         </button>
       )}
       {role === 'buyer' && (review.status === 'requested' || review.status === 'in_progress') && (
-        <button
-          type="button"
-          onClick={() => action.mutate({ action: 'cancel', requestId: review.id })}
-          className="font-medium text-slate-600 hover:text-ink"
-        >
-          Cancel the review
-        </button>
+        cancelling ? (
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p>
+              {review.status === 'requested'
+                ? 'Cancel the review? You can use your purchase again, on this deal or another.'
+                : 'Cancel the review? The reviewer has started, so cancelling uses up your purchase.'}
+            </p>
+            <div className="mt-2 flex gap-3">
+              <button
+                type="button"
+                ref={confirmRef}
+                aria-disabled={action.isPending}
+                onClick={() => { if (!action.isPending) action.mutate({ action: 'cancel', requestId: review.id }) }}
+                className="rounded-lg bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 aria-disabled:opacity-60"
+              >
+                {action.isPending ? 'Cancelling…' : 'Yes, cancel it'}
+              </button>
+              <button type="button" onClick={() => setCancelling(false)} className="font-medium text-slate-600 hover:text-ink">
+                Keep the review
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button ref={cancelRef} type="button" onClick={() => setCancelling(true)} className="font-medium text-slate-600 hover:text-ink">
+            Cancel the review
+          </button>
+        )
       )}
       <FormError error={action.error} />
       <FormError error={downloadError} />

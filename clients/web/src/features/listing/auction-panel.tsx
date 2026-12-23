@@ -2,13 +2,14 @@ import { FirstOfferNudge, RequirementFailure } from '../buyers/requirements'
 import { BuyerAcknowledgement } from '../legal/acknowledge'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { currencySymbol, dollarsToCents, money, shortDate, symbolPadding, timeAgo, timeLeft } from '../../lib/format'
+import { currencySymbol, amountHint, money, moneyKeystrokes, moneyTextToCents, shortDate, symbolPadding, timeAgo, timeLeft } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useAuth } from '../auth/auth-context'
 import { useDisplayCurrency } from '../currency/use-display-currency'
 import { usePlaceBid } from './api'
 import { annualRevenueCents } from './annual-revenue'
 import type { AuctionDetail, ListingDetail } from './schemas'
+import { returnTo } from '../auth/return-to'
 
 type Props = { listing: ListingDetail; auction: AuctionDetail }
 
@@ -33,10 +34,10 @@ export function AuctionPanel({ listing, auction: a }: Props) {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (auth.status !== 'authenticated') {
-      navigate('/login', { state: { from: location.pathname } })
+      navigate('/login', { state: { from: returnTo(location) } })
       return
     }
-    const cents = text === '' ? a.minNextBidCents : dollarsToCents(text)
+    const cents = text === '' ? a.minNextBidCents : moneyTextToCents(text)
     if (cents === null) return
     bid.mutate(cents, { onSuccess: () => setDraft({ min: -1, text: '' }) })
   }
@@ -93,16 +94,17 @@ export function AuctionPanel({ listing, auction: a }: Props) {
             <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(c)}</span>
             <input
               id={inputId}
-              inputMode="numeric"
+              inputMode="decimal"
               autoComplete="off"
               placeholder={Math.round(a.minNextBidCents / 100).toLocaleString('en-US')}
               value={text}
-              onChange={(e) => setDraft({ min: a.minNextBidCents, text: e.target.value.replace(/[^\d,]/g, '') })}
+              onChange={(e) => setDraft({ min: a.minNextBidCents, text: moneyKeystrokes(e.target.value) })}
               className={`w-full rounded-lg border border-slate-300 py-2.5 pr-3 ${symbolPadding(c)} font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none`}
               aria-describedby={`${inputId}-hint`}
             />
           </div>
           <p id={`${inputId}-hint`} className="text-sm text-slate-500">Minimum bid {money(a.minNextBidCents, c)}</p>
+          {text !== '' && moneyTextToCents(text) === null && <p role="alert" className="text-sm text-red-700">{amountHint}</p>}
           {auth.status === 'authenticated' && <BuyerAcknowledgement id={`${inputId}-ack`} />}
           {auth.status === 'authenticated' && <FirstOfferNudge />}
           <RequirementFailure error={bid.error} />

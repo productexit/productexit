@@ -5,7 +5,7 @@ import { ProductLogo } from '../components/product-logo'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
 import { ApiError } from '../lib/api'
 import { CodeCard } from '../features/github/code-card'
-import { currencySymbol, dollarsToCents, formatCount, initials, longDate, money, percentFromBps, symbolPadding, timeAgo } from '../lib/format'
+import { amountHint, currencySymbol, formatCount, initials, longDate, money, moneyTextToCents, percentFromBps, symbolPadding, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
 import { AskSeller } from '../features/messages/ask-seller'
 import { RatingSummary } from '../features/reviews/rating'
@@ -33,6 +33,7 @@ import { assetTypeLabel, billingModelLabel, categoryLabel, stageLabel } from '..
 import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
 import { PlanBadge } from '../features/promotions/badges'
 import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
+import { returnTo } from '../features/auth/return-to'
 
 // Categorical order for the language bar, validated with the dataviz script.
 // More than three languages fold into "Other" (the fourth slot).
@@ -222,6 +223,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   const asking = money(listing.askingPriceCents, listing.currency)
   // The buttons and the form replace each other, so focus would fall to the
   // page. Move it into the form on open and back to the button on close.
+  const [amountError, setAmountError] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
   const offerButtonRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
@@ -242,17 +244,19 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
 
   function open(next: 'offer' | 'buy') {
     if (auth.status !== 'authenticated') {
-      navigate('/login', { state: { from: location.pathname } })
+      navigate('/login', { state: { from: returnTo(location) } })
       return
     }
     makeOffer.reset()
+    setAmountError('')
     setMode(next)
   }
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    const amountCents = mode === 'buy' ? listing.askingPriceCents : dollarsToCents(String(form.get('amount') ?? ''))
+    const amountCents = mode === 'buy' ? listing.askingPriceCents : moneyTextToCents(String(form.get('amount') ?? ''))
+    setAmountError(amountCents === null ? amountHint : amountCents < 100 ? 'Offer at least 1.' : '')
     if (amountCents === null || amountCents < 100) return
     // Only a share sale is named in the request: an asset sale is the default.
     const saleType = listing.saleTypesAccepted.length === 1 ? listing.saleTypesAccepted[0] : String(form.get('saleType') ?? 'asset')
@@ -319,13 +323,16 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
               <input
                 id={amountId}
                 name="amount"
-                inputMode="numeric"
+                inputMode="decimal"
                 required
+                aria-invalid={amountError !== '' || undefined}
+                aria-describedby={amountError ? `${amountId}-error` : undefined}
                 autoComplete="off"
-                defaultValue={Math.round(listing.askingPriceCents / 100).toLocaleString('en-US')}
+                defaultValue={(listing.askingPriceCents / 100).toLocaleString('en-US', { minimumFractionDigits: listing.askingPriceCents % 100 === 0 ? 0 : 2 })}
                 className={`w-full rounded-lg border border-slate-300 py-2.5 pr-3 ${symbolPadding(listing.currency)} font-mono focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none`}
               />
             </div>
+            {amountError && <p id={`${amountId}-error`} role="alert" className="mt-1 text-sm text-red-700">{amountError}</p>}
           </div>
         ) : (
           <p className="rounded-lg bg-slate-50 p-3 text-[15px]">

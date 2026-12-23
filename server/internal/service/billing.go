@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -126,9 +127,9 @@ func (in *ProductInput) validate() error {
 		in.Currency = "usd"
 	}
 	switch {
-	case in.Name == "" || len(in.Name) > 120:
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 120:
 		return apierr.Validation("Give the product a name of up to 120 characters.")
-	case len(in.Description) > 500:
+	case utf8.RuneCountInString(in.Description) > 500:
 		return apierr.Validation("The description is limited to 500 characters.")
 	case in.AmountCents <= 0 || in.AmountCents > 100_000_000:
 		return apierr.Validation("The amount must be above zero.")

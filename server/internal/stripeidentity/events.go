@@ -14,6 +14,9 @@ import (
 // libraries default to.
 const SignatureTolerance = 5 * time.Minute
 
+// EventVerified is sent when a check passes.
+const EventVerified = "identity.verification_session.verified"
+
 // Event is the part of a Stripe webhook we act on. Verified outputs (name,
 // date of birth, ID number) are never read.
 type Event struct {
@@ -117,7 +120,7 @@ func NextKYC(current string, ev Event) (next string, changed bool) {
 	switch ev.Type {
 	case "identity.verification_session.processing":
 		next = kycPending
-	case "identity.verification_session.verified":
+	case EventVerified:
 		next = kycVerified
 	case "identity.verification_session.requires_input":
 		next = kycRejected
@@ -136,7 +139,7 @@ func KYCForSession(current string, s Session) (next string, changed bool) {
 	case StatusProcessing:
 		return NextKYC(current, Event{Type: "identity.verification_session.processing"})
 	case StatusVerified:
-		return NextKYC(current, Event{Type: "identity.verification_session.verified"})
+		return NextKYC(current, Event{Type: EventVerified})
 	case StatusCanceled:
 		return NextKYC(current, Event{Type: "identity.verification_session.canceled"})
 	case StatusRequiresInput:

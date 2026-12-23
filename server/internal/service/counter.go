@@ -86,7 +86,7 @@ func lockParty(ctx context.Context, tx pgx.Tx, actorID, offerID uuid.UUID) (repo
 	if offer.Status != models.OfferPending {
 		return listing, offer, role, apierr.Conflict("This offer has already been decided.")
 	}
-	if offer.ExpiresAt != nil && offer.ExpiresAt.Before(time.Now()) {
+	if offer.PausedAt == nil && offer.ExpiresAt != nil && offer.ExpiresAt.Before(time.Now()) {
 		return listing, offer, role, apierr.Conflict("This offer has expired.")
 	}
 	if offer.ProposedBy == role {

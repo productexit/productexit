@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 )
@@ -329,4 +330,24 @@ func LinkFirstInvoice(ctx context.Context, db DBTX, entitlementID uuid.UUID, inv
 func GetEntitlement(ctx context.Context, db DBTX, id uuid.UUID) (models.Entitlement, error) {
 	return scanEntitlement(db.QueryRow(ctx, `SELECT `+entitlementColumns+`
 		FROM entitlements e JOIN billing_products bp ON bp.key = e.product_key WHERE e.id = $1`, id))
+}
+
+// DeletedUsersSubscriptions lists the Stripe subscriptions deleted accounts
+// still hold.
+func DeletedUsersSubscriptions(ctx context.Context, db DBTX) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT e.stripe_ref FROM entitlements e JOIN users u ON u.id = e.user_id
+		WHERE u.deleted_at IS NOT NULL AND e.source = 'subscription' AND e.stripe_ref <> '' AND e.revoked_at IS NULL
+		ORDER BY e.created_at LIMIT 100`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// RevokeSubscriptionEntitlements ends what a subscription paid for.
+func RevokeSubscriptionEntitlements(ctx context.Context, db DBTX, subscriptionID string) error {
+	_, err := db.Exec(ctx, `UPDATE entitlements SET revoked_at = now()
+		WHERE source = 'subscription' AND stripe_ref = $1 AND revoked_at IS NULL`, subscriptionID)
+	return err
 }

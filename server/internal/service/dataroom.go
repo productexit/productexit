@@ -51,7 +51,13 @@ type access struct {
 	ddBuyer     bool
 	grants      map[uuid.UUID]struct{}
 	studio      bool
+	// until is set for a former owner: they see what was in the room when they
+	// sold the product, and nothing added since.
+	until *time.Time
 }
+
+// shows reports whether something added to the room at t is part of what this viewer may see.
+func (a access) shows(t time.Time) bool { return a.until == nil || !t.After(*a.until) }
 
 func (a access) sees(folderID uuid.UUID, level string) bool {
 	if a.studio && a.userID == a.ownerID {
@@ -115,7 +121,7 @@ func (s *DataRoomService) Listing(ctx context.Context, userID, listingID uuid.UU
 	if err != nil {
 		return models.DataRoom{}, err
 	}
-	a, err := s.viewer(ctx, productID, userID, owner, mode, false)
+	a, err := s.viewer(ctx, s.pool, productID, userID, owner, mode, false)
 	if err != nil {
 		return models.DataRoom{}, err
 	}
@@ -133,7 +139,7 @@ func (s *DataRoomService) Deal(ctx context.Context, userID, dealID uuid.UUID) (m
 	if err != nil {
 		return models.DataRoom{}, err
 	}
-	a, err := s.viewer(ctx, productID, userID, owner, mode, false)
+	a, err := s.viewer(ctx, s.pool, productID, userID, owner, mode, false)
 	if err != nil {
 		return models.DataRoom{}, err
 	}
@@ -153,42 +159,46 @@ func (s *DataRoomService) Deal(ctx context.Context, userID, dealID uuid.UUID) (m
 	return room, nil
 }
 
-func (s *DataRoomService) viewer(ctx context.Context, productID, userID, owner uuid.UUID, mode string, studio bool) (access, error) {
+func (s *DataRoomService) viewer(ctx context.Context, db repos.DBTX, productID, userID, owner uuid.UUID, mode string, studio bool) (access, error) {
 	a := access{userID: userID, ownerID: owner, ndaMode: mode, studio: studio, grants: map[uuid.UUID]struct{}{}}
-	if userID == owner {
-		return a, nil
-	}
 	// Studio follows products.owner_id (the buyer, after a sale). Everywhere
-	// else, the original deal seller remains the disclosing party.
+	// else the seller remains the disclosing party of what they disclosed.
 	if !studio {
-		seller, err := repos.IsProductDealSeller(ctx, s.pool, productID, userID)
+		owners, err := repos.DataRoomOwners(ctx, db, productID)
 		if err != nil {
 			return a, err
 		}
-		if seller {
+		switch userID {
+		case owners.Owner:
 			a.ownerID = userID
+			return a, nil
+		case owners.Former:
+			a.ownerID, a.until = userID, owners.SoldAt
 			return a, nil
 		}
 	}
-	unlocked, err := repos.BuyerNDAUnlocked(ctx, s.pool, productID, userID)
+	if userID == owner {
+		return a, nil
+	}
+	unlocked, err := repos.BuyerNDAUnlocked(ctx, db, productID, userID)
 	if err != nil {
 		return a, err
 	}
 	a.ndaUnlocked = unlocked
-	_, dd, err := repos.DueDiligenceDeal(ctx, s.pool, productID, userID)
+	_, dd, err := repos.DueDiligenceDeal(ctx, db, productID, userID)
 	if err != nil {
 		return a, err
 	}
 	a.ddBuyer = dd
 	// An assisted reviewer the seller let in reads the room as the buyer does (epic 23.2).
-	reviewing, err := repos.ReviewerForProduct(ctx, s.pool, productID, userID)
+	reviewing, err := repos.ReviewerForProduct(ctx, db, productID, userID)
 	if err != nil {
 		return a, err
 	}
 	if reviewing {
 		a.ndaUnlocked, a.ddBuyer = true, true
 	}
-	grants, err := repos.DataRoomGrants(ctx, s.pool, productID)
+	grants, err := repos.DataRoomGrants(ctx, db, productID)
 	if err != nil {
 		return a, err
 	}
@@ -224,7 +234,7 @@ func (s *DataRoomService) assemble(ctx context.Context, productID uuid.UUID, a a
 	versions := versionChains(files)
 	byFolder := map[uuid.UUID][]repos.DataRoomFileRow{}
 	for _, f := range files {
-		if f.ReplacedBy != nil {
+		if f.ReplacedBy != nil || !a.shows(f.CreatedAt) {
 			continue
 		}
 		byFolder[f.FolderID] = append(byFolder[f.FolderID], f)
@@ -241,7 +251,7 @@ func (s *DataRoomService) assemble(ctx context.Context, productID uuid.UUID, a a
 	room := models.DataRoom{ProductID: productID, NDAMode: a.ndaMode, Folders: []models.DataRoomFolder{}, Questions: []models.DDQuestion{}}
 	visible := 0
 	for _, f := range folders {
-		if !a.sees(f.ID, f.Access) {
+		if !a.sees(f.ID, f.Access) || !a.shows(f.CreatedAt) {
 			continue
 		}
 		visible++
@@ -264,11 +274,11 @@ func (s *DataRoomService) assemble(ctx context.Context, productID uuid.UUID, a a
 		return models.DataRoom{}, errRoomNotFound
 	}
 
-	asker := questionsFor
+	asker, asked := questionsFor, uuid.Nil
 	if a.studio {
-		asker = uuid.Nil
+		asker, asked = uuid.Nil, a.ownerID
 	}
-	qs, err := repos.DDQuestions(ctx, s.pool, productID, asker)
+	qs, err := repos.DDQuestions(ctx, s.pool, productID, asker, asked)
 	if err != nil {
 		return models.DataRoom{}, err
 	}
@@ -709,20 +719,27 @@ func (s *DataRoomService) OpenFile(ctx context.Context, userID, fileID uuid.UUID
 	if err != nil {
 		return nil, "", "", err
 	}
-	// The current owner and the original deal seller both open files as the
+	a, err := s.viewer(ctx, s.pool, productID, userID, owner, mode, false)
+	if err != nil {
+		return nil, "", "", err
+	}
+	// The current owner and the seller they bought from both open files as the
 	// disclosing party: no watermark, and the open is not logged as a buyer's.
-	ownerView := userID == owner
-	if !ownerView {
-		seller, err := repos.IsProductDealSeller(ctx, s.pool, productID, userID)
-		if err != nil {
-			return nil, "", "", err
-		}
-		ownerView = seller
+	ownerView := a.userID == a.ownerID
+	if !a.shows(f.CreatedAt) {
+		return nil, "", "", errFileNotFound
 	}
 	if !ownerView {
-		a, err := s.viewer(ctx, productID, userID, owner, mode, false)
-		if err != nil {
-			return nil, "", "", err
+		// A listing taken off the market closes its room, except to a buyer in
+		// a deal on it and the reviewer helping them.
+		if !a.ddBuyer {
+			open, err := repos.DataRoomOpenTo(ctx, s.pool, productID, userID)
+			if err != nil {
+				return nil, "", "", err
+			}
+			if !open {
+				return nil, "", "", errFileNotFound
+			}
 		}
 		attached, err := repos.FileAttachedToUser(ctx, s.pool, fileID, userID)
 		if err != nil {
@@ -839,7 +856,7 @@ func (s *DataRoomService) ask(ctx context.Context, userID, productID uuid.UUID, 
 			if err != nil {
 				return err
 			}
-			a, err := s.viewer(ctx, productID, userID, owner, mode, false)
+			a, err := s.viewer(ctx, tx, productID, userID, owner, mode, false)
 			if err != nil {
 				return err
 			}
@@ -868,7 +885,7 @@ func (s *DataRoomService) ListingByProduct(ctx context.Context, userID, productI
 	if err != nil {
 		return models.DataRoom{}, err
 	}
-	a, err := s.viewer(ctx, productID, userID, owner, mode, false)
+	a, err := s.viewer(ctx, s.pool, productID, userID, owner, mode, false)
 	if err != nil {
 		return models.DataRoom{}, err
 	}
@@ -902,7 +919,8 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 		if err != nil {
 			return err
 		}
-		if owner != ownerID {
+		// After a sale the new owner has no say in what the seller was asked.
+		if owner != ownerID || q.SellerID != ownerID {
 			return errRoomNotFound
 		}
 		if q.Status == models.QuestionClosed {
@@ -968,10 +986,7 @@ func (s *DataRoomService) CloseQuestion(ctx context.Context, userID, questionID 
 			return err
 		}
 		productID = q.ProductID
-		owner, _, err := repos.ProductNDAMode(ctx, tx, q.ProductID)
-		if err != nil {
-			return err
-		}
+		owner := q.SellerID
 		if userID != owner && userID != q.AskedBy {
 			return errRoomNotFound
 		}

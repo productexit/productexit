@@ -23,14 +23,14 @@ func InsertValuationReport(ctx context.Context, db DBTX, productID, ownerID uuid
 	return id, at, err
 }
 
-// LatestValuationReport returns the newest snapshot for a product.
-func LatestValuationReport(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.UUID, time.Time, []byte, bool, error) {
+// LatestValuationReport returns the newest snapshot an owner had made of a product.
+func LatestValuationReport(ctx context.Context, db DBTX, productID, ownerID uuid.UUID) (uuid.UUID, time.Time, []byte, bool, error) {
 	var id uuid.UUID
 	var at time.Time
 	var payload []byte
 	err := db.QueryRow(ctx,
-		`SELECT id, created_at, payload FROM valuation_reports WHERE product_id = $1 ORDER BY created_at DESC LIMIT 1`,
-		productID).Scan(&id, &at, &payload)
+		`SELECT id, created_at, payload FROM valuation_reports WHERE product_id = $1 AND owner_id = $2 ORDER BY created_at DESC LIMIT 1`,
+		productID, ownerID).Scan(&id, &at, &payload)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, time.Time{}, nil, false, nil
 	}
@@ -191,6 +191,13 @@ func AssignServiceRequest(ctx context.Context, db DBTX, id, assignee uuid.UUID) 
 // SetServiceRequestStatus moves a review to a new status.
 func SetServiceRequestStatus(ctx context.Context, db DBTX, id uuid.UUID, status string) error {
 	_, err := db.Exec(ctx, `UPDATE service_requests SET status = $2, updated_at = now() WHERE id = $1`, id, status)
+	return err
+}
+
+// ReturnServicePurchase makes the purchase behind a review unused again.
+func ReturnServicePurchase(ctx context.Context, db DBTX, requestID uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE entitlements SET consumed_at = NULL
+		WHERE id = (SELECT entitlement_id FROM service_requests WHERE id = $1)`, requestID)
 	return err
 }
 

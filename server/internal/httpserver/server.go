@@ -159,6 +159,7 @@ func NewHandler(d Deps) http.Handler {
 			r.With(h.limitIP("reset_ip")).Post("/password-reset", h.requestPasswordReset)
 			r.With(h.limitIP("reset_confirm_ip")).Post("/password-reset/confirm", h.confirmPasswordReset)
 			r.With(h.limitIP("login_ip")).Post("/login/mfa", h.mfaLogin)
+			r.With(h.limitIP("login_ip")).Post("/login/mfa/reset-identity", h.mfaResetIdentity)
 			// Confirming an address needs the session of the account the link belongs to.
 			r.Group(func(r chi.Router) {
 				r.Use(RequireAuth(d.Signer))

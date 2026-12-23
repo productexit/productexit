@@ -3,6 +3,7 @@ package repos
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,7 @@ type DataRoomFolderRow struct {
 	Position  int
 	Access    string
 	ViewOnly  bool
+	CreatedAt time.Time
 }
 
 // DataRoomFileRow is a stored file, including ones a newer upload replaced.
@@ -60,7 +62,7 @@ type DataRoomFileRow struct {
 // DataRoomFolders lists a product's folders in display order.
 func DataRoomFolders(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoomFolderRow, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, product_id, name, position, access_level, view_only
+		SELECT id, product_id, name, position, access_level, view_only, created_at
 		FROM data_room_folders WHERE product_id = $1 ORDER BY position, created_at`, productID)
 	if err != nil {
 		return nil, err
@@ -69,7 +71,7 @@ func DataRoomFolders(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataR
 	var out []DataRoomFolderRow
 	for rows.Next() {
 		var f DataRoomFolderRow
-		if err := rows.Scan(&f.ID, &f.ProductID, &f.Name, &f.Position, &f.Access, &f.ViewOnly); err != nil {
+		if err := rows.Scan(&f.ID, &f.ProductID, &f.Name, &f.Position, &f.Access, &f.ViewOnly, &f.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -237,7 +239,8 @@ func CountCurrentFiles(ctx context.Context, db DBTX, productID uuid.UUID) (int, 
 func GrantFolderAccess(ctx context.Context, db DBTX, folderID, userID, grantedBy uuid.UUID) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO data_room_grants (folder_id, user_id, granted_by) VALUES ($1, $2, $3)
-		ON CONFLICT (folder_id, user_id) DO NOTHING`, folderID, userID, grantedBy)
+		ON CONFLICT (folder_id, user_id) DO UPDATE SET granted_by = EXCLUDED.granted_by, created_at = now()
+		  WHERE data_room_grants.granted_by <> EXCLUDED.granted_by`, folderID, userID, grantedBy)
 	return err
 }
 
@@ -261,12 +264,14 @@ type DataRoomGrantRow struct {
 	CreatedAt   time.Time
 }
 
-// DataRoomGrants lists grants on a product's folders.
+// DataRoomGrants lists the grants the product's current owner made. The ones a
+// seller made end with the sale.
 func DataRoomGrants(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoomGrantRow, error) {
 	rows, err := db.Query(ctx, `
 		SELECT g.folder_id, g.user_id, u.display_name, g.created_at
 		FROM data_room_grants g
 		JOIN data_room_folders f ON f.id = g.folder_id
+		JOIN products p ON p.id = f.product_id AND p.owner_id = g.granted_by
 		JOIN users u ON u.id = g.user_id
 		WHERE f.product_id = $1
 		ORDER BY u.display_name`, productID)
@@ -298,17 +303,22 @@ func ProductNDAMode(ctx context.Context, db DBTX, productID uuid.UUID) (owner uu
 	return owner, mode, translate(err)
 }
 
-// BuyerNDAUnlocked reports whether the user is an approved signer or a party to a
+// BuyerNDAUnlocked reports whether the product's current owner approved the user's
+// NDA, or has a
 // live deal on the product. The owner is not included; callers check that themselves.
 func BuyerNDAUnlocked(ctx context.Context, db DBTX, productID, userID uuid.UUID) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `
 		SELECT EXISTS (
-		    SELECT 1 FROM nda_signatures WHERE product_id = $1 AND signer_id = $2 AND status = 'approved'
+		    SELECT 1 FROM nda_signatures s
+		    JOIN products p ON p.id = s.product_id
+		    JOIN listings l ON l.id = s.listing_id
+		    WHERE s.product_id = $1 AND s.signer_id = $2 AND s.status = 'approved' AND `+listedBySQL+` = p.owner_id
 		) OR EXISTS (
 		    SELECT 1 FROM deals d
 		    JOIN listings l ON l.id = d.listing_id
-		    WHERE l.product_id = $1 AND (d.buyer_id = $2 OR d.seller_id = $2)
+		    JOIN products p ON p.id = l.product_id
+		    WHERE l.product_id = $1 AND d.buyer_id = $2 AND d.seller_id = p.owner_id
 		      AND d.status NOT IN ('cancelled', 'refunded')
 		)`, productID, userID).Scan(&ok)
 	return ok, err
@@ -342,19 +352,21 @@ type DataRoomCandidate struct {
 	Reason      string
 }
 
-// DataRoomCandidates lists buyers the seller already knows: NDA signers, bidders' offers, deal parties.
+// DataRoomCandidates lists buyers the owner already knows from their own listings: NDA signers, bidders' offers, deal parties.
 func DataRoomCandidates(ctx context.Context, db DBTX, productID, ownerID uuid.UUID) ([]DataRoomCandidate, error) {
 	rows, err := db.Query(ctx, `
 		SELECT u.id, u.display_name, x.reason FROM (
-		    SELECT signer_id AS user_id, 'Signed the NDA' AS reason, 2 AS rank
-		    FROM nda_signatures WHERE product_id = $1 AND status = 'approved'
+		    SELECT s.signer_id AS user_id, 'Signed the NDA' AS reason, 2 AS rank
+		    FROM nda_signatures s JOIN listings l ON l.id = s.listing_id JOIN products p ON p.id = l.product_id
+		    WHERE s.product_id = $1 AND s.status = 'approved' AND `+listedBySQL+` = $2
 		    UNION ALL
 		    SELECT o.buyer_id, 'Made an offer', 3
-		    FROM offers o JOIN listings l ON l.id = o.listing_id WHERE l.product_id = $1
+		    FROM offers o JOIN listings l ON l.id = o.listing_id JOIN products p ON p.id = l.product_id
+		    WHERE l.product_id = $1 AND `+listedBySQL+` = $2
 		    UNION ALL
 		    SELECT d.buyer_id, 'In a deal', 1
 		    FROM deals d JOIN listings l ON l.id = d.listing_id
-		    WHERE l.product_id = $1 AND d.status NOT IN ('cancelled', 'refunded')
+		    WHERE l.product_id = $1 AND d.seller_id = $2 AND d.status NOT IN ('cancelled', 'refunded')
 		) x
 		JOIN users u ON u.id = x.user_id
 		WHERE u.id <> $2
@@ -427,7 +439,8 @@ type ActivityStat struct {
 	LastAt      time.Time
 }
 
-// DataRoomActivity aggregates views and downloads per buyer per file.
+// DataRoomActivity aggregates views and downloads per buyer per file, since the
+// product's current owner took it over.
 func DataRoomActivity(ctx context.Context, db DBTX, productID uuid.UUID) ([]ActivityStat, error) {
 	rows, err := db.Query(ctx, `
 		SELECT e.user_id, u.display_name, e.file_id, f.name,
@@ -437,7 +450,8 @@ func DataRoomActivity(ctx context.Context, db DBTX, productID uuid.UUID) ([]Acti
 		FROM data_room_events e
 		JOIN data_room_files f ON f.id = e.file_id
 		JOIN users u ON u.id = e.user_id
-		WHERE f.product_id = $1
+		JOIN products p ON p.id = f.product_id
+		WHERE f.product_id = $1 AND e.created_at >= COALESCE(p.ownership_transferred_at, '-infinity')
 		GROUP BY e.user_id, u.display_name, e.file_id, f.name
 		ORDER BY u.display_name, max(e.created_at) DESC`, productID)
 	if err != nil {
@@ -462,12 +476,12 @@ type DataRoomVisit struct {
 	At          time.Time
 }
 
-// DataRoomVisits lists each visitor's last open of the room.
+// DataRoomVisits lists each visitor's last open of the room under its current owner.
 func DataRoomVisits(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoomVisit, error) {
 	rows, err := db.Query(ctx, `
 		SELECT v.user_id, u.display_name, v.last_seen_at
-		FROM data_room_visits v JOIN users u ON u.id = v.user_id
-		WHERE v.product_id = $1`, productID)
+		FROM data_room_visits v JOIN users u ON u.id = v.user_id JOIN products p ON p.id = v.product_id
+		WHERE v.product_id = $1 AND v.last_seen_at >= COALESCE(p.ownership_transferred_at, '-infinity')`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -489,6 +503,7 @@ type DDQuestionRow struct {
 	ProductID  uuid.UUID
 	DealID     *uuid.UUID
 	AskedBy    uuid.UUID
+	SellerID   uuid.UUID // who was asked: the deal's seller, also after the sale
 	AskerName  string
 	FolderID   *uuid.UUID
 	FolderName string
@@ -499,25 +514,37 @@ type DDQuestionRow struct {
 	CreatedAt  time.Time
 }
 
-// DDQuestions lists questions. asker limits them to one buyer; uuid.Nil returns every question on the product.
-func DDQuestions(ctx context.Context, db DBTX, productID, asker uuid.UUID) ([]DDQuestionRow, error) {
-	rows, err := db.Query(ctx, `
-		SELECT q.id, q.product_id, q.deal_id, q.asked_by, u.display_name, q.folder_id, COALESCE(f.name, ''),
-		       q.question, q.answer, q.answered_at, q.status, q.created_at
-		FROM dd_questions q
-		JOIN users u ON u.id = q.asked_by
-		LEFT JOIN data_room_folders f ON f.id = q.folder_id
+const ddQuestionSelect = `
+	SELECT q.id, q.product_id, q.deal_id, q.asked_by, COALESCE(d.seller_id, p.owner_id), u.display_name, q.folder_id, COALESCE(f.name, ''),
+	       q.question, q.answer, q.answered_at, q.status, q.created_at
+	FROM dd_questions q
+	JOIN products p ON p.id = q.product_id
+	JOIN users u ON u.id = q.asked_by
+	LEFT JOIN deals d ON d.id = q.deal_id
+	LEFT JOIN data_room_folders f ON f.id = q.folder_id`
+
+func scanDDQuestion(row scanner) (DDQuestionRow, error) {
+	var q DDQuestionRow
+	err := row.Scan(&q.ID, &q.ProductID, &q.DealID, &q.AskedBy, &q.SellerID, &q.AskerName, &q.FolderID, &q.FolderName,
+		&q.Question, &q.Answer, &q.AnsweredAt, &q.Status, &q.CreatedAt)
+	return q, translate(err)
+}
+
+// DDQuestions lists a product's questions. asker limits them to one buyer's and
+// seller to the ones one owner was asked; uuid.Nil leaves that limit out.
+func DDQuestions(ctx context.Context, db DBTX, productID, asker, seller uuid.UUID) ([]DDQuestionRow, error) {
+	rows, err := db.Query(ctx, ddQuestionSelect+`
 		WHERE q.product_id = $1 AND ($2::uuid IS NULL OR q.asked_by = $2)
-		ORDER BY q.created_at`, productID, nilUUID(asker))
+		  AND ($3::uuid IS NULL OR COALESCE(d.seller_id, p.owner_id) = $3)
+		ORDER BY q.created_at`, productID, nilUUID(asker), nilUUID(seller))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []DDQuestionRow
 	for rows.Next() {
-		var q DDQuestionRow
-		if err := rows.Scan(&q.ID, &q.ProductID, &q.DealID, &q.AskedBy, &q.AskerName, &q.FolderID, &q.FolderName,
-			&q.Question, &q.Answer, &q.AnsweredAt, &q.Status, &q.CreatedAt); err != nil {
+		q, err := scanDDQuestion(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, q)
@@ -534,17 +561,7 @@ func nilUUID(id uuid.UUID) *uuid.UUID {
 
 // DDQuestionByID loads one question.
 func DDQuestionByID(ctx context.Context, db DBTX, questionID uuid.UUID) (DDQuestionRow, error) {
-	var q DDQuestionRow
-	err := db.QueryRow(ctx, `
-		SELECT q.id, q.product_id, q.deal_id, q.asked_by, u.display_name, q.folder_id, COALESCE(f.name, ''),
-		       q.question, q.answer, q.answered_at, q.status, q.created_at
-		FROM dd_questions q
-		JOIN users u ON u.id = q.asked_by
-		LEFT JOIN data_room_folders f ON f.id = q.folder_id
-		WHERE q.id = $1`, questionID).
-		Scan(&q.ID, &q.ProductID, &q.DealID, &q.AskedBy, &q.AskerName, &q.FolderID, &q.FolderName,
-			&q.Question, &q.Answer, &q.AnsweredAt, &q.Status, &q.CreatedAt)
-	return q, translate(err)
+	return scanDDQuestion(db.QueryRow(ctx, ddQuestionSelect+` WHERE q.id = $1`, questionID))
 }
 
 // QuestionFiles lists files attached to questions.
@@ -626,19 +643,23 @@ func ListingProduct(ctx context.Context, db DBTX, listingID uuid.UUID) (productI
 	return productID, owner, status, ndaMode, translate(err)
 }
 
-// IsProductDealSeller reports whether userID is the seller on a deal for the
-// product that was not cancelled or refunded. That person disclosed the data
-// room, including after the product itself has moved to the buyer.
-func IsProductDealSeller(ctx context.Context, db DBTX, productID, userID uuid.UUID) (bool, error) {
-	var ok bool
-	err := db.QueryRow(ctx, `
-		SELECT EXISTS (
-		    SELECT 1 FROM deals d
-		    JOIN listings l ON l.id = d.listing_id
-		    WHERE l.product_id = $1 AND d.seller_id = $2
-		      AND d.status NOT IN ('cancelled', 'refunded')
-		)`, productID, userID).Scan(&ok)
-	return ok, err
+// RoomOwners is who a data room belongs to, and who disclosed it before a sale.
+type RoomOwners struct {
+	Owner  uuid.UUID
+	Former uuid.UUID  // uuid.Nil until a completed sale
+	SoldAt *time.Time // when the former owner's disclosure ended
+}
+
+// DataRoomOwners loads a product's current and former owner.
+func DataRoomOwners(ctx context.Context, db DBTX, productID uuid.UUID) (RoomOwners, error) {
+	var o RoomOwners
+	var former *uuid.UUID
+	err := db.QueryRow(ctx, `SELECT owner_id, former_owner_id, ownership_transferred_at FROM products WHERE id = $1`, productID).
+		Scan(&o.Owner, &former, &o.SoldAt)
+	if former != nil && o.SoldAt != nil {
+		o.Former = *former
+	}
+	return o, translate(err)
 }
 
 // DealProduct resolves a deal the user is a party to. owner is the disclosing
@@ -668,4 +689,18 @@ func ProductListingID(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.U
 		return uuid.Nil, nil
 	}
 	return id, err
+}
+
+// DataRoomOpenTo reports whether a visitor can still reach a product's room:
+// one of its listings is visible (not models.ListingHidden), or they are the
+// buyer in a deal on it.
+func DataRoomOpenTo(ctx context.Context, db DBTX, productID, userID uuid.UUID) (bool, error) {
+	statuses := []string{models.ListingPublished, models.ListingUnderOffer, models.ListingEnded, models.ListingSold, models.ListingWithdrawn}
+	statuses = slices.DeleteFunc(statuses, models.ListingHidden)
+	var open bool
+	err := db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM listings WHERE product_id = $1 AND status = ANY($3))
+		    OR EXISTS (SELECT 1 FROM deals d JOIN listings l ON l.id = d.listing_id WHERE l.product_id = $1 AND d.buyer_id = $2)`,
+		productID, userID, statuses).Scan(&open)
+	return open, err
 }

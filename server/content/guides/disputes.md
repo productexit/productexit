@@ -59,7 +59,7 @@ Support records one of three outcomes with a note, and both of you are emailed.
 
 1. **Resume.** The deal goes back to where it was. If Escrow.com secured the payment while the issue was open, the deal resumes at the handover.
 2. **Cancel.** The deal ends. This is only possible when no money is with Escrow.com. A fixed-price listing goes back on the marketplace and paused offers on it resume. An auction listing ends, and the seller can relist it.
-3. **Refer to Escrow.com.** Used when Escrow.com holds the money. Escrow.com's own dispute process decides it. The deal stays at **Issue open** until Escrow.com releases the money to the seller (the deal becomes **Completed**) or refunds the buyer (the deal becomes **Refunded**). It then updates by itself.
+3. **Refer to Escrow.com.** Used when Escrow.com holds the money. Escrow.com's own dispute process decides it. The deal stays at **Issue open** until Escrow.com releases the money to the seller (the deal becomes **Completed**) or refunds the buyer (the deal becomes **Refunded**). It then updates by itself. If Escrow.com cancels the transaction before the buyer pays, the deal reopens at **Awaiting funding**, and the buyer can open a new transaction.
 
 ## What to expect
 

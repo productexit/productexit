@@ -16,6 +16,7 @@ const (
 	DealAgreementsReissued    = "deal_agreements_reissued"
 	DealAgreementsUpdated     = "deal_agreements_updated"
 	DealFunded                = "deal_funded"
+	DealMessage               = "deal_message"
 	DealHandoverItemSent      = "deal_handover_item_sent"
 	DealHandoverItemConfirmed = "deal_handover_item_confirmed"
 	DealInspectionStarted     = "deal_inspection_started"
@@ -23,6 +24,7 @@ const (
 	SaleVisibilityAsk         = "sale_visibility_ask"
 	DealCancelled             = "deal_cancelled"
 	DealRefunded              = "deal_refunded"
+	DealEarnoutWaiting        = "deal_earnout_waiting"
 	DealDisputeOpened         = "deal_dispute_opened"
 	NewMessage                = "new_message"
 	NDADeclined               = "nda_declined"
@@ -261,6 +263,21 @@ The Product Exit team
 `,
 		},
 		{
+			Key: DealMessage, Name: "Deal room message (deal)", Category: CategoryDeals,
+			Description: "Sent to the other party when someone writes in the deal room, at most once an hour. The message itself isn't included.",
+			Variables:   marketVars(Variable{"Other", "The other party's display name", "Marcus Reyes"}),
+			Subject:     "New message in your {{.Listing}} deal",
+			Body: `Hi {{.Name}},
+
+{{.Other}} wrote to you in the deal room for {{.Listing}}.
+
+Read it and reply:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
 			Key: DealFunded, Name: "Deal funded (deal)", Category: CategoryDeals,
 			Description: "Sent to the buyer and the seller when Escrow.com confirms the payment is secured.",
 			Variables:   marketVars(vNext),
@@ -355,6 +372,23 @@ The Product Exit team`,
 			Body: `Hi {{.Name}},
 
 The deal for {{.Listing}} was cancelled.
+
+Details are in the deal room:
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: DealEarnoutWaiting, Name: "Earnout waiting for figures (deal)", Always: true,
+			Description: "Sent once per measurement to the buyer and the seller when an earnout can't be measured a week after its date, because Product Exit has no revenue figures for part of the period. Always sent.",
+			Variables:   marketVars(Variable{"Date", "The measurement date", "8 December 2026"}),
+			Subject:     "{{.Listing}}: the earnout is waiting for revenue figures",
+			Body: `Hi {{.Name}},
+
+The earnout for {{.Listing}} was due to be measured on {{.Date}}, but Product Exit has no revenue figures for part of that period.
+
+It will be measured once the figures are in. The buyer can connect the payment provider the business uses now, in the Studio. If that isn't possible, agree the payment between you.
 
 Details are in the deal room:
 {{.URL}}

@@ -126,14 +126,10 @@ func (s *TrafficService) ConnectPlausible(ctx context.Context, ownerID, productI
 }
 
 // DisconnectPlausible wipes the key, keeps past months marked as no longer
-// verified and withdraws the traffic verification. The owner, or the former
-// owner after a sale, may do it.
+// verified and withdraws the traffic verification. After a sale the seller and
+// the new owner may each disconnect only their own connection.
 func (s *TrafficService) DisconnectPlausible(ctx context.Context, userID, productID uuid.UUID) error {
-	own, err := repos.LockProductOwnership(ctx, s.pool, productID)
-	if errors.Is(err, repos.ErrNotFound) || (err == nil && !mayDisconnectRevenue(own, userID)) {
-		return errProductNotFound
-	}
-	if err != nil {
+	if err := sourceDisconnectAllowed(ctx, s.pool, userID, productID, trafficKindPlausible); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, trafficKindPlausible)
@@ -165,7 +161,11 @@ func (s *TrafficService) heldSellerTraffic(ctx context.Context, productID uuid.U
 	if err != nil {
 		return err
 	}
-	if src.DisconnectedAt == nil && src.TokenEnc != "" {
+	held, err := repos.SourceSellerHeld(ctx, s.pool, productID, trafficKindPlausible)
+	if err != nil {
+		return err
+	}
+	if held && src.DisconnectedAt == nil && src.TokenEnc != "" {
 		return apierr.Conflict("The seller still has a Plausible connection on this product. They disconnect it from their archive before you connect your own.")
 	}
 	return nil
@@ -223,12 +223,17 @@ func (s *TrafficService) syncSource(ctx context.Context, src repos.SourceRow) {
 	// disconnect ends the link for a reason the seller must act on.
 	disconnect := func(note string) {
 		derr := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			return repos.DisconnectTrafficSource(ctx, tx, src.ProductID, src.Kind)
+			if ok, err := repos.LockSourceForImport(ctx, tx, src.ID, src.TokenEnc); err != nil || !ok {
+				return err // a newer key may be fine
+			}
+			if err := repos.DisconnectTrafficSource(ctx, tx, src.ProductID, src.Kind); err != nil {
+				return err
+			}
+			return repos.FinishSync(ctx, tx, src.ID, note, "", now.Add(trafficSyncEvery))
 		})
-		ferr := repos.FinishSync(ctx, s.pool, src.ID, note, "", now.Add(trafficSyncEvery))
-		if err := errors.Join(derr, ferr); err != nil {
-			metrics.Fail(ctx, err)
-			s.logger.ErrorContext(ctx, "traffic sync: could not disconnect a source", "product", src.ProductID, "err", err)
+		if derr != nil {
+			metrics.Fail(ctx, derr)
+			s.logger.ErrorContext(ctx, "traffic sync: could not disconnect a source", "product", src.ProductID, "err", derr)
 		}
 	}
 	key, err := s.sealer.Open(src.TokenEnc)
@@ -256,6 +261,9 @@ func (s *TrafficService) syncSource(ctx context.Context, src repos.SourceRow) {
 		return
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if ok, err := repos.LockSourceForImport(ctx, tx, src.ID, src.TokenEnc); err != nil || !ok {
+			return err // disconnected or reconnected meanwhile: these figures are no longer its
+		}
 		if err := repos.SaveTraffic(ctx, tx, src.ProductID, src.Kind, months); err != nil {
 			return err
 		}

@@ -131,15 +131,16 @@ type OfferRow struct {
 	SaleType       string
 	Message        string
 	TermsNote      string
+	PausedAt       *time.Time // its clock is stopped while another buyer has exclusivity
 }
 
 const offerRowCols = `id, thread_id, listing_id, buyer_id, amount_cents, currency, status, proposed_by, expires_at,
-		inspection_days, support_days, message, terms_note, sale_type`
+		inspection_days, support_days, message, terms_note, sale_type, paused_at`
 
 func scanOfferRow(row interface{ Scan(...any) error }) (OfferRow, error) {
 	var o OfferRow
 	err := row.Scan(&o.ID, &o.ThreadID, &o.ListingID, &o.BuyerID, &o.AmountCents, &o.Currency, &o.Status, &o.ProposedBy, &o.ExpiresAt,
-		&o.InspectionDays, &o.SupportDays, &o.Message, &o.TermsNote, &o.SaleType)
+		&o.InspectionDays, &o.SupportDays, &o.Message, &o.TermsNote, &o.SaleType, &o.PausedAt)
 	o.Currency = strings.TrimSpace(o.Currency)
 	return o, err
 }
@@ -320,7 +321,8 @@ func OffersByBuyer(ctx context.Context, db DBTX, buyerID uuid.UUID) ([]models.Of
 	return scanOffers(ctx, db, sql+` WHERE o.buyer_id = $1 AND `+latestInThread+` ORDER BY o.created_at DESC LIMIT 100`, buyerID)
 }
 
-// OffersForSeller lists offers on the seller's listings: open ones first,
+// OffersForSeller lists offers on the listings the seller made, also after a sale
+// moved the product to its buyer: open ones first,
 // then newest first.
 func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models.ReceivedOffer, error) {
 	rows, err := db.Query(ctx, `
@@ -334,7 +336,7 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 		JOIN products p ON p.id = l.product_id
 		JOIN users b ON b.id = o.buyer_id
 		LEFT JOIN deals d ON d.offer_id = o.id
-		WHERE p.owner_id = $1 AND `+latestInThread+`
+		WHERE `+listedBySQL+` = $1 AND `+latestInThread+`
 		ORDER BY (o.status = 'pending') DESC, o.created_at DESC
 		LIMIT 200`, sellerID)
 	if err != nil {

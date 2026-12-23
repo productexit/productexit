@@ -8,6 +8,7 @@ import { DataRoomManage } from '../features/dataroom/manage'
 import { CheckIcon } from '../components/icons'
 import { money, timeLeft } from '../lib/format'
 import { useNow } from '../lib/use-now'
+import { WithdrawListing } from '../features/studio/withdraw-listing'
 import { useConfirmPrice, useEndedAuctionActions, useStudioProduct, useWithdrawFromReview } from '../features/studio/api'
 import { ChannelDetailsEditor } from '../features/studio/channel-editor'
 import { ChannelRevenueReview } from '../features/studio/channel-review'
@@ -279,7 +280,7 @@ function OffersCard({ product }: { product: StudioProduct }) {
       ) : (
         <ul className="mt-4 divide-y divide-slate-200">
           {product.offers.map((offer) => {
-            const decidable = offer.awaiting === 'seller' && product.listing?.status === 'published'
+            const decidable = offer.awaiting === 'seller' && (product.listing?.status === 'published' || product.listing?.status === 'ended')
             return (
               <li key={offer.id} className="py-4">
                 <div className="flex items-baseline justify-between gap-3">
@@ -494,6 +495,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
             Open deal room
           </Link>
         )}
+        {status === 'published' && l && !(auction && l.bidCount > 0) && <WithdrawListing productId={product.id} openOffers={product.offers.length} />}
       </div>
     </Panel>
   )
@@ -566,7 +568,7 @@ function ProductDetail({ id }: { id: string }) {
         <FeatureCard product={p} />
         <ListingBoostCard productId={p.id} />
         {!channel && <RevenueHandoverCard product={p} />}
-        {listed && p.listing?.status === 'published' && p.listing.listingType === 'fixed_price' && <OffersCard product={p} />}
+        {listed && ((p.listing?.status === 'published' && p.listing.listingType === 'fixed_price') || (p.listing?.status === 'ended' && p.offers.length > 0)) && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
         <PriceCard
           key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}

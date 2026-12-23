@@ -65,6 +65,47 @@ describe('listing page', () => {
     await waitFor(() => expect(bodies[0]).toEqual({ amountCents: 5_500_000, message: 'Can close this month.', currency: 'USD' }))
   })
 
+  it('keeps the cents of an offer and refuses an amount it cannot read', async () => {
+    server.use(signedIn)
+    const bodies = captureBody('post', '*/api/v1/listings/:id/offers', () =>
+      HttpResponse.json({ offer: { id: '40000000-0000-4000-8000-000000000009', amountCents: 250_050, createdAt: '2026-11-23T00:00:00Z' } }, { status: 201 }),
+    )
+    renderApp(`/listings/${listingId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Make an offer' }))
+    await user.click(screen.getByRole('checkbox', { name: /figures are provided by the seller/ }))
+    const amount = screen.getByLabelText('Your offer')
+    await user.clear(amount)
+    await user.type(amount, '2500,50')
+    await user.click(screen.getByRole('button', { name: 'Send offer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter an amount like 2,500 or 2,500.50.')
+    expect(bodies).toHaveLength(0)
+    await user.clear(amount)
+    await user.type(amount, '2500.50')
+    await user.click(screen.getByRole('button', { name: 'Send offer' }))
+    await waitFor(() => expect(bodies[0]).toMatchObject({ amountCents: 250_050 }))
+  })
+
+  it('returns to a private share link with its key after signing in', async () => {
+    const shares: (string | null)[] = []
+    server.use(
+      http.get('*/api/v1/listings/:id', ({ request }) => {
+        shares.push(new URL(request.url).searchParams.get('share'))
+        return HttpResponse.json({ listing: listingDetail() })
+      }),
+    )
+    renderApp(`/listings/${listingId}?share=secret-key`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Make an offer' }))
+    await user.type(await screen.findByLabelText('Email'), 'a@example.com')
+    await user.type(screen.getByLabelText('Password'), 'correct-password')
+    shares.length = 0
+    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    expect(await screen.findByRole('button', { name: 'Make an offer' })).toBeInTheDocument()
+    await waitFor(() => expect(shares.length).toBeGreaterThan(0))
+    expect(new Set(shares)).toEqual(new Set(['secret-key']))
+  })
+
   it('shows the viewer their pending offer', async () => {
     server.use(
       signedIn,

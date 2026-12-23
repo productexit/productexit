@@ -420,6 +420,9 @@ func (s *DealService) SignExclusivity(ctx context.Context, userID, dealID uuid.U
 		if open.ProposedBy == role {
 			return apierr.Conflict("You're waiting on the other party to sign this amendment.")
 		}
+		if !open.ExclusivityEndsAt.After(time.Now()) {
+			return apierr.Conflict("The end date in this amendment has passed. Propose a new one.")
+		}
 		ok, err := repos.SignAmendment(ctx, tx, dealID, role == "buyer", name)
 		if err != nil {
 			return err

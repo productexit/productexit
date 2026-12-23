@@ -176,8 +176,11 @@ func TestShareSaleSellerNoteAndEarnout(t *testing.T) {
 	if err := repos.CreateEarnoutSchedule(ctx, acc.pool, dealID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// Move the first measurement into the past and run the job.
-	if _, err := acc.pool.Exec(ctx, `UPDATE earnout_measurements SET measure_on = current_date - 1 WHERE deal_id = $1 AND seq = 1`, dealID); err != nil {
+	// Move the first measurement into the past, with revenue for its months, and run the job.
+	exec(t, acc.pool, `INSERT INTO product_metrics (product_id, period, source, mrr_cents, revenue_cents)
+		SELECT l.product_id, (date_trunc('month', now()) - make_interval(months => g))::date, 'stripe', 1000, 1000
+		FROM deals d JOIN listings l ON l.id = d.listing_id, generate_series(0, 6) g WHERE d.id = $1`, dealID)
+	if _, err := acc.pool.Exec(ctx, `UPDATE earnout_measurements SET measure_on = current_date - 3 WHERE deal_id = $1 AND seq = 1`, dealID); err != nil {
 		t.Fatal(err)
 	}
 	svc.RunOnce(ctx)

@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { currencySymbol, dollarsToCents, money, shortDate, symbolPadding } from '../../lib/format'
+import { currencySymbol, centsToText, money, moneyKeystrokes, moneyTextToCents, shortDate, symbolPadding } from '../../lib/format'
 import { listingTypeLabel, listingTypes } from '../marketplace/labels'
 import type { ListingType } from '../marketplace/schemas'
 import { usePublicSettings } from '../platform/api'
@@ -27,9 +27,9 @@ function MoneyField({
   onCommit: (cents: number) => void
 }) {
   const id = useId()
-  const [text, setText] = useState(cents === null ? '' : Math.round(cents / 100).toLocaleString('en-US'))
+  const [text, setText] = useState(centsToText(cents))
   const commit = () => {
-    const next = dollarsToCents(text)
+    const next = moneyTextToCents(text)
     if (next !== null && next !== cents) onCommit(next)
   }
   return (
@@ -37,9 +37,9 @@ function MoneyField({
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <div className="relative mt-1">
         <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
-        <input id={id} inputMode="numeric" autoComplete="off" value={text} className={`${inputClass} ${symbolPadding(currency)}`}
+        <input id={id} inputMode="decimal" autoComplete="off" value={text} className={`${inputClass} ${symbolPadding(currency)}`}
           aria-describedby={hint ? `${id}-hint` : undefined}
-          onChange={(e) => setText(e.target.value.replace(/[^\d,]/g, ''))}
+          onChange={(e) => setText(moneyKeystrokes(e.target.value))}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()

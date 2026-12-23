@@ -62,6 +62,7 @@ var Defaults = map[string]Rule{
 	"team_invite_user":        {20, 24 * time.Hour},
 	"team_accept_user":        {20, time.Hour},
 	"boost_survey_ip":         {30, time.Hour},
+	"mfa_reset_identity_user": {20, time.Hour},
 
 	// Wrong second-factor codes and wrong current passwords from a signed-in
 	// session (Policy.Reserve: only failures use these up). Every endpoint that

@@ -177,7 +177,7 @@ func (f *fundedEscrow) dispute(t *testing.T) {
 func TestRefundRemovesSuspendedSellersListing(t *testing.T) {
 	for _, suspend := range []bool{true, false} {
 		f := newFundedEscrow(t)
-		want := models.ListingUnderOffer // left for the seller to relist
+		want := models.ListingDraft // for the seller to edit and publish again
 		if suspend {
 			if _, err := f.admin.Suspend(context.Background(), f.adminID, f.seller, "Fraud"); err != nil {
 				t.Fatal(err)

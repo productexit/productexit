@@ -204,10 +204,6 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if err != nil {
 			return err
 		}
-		reference := d.Reference
-		if attempts > 0 {
-			reference = fmt.Sprintf("%s-%d", d.Reference, attempts+1)
-		}
 		buyerEmail, sellerEmail, err := repos.DealPartyEmails(ctx, tx, dealID)
 		if err != nil {
 			return err
@@ -224,7 +220,14 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 
 		// A transaction with this reference exists if an earlier attempt
 		// reached Escrow.com but failed to commit here. Adopt it.
+		// One that was cancelled there has used its reference up.
+		reference := escrowReference(d.Reference, attempts)
 		t, err := client.GetByReference(ctx, reference)
+		for skipped := 0; err == nil && t.IsCancelled && skipped < maxLostEscrows; skipped++ {
+			attempts++
+			reference = escrowReference(d.Reference, attempts)
+			t, err = client.GetByReference(ctx, reference)
+		}
 		switch {
 		case err == nil && !t.IsCancelled:
 		case err == nil, errors.Is(err, escrowcom.ErrNotFound):
@@ -293,6 +296,18 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		return models.Deal{}, err
 	}
 	return s.deals.Get(ctx, userID, dealID)
+}
+
+// maxLostEscrows bounds how many cancelled, unrecorded transactions Start
+// steps over to find a free reference.
+const maxLostEscrows = 10
+
+// escrowReference is the deal's own reference, then -2, -3 and so on.
+func escrowReference(deal string, attempts int) string {
+	if attempts == 0 {
+		return deal
+	}
+	return fmt.Sprintf("%s-%d", deal, attempts+1)
 }
 
 // Refresh re-reads the deal's open transaction from Escrow.com. The deal room
@@ -412,6 +427,10 @@ func (s *EscrowService) SyncOpen(ctx context.Context, before time.Time) {
 		if err := safego.Call(ctx, "escrow sync", func() error { return s.sync(ctx, client, e) }); err != nil {
 			countEscrowFailure(ctx, "sync", err)
 			logEscrowError(ctx, "sync", err)
+			if err := repos.DeferEscrowSync(ctx, s.pool, e.ID); err != nil && ctx.Err() == nil {
+				metrics.Fail(ctx, fmt.Errorf("escrow sync: defer: %w", err))
+				slog.ErrorContext(ctx, "escrow sync: defer", "err", err)
+			}
 		}
 	}
 }
@@ -479,6 +498,9 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 				map[string]any{"transaction": e.ProviderRef}); err != nil {
 				return err
 			}
+			if err := reopenReferredDeal(ctx, tx, d, e); err != nil {
+				return err
+			}
 		}
 	}
 	if status == models.EscrowFunded {
@@ -498,6 +520,33 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 		}
 	}
 	return repos.UpdateEscrow(ctx, tx, e.ID, status, st.BuyerAgreed, st.SellerAgreed)
+}
+
+// reopenReferredDeal puts a deal staff referred to Escrow.com back where it was
+// when Escrow.com cancels the transaction before anyone paid: it will never
+// release or refund anything, so nothing else would end the pause. A dispute
+// staff haven't decided yet stays with them.
+func reopenReferredDeal(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
+	if d.Status != models.DealDisputed || d.StatusBeforeDispute == nil {
+		return nil
+	}
+	open, err := repos.HasOpenDispute(ctx, tx, d.ID)
+	if err != nil || open {
+		return err
+	}
+	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: *d.StatusBeforeDispute}); err != nil {
+		return err
+	}
+	if err := repos.AddSystemAudit(ctx, tx, "deal.reopened", "deal", d.ID,
+		map[string]any{"transaction": e.ProviderRef, "to": *d.StatusBeforeDispute}); err != nil {
+		return err
+	}
+	const text = "Escrow.com cancelled the transaction before any payment, so the deal is no longer paused."
+	return notifyDeal(ctx, tx, d.ID, dealNote{
+		key: emailtpl.DealDisputeResolved, to: []string{"buyer", "seller"}, suffix: ":escrow:" + e.ID.String(),
+		title: "The deal for {Listing} is open again", body: text,
+		extra: map[string]string{"Outcome": text, "Note": "The buyer can start the payment again, or either of you can open a new issue."},
+	})
 }
 
 func (s *EscrowService) markFunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
@@ -606,8 +655,9 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 }
 
 // markRefunded closes the deal: Escrow.com returned the buyer's money. The
-// listing is left as it is for the seller or an admin to relist, unless the
-// seller was suspended meanwhile: then it is removed, as the suspension would have.
+// listing comes off the market for the seller to edit and publish again (parts
+// of the handover may have to be undone first), unless the seller was suspended
+// meanwhile: then it is removed, as the suspension would have.
 func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.Deal, e repos.EscrowTx) error {
 	if err := repos.UpdateDeal(ctx, tx, d.ID, repos.DealUpdate{Status: models.DealRefunded}); err != nil {
 		return err
@@ -618,11 +668,10 @@ func (s *EscrowService) markRefunded(ctx context.Context, tx pgx.Tx, d models.De
 	if err := repos.VoidRewardsForDeal(ctx, tx, d.ID, "deal refunded"); err != nil {
 		return err
 	}
-	if _, err := removeIfSellerGone(ctx, tx, d.ListingID); err != nil {
+	if err := listingAfterRefund(ctx, tx, d.ListingID); err != nil {
 		return err
 	}
-	// The listing stays under offer for the seller to relist: a boost paused
-	// for the deal would otherwise wait forever.
+	// A boost paused for the deal would otherwise wait forever.
 	if err := boostsDealEnded(ctx, tx, d.ListingID); err != nil {
 		return err
 	}

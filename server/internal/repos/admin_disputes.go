@@ -115,6 +115,13 @@ func CloseOpenDispute(ctx context.Context, db DBTX, dealID uuid.UUID, outcome, n
 	return id, err
 }
 
+// HasOpenDispute reports whether staff still have to decide a dispute on the deal.
+func HasOpenDispute(ctx context.Context, db DBTX, dealID uuid.UUID) (bool, error) {
+	var open bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM disputes WHERE deal_id = $1 AND status = 'open')`, dealID).Scan(&open)
+	return open, err
+}
+
 // LockDispute loads a dispute with a row lock. The caller already holds its
 // deal's lock.
 func LockDispute(ctx context.Context, db DBTX, id uuid.UUID) (DisputeLock, error) {

@@ -85,6 +85,9 @@ type Session struct {
 	MFARequired  bool
 	MFAToken     string
 	MFAExpiresAt time.Time
+	// MFAResetPending: support asked for two-factor to be reset, and the person
+	// can finish it by verifying their identity (IdentityService.StartReset).
+	MFAResetPending bool
 }
 
 // AuthService handles accounts and sessions.
@@ -339,7 +342,11 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 		if err != nil {
 			return Session{}, err
 		}
-		return Session{MFARequired: true, MFAToken: token, MFAExpiresAt: exp}, nil
+		_, resetPending, err := repos.PendingMFAReset(ctx, s.pool, user.ID)
+		if err != nil {
+			return Session{}, err
+		}
+		return Session{MFARequired: true, MFAToken: token, MFAExpiresAt: exp, MFAResetPending: resetPending}, nil
 	}
 	return s.issue(ctx, s.pool, user)
 }

@@ -1262,6 +1262,19 @@ paths:
         "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/listing/withdraw:
+    post:
+      summary: Take a live listing off the market and back to draft
+      description: >
+        Owner only (404 otherwise). The listing becomes a draft again and keeps a paid plan; pending offers
+        are declined and their buyers told, and its promotion, boosts and social posts end. 409 CONFLICT
+        unless the listing is published, or when it is an auction that has bids.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/listing/relist:
     post:
       summary: Withdraw an ended auction and start a new draft with the same settings
@@ -5599,6 +5612,35 @@ paths:
               schema: { $ref: "#/components/schemas/SessionResponse" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/auth/login/mfa/reset-identity:
+    post:
+      summary: Verify your identity to finish a two-factor reset support asked for
+      description: >
+        For someone who has given their password but can't give a code. Works only while a reset is pending
+        (mfaResetPending in the login answer; 409 CONFLICT otherwise). `url` is Stripe's hosted check. Call it
+        again afterwards: `done` is true once the check has passed and two-factor is off, so logging in needs no
+        code. An empty `url` with `done` false means Stripe is still checking. 20 calls an hour per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [mfaToken], properties: { mfaToken: { type: string } } }
+      responses:
+        "200":
+          description: Where the check stands
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, done]
+                properties:
+                  url: { type: string }
+                  done: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/me/mfa:
     get:
       summary: Two-factor status
@@ -7128,6 +7170,7 @@ components:
         mfaRequired: { type: boolean, enum: [true] }
         mfaToken: { type: string }
         mfaExpiresAt: { type: string, format: date-time }
+        mfaResetPending: { type: boolean, description: Support asked for a two-factor reset; POST /auth/login/mfa/reset-identity can finish it. }
     ErrorResponse:
       type: object
       required: [error]

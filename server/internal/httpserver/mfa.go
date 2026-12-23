@@ -118,6 +118,38 @@ func (h *handlers) mfaLogin(w http.ResponseWriter, r *http.Request) {
 	h.writeSession(w, http.StatusOK, sess)
 }
 
+// mfaResetIdentity starts, or finishes, the identity check of a two-factor reset
+// for someone who has given their password but can't give a code.
+func (h *handlers) mfaResetIdentity(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MFAToken string `json:"mfaToken"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	_, userID, err := h.deps.MFA.ChallengeClaims(req.MFAToken)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if err := h.checkLimit(r, "mfa_reset_identity_user", userID.String()); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	svc, err := h.identityService()
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	link, done, err := svc.StartReset(r.Context(), req.MFAToken)
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"url": link, "done": done})
+}
+
 // resetUserMFA is the admin's support reset. The service checks the account's
 // identity was verified and writes the audit row.
 func (h *handlers) resetUserMFA(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {

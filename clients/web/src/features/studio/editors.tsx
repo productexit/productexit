@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { currencySymbol, dollarsToCents } from '../../lib/format'
+import { amountHint, currencySymbol, centsToText, moneyKeystrokes, moneyTextToCents } from '../../lib/format'
 import { handoverContract } from '../deals/contract'
 import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
@@ -98,7 +98,7 @@ const toDraft = (s: ProductService): ServiceDraft => ({
   layer: s.layer,
   service: s.service,
   transfersAs: s.transfersAs,
-  cost: s.monthlyCostCents === null ? '' : String(Math.round(s.monthlyCostCents / 100)),
+  cost: centsToText(s.monthlyCostCents),
   costNote: s.costNote,
 })
 const emptyService: ServiceDraft = { layer: '', service: '', transfersAs: '', cost: '', costNote: '' }
@@ -109,22 +109,29 @@ export function ServicesEditor({ product, onDone }: EditorProps) {
   const [rows, setRows] = useState<ServiceDraft[]>(
     product.services.length > 0 ? product.services.map(toDraft) : [{ ...emptyService }],
   )
+  const [costError, setCostError] = useState<Error | null>(null)
   const set = (i: number, patch: Partial<ServiceDraft>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
   return (
     <EditorShell
       pending={replace.isPending}
-      error={replace.error}
+      error={costError ?? replace.error}
       onCancel={onDone}
       onSubmit={(e) => {
         e.preventDefault()
+        const unreadable = rows.findIndex((r) => (r.layer.trim() || r.service.trim()) && r.cost.trim() !== '' && moneyTextToCents(r.cost) === null)
+        setCostError(unreadable < 0 ? null : new Error(`Service ${unreadable + 1}: ${amountHint}`))
+        if (unreadable >= 0) {
+          e.currentTarget.querySelector<HTMLInputElement>(`[data-cost="${unreadable}"]`)?.focus()
+          return
+        }
         const services = rows
           .filter((r) => r.layer.trim() || r.service.trim())
           .map((r) => ({
             layer: r.layer,
             service: r.service,
             transfersAs: r.transfersAs,
-            monthlyCostCents: r.cost.trim() === '' ? null : dollarsToCents(r.cost),
+            monthlyCostCents: r.cost.trim() === '' ? null : moneyTextToCents(r.cost),
             costNote: r.costNote,
           }))
         replace.mutate(
@@ -159,8 +166,8 @@ export function ServicesEditor({ product, onDone }: EditorProps) {
               onChange={(e) => set(i, { service: e.target.value })} className={inputClass} />
             <input aria-label={`Service ${i + 1} transfers as`} placeholder="Transfers as" value={r.transfersAs} maxLength={120}
               onChange={(e) => set(i, { transfersAs: e.target.value })} className={inputClass} />
-            <input aria-label={`Service ${i + 1} monthly cost in ${currency}`} placeholder={`${currencySymbol(currency)}/mo`} inputMode="numeric" value={r.cost}
-              onChange={(e) => set(i, { cost: e.target.value.replace(/[^\d]/g, '') })} className={inputClass} />
+            <input aria-label={`Service ${i + 1} monthly cost in ${currency}`} placeholder={`${currencySymbol(currency)}/mo`} inputMode="decimal" data-cost={i} value={r.cost}
+              onChange={(e) => set(i, { cost: moneyKeystrokes(e.target.value) })} className={inputClass} />
             <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))}
               className="px-2 text-sm text-slate-500 hover:text-red-700" aria-label={`Remove service ${i + 1}`}>
               Remove

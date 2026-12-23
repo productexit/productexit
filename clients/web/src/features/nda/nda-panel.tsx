@@ -10,6 +10,7 @@ import { MyNdaCopy } from '../signed-documents/list'
 import { useBlobUrl, useNdaAgreement, useSignNda } from './api'
 import { ndaSectionLabel } from './labels'
 import type { ListingNDA } from './schemas'
+import { returnTo } from '../auth/return-to'
 
 function CustomDocument({ listingId, name }: { listingId: string; name: string }) {
   const { url, failed } = useBlobUrl(`/api/v1/listings/${listingId}/nda/document`, true)
@@ -158,7 +159,7 @@ export function NdaPanel({ listing }: { listing: ListingDetail }) {
         ) : (
           <button
             type="button"
-            onClick={() => navigate('/login', { state: { from: location.pathname } })}
+            onClick={() => navigate('/login', { state: { from: returnTo(location) } })}
             className="press rounded-xl bg-brand-600 px-5 py-2.5 font-semibold text-white hover:bg-brand-700"
           >
             Sign in to sign the NDA

@@ -168,6 +168,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	}
 	identity := service.NewIdentityService(pool, stripeClient, service.IdentityOptions{
 		ReturnURL:             strings.TrimRight(cfg.PublicWebOrigin, "/") + "/profile?identity=returned#profile-identity",
+		LoginURL:              strings.TrimRight(cfg.PublicWebOrigin, "/") + "/login?identity=returned",
 		WebhookSecret:         cfg.StripeWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	}).WithSettings(integrationStore).WithMFAReset(mfaSvc)
@@ -182,6 +183,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		WebhookSecret:         cfg.StripeWebhookSecret,
 		AllowUnsignedWebhooks: cfg.Env != "production",
 	}).WithSettings(integrationStore)
+	accountSvc.WithBilling(billing)
 
 	// Close auctions whose time is up. Runs in every instance; row locks with
 	// SKIP LOCKED keep them from closing the same auction twice.

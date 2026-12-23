@@ -5,7 +5,7 @@ import { buyerTypeLabel, buyerTypes, tierLabel } from '../features/buyers/labels
 import type { BuyerProfile, BuyerType, ProofState } from '../features/buyers/schemas'
 import { billingModelLabel, billingModels, categories, categoryLabel } from '../features/marketplace/labels'
 import type { BillingModel, Category } from '../features/marketplace/schemas'
-import { dollarsToCents, money, shortDate } from '../lib/format'
+import { amountHint, centsToText, money, moneyTextToCents, shortDate } from '../lib/format'
 
 const fieldClass =
   'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -13,12 +13,11 @@ const fieldClass =
 function centsField(value: string): number | null {
   const trimmed = value.trim()
   if (!trimmed) return null
-  return dollarsToCents(trimmed)
+  return moneyTextToCents(trimmed)
 }
 
 function dollars(cents: number | null): string {
-  if (cents === null) return ''
-  return Math.round(cents / 100).toLocaleString('en-US')
+  return centsToText(cents)
 }
 
 function ProofPanel({ proof }: { proof: ProofState }) {
@@ -123,19 +122,19 @@ function ProfileForm({ profile }: { profile: BuyerProfile }) {
     const minMrrCents = centsField(minMrr)
     const maxMrrCents = centsField(maxMrr)
     if (budgetMin.trim() && budgetMinCents === null) {
-      setLocalError('Enter the minimum budget in dollars.')
+      setLocalError('Minimum budget: ' + amountHint)
       return
     }
     if (budgetMax.trim() && budgetMaxCents === null) {
-      setLocalError('Enter the maximum budget in dollars.')
+      setLocalError('Maximum budget: ' + amountHint)
       return
     }
     if (minMrr.trim() && minMrrCents === null) {
-      setLocalError('Enter the minimum MRR in dollars.')
+      setLocalError('Minimum MRR: ' + amountHint)
       return
     }
     if (maxMrr.trim() && maxMrrCents === null) {
-      setLocalError('Enter the maximum MRR in dollars.')
+      setLocalError('Maximum MRR: ' + amountHint)
       return
     }
     if (budgetMinCents !== null && budgetMaxCents !== null && budgetMinCents > budgetMaxCents) {

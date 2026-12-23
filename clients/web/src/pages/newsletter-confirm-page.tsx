@@ -32,7 +32,7 @@ export function NewsletterConfirmPage() {
           <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
             You’re subscribed. The next digest arrives on Monday.
           </p>
-          <Link to="/" className="font-semibold text-brand-700">Browse the marketplace</Link>
+          <Link to="/listings" className="font-semibold text-brand-700">Browse the marketplace</Link>
         </div>
       ) : invalid ? (
         <div className="mt-6 space-y-3">

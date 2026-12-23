@@ -93,7 +93,7 @@ export function VerifyEmailPage() {
           <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
             Your email is confirmed. You can now make offers, bid, message sellers and sign NDAs.
           </p>
-          <Link to="/" className="font-semibold text-brand-700">
+          <Link to="/listings" className="font-semibold text-brand-700">
             Browse the marketplace
           </Link>
         </div>

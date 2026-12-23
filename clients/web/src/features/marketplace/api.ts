@@ -38,6 +38,22 @@ export function useListings(filters: MarketplaceFilters, { enabled = true }: { e
   })
 }
 
+/** One numbered page of the listings matching filters. */
+export function useListingsPage(
+  filters: MarketplaceFilters,
+  { page = 1, pageSize = LISTINGS_PAGE_SIZE, enabled = true }: { page?: number; pageSize?: number; enabled?: boolean } = {},
+) {
+  const query = `${toApiQuery(filters, pageSize)}&offset=${(page - 1) * pageSize}`
+  const signedIn = useSignedIn()
+  return useQuery({
+    queryKey: marketplaceKeys.search(query, signedIn),
+    enabled,
+    queryFn: ({ signal }) => apiFetch(`/api/v1/listings?${query}`, listingPageSchema, { signal }),
+    // Keep showing the previous results while another page or filter loads.
+    placeholderData: keepPreviousData,
+  })
+}
+
 /** A short page of listings matching a typed query, for the hero combobox. */
 export function useListingSuggestions(q: string) {
   const trimmed = q.trim()

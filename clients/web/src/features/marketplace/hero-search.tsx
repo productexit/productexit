@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useNavigate, useSearchParams } from 'react-router'
 import { SearchIcon } from '../../components/icons'
 import { useListingFacets, useListingSuggestions } from './api'
-import { readFilters, writeFilters, type MarketplaceFilters } from './filters'
+import { browseUrl } from './browse-url'
+import { readFilters, type MarketplaceFilters } from './filters'
+import { kindLabel, kindOf, listingKinds, withKind, type ListingKind } from './kind'
 import { categories, categoryLabel } from './labels'
 import type { Category, ListingSummary } from './schemas'
 
@@ -54,7 +56,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 function kicker(suggestion: Suggestion): string {
   switch (suggestion.kind) {
     case 'listing':
-      return 'Site'
+      return 'Listing'
     case 'category':
       return 'Niche'
     case 'stack':
@@ -68,21 +70,26 @@ function kicker(suggestion: Suggestion): string {
   }
 }
 
-/** Marketplace search. Lives in the hero and suggests matching sites, niches and stacks. */
-export function HeroSearch() {
+/**
+ * Marketplace search, on the homepage and the browse page. Suggests matching
+ * listings, niches and stacks, and always leads to the browse page.
+ * `kindPicker` adds the choice of what to search, where the page has no tabs for it.
+ */
+export function HeroSearch({ kindPicker = false, className = '' }: { kindPicker?: boolean; className?: string }) {
   const [params] = useSearchParams()
   const q = readFilters(params).q
   // Remount when the URL query changes so the field follows it without an effect.
-  return <HeroSearchField key={q} initialQuery={q} />
+  return <HeroSearchField key={q} initialQuery={q} kindPicker={kindPicker} className={className} />
 }
 
-function HeroSearchField({ initialQuery }: { initialQuery: string }) {
+function HeroSearchField({ initialQuery, kindPicker, className }: { initialQuery: string; kindPicker: boolean; className: string }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const listId = useId()
 
   const formRef = useRef<HTMLFormElement>(null)
   const [value, setValue] = useState(initialQuery)
+  const [kind, setKind] = useState<ListingKind | null>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const debounced = useDebounced(value, DEBOUNCE_MS)
@@ -121,8 +128,7 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
   const optionId = (index: number) => `${listId}-opt-${index}`
 
   function go(next: MarketplaceFilters) {
-    const search = writeFilters(next).toString()
-    void navigate({ pathname: '/', search: search ? `?${search}` : '', hash: 'listings' })
+    void navigate(browseUrl(kind === null ? next : withKind(next, kind)))
   }
 
   function choose(suggestion: Suggestion) {
@@ -199,8 +205,18 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
       : `${suggestions.length - 1} ${suggestions.length - 1 === 1 ? 'suggestion' : 'suggestions'}`
 
   return (
-    <form ref={formRef} role="search" onSubmit={onSubmit} className="relative mt-8 max-w-2xl">
-      <div className="flex items-center rounded-xl bg-white p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.28)] focus-within:ring-2 focus-within:ring-brand-400">
+    <form ref={formRef} role="search" onSubmit={onSubmit} className={`relative ${className}`}>
+      <div className="flex flex-wrap items-center rounded-xl border sm:flex-nowrap border-slate-300 bg-white p-1.5 focus-within:ring-2 focus-within:ring-brand-400">
+        {kindPicker && (
+          <select
+            aria-label="What to search"
+            value={kind ?? kindOf(readFilters(params).assetTypes)}
+            onChange={(e) => setKind(listingKinds.find((k) => k === e.target.value) ?? null)}
+            className="h-11 w-full shrink-0 rounded-lg bg-slate-100 px-2.5 text-[15px] font-semibold text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 sm:w-auto"
+          >
+            {listingKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
+          </select>
+        )}
         <SearchIcon className="pointer-events-none ml-3 size-4 shrink-0 text-slate-400" />
         <input
           type="search"
@@ -209,8 +225,8 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
           aria-expanded={show}
           aria-controls={show ? listId : undefined}
           aria-activedescendant={show && active >= 0 ? optionId(active) : undefined}
-          aria-label="Search SaaS listings"
-          placeholder="Search SaaS by niche, stack or keyword"
+          aria-label="Search listings"
+          placeholder="Niche, topic or keyword"
           maxLength={100}
           autoComplete="off"
           value={value}
@@ -221,7 +237,7 @@ function HeroSearchField({ initialQuery }: { initialQuery: string }) {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          className="w-full bg-transparent py-2.5 pr-3 pl-3 text-[15px] text-ink placeholder:text-slate-400 focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 pl-3 text-[15px] text-ink placeholder:text-slate-400 focus:outline-none"
         />
         <button
           type="submit"

@@ -38,7 +38,7 @@ describe('buyerSteps', () => {
   it('links identity to the identity section and searches to the listings', () => {
     const s = buyerSteps(base)
     expect(href(s, 'identity')).toBe('/profile#profile-identity')
-    expect(href(s, 'saved-search')).toBe('/#listings')
+    expect(href(s, 'saved-search')).toBe('/listings')
   })
   it('keeps watching optional and promises no price-drop alerts', () => {
     const watch = find(buyerSteps(base), 'watch')

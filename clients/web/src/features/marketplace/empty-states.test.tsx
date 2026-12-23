@@ -32,12 +32,12 @@ describe('listingsEmptyKind', () => {
 describe('empty marketplace', () => {
   it('shows buyer and seller next steps instead of "0 listings"', async () => {
     server.use(noListings)
-    renderApp('/')
+    renderApp('/listings')
     const buyers = await screen.findByRole('group', { name: 'Hear about new listings first' })
     expect(within(buyers).getByRole('link', { name: 'Get the weekly digest' })).toHaveAttribute('href', '/newsletter?source=empty_marketplace')
     expect(within(buyers).getByRole('button', { name: 'Get listing alerts' })).toBeInTheDocument()
-    const sellers = screen.getByRole('group', { name: 'Selling a software product?' })
-    expect(within(sellers).getByRole('link', { name: 'List your product' })).toHaveAttribute('href', '/signup?next=/studio/listings/new')
+    const sellers = screen.getByRole('group', { name: 'Selling something you built?' })
+    expect(within(sellers).getByRole('link', { name: 'Start a listing' })).toHaveAttribute('href', '/signup?next=/studio/listings/new')
     expect(within(sellers).getByRole('link', { name: 'Value your business' })).toHaveAttribute('href', '/valuation')
     expect(screen.queryByText('0 listings')).not.toBeInTheDocument()
     // No filters or sort over an empty grid.
@@ -47,9 +47,9 @@ describe('empty marketplace', () => {
 
   it('sends a signed-in seller straight to the new-listing form', async () => {
     server.use(signedIn, noListings)
-    renderApp('/')
-    const sellers = await screen.findByRole('group', { name: 'Selling a software product?' })
-    expect(await within(sellers).findByRole('link', { name: 'List your product' })).toHaveAttribute('href', '/studio/listings/new')
+    renderApp('/listings')
+    const sellers = await screen.findByRole('group', { name: 'Selling something you built?' })
+    expect(await within(sellers).findByRole('link', { name: 'Start a listing' })).toHaveAttribute('href', '/studio/listings/new')
   })
 })
 

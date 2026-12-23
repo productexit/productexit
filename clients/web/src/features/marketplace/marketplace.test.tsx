@@ -18,7 +18,7 @@ function captureListingRequests() {
 
 describe('marketplace', () => {
   it('shows listings to anonymous visitors', async () => {
-    renderApp('/')
+    renderApp('/listings')
     const shipLog = (await screen.findByRole('link', { name: 'ShipLog' })).closest('article')!
     expect(screen.getByText('2 listings')).toBeInTheDocument()
 
@@ -43,7 +43,7 @@ describe('marketplace', () => {
 
   it('shows auctions with their current bid and filters by format', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     const queuebird = (await screen.findByRole('link', { name: 'Queuebird' })).closest('article')!
     expect(within(queuebird).getByText('Auction')).toBeInTheDocument()
@@ -62,7 +62,7 @@ describe('marketplace', () => {
 
   it('sends filters to the API and keeps them in the URL', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     await screen.findByRole('link', { name: 'ShipLog' })
 
@@ -70,7 +70,7 @@ describe('marketplace', () => {
     const finance = screen.getAllByRole('checkbox', { name: 'Finance' }).at(-1)!
     await user.click(finance)
     await user.click(screen.getAllByRole('checkbox', { name: 'Verified revenue only' }).at(-1)!)
-    await user.click(screen.getByRole('button', { name: 'Pre-revenue' }))
+    await user.click(screen.getAllByRole('checkbox', { name: 'Pre-revenue' }).at(-1)!)
     await user.selectOptions(screen.getByLabelText('Sort by'), 'price_desc')
 
     await waitFor(() => {
@@ -81,12 +81,12 @@ describe('marketplace', () => {
       expect(last.get('sort')).toBe('price_desc')
     })
     expect(await screen.findByText('1 listing')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Pre-revenue' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('checkbox', { name: 'Pre-revenue' }).at(-1)).toBeChecked()
   })
 
   it('converts the price range to cents', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     await screen.findByRole('link', { name: 'ShipLog' })
 
@@ -97,18 +97,18 @@ describe('marketplace', () => {
 
   it('searches from the hero', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
-    const search = await screen.findByRole('combobox', { name: 'Search SaaS listings' })
+    const search = await screen.findByRole('combobox', { name: 'Search listings' })
     await user.type(search, 'changelog{Enter}')
     await waitFor(() => expect(requests.at(-1)!.get('q')).toBe('changelog'))
-    expect(screen.getByRole('combobox', { name: 'Search SaaS listings' })).toHaveValue('changelog')
+    expect(screen.getByRole('combobox', { name: 'Search listings' })).toHaveValue('changelog')
   })
 
   it('autocompletes a matching site and opens it', async () => {
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
-    const search = await screen.findByRole('combobox', { name: 'Search SaaS listings' })
+    const search = await screen.findByRole('combobox', { name: 'Search listings' })
     await user.type(search, 'next')
 
     const list = await screen.findByRole('listbox', { name: 'Search suggestions' })
@@ -122,9 +122,9 @@ describe('marketplace', () => {
 
   it('applies a niche from autocomplete', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
-    const search = await screen.findByRole('combobox', { name: 'Search SaaS listings' })
+    const search = await screen.findByRole('combobox', { name: 'Search listings' })
     await user.type(search, 'fin')
     const list = await screen.findByRole('listbox', { name: 'Search suggestions' })
     await user.click(await within(list).findByRole('option', { name: /Finance/ }))
@@ -133,7 +133,7 @@ describe('marketplace', () => {
   })
 
   it('filters the category list while browsing', async () => {
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     await screen.findByRole('link', { name: 'ShipLog' })
     const find = screen.getAllByRole('searchbox', { name: 'Find a category' }).at(-1)!
@@ -146,7 +146,7 @@ describe('marketplace', () => {
 
   it('shows an empty state when filters match nothing', async () => {
     server.use(http.get('*/api/v1/listings', () => HttpResponse.json({ listings: [], total: 0, limit: 24, offset: 0 })))
-    renderApp('/?stage=pre_revenue')
+    renderApp('/listings?stage=pre_revenue')
     const empty = await screen.findByRole('group', { name: 'No listings match these filters.' })
     expect(within(empty).getByRole('button', { name: 'Save this search' })).toBeInTheDocument()
     expect(within(empty).getByRole('button', { name: 'Clear all filters' })).toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('marketplace', () => {
         HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'Bad filter.' } }, { status: 400 }),
       ),
     )
-    renderApp('/')
+    renderApp('/listings')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Bad filter.')
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
@@ -210,7 +210,7 @@ describe('SaaS metric filters', () => {
 
   it('filters from the sidebar', async () => {
     const requests = captureListingRequests()
-    renderApp('/')
+    renderApp('/listings')
     const user = userEvent.setup()
     const input = (await screen.findAllByLabelText('Churn at most (monthly)')).at(-1)!
     await user.type(input, '3{Enter}')

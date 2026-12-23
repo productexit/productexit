@@ -35,11 +35,11 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 function SiteLinks({ signedIn, sellHref, onNavigate }: { signedIn: boolean; sellHref: string; onNavigate?: () => void }) {
   return (
     <>
-      <NavLink to="/" end className={navClass} onClick={onNavigate}>
+      <NavLink to="/listings" end className={navClass} onClick={onNavigate}>
         Marketplace
       </NavLink>
       <NavLink to={sellHref} className={navClass} onClick={onNavigate}>
-        Sell your SaaS
+        Sell
       </NavLink>
       <NavLink to="/valuation" className={navClass} onClick={onNavigate}>
         Valuation
@@ -128,7 +128,7 @@ export function Layout() {
                     to="/signup"
                     className="press whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-[15px] font-semibold text-white hover:bg-ink-soft sm:px-4 sm:py-2.5"
                   >
-                    Start building
+                    Start a listing
                   </Link>
                 </>
               )}
@@ -192,7 +192,7 @@ export function Layout() {
               <Link to="/newsletter" className="hover:text-ink">Weekly digest</Link>
             </li>
             <li>
-              <Link to={{ pathname: '/', hash: 'how-it-works' }} className="hover:text-ink">How escrow works</Link>
+              <Link to={{ pathname: '/', hash: 'how-it-works' }} className="hover:text-ink">How it works</Link>
             </li>
             <li>
               <Link to="/help" className="hover:text-ink">Help</Link>

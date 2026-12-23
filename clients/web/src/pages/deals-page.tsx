@@ -24,7 +24,7 @@ export function DealsPage() {
             <p role="alert" className="mt-4 text-red-700">{deals.error.message}</p>
           ) : deals.data.length === 0 ? (
             <p className="mt-4 text-slate-600">
-              No deals yet. <Link to="/" className="font-semibold text-brand-600">Browse the marketplace</Link> or accept an offer in your{' '}
+              No deals yet. <Link to="/listings" className="font-semibold text-brand-600">Browse the marketplace</Link> or accept an offer in your{' '}
               <Link to="/studio" className="font-semibold text-brand-600">Studio</Link>.
             </p>
           ) : (
@@ -55,7 +55,7 @@ export function DealsPage() {
             <p role="alert" className="mt-4 text-red-700">{offers.error.message}</p>
           ) : offers.data.length === 0 ? (
             <p className="mt-4 text-slate-600">
-              You haven't made any offers. Open a listing on the <Link to="/" className="font-semibold text-brand-600">marketplace</Link> and
+              You haven't made any offers. Open a listing on the <Link to="/listings" className="font-semibold text-brand-600">marketplace</Link> and
               choose “Make an offer”, or <Link to="/account/saved-searches" className="font-semibold text-brand-600">save a search</Link> to
               hear about new ones.
             </p>

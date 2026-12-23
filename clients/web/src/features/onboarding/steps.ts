@@ -75,7 +75,7 @@ export function buyerSteps(i: BuyerInputs): OnboardingStep[] {
       detail: 'Filter the marketplace, then use Save search. We email you about new listings that match.',
       state: i.savedSearchCount > 0 ? 'done' : 'todo',
       optional: false,
-      action: { kind: 'link', href: '/#listings', label: 'Search the marketplace' },
+      action: { kind: 'link', href: '/listings', label: 'Search the marketplace' },
     },
     {
       key: 'identity',
@@ -94,7 +94,7 @@ export function buyerSteps(i: BuyerInputs): OnboardingStep[] {
       detail: 'Use the heart on a listing to hear when it goes under offer, sells or an auction is about to end.',
       state: i.watchCount > 0 ? 'done' : 'todo',
       optional: true,
-      action: { kind: 'link', href: '/#listings', label: 'Browse listings' },
+      action: { kind: 'link', href: '/listings', label: 'Browse listings' },
     },
   ]
 }

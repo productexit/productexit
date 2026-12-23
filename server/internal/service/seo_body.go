@@ -71,22 +71,36 @@ func (s *SEOService) homeMeta(ctx context.Context) (pageMeta, error) {
 		return pageMeta{}, err
 	}
 	var b strings.Builder
-	b.WriteString(textHTML("h1", "Buy and sell software and SaaS businesses") + textHTML("p", defaultDescription) + links)
+	b.WriteString(textHTML("h1", "Buy and sell software and YouTube channels") + textHTML("p", defaultDescription) + links)
 	b.WriteString("<h2>Categories</h2><ul>")
 	for _, c := range models.Categories {
 		b.WriteString("<li>" + linkHTML("/c/"+c, models.CategoryLabel(c)) + "</li>")
 	}
 	b.WriteString("</ul><h2>More</h2><ul>")
 	for _, l := range [][2]string{
-		{"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
+		{"/listings", "All listings"}, {"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
 		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"},
 	} {
 		b.WriteString("<li>" + linkHTML(l[0], l[1]) + "</li>")
 	}
 	b.WriteString("</ul>")
 	return pageMeta{
-		Status: http.StatusOK, Title: "Product Exit: buy and sell software and SaaS businesses", Description: defaultDescription, Path: "/",
+		Status: http.StatusOK, Title: "Product Exit: buy and sell software and YouTube channels", Description: defaultDescription, Path: "/",
 		Noscript: b.String(),
+	}, nil
+}
+
+// browseMeta is the marketplace itself (/listings). Filters and page numbers are
+// in the query, so every view of it shares this canonical address.
+func (s *SEOService) browseMeta(ctx context.Context) (pageMeta, error) {
+	links, err := s.listingLinks(ctx, "")
+	if err != nil {
+		return pageMeta{}, err
+	}
+	desc := "Browse web apps, mobile apps, browser extensions, APIs, companies and YouTube channels for sale on Product Exit. No account needed."
+	return pageMeta{
+		Status: http.StatusOK, Title: "Software and YouTube channels for sale · Product Exit", Description: desc, Path: "/listings",
+		Noscript: textHTML("h1", "Software and YouTube channels for sale") + textHTML("p", desc) + links,
 	}, nil
 }
 

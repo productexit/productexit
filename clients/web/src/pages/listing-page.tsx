@@ -409,7 +409,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
     <div className="mx-auto max-w-7xl px-6 py-10 lg:px-10">
       <nav aria-label="Breadcrumb">
         <ol className="flex flex-wrap gap-2 text-[15px] text-slate-600">
-          <li><Link to="/" className="hover:text-ink">Marketplace</Link> /</li>
+          <li><Link to="/listings" className="hover:text-ink">Marketplace</Link> /</li>
           <li><Link to={`/?category=${listing.category}`} className="hover:text-ink">{categoryLabel(listing.category)}</Link> /</li>
           <li aria-current="page" className="text-ink">{listing.name}</li>
         </ol>
@@ -715,7 +715,7 @@ export function ListingPage() {
         <p className="mt-3 text-slate-600">
           {notFound ? 'It may have been sold or taken down.' : listing.error?.message}
         </p>
-        <Link to="/" className="mt-6 inline-block font-semibold text-brand-600 hover:text-brand-800">
+        <Link to="/listings" className="mt-6 inline-block font-semibold text-brand-600 hover:text-brand-800">
           ← Back to the marketplace
         </Link>
       </div>

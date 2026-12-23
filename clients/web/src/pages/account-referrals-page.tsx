@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react'
 import { FormError } from '../components/form'
 import { useReferralSummary, useUploadTaxForm, type ReferralTerms, type Reward } from '../features/account/api'
 import { ApiError } from '../lib/api'
+import { copyText } from '../lib/clipboard'
 import { longDate, money } from '../lib/format'
 
 const statusLabel: Record<Reward['status'], string> = {
@@ -15,15 +16,17 @@ const statusLabel: Record<Reward['status'], string> = {
 export function AccountReferralsPage() {
   const summary = useReferralSummary()
   const upload = useUploadTaxForm()
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<boolean | null>(null)
 
   if (summary.isPending) return <Shell><p className="text-slate-600">Loading…</p></Shell>
   if (summary.error) return <Shell><FormError error={summary.error} /></Shell>
   const s = summary.data
 
-  function copy() {
-    void navigator.clipboard?.writeText(s.link)
-    setCopied(true)
+  // Rewards are paid in the deal's currency, and different currencies don't add up.
+  const totals = s.totals.length > 0 ? s.totals : [{ currency: 'USD', pendingCents: s.pendingCents, approvedCents: s.approvedCents, paidCents: s.paidCents }]
+
+  async function copy() {
+    setCopied(await copyText(s.link))
   }
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -44,10 +47,11 @@ export function AccountReferralsPage() {
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <code className="break-all rounded-lg bg-slate-100 px-3 py-2 text-sm">{s.link}</code>
-          <button type="button" onClick={copy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">
+          <button type="button" onClick={() => void copy()} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">
             {copied ? 'Copied' : 'Copy link'}
           </button>
         </div>
+        {copied === false && <p role="alert" className="text-sm text-red-700">We couldn’t copy the link. Select it and copy it yourself.</p>}
       </section>
 
       {s.terms.rewardBps > 0 && <Commission terms={s.terms} />}
@@ -60,11 +64,13 @@ export function AccountReferralsPage() {
 
       <section aria-labelledby="rewards-heading" className="mt-10 space-y-4">
         <h2 id="rewards-heading" className="text-xl font-bold">Rewards</h2>
-        <dl className="grid grid-cols-3 gap-4 text-sm">
-          <Total label="Held" cents={s.pendingCents} />
-          <Total label="Approved" cents={s.approvedCents} />
-          <Total label="Paid" cents={s.paidCents} />
-        </dl>
+        {totals.map((t) => (
+          <dl key={t.currency} aria-label={`Rewards in ${t.currency}`} className="grid grid-cols-3 gap-4 text-sm">
+            <Total label="Held" cents={t.pendingCents} currency={t.currency} />
+            <Total label="Approved" cents={t.approvedCents} currency={t.currency} />
+            <Total label="Paid" cents={t.paidCents} currency={t.currency} />
+          </dl>
+        ))}
         {s.rewards.length === 0 ? (
           <p className="text-sm text-slate-600">No rewards yet. They appear here when a referred seller completes a sale.</p>
         ) : (
@@ -203,11 +209,11 @@ function Count({ label, value }: { label: string; value: number }) {
   )
 }
 
-function Total({ label, cents }: { label: string; cents: number }) {
+function Total({ label, cents, currency }: { label: string; cents: number; currency: string }) {
   return (
     <div>
       <dt className="text-slate-500">{label}</dt>
-      <dd className="font-semibold">{money(cents)}</dd>
+      <dd className="font-semibold">{money(cents, currency)}</dd>
     </div>
   )
 }

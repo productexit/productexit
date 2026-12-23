@@ -51,7 +51,7 @@ export function StudioDealsPage() {
 
       {deals.isPending ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading your deals…</p>
-      ) : deals.isError ? (
+      ) : deals.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{deals.error.message}</p>
       ) : selling.length === 0 ? (
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-7">

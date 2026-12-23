@@ -1,12 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { safeNext } from '../lib/safe-next'
 import { myBillingKey, useCheckoutStatus, type PurchaseStatus } from '../features/billing/api'
-
-/** Same-site path only, so a crafted link can't send people elsewhere. */
-function safeNext(raw: string | null): string | null {
-  return raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : null
-}
 
 /**
  * Where Stripe Checkout sends people back to. It never grants anything: it
@@ -39,7 +35,7 @@ export function BillingReturnPage() {
           <h1 className="font-display text-4xl">Nothing to show</h1>
           <p className="mt-3 text-slate-600">This page is where payments return to.</p>
         </>
-      ) : status.isError ? (
+      ) : status.isLoadingError ? (
         <>
           <h1 className="font-display text-4xl">We couldn't check that payment</h1>
           <p role="alert" className="mt-3 text-red-700">{status.error.message}</p>

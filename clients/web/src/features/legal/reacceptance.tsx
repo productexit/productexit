@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { onTermsReacceptance } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { legalSlug, useAcceptLegal, usePendingLegal, useRefreshPendingLegal } from './api'
@@ -17,10 +17,12 @@ export function ReacceptanceHost() {
   const refresh = useRefreshPendingLegal()
   useEffect(() => onTermsReacceptance(refresh), [refresh])
   const panel = useRef<HTMLDivElement>(null)
-  const open = auth.status === 'authenticated' && !!pending.data && pending.data.length > 0
+  // The documents themselves stay readable, or nobody could read what they are asked to accept.
+  const reading = useLocation().pathname.startsWith('/legal/')
+  const open = !reading && auth.status === 'authenticated' && !!pending.data && pending.data.length > 0
   useFocusTrap(panel, open)
 
-  if (auth.status !== 'authenticated' || !pending.data || pending.data.length === 0) return null
+  if (reading || auth.status !== 'authenticated' || !pending.data || pending.data.length === 0) return null
   const docs = pending.data
   return (
     <div role="presentation" className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/70 p-4">

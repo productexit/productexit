@@ -24,6 +24,14 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server says this no longer exists for this person. Anything else (a lost
+ * connection, a busy server) says nothing about what is already on screen.
+ */
+export function isGone(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 403 || error.status === 404)
+}
+
 // The access token lives only in memory; the refresh token is an httpOnly cookie.
 let accessToken: string | null = null
 let currentSession: Session | null = null

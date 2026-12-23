@@ -311,7 +311,7 @@ The Product Exit team
 		Variables: []Variable{
 			{"Name", "The person's display name", "Alex Rivera"},
 			{"Email", "The account's email address", "alex@example.com"},
-			{"Link", "Where to download the export when signed in", "https://productexit.example/account/export/0b1c"},
+			{"Link", "Where to download the export when signed in", "https://productexit.example/account/data?export=0b1c"},
 		},
 		Subject: "Your Product Exit data export is ready",
 		Body: `Hi {{.Name}},

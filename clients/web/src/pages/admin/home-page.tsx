@@ -40,7 +40,7 @@ export function AdminHomePage() {
         <h3 id="admin-waiting-heading" className="text-lg font-bold">Needs attention</h3>
         {queues.isPending ? (
           <p className="mt-2 text-slate-500" aria-busy="true">Loading…</p>
-        ) : queues.isError ? (
+        ) : queues.isLoadingError ? (
           <p role="alert" className="mt-2 text-red-700">{queues.error.message}</p>
         ) : (
           <>

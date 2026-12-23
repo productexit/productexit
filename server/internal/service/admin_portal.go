@@ -165,6 +165,8 @@ func (s *AdminService) ClearEmailSuppression(ctx context.Context, actorID, targe
 	return s.UserDetail(ctx, actorID, targetID)
 }
 
+var errAlreadySuspended = apierr.Conflict("This account is already suspended.")
+
 // Suspend blocks an account and emails the person the reason. In the same
 // transaction it takes them out of the market (suspendMarketActivity). The
 // suspension is saved even when the email can't be sent; the result says
@@ -197,7 +199,7 @@ func (s *AdminService) Suspend(ctx context.Context, actorID, targetID uuid.UUID,
 			return apierr.Conflict("Remove this person's admin role before suspending them.")
 		}
 		if target.SuspendedAt != nil {
-			return apierr.Conflict("This account is already suspended.")
+			return errAlreadySuspended
 		}
 		out, err = repos.SetSuspension(ctx, tx, targetID, true, reason)
 		if err != nil {

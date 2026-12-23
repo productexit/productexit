@@ -26,7 +26,7 @@ export function AdminListingPage() {
       <p><Link to="/admin/listings" className="text-sm font-semibold text-brand-700 hover:text-brand-900">← Listings</Link></p>
       {query.isPending ? (
         <p className="mt-4 text-slate-500 animate-loading">Loading listing…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-4 text-red-700">{query.error.message}</p>
       ) : (
         <Detail l={query.data} />

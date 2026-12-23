@@ -60,7 +60,7 @@ export function InvitationsPage() {
       <div className="mt-8" aria-live="polite">
         {list.isPending ? (
           <p className="text-slate-500 animate-loading">Loading…</p>
-        ) : list.isError ? (
+        ) : list.isLoadingError ? (
           <p role="alert" className="text-red-700">{list.error.message}</p>
         ) : list.data.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-600">

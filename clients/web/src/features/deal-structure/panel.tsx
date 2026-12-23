@@ -163,10 +163,17 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
   }
 
   if (role !== 'buyer') return null
+  const proposed = note?.status === 'proposed' ? note : null
   return (
     <form onSubmit={(e) => { e.preventDefault(); propose.mutate(new FormData(e.currentTarget)) }} className="space-y-3 rounded-xl border border-slate-200 p-5">
       <h3 className="font-semibold">Offer to pay part over time</h3>
-      <p className="text-sm text-slate-600">The seller accepts or declines. Only the upfront part goes through escrow. You pay the rest directly.</p>
+      {proposed && (
+        <p role="status" className="rounded-lg bg-brand-50 p-3 text-sm text-brand-900">
+          You proposed {money(proposed.principalCents)} over {proposed.termMonths} months ({proposed.frequency}) at {(proposed.rateBps / 100).toFixed(2)}% a year.
+          {' '}{money(proposed.upfrontCents)} would be paid through escrow at close. Waiting for the seller to accept. A new offer replaces this one.
+        </p>
+      )}
+      <p className="text-sm text-slate-600">It applies only if the seller accepts it. Only the upfront part goes through escrow. You pay the rest directly.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium text-slate-700">Amount over time ({currency ?? 'USD'})<input name="principal" type="number" min={1} step="0.01" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
         <label className="text-sm font-medium text-slate-700">Interest a year (%)<input name="rate" type="number" min={0} max={30} step="0.01" required className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" /></label>
@@ -174,7 +181,7 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
         <label className="text-sm font-medium text-slate-700">Payments<select name="frequency" className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select></label>
       </div>
       <FormError error={propose.error} />
-      <SubmitButton pending={propose.isPending}>Send the offer</SubmitButton>
+      <SubmitButton pending={propose.isPending}>{proposed ? 'Send a new offer' : 'Send the offer'}</SubmitButton>
     </form>
   )
 }

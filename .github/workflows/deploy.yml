@@ -53,12 +53,13 @@ jobs:
       - name: Commit
         id: commit
         env:
-          FROM_RUN: ${{ github.event.workflow_run.head_sha }}
+          BUILD: ${{ github.event.workflow_run.display_title }}
           FROM_INPUT: ${{ inputs.commit }}
           DISPATCH_SHA: ${{ github.sha }}
           ROLLBACK: ${{ inputs.rollback }}
         run: |
-          commit="${FROM_RUN:-${FROM_INPUT:-$DISPATCH_SHA}}"
+          from_build="${BUILD#Build }" # the commit that was built (see images.yml)
+          commit="${from_build:-${FROM_INPUT:-$DISPATCH_SHA}}"
           if ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::commit must be a full 40-character sha"
             exit 1

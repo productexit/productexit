@@ -116,8 +116,8 @@ func TestStatsAndTokens(t *testing.T) {
 	if last, err := c.LastCommit(ctx, tok, "o/r"); err != nil || last.Year() != 2026 {
 		t.Fatalf("last commit = %v, %v", last, err)
 	}
-	if n, err := c.Contributors(ctx, tok, "o/r"); err != nil || n != 2 {
-		t.Fatalf("contributors = %d, %v", n, err)
+	if n, known, err := c.Contributors(ctx, tok, "o/r"); err != nil || !known || n != 2 {
+		t.Fatalf("contributors = %d, %v, %v", n, known, err)
 	}
 	if ok, err := c.HasWorkflows(ctx, tok, "o/r"); err != nil || !ok {
 		t.Fatalf("workflows = %v, %v", ok, err)

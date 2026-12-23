@@ -15,7 +15,7 @@ export function ReviewPanel({ dealId }: { dealId: string }) {
       <h2 id="review-heading" className="text-xl font-bold">Reviews</h2>
       {state.isPending ? (
         <p className="mt-3 text-slate-500 animate-loading">Loading…</p>
-      ) : state.isError ? (
+      ) : state.isLoadingError ? (
         <p role="alert" className="mt-3 text-red-700">{state.error.message}</p>
       ) : (
         <Body dealId={dealId} state={state.data} />

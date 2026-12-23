@@ -1,5 +1,9 @@
 name: Build images
 
+# Deploy reads the commit from this title: the head_sha GitHub gives a run that
+# another workflow started is the newest commit on main, not the one it built.
+run-name: Build ${{ github.event.workflow_run.head_sha || github.sha }}
+
 # Builds the API and web images for the droplet (docs/DEPLOYMENT.md) and pushes
 # them to GitHub's container registry. The droplet only pulls: it is too small
 # to build. Runs by itself after CI passes on a push to main (then Deploy,

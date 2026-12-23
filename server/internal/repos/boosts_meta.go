@@ -150,7 +150,7 @@ func RecordBoostLaunchFailure(ctx context.Context, db DBTX, id uuid.UUID, attemp
 // ResetBoostLaunch clears the launcher's schedule (after a launch, or a retry).
 func ResetBoostLaunch(ctx context.Context, db DBTX, id uuid.UUID) error {
 	_, err := db.Exec(ctx, `UPDATE boost_campaigns SET meta_attempts = 0, meta_error = '', meta_next_at = NULL,
-		meta_gave_up_at = NULL WHERE id = $1`, id)
+		meta_gave_up_at = NULL, stats_frozen_at = NULL WHERE id = $1`, id)
 	return err
 }
 

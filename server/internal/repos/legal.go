@@ -63,6 +63,12 @@ func LegalByID(ctx context.Context, db DBTX, id uuid.UUID) (LegalRow, error) {
 	return r, translate(err)
 }
 
+// LockLegal is LegalByID with the row locked, so a save waits.
+func LockLegal(ctx context.Context, tx DBTX, id uuid.UUID) (LegalRow, error) {
+	r, err := scanLegal(tx.QueryRow(ctx, `SELECT `+legalCols+` FROM legal_documents WHERE id = $1 FOR UPDATE`, id))
+	return r, translate(err)
+}
+
 // LegalVersions lists a kind's published versions, newest first.
 func LegalVersions(ctx context.Context, db DBTX, kind string) ([]models.LegalVersionRef, error) {
 	rows, err := db.Query(ctx, `SELECT id, version, effective_at, published_at, requires_reacceptance FROM legal_documents

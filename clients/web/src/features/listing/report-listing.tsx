@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
 import { flagReasonLabel, reportReasons, useReportListing } from '../admin/listings-api'
 import { useAuth } from '../auth/auth-context'
+import { returnTo } from '../auth/return-to'
 
 /** "Report this listing": a flag for staff. Signed-out visitors are sent to sign in. */
 export function ReportListing({ listingId }: { listingId: string }) {
   const auth = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<(typeof reportReasons)[number]>('misleading')
   const [detail, setDetail] = useState('')
@@ -23,7 +25,7 @@ export function ReportListing({ listingId }: { listingId: string }) {
     <div className="px-1 text-center">
       <button
         type="button"
-        onClick={() => (auth.status === 'authenticated' ? setOpen(true) : void navigate('/login'))}
+        onClick={() => (auth.status === 'authenticated' ? setOpen(true) : void navigate('/login', { state: { from: returnTo(location) } }))}
         className="text-sm text-slate-500 underline underline-offset-2 hover:text-ink"
       >
         Report this listing

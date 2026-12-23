@@ -8,6 +8,7 @@ import { MessageItem } from '../features/messages/message-item'
 import { plainPreview } from '../features/messages/preview'
 import type { ConversationSummary } from '../features/messages/schemas'
 import { BuyerCard } from '../features/buyers/buyer-card'
+import { isGone } from '../lib/api'
 import { activityTime, initials } from '../lib/format'
 
 function Avatar({ name, url }: { name: string; url: string }) {
@@ -71,7 +72,11 @@ function Thread({ id, base }: { id: string; base: string }) {
   }, [id, count])
 
   if (conversation.isPending) return <p className="animate-loading p-6 text-slate-500">Loading…</p>
-  if (conversation.isError || auth.status !== 'authenticated') {
+  if (conversation.isLoadingError && !isGone(conversation.error)) {
+    return <p role="alert" className="p-6 text-red-700">{conversation.error.message}</p>
+  }
+  // A failed refresh keeps what was loaded, unless the conversation is gone.
+  if (conversation.isLoadingError || isGone(conversation.error) || auth.status !== 'authenticated') {
     return (
       <p role="alert" className="p-6 text-slate-700">
         This conversation doesn't exist, or it isn't yours. <Link to={base} className="font-semibold text-brand-600">Back to messages</Link>
@@ -139,7 +144,7 @@ export function MessagesPage({ base = '/messages' }: { base?: string }) {
           <nav aria-label="Conversations" className={`overflow-y-auto border-slate-200 lg:block lg:border-r ${conversationId ? 'hidden' : ''}`}>
             {inbox.isPending ? (
               <p className="animate-loading p-5 text-slate-500">Loading…</p>
-            ) : inbox.isError ? (
+            ) : inbox.isLoadingError ? (
               <p role="alert" className="p-5 text-red-700">{inbox.error.message}</p>
             ) : inbox.data.length === 0 ? (
               <p className="p-5 text-slate-600">
@@ -155,7 +160,7 @@ export function MessagesPage({ base = '/messages' }: { base?: string }) {
           </nav>
           <section aria-label="Conversation" className={`min-h-0 lg:block ${conversationId ? '' : 'hidden'}`}>
             {conversationId ? (
-              <Thread id={conversationId} base={base} />
+              <Thread key={conversationId} id={conversationId} base={base} />
             ) : (
               <p className="p-8 text-slate-500">Select a conversation.</p>
             )}

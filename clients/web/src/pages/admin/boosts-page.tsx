@@ -88,7 +88,7 @@ export function AdminBoostsPage() {
       <div className="mt-6" aria-live="polite">
         {boosts.isPending ? (
           <p className="text-slate-500">Loading boosts…</p>
-        ) : boosts.isError ? (
+        ) : boosts.isLoadingError ? (
           <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{boosts.error.message}</p>
         ) : boosts.data.length === 0 ? (
           <p className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">No boosts here.</p>

@@ -31,7 +31,7 @@ export function AdminIntegrationsPage() {
       </p>
       {query.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading settings…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{query.error.message}</p>
       ) : (
         <Groups list={query.data} />
@@ -107,7 +107,14 @@ function GroupCard({ group }: { group: IntegrationList['groups'][number] }) {
                   placeholder={s.secret ? (s.set ? 'Enter a new value to replace it' : '') : ''}
                   onChange={(e) => {
                     setSaved(false)
-                    setEdits((cur) => ({ ...cur, [s.key]: e.target.value }))
+                    const value = e.target.value
+                    // Back to how it was is no edit. An emptied secret field above all: '' would delete the
+                    // stored one, which only Remove may do.
+                    const untouched = value === (s.secret ? '' : s.value)
+                    setEdits((cur) => {
+                      const rest = Object.fromEntries(Object.entries(cur).filter(([k]) => k !== s.key))
+                      return untouched ? rest : { ...rest, [s.key]: value }
+                    })
                   }}
                   className="block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50"
                 />
@@ -154,7 +161,7 @@ function GroupCard({ group }: { group: IntegrationList['groups'][number] }) {
 function MetaAdsStatus() {
   const query = useMetaAdsConnection()
   if (query.isPending) return <p className="mt-3 text-sm text-slate-500 animate-loading">Checking the Meta connection…</p>
-  if (query.isError) return <p role="alert" className="mt-3 text-sm text-red-700">{query.error.message}</p>
+  if (query.isLoadingError) return <p role="alert" className="mt-3 text-sm text-red-700">{query.error.message}</p>
   const c = query.data
   let tone = 'bg-slate-100 text-slate-800'
   let headline = 'Not connected: boosts are run by hand in Ads Manager.'

@@ -13701,7 +13701,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Referral summary */
+                /** @description Referral summary. totals has one entry per reward currency ({currency, pendingCents, approvedCents, paidCents}); the top-level pendingCents, approvedCents and paidCents are US dollars only. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -17087,6 +17087,8 @@ export interface components {
             freeWatchlistLimit: number;
             /** @description Success fee in basis points (500 = 5%) */
             successFeeBps: number;
+            /** @description The shortest inspection a counter-offer can ask for in days (platform_settings.min_inspection_days). At least 14 for a social channel. */
+            minInspectionDays: number;
             auctionDurationsDays: number[];
             /**
              * Format: int64
@@ -18341,6 +18343,13 @@ export interface components {
             listingType: components["schemas"]["ListingType"] | null;
             /** Format: int64 */
             askingPriceCents: number | null;
+            /**
+             * Format: int64
+             * @description What the seller's completed sale brought in. Set only in the seller's archive.
+             */
+            salePriceCents: number | null;
+            /** @description The currency of salePriceCents */
+            saleCurrency: string | null;
             /** Format: int64 */
             currentBidCents: number | null;
             /** @description The listing's currency, which every amount here is in. Null until the product has a listing. */
@@ -18611,6 +18620,13 @@ export interface components {
             listing: components["schemas"]["StudioListing"] | null;
             /**
              * Format: int64
+             * @description What the seller's completed sale brought in. Set only in the seller's archive.
+             */
+            salePriceCents: number | null;
+            /** @description The currency of salePriceCents */
+            saleCurrency: string | null;
+            /**
+             * Format: int64
              * @description 2.5x annualized MRR, or $5,000 without revenue
              */
             suggestedPriceCents: number;
@@ -18820,6 +18836,8 @@ export interface components {
             supportDays: number;
             conditions: string;
             governingLaw: string;
+            /** @description The letter's documentHash when the edit was started. When the letter has changed since, the answer is 409 DOCUMENT_CHANGED and nothing is saved. Left out, the letter is saved over whatever is there. */
+            documentHash?: string;
         };
         /** @description The new end date and the proposer's signature (see SignRequest). It needs no documentHash, since the terms are in the request. */
         ExclusivityRequest: {

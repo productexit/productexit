@@ -28,7 +28,7 @@ export function BlockedList() {
           {unblocked.displayName} is unblocked.
         </p>
       )}
-      {blocks.isError ? (
+      {blocks.isLoadingError ? (
         <div className="mt-4"><FormError error={blocks.error} /></div>
       ) : blocks.isPending ? (
         <p className="mt-4 text-slate-600">Loading…</p>

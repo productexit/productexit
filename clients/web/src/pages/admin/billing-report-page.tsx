@@ -24,7 +24,7 @@ export function AdminBillingReportPage() {
       </p>
       {report.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading…</p>
-      ) : report.isError ? (
+      ) : report.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{report.error.message}</p>
       ) : (
         <>

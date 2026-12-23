@@ -37,7 +37,7 @@ export function AccountBillingPage() {
       <p className="mt-2 text-slate-600">What you've bought from Product Exit. Escrow and success fees on a sale are handled on Escrow.com and aren't listed here.</p>
       {billing.isPending ? (
         <p className="mt-8 text-slate-500 animate-loading">Loading…</p>
-      ) : billing.isError ? (
+      ) : billing.isLoadingError ? (
         <p role="alert" className="mt-8 text-red-700">{billing.error.message}</p>
       ) : (
         <div className="mt-8 space-y-8">

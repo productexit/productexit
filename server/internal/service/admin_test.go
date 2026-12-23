@@ -394,7 +394,7 @@ func TestAnonymisedAdminDoesNotCount(t *testing.T) {
 	verifyEmails(t, authSvc, keeper.User.ID, other.User.ID)
 	exec(t, authSvc.pool, `UPDATE users SET platform_role = 'admin' WHERE id = ANY($1)`, []uuid.UUID{keeper.User.ID, other.User.ID})
 
-	before, err := repos.CountAdmins(ctx, authSvc.pool)
+	before, err := repos.CountOtherAdmins(ctx, authSvc.pool, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestAnonymisedAdminDoesNotCount(t *testing.T) {
 	if got.PlatformRole != models.RoleUser || got.DeletedAt == nil {
 		t.Fatalf("anonymised account = role %s deleted %v", got.PlatformRole, got.DeletedAt)
 	}
-	after, err := repos.CountAdmins(ctx, authSvc.pool)
+	after, err := repos.CountOtherAdmins(ctx, authSvc.pool, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestAnonymisedAdminDoesNotCount(t *testing.T) {
 
 	// Rows anonymised before the role was cleared still must not count.
 	exec(t, authSvc.pool, `UPDATE users SET platform_role = 'admin' WHERE id = $1`, other.User.ID)
-	still, err := repos.CountAdmins(ctx, authSvc.pool)
+	still, err := repos.CountOtherAdmins(ctx, authSvc.pool, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}

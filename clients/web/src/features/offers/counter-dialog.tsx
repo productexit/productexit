@@ -3,6 +3,7 @@ import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
 import { amountHint, centsToText, money, moneyTextToCents } from '../../lib/format'
 import type { AssetType } from '../marketplace/schemas'
+import { usePublicSettings } from '../platform/api'
 import type { CounterInput } from './api'
 
 type Mutation = { mutate: (input: CounterInput, opts: { onSuccess: () => void }) => void; isPending: boolean; error: Error | null }
@@ -37,7 +38,8 @@ export function CounterDialog({
   onClose: () => void
 }) {
   const channel = assetType === 'social_channel'
-  const minInspectionDays = channel ? 14 : 7
+  const platformMin = usePublicSettings().data?.minInspectionDays ?? 7
+  const minInspectionDays = channel ? Math.max(14, platformMin) : platformMin
   const noteId = useId()
   const [amount, setAmount] = useState(() => centsToText(currentCents))
   const [inspection, setInspection] = useState('')
@@ -87,7 +89,7 @@ export function CounterDialog({
         </div>
         {channel && (
           <p id={noteId} className="text-sm text-slate-600">
-            A channel’s inspection is at least 14 days, because YouTube makes a new owner wait 7 days before they can become the primary owner.
+            A channel’s inspection is at least {minInspectionDays} days, because YouTube makes a new owner wait 7 days before they can become the primary owner.
           </p>
         )}
         <label className="block text-sm font-medium text-slate-700">

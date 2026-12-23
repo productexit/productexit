@@ -14,6 +14,13 @@ type ProductOwnership struct {
 	FormerOwnerID uuid.UUID // Nil until a completed sale transfers the product.
 }
 
+// ProductOwner is who holds a product now.
+func ProductOwner(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `SELECT owner_id FROM products WHERE id = $1`, productID).Scan(&id)
+	return id, translate(err)
+}
+
 // ProductFormerOwner is the seller a completed sale transferred the product
 // away from. Nil until then.
 func ProductFormerOwner(ctx context.Context, db DBTX, productID uuid.UUID) (uuid.UUID, error) {

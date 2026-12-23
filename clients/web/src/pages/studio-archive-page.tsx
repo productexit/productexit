@@ -54,7 +54,7 @@ function isRevenueKind(kind: SourceKind): kind is ApiKeySourceKind | 'stripe' {
 
 /** One sold product on the archive list. */
 function ArchiveRow({ product }: { product: StudioProductCard }) {
-  const price = product.askingPriceCents
+  const price = product.salePriceCents
   return (
     <li>
       <Link
@@ -67,7 +67,7 @@ function ArchiveRow({ product }: { product: StudioProductCard }) {
         </div>
         <div className="w-36">
           <p className="text-sm text-slate-500">{product.listingStatus ? listingStatusLabel(product.listingStatus) : 'Sold'}</p>
-          <p className="font-mono text-lg">{price != null ? money(price, product.currency ?? 'USD') : '—'}</p>
+          <p className="font-mono text-lg">{price != null ? money(price, product.saleCurrency ?? product.currency ?? 'USD') : '—'}</p>
         </div>
         <span className="text-[15px] font-semibold text-brand-600">View archive</span>
       </Link>
@@ -88,7 +88,7 @@ export function StudioArchivePage() {
       </p>
       {archive.isPending ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading your archive…</p>
-      ) : archive.isError ? (
+      ) : archive.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{archive.error.message}</p>
       ) : products.length === 0 ? (
         <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-7">
@@ -197,7 +197,7 @@ export function StudioArchiveProductPage() {
       </Link>
       {archive.isPending ? (
         <p className="mt-8 text-slate-500 animate-loading">Loading…</p>
-      ) : archive.isError || !product ? (
+      ) : archive.isLoadingError || !product ? (
         <p role="alert" className="mt-8 text-red-700">{archive.error?.message ?? 'That sold product isn’t in your archive.'}</p>
       ) : (
         <>
@@ -211,7 +211,7 @@ export function StudioArchiveProductPage() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <dt className="text-sm text-slate-500">Sale price</dt>
               <dd className="mt-1 font-mono text-2xl">
-                {product.listing ? money(product.listing.askingPriceCents, product.listing.currency) : '—'}
+                {product.salePriceCents !== null ? money(product.salePriceCents, product.saleCurrency ?? product.listing?.currency ?? 'USD') : '—'}
               </dd>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">

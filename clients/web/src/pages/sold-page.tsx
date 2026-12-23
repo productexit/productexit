@@ -103,7 +103,7 @@ export function SoldPage() {
         </div>
         {sales.isPending ? (
           <p className="mt-6 text-slate-500" aria-busy="true">Loading…</p>
-        ) : sales.isError ? (
+        ) : sales.isLoadingError ? (
           <p role="alert" className="mt-6 text-red-700">{sales.error.message}</p>
         ) : sales.data.length === 0 ? (
           <EmptyState

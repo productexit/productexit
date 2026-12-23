@@ -182,7 +182,7 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
 		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts, NoDomainKind: row.Ready.NoDomainKind,
 		SuggestedPriceCents: suggestedPrice(card.MRRCents), Offers: []models.Offer{}, ActiveDealID: card.ActiveDealID,
-		DeleteBlockedReason: card.DeleteBlockedReason,
+		DeleteBlockedReason: card.DeleteBlockedReason, SaleFigures: card.SaleFigures,
 	}
 	if p.Sources, err = repos.ProductSources(ctx, s.pool, productID); err != nil {
 		return p, err

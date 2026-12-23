@@ -37,7 +37,7 @@ export function ListingBoostCard({ productId }: { productId: string }) {
     if (moves > 0) statusRef.current?.focus()
   }, [moves])
   if (card.isPending) return null
-  if (card.isError) {
+  if (card.isLoadingError) {
     return (
       <Shell>
         <p role="alert" className="mt-3 text-sm text-red-700">{card.error.message}</p>

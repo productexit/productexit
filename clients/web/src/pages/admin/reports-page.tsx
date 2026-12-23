@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
+import { useIsAdmin } from '../../features/auth/use-is-admin'
 import { useReportedMessages, useResolveReport, type ReportedMessage } from '../../features/admin/disputes-api'
 import { activityTime } from '../../lib/format'
 
@@ -29,7 +30,7 @@ export function AdminReportsPage() {
       <div className="mt-6 space-y-4" aria-live="polite">
         {reports.isPending ? (
           <p className="text-slate-500 animate-loading">Loading reports…</p>
-        ) : reports.isError ? (
+        ) : reports.isLoadingError ? (
           <p role="alert" className="text-red-700">{reports.error.message}</p>
         ) : reports.data.length === 0 ? (
           <p className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">{status === 'open' ? 'No open reports.' : 'Nothing closed yet.'}</p>
@@ -43,6 +44,7 @@ export function AdminReportsPage() {
 
 function Report({ r }: { r: ReportedMessage }) {
   const resolve = useResolveReport()
+  const isAdmin = useIsAdmin()
   const [suspending, setSuspending] = useState(false)
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-6" aria-label={`Report on a message from ${r.sender.displayName}`}>
@@ -66,7 +68,7 @@ function Report({ r }: { r: ReportedMessage }) {
         ))}
       </ol>
       {r.removed && <p className="mt-2 text-sm font-semibold text-slate-500">Removed from the thread.</p>}
-      {r.status === 'open' && (
+      {isAdmin && r.status === 'open' && (
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ messageId: r.messageId, action: 'dismiss', reason: '' })} className="press rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">Dismiss</button>
           <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ messageId: r.messageId, action: 'remove_message', reason: '' })} className="press rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft">Remove message</button>

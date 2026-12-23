@@ -108,7 +108,7 @@ describe('saved searches', () => {
     await user.selectOptions(within(dialog).getByLabelText('Email me'), 'instant')
     await user.click(within(dialog).getByRole('button', { name: 'Save search' }))
     await waitFor(() =>
-      expect(body).toEqual({ name: 'Finance · under $50k', query: { category: ['finance'], maxPriceCents: 5_000_000 }, alertFrequency: 'instant' }),
+      expect(body).toEqual({ name: 'Finance · under $50k', query: { category: ['finance'], maxPriceCents: 5_000_000, currency: 'USD' }, alertFrequency: 'instant' }),
     )
     expect(await screen.findByRole('status')).toHaveTextContent('Saved')
   })

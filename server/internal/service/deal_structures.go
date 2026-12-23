@@ -1069,27 +1069,24 @@ func (s *DealStructuresService) billFee(ctx context.Context, client *stripebilli
 		return err
 	}
 	currency := strings.ToLower(f.Currency)
-	key := f.DealID.String()
 	autoTax, err := s.billing.automaticTax(ctx)
 	if err != nil {
 		return err
 	}
-	invoiceID, err := client.CreateInvoice(ctx, customerID, currency, feeInvoiceDays, autoTax,
-		map[string]string{"deal_id": key, "kind": "seller_note_fee"}, "fee-invoice-"+key)
+	invoiceID, paid, err := issueFeeInvoice(ctx, client, feeInvoice{
+		kind: "seller_note_fee", keyPrefix: "fee", dealID: f.DealID, customerID: customerID,
+		amountCents: f.AmountCents, currency: currency, autoTax: autoTax,
+		description: "Product Exit success fee on the seller note, deal " + c.Reference,
+		finish:      func(id string) error { return client.SendInvoice(ctx, id, "fee-send-"+f.DealID.String()) },
+	})
 	if err != nil {
-		return billingStripeFailure(ctx, "create fee invoice", err)
+		return err
 	}
-	if err := client.CreateInvoiceItem(ctx, customerID, invoiceID, f.AmountCents, currency,
-		"Product Exit success fee on the seller note, deal "+c.Reference, "fee-item-"+key); err != nil {
-		return billingStripeFailure(ctx, "create fee invoice item", err)
+	if _, err := repos.MarkFeeBilled(ctx, s.pool, f.DealID, invoiceID); err != nil || !paid {
+		return err
 	}
-	if err := client.FinalizeInvoice(ctx, invoiceID, "fee-finalize-"+key); err != nil {
-		return billingStripeFailure(ctx, "finalise fee invoice", err)
-	}
-	if err := client.SendInvoice(ctx, invoiceID, "fee-send-"+key); err != nil {
-		return billingStripeFailure(ctx, "send fee invoice", err)
-	}
-	_, err = repos.MarkFeeBilled(ctx, s.pool, f.DealID, invoiceID)
+	// Paid before it was recorded here, so the webhook found nothing to mark.
+	_, err = repos.MarkFeePaidByInvoice(ctx, s.pool, invoiceID)
 	return err
 }
 

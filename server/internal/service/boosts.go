@@ -685,8 +685,14 @@ func notifyBoost(ctx context.Context, tx repos.DBTX, b repos.BoostRow, key, dedu
 	if _, ok := all["Package"]; !ok {
 		all["Package"] = boostPackageName(ctx, tx, b.PackageKey)
 	}
+	path := studioListingPath(b.ProductID)
+	if owner, err := repos.ProductOwner(ctx, tx, b.ProductID); err != nil {
+		return err
+	} else if owner != b.UserID {
+		path = "/studio/archive" // sold: the listing's Studio page is the buyer's now
+	}
 	return enqueue(ctx, tx, notice{
-		userID: b.UserID, key: key, dedupe: b.ID.String() + ":" + dedupe, path: studioListingPath(b.ProductID),
+		userID: b.UserID, key: key, dedupe: b.ID.String() + ":" + dedupe, path: path,
 		title: name + ": " + strings.ToLower(title[:1]) + title[1:], body: body, data: all,
 	})
 }

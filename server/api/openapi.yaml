@@ -5807,7 +5807,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Referral summary
+          description: "Referral summary. totals has one entry per reward currency ({currency, pendingCents, approvedCents, paidCents}); the top-level pendingCents, approvedCents and paidCents are US dollars only."
           content:
             application/json:
               schema: { type: object }
@@ -7769,7 +7769,7 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks, channelListingsEnabled]
+      required: [successFeeBps, minInspectionDays, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks, channelListingsEnabled]
       properties:
         channelListingsEnabled: { type: boolean, description: Social channels can be listed (platform_settings.channel_listings_enabled) }
         publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
@@ -7784,6 +7784,7 @@ components:
         freeSavedSearchLimit: { type: integer }
         freeWatchlistLimit: { type: integer }
         successFeeBps: { type: integer, description: "Success fee in basis points (500 = 5%)" }
+        minInspectionDays: { type: integer, description: The shortest inspection a counter-offer can ask for in days (platform_settings.min_inspection_days). At least 14 for a social channel. }
         auctionDurationsDays: { type: array, items: { type: integer } }
         loiThresholdCents: { type: integer, format: int64, description: "Offers worth this many US cents or more open a letter of intent. Default $50,000." }
         loiThresholds:
@@ -8856,7 +8857,7 @@ components:
     StudioProductCard:
       type: object
       required: [id, assetType, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
-                 traction, listingStatus, listingType, askingPriceCents, currentBidCents, currency, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
+                 traction, listingStatus, listingType, askingPriceCents, salePriceCents, saleCurrency, currentBidCents, currency, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
       properties:
         assetType: { $ref: "#/components/schemas/AssetType" }
         id: { type: string, format: uuid }
@@ -8873,6 +8874,8 @@ components:
         listingStatus: { oneOf: [{ $ref: "#/components/schemas/ListingStatus" }, { type: "null" }] }
         listingType: { oneOf: [{ $ref: "#/components/schemas/ListingType" }, { type: "null" }] }
         askingPriceCents: { type: [integer, "null"], format: int64 }
+        salePriceCents: { type: [integer, "null"], format: int64, description: What the seller's completed sale brought in. Set only in the seller's archive. }
+        saleCurrency: { type: [string, "null"], description: The currency of salePriceCents }
         currentBidCents: { type: [integer, "null"], format: int64 }
         currency: { type: [string, "null"], description: "The listing's currency, which every amount here is in. Null until the product has a listing." }
         bidCount: { type: integer }
@@ -9047,7 +9050,7 @@ components:
     StudioProduct:
       type: object
       required: [id, name, logoUrl, images, video, socials, links, nda, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
-                 mrrCents, revenueVerified, readiness, sources, domainChallenge, noDomainKind, services, noThirdPartyAccounts, listing, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason, revenueHandover, assetType, channel, channelReview]
+                 mrrCents, revenueVerified, readiness, sources, domainChallenge, noDomainKind, services, noThirdPartyAccounts, listing, salePriceCents, saleCurrency, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason, revenueHandover, assetType, channel, channelReview]
       properties:
         assetType: { $ref: "#/components/schemas/AssetType" }
         channel: { oneOf: [{ $ref: "#/components/schemas/ChannelDetails" }, { type: "null" }], description: A social channel's details; null until the seller saves them }
@@ -9080,6 +9083,8 @@ components:
         services: { type: array, items: { $ref: "#/components/schemas/ProductService" } }
         noThirdPartyAccounts: { type: boolean, description: The seller confirmed this product has no third-party accounts to transfer. }
         listing: { oneOf: [{ $ref: "#/components/schemas/StudioListing" }, { type: "null" }] }
+        salePriceCents: { type: [integer, "null"], format: int64, description: What the seller's completed sale brought in. Set only in the seller's archive. }
+        saleCurrency: { type: [string, "null"], description: The currency of salePriceCents }
         suggestedPriceCents: { type: integer, format: int64, description: "2.5x annualized MRR, or $5,000 without revenue" }
         suggestedRange: { oneOf: [{ $ref: "#/components/schemas/SuggestedRange" }, { type: "null" }], description: The valuation model's range for the stored metrics, verified first. Null without revenue. }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" }, description: Pending offers on the listing }
@@ -9237,6 +9242,7 @@ components:
         supportDays: { type: integer, minimum: 0, maximum: 365 }
         conditions: { type: string, maxLength: 2000 }
         governingLaw: { type: string, maxLength: 200 }
+        documentHash: { type: string, description: "The letter's documentHash when the edit was started. When the letter has changed since, the answer is 409 DOCUMENT_CHANGED and nothing is saved. Left out, the letter is saved over whatever is there." }
     ExclusivityRequest:
       description: The new end date and the proposer's signature (see SignRequest). It needs no documentHash, since the terms are in the request.
       type: object

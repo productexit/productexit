@@ -19,7 +19,7 @@ export function GuidesPage() {
       </p>
       {guides.isPending ? (
         <p className="mt-10 text-slate-500" aria-busy="true">Loading…</p>
-      ) : guides.isError ? (
+      ) : guides.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{guides.error.message}</p>
       ) : (
         <ul className="mt-10 grid gap-5 md:grid-cols-2">

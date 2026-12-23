@@ -29,7 +29,7 @@ export function SavedSearchesPage() {
       <div className="mt-8" aria-live="polite">
         {searches.isPending ? (
           <p className="text-slate-500 animate-loading">Loading…</p>
-        ) : searches.isError ? (
+        ) : searches.isLoadingError ? (
           <p role="alert" className="text-red-700">{searches.error.message}</p>
         ) : searches.data.length === 0 ? (
           <EmptyState title="No saved searches yet" headingLevel={2} actions={[{ to: '/', label: 'Search the marketplace' }]}>

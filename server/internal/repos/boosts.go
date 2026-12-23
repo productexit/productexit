@@ -484,8 +484,10 @@ func BoostEvents(ctx context.Context, db DBTX, id uuid.UUID) ([]models.BoostEven
 	return out, rows.Err()
 }
 
-// DueBoostIDs returns manual boosts whose next step is due: scheduled ones
-// past their start, running ones past their end, and results emails due.
+// DueBoostIDs returns boosts whose next step is due: scheduled manual ones past
+// their start, running ones past their end, and results emails due. The syncer
+// ends a meta_api boost; one still running a day after its end (credentials
+// removed, Meta refusing us) is ended here.
 func DueBoostIDs(ctx context.Context, db DBTX, limit int) (start, end, results []uuid.UUID, err error) {
 	collect := func(sql string) ([]uuid.UUID, error) {
 		rows, err := db.Query(ctx, sql, limit)
@@ -507,8 +509,8 @@ func DueBoostIDs(ctx context.Context, db DBTX, limit int) (start, end, results [
 		AND starts_at <= now() ORDER BY starts_at LIMIT $1`); err != nil {
 		return
 	}
-	if end, err = collect(`SELECT id FROM boost_campaigns WHERE status = 'running' AND fulfilment = 'manual'
-		AND ends_at <= now() ORDER BY ends_at LIMIT $1`); err != nil {
+	if end, err = collect(`SELECT id FROM boost_campaigns WHERE status = 'running'
+		AND ends_at <= now() - CASE WHEN fulfilment = 'manual' THEN interval '0' ELSE interval '1 day' END ORDER BY ends_at LIMIT $1`); err != nil {
 		return
 	}
 	// A meta_api boost's results wait for the syncer's final pull

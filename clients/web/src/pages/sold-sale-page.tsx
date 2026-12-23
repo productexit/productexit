@@ -2,13 +2,13 @@ import { Link, useParams } from 'react-router'
 import { useSoldSale } from '../features/sold/api'
 import { badgeLabels, saleMultiple, salePrice, saleTitle } from '../features/sold/format'
 import { shortDate } from '../lib/format'
-import { NotFoundPage } from './not-found-page'
+import { PageError } from '../components/page-error'
 
 /** /sold/<dealId>: one public sale. */
 export function SoldSalePage() {
   const { saleId = '' } = useParams()
   const sale = useSoldSale(saleId)
-  if (sale.isError) return <NotFoundPage />
+  if (sale.isLoadingError) return <PageError error={sale.error} onRetry={() => void sale.refetch()} />
   if (sale.isPending) return <p className="mx-auto max-w-4xl px-6 py-16 text-slate-500" aria-busy="true">Loading…</p>
   const s = sale.data
   const multiple = saleMultiple(s.multipleX100)
@@ -25,7 +25,7 @@ export function SoldSalePage() {
       <h1 className="font-display mt-2 text-5xl">{saleTitle(s)}</h1>
       <dl className="mt-8 grid gap-6 rounded-2xl border border-slate-200 bg-white p-7 sm:grid-cols-2">
         <Fact label={s.visibility === 'full' ? 'Sale price' : 'Price range'} value={salePrice(s)} />
-        <Fact label="Multiple" value={multiple ?? 'No revenue at sale'} />
+        <Fact label="Multiple" value={multiple ?? (s.mrrBand === 'Not shown' ? 'Not shown' : 'No revenue at sale')} />
         <Fact label="Revenue at sale" value={s.mrrBand} />
         <Fact label="Business model" value={s.businessModel.replace(/_/g, ' ')} />
         {s.daysToSell !== null && <Fact label="Time to sell" value={`${s.daysToSell} days`} />}

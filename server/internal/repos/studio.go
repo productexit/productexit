@@ -103,7 +103,36 @@ func StudioProducts(ctx context.Context, db DBTX, ownerID uuid.UUID, productID *
 
 // ArchiveProducts lists products a completed sale transferred away from userID.
 func ArchiveProducts(ctx context.Context, db DBTX, userID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
-	return studioProductRows(ctx, db, "p.former_owner_id = $1", userID, productID)
+	out, err := studioProductRows(ctx, db, "p.former_owner_id = $1", userID, productID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(ctx, `
+		SELECT DISTINCT ON (l.product_id) l.product_id, d.amount_cents, d.currency
+		  FROM deals d JOIN listings l ON l.id = d.listing_id
+		 WHERE d.seller_id = $1 AND d.status = 'completed'
+		 ORDER BY l.product_id, d.completed_at DESC NULLS LAST`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sales := map[uuid.UUID]models.SaleFigures{}
+	for rows.Next() {
+		var id uuid.UUID
+		var amount int64
+		var currency string
+		if err := rows.Scan(&id, &amount, &currency); err != nil {
+			return nil, err
+		}
+		sales[id] = models.SaleFigures{SalePriceCents: &amount, SaleCurrency: &currency}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Card.SaleFigures = sales[out[i].Card.ID]
+	}
+	return out, nil
 }
 
 func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {

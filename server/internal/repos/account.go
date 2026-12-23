@@ -54,7 +54,7 @@ func ClaimDueDeletion(ctx context.Context, db DBTX, skip []uuid.UUID) (uuid.UUID
 // AnonymiseUser replaces the personal fields of an account and keeps the row,
 // so deals, agreements and messages still point at something. Messages and
 // deals show "Deleted user" from the display name. The platform role returns
-// to user so a deleted admin is not counted by CountAdmins.
+// to user so a deleted admin is not counted by CountOtherAdmins.
 func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEmail string) error {
 	_, err := db.Exec(ctx, `
 		UPDATE users SET

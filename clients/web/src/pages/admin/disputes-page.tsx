@@ -31,7 +31,7 @@ export function AdminDisputesPage() {
       <section className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-live="polite">
         {disputes.isPending ? (
           <p className="p-6 text-slate-500 animate-loading">Loading disputes…</p>
-        ) : disputes.isError ? (
+        ) : disputes.isLoadingError ? (
           <p role="alert" className="p-6 text-red-700">{disputes.error.message}</p>
         ) : rows.length === 0 ? (
           <p className="p-6 text-slate-600">{status === 'open' ? 'No open disputes.' : 'No disputes.'}</p>
@@ -51,6 +51,7 @@ export function AdminDisputesPage() {
             </tbody>
           </table>
         )}
+        {disputes.isFetchNextPageError && <p role="alert" className="p-3 text-center text-red-700">{disputes.error.message}</p>}
         {disputes.hasNextPage && (
           <div className="border-t border-slate-200 p-3 text-center">
             <button type="button" onClick={() => void disputes.fetchNextPage()} className="rounded-lg px-4 py-2 font-semibold text-brand-700 hover:bg-slate-50">

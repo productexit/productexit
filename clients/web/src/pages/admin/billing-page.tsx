@@ -14,7 +14,7 @@ import {
   type BillingProduct,
   type SubjectType,
 } from '../../features/billing/api'
-import { longDate } from '../../lib/format'
+import { amountHint, longDate, moneyTextToCents } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
 
 const field = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -34,7 +34,7 @@ export function AdminBillingPage() {
       </p>
       {catalog.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading…</p>
-      ) : catalog.isError ? (
+      ) : catalog.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{catalog.error.message}</p>
       ) : (
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6">
@@ -79,6 +79,7 @@ function ProductForm({ product, onDone }: { product: BillingProduct | null; onDo
   const [description, setDescription] = useState(product?.description ?? '')
   const [kind, setKind] = useState<BillingKind>(product?.kind ?? 'one_time')
   const [amount, setAmount] = useState(product ? (product.amountCents / 100).toFixed(2) : '')
+  const [amountError, setAmountError] = useState('')
   const [currency, setCurrency] = useState(product?.currency ?? 'usd')
   const [interval, setInterval] = useState<'month' | 'year'>(product?.interval === 'year' ? 'year' : 'month')
   const [active, setActive] = useState(product?.active ?? true)
@@ -90,6 +91,9 @@ function ProductForm({ product, onDone }: { product: BillingProduct | null; onDo
 
   function submit(e: FormEvent) {
     e.preventDefault()
+    const amountCents = moneyTextToCents(amount)
+    setAmountError(amountCents === null ? amountHint : '')
+    if (amountCents === null) return
     const metadata: Record<string, unknown> = { ...product?.metadata, subject }
     delete metadata.duration_days
     // Only the Pro grant is edited here. A boost package or an extra seat keeps its own.
@@ -101,7 +105,7 @@ function ProductForm({ product, onDone }: { product: BillingProduct | null; onDo
         key,
         draft: {
           name, description, kind, currency, active, metadata,
-          amountCents: Math.round(Number(amount) * 100),
+          amountCents,
           interval: kind === 'subscription' ? interval : '',
         },
       },
@@ -174,6 +178,7 @@ function ProductForm({ product, onDone }: { product: BillingProduct | null; onDo
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> On sale
         </label>
       </div>
+      {amountError && <p role="alert" className="text-sm text-red-700">Amount: {amountError}</p>}
       <FormError error={save.error} />
       <div className="flex gap-3">
         <button type="submit" disabled={save.isPending} className="rounded-md bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60">
@@ -222,7 +227,7 @@ function Entitlements({ products }: { products: BillingProduct[] }) {
         <div className="mt-4">
           {list.isPending ? (
             <p className="text-slate-500 animate-loading">Loading…</p>
-          ) : list.isError ? (
+          ) : list.isLoadingError ? (
             <p role="alert" className="text-red-700">{list.error.message}</p>
           ) : list.data.length === 0 ? (
             <p className="text-slate-600">No entitlements.</p>

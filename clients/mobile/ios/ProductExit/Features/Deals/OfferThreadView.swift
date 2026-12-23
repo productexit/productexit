@@ -56,7 +56,7 @@ struct OfferThreadView: View {
                     OfferAnswerControls(
                         offerID: thread.id, amountCents: thread.amountCents, currency: thread.currency, awaiting: thread.awaiting,
                         counter: thread.awaiting == .buyer ? CounterSummary(thread) : nil, listingName: thread.productName,
-                        api: api, recheck: { await offers.standing(of: thread.threadId) }, changed: offers.load, report: show, coming: $coming
+                        assetType: thread.assetType, api: api, recheck: { await offers.standing(of: thread.threadId) }, changed: offers.load, report: show, coming: $coming
                     )
                     .id(thread.id) // a new proposal gets fresh controls
                 }
@@ -117,7 +117,9 @@ struct OfferAnswerControls: View {
 
     private let counter: CounterSummary?
     private let listingName: String
-    private let minInspectionDays: Int
+    /// The listing's own, where its page is what shows these. Nil in the offers list.
+    private let minInspectionDays: Int?
+    private let assetType: String?
     private let report: (OfferNote?) -> Void
     private let api: OffersAPI
     private let recheck: OfferRecheck
@@ -126,7 +128,7 @@ struct OfferAnswerControls: View {
 
     init(
         offerID: String, amountCents: Int64, currency: String, awaiting: OfferSide, counter: CounterSummary?, listingName: String,
-        minInspectionDays: Int = 7, api: OffersAPI, recheck: @escaping OfferRecheck, changed: @escaping OfferChanged,
+        minInspectionDays: Int? = nil, assetType: String? = nil, api: OffersAPI, recheck: @escaping OfferRecheck, changed: @escaping OfferChanged,
         report: @escaping (OfferNote?) -> Void, coming: Binding<ComingPage?>
     ) {
         _response = State(initialValue: OfferResponse(
@@ -135,6 +137,7 @@ struct OfferAnswerControls: View {
         self.counter = counter
         self.listingName = listingName
         self.minInspectionDays = minInspectionDays
+        self.assetType = assetType
         self.report = report
         self.api = api
         self.recheck = recheck
@@ -175,7 +178,8 @@ struct OfferAnswerControls: View {
         .sheet(isPresented: $isCountering) {
             CounterSheet(form: CounterForm(
                 offerID: response.offerID, currentCents: response.amountCents, currency: response.currency,
-                minInspectionDays: minInspectionDays, api: api, recheck: recheck, changed: changed
+                minInspectionDays: minInspectionDays ?? FeeTerms.shortestInspection(fees?.minInspectionDays, assetType: assetType),
+                api: api, recheck: recheck, changed: changed
             ), listingName: listingName, report: report)
         }
         .sheet(isPresented: $isReadingFees) {

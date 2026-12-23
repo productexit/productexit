@@ -6,6 +6,8 @@ import type { BackgroundCheckStatus } from '../../lib/schemas'
 
 export const publicSettingsSchema = z.object({
   successFeeBps: z.number().int().nonnegative(),
+  /** The shortest inspection a counter-offer can ask for (longer for a channel). */
+  minInspectionDays: z.number().int().positive().default(7),
   auctionDurationsDays: z.array(z.number().int().positive()),
   loiThresholdCents: z.number().int().nonnegative(),
   /** The letter-of-intent limit in each listing currency; 0 means every offer opens one. */

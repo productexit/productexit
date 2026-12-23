@@ -126,7 +126,7 @@ export function AdminProofOfFundsPage() {
       </div>
       {proofs.isPending ? (
         <p className="mt-6 text-slate-500">Loading…</p>
-      ) : proofs.isError ? (
+      ) : proofs.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{proofs.error.message}</p>
       ) : proofs.data.length === 0 ? (
         <p className="mt-6 text-slate-600">Nothing in this queue.</p>

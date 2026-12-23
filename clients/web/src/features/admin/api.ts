@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import { platformRoleSchema, type PlatformRole } from '../../lib/schemas'
@@ -69,14 +69,21 @@ const adminUserKey = (id: string) => ['admin', 'user', id] as const
 
 export type UserFilters = { query: string; role: PlatformRole | ''; status: 'active' | 'suspended' | '' }
 
+const usersPerPage = 50
+
 export function useAdminUsers(filters: UserFilters) {
-  const params = new URLSearchParams({ limit: '50' })
+  const params = new URLSearchParams({ limit: String(usersPerPage) })
   if (filters.query) params.set('q', filters.query)
   if (filters.role) params.set('role', filters.role)
   if (filters.status) params.set('status', filters.status)
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...adminUsersKey, filters],
-    queryFn: ({ signal }) => apiFetch(`/api/v1/admin/users?${params}`, adminUserListSchema, { signal }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => apiFetch(`/api/v1/admin/users?${params}&offset=${pageParam}`, adminUserListSchema, { signal }),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.length * usersPerPage
+      return last.users.length > 0 && loaded < last.total && loaded <= 10_000 ? loaded : undefined
+    },
   })
 }
 

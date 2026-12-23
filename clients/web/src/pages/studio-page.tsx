@@ -156,7 +156,7 @@ export function StudioPage() {
 
       {products.isPending ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading your listings…</p>
-      ) : products.isError ? (
+      ) : products.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{products.error.message}</p>
       ) : (
         <>

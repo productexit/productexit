@@ -40,7 +40,7 @@ type RepoStats struct {
 	Commits30d    int
 	Commits90d    int
 	LastCommitAt  *time.Time
-	Contributors  int
+	Contributors  *int // nil when GitHub can't list them
 	RepoCreatedAt time.Time
 	OpenIssues    int
 	CIConfigured  bool
@@ -102,23 +102,6 @@ func GitHubInstallationOwner(ctx context.Context, db DBTX, id int64) (uuid.UUID,
 	var u uuid.UUID
 	err := db.QueryRow(ctx, `SELECT user_id FROM github_installations WHERE id = $1`, id).Scan(&u)
 	return u, translate(err)
-}
-
-// DeleteGitHubInstallation forgets an installation and unlinks its repositories.
-// It returns the products that lost a repository.
-func DeleteGitHubInstallation(ctx context.Context, db DBTX, id int64) ([]uuid.UUID, error) {
-	rows, err := db.Query(ctx, `SELECT DISTINCT product_id FROM product_repos WHERE installation_id = $1`, id)
-	if err != nil {
-		return nil, err
-	}
-	products, err := collectUUIDs(rows)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(ctx, `DELETE FROM github_installations WHERE id = $1`, id); err != nil {
-		return nil, err
-	}
-	return products, nil
 }
 
 func collectUUIDs(rows interface {

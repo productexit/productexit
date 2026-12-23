@@ -76,6 +76,14 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &a) && (a.Status == http.StatusNotFound || a.Status == http.StatusForbidden)
 }
 
+// IsGone reports whether err is a plain 404. Use it before forgetting
+// something: IsNotFound also accepts a 403, which GitHub answers for a
+// suspended installation or a rate limit.
+func IsGone(err error) bool {
+	var a *APIError
+	return errors.As(err, &a) && a.Status == http.StatusNotFound
+}
+
 // New creates a Client. It fails when the private key can't be parsed.
 func New(cfg Config) (*Client, error) {
 	if cfg.APIBase == "" {
@@ -408,14 +416,20 @@ func (c *Client) LastCommit(ctx context.Context, token, fullName string) (time.T
 	return out[0].Commit.Committer.Date, nil
 }
 
-// Contributors counts contributors, anonymous ones included.
-func (c *Client) Contributors(ctx context.Context, token, fullName string) (int, error) {
-	n, _, err := c.countList(ctx, token, "/repos/"+fullName+"/contributors?per_page=1&anon=1")
+// Contributors counts contributors, including anonymous ones. known is false
+// for a repository whose history is too large for GitHub to list them.
+func (c *Client) Contributors(ctx context.Context, token, fullName string) (n int, known bool, err error) {
+	n, _, err = c.countList(ctx, token, "/repos/"+fullName+"/contributors?per_page=1&anon=1")
 	var a *APIError
-	if errors.As(err, &a) && a.Status == http.StatusNoContent {
-		return 0, nil
+	if errors.As(err, &a) {
+		switch {
+		case a.Status == http.StatusNoContent:
+			return 0, true, nil
+		case a.Status == http.StatusForbidden && strings.Contains(a.Body, "too large to list contributors"):
+			return 0, false, nil
+		}
 	}
-	return n, err
+	return n, err == nil, err
 }
 
 // HasWorkflows reports whether the repository has GitHub Actions workflow

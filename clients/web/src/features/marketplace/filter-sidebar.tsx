@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { currencySymbol, symbolPadding } from '../../lib/format'
+import { currencySymbol, moneyKeystrokes, symbolPadding } from '../../lib/format'
 import { usePublicSettings } from '../platform/api'
 import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
 import { assetTypeLabel, assetTypes, billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
@@ -66,11 +66,11 @@ function PriceInput({
         <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
         <input
           id={id}
-          inputMode="numeric"
+          inputMode="decimal"
           autoComplete="off"
           placeholder={placeholder}
           value={draft}
-          onChange={(e) => setDraft(e.target.value.replace(/[^\d,]/g, ''))}
+          onChange={(e) => setDraft(moneyKeystrokes(e.target.value))}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()

@@ -27,6 +27,8 @@ public struct OfferThread: Decodable, Hashable, Sendable, Identifiable {
     public let id: String
     public let threadId: String
     public let listingId: String
+    /// What is being sold, such as `web_app` or `social_channel`.
+    public let assetType: String?
     /// The name, or what the NDA lets them see of it.
     public let productName: String
     public let amountCents: Int64
@@ -209,13 +211,25 @@ public struct FeeSummary: Hashable, Sendable {
 public struct FeeTerms: Decodable, Hashable, Sendable {
     public let successFeeBps: Int?
     public let escrowFeePayer: EscrowFeePayer?
+    /// The shortest inspection a counter-offer can ask for. Nil from a server that doesn't say.
+    public let minInspectionDays: Int?
 
-    public init(successFeeBps: Int?, escrowFeePayer: EscrowFeePayer?) {
+    public init(successFeeBps: Int?, escrowFeePayer: EscrowFeePayer?, minInspectionDays: Int? = nil) {
         self.successFeeBps = successFeeBps
         self.escrowFeePayer = escrowFeePayer
+        self.minInspectionDays = minInspectionDays
     }
 
+    public func shortestInspection(assetType: String?) -> Int { Self.shortestInspection(minInspectionDays, assetType: assetType) }
+
+    /// The platform's minimum (7 when it isn't known), and at least 14 for a channel, as the website's `CounterDialog`.
+    public static func shortestInspection(_ platformMinimum: Int?, assetType: String?) -> Int {
+        max(platformMinimum ?? 7, assetType == "social_channel" ? 14 : 1)
+    }
+
+    /// The fees shown on a seller's counter. The seller pays the success fee, at a rate that depends on their listing
+    /// and isn't known here, so it is left out rather than quoted at the platform's rate.
     public func summary(priceCents: Int64, currency: String, locale: Locale = .current) -> FeeSummary? {
-        FeeSummary(priceCents: priceCents, currency: currency, feeBps: successFeeBps, escrowFeePayer: escrowFeePayer, locale: locale)
+        FeeSummary(priceCents: priceCents, currency: currency, feeBps: nil, escrowFeePayer: escrowFeePayer, locale: locale)
     }
 }

@@ -436,7 +436,7 @@ func TestChannelSalesStayOutOfSoftwareFigures(t *testing.T) {
 	if _, ok, err := soldMarketMultiple(ctx, pool, category); err != nil || ok {
 		t.Errorf("channel sales feed the valuation: %v %v", ok, err)
 	}
-	if comps, err := repos.ComparableSales(ctx, pool, category, 0, 1<<40, 10); err != nil || len(comps) != 0 {
+	if comps, err := repos.ComparableSales(ctx, pool, category, "USD", 0, 1<<40, 10); err != nil || len(comps) != 0 {
 		t.Errorf("comparables: %v %+v", err, comps)
 	}
 	// They are still on the public list, described as what they are.

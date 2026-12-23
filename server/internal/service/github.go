@@ -306,9 +306,9 @@ func (s *GitHubService) Settings(ctx context.Context, ownerID, productID uuid.UU
 	var all []models.GitHubAvailableRepo
 	for _, in := range insts {
 		tok, err := c.InstallationToken(ctx, in.ID)
-		if githubapp.IsNotFound(err) {
+		if githubapp.IsGone(err) {
 			// Uninstalled on GitHub; the webhook may have been missed.
-			if err := s.forgetInstallation(ctx, in.ID); err != nil {
+			if err := s.installationGone(ctx, in.ID); err != nil {
 				return out, err
 			}
 			continue
@@ -352,21 +352,6 @@ func presentRepo(r repos.ProductRepoRow) models.GitHubRepo {
 		ShowName: r.ShowName, Languages: langs, Commits30d: r.Commits30d, Commits90d: r.Commits90d,
 		LastCommitAt: r.LastCommitAt, Contributors: r.Contributors, RepoCreatedAt: r.RepoCreatedAt, OpenIssues: r.OpenIssues,
 		CIConfigured: r.CIConfigured, SyncedAt: r.SyncedAt, SyncError: r.SyncError}
-}
-
-func (s *GitHubService) forgetInstallation(ctx context.Context, id int64) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		products, err := repos.DeleteGitHubInstallation(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		for _, p := range products {
-			if err := repos.RefreshGitHubSource(ctx, tx, p); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
 
 // LinkRepo adds a repository to the product. The repository must be visible to
@@ -535,7 +520,7 @@ func (s *GitHubService) collect(ctx context.Context, r repos.ProductRepoRow) err
 	if err != nil {
 		return err
 	}
-	contributors, err := c.Contributors(ctx, tok, name)
+	contributors, contributorsKnown, err := c.Contributors(ctx, tok, name)
 	if err != nil {
 		return err
 	}
@@ -544,9 +529,12 @@ func (s *GitHubService) collect(ctx context.Context, r repos.ProductRepoRow) err
 		return err
 	}
 	st := repos.RepoStats{FullName: name, Private: repo.Private, Languages: langs, Commits30d: c30, Commits90d: c90,
-		Contributors: contributors, RepoCreatedAt: repo.CreatedAt, OpenIssues: repo.OpenIssues, CIConfigured: ci}
+		RepoCreatedAt: repo.CreatedAt, OpenIssues: repo.OpenIssues, CIConfigured: ci}
 	if !last.IsZero() {
 		st.LastCommitAt = &last
+	}
+	if contributorsKnown {
+		st.Contributors = &contributors
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := repos.SaveRepoStats(ctx, tx, r.RepoID, st); err != nil {

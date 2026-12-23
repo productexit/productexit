@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,10 +54,12 @@ type SEOService struct {
 	opts       SEOOptions
 	client     *http.Client
 
-	mu        sync.Mutex
-	shell     string
-	shellAt   time.Time
-	fetchHook func(ctx context.Context) (string, error) // tests
+	mu      sync.Mutex
+	shell   string
+	shellAt time.Time
+	// shellFailedAt is the last failed fetch; see shellRetry.
+	shellFailedAt time.Time
+	fetchHook     func(ctx context.Context) (string, error) // tests
 }
 
 // NewSEOService creates an SEOService.
@@ -86,6 +89,11 @@ type SEOPage struct {
 
 const shellTTL = time.Minute
 
+// shellRetry is how long a failed fetch is remembered. Fetches are serialised,
+// so without it every page would wait out the timeout in turn while the web
+// server is down.
+const shellRetry = 5 * time.Second
+
 // ErrShellUnavailable means the SPA shell could not be fetched; the web
 // server falls back to serving its own index.html.
 var ErrShellUnavailable = apierr.Unavailable("The page shell is not available.")
@@ -96,19 +104,30 @@ func (s *SEOService) getShell(ctx context.Context) (string, error) {
 	if s.shell != "" && time.Since(s.shellAt) < shellTTL {
 		return s.shell, nil
 	}
+	if time.Since(s.shellFailedAt) < shellRetry {
+		return s.staleShell()
+	}
 	fetch := s.fetchShell
 	if s.fetchHook != nil {
 		fetch = s.fetchHook
 	}
 	body, err := fetch(ctx)
 	if err != nil || !strings.Contains(body, "</head>") {
-		if s.shell != "" {
-			return s.shell, nil // stale beats nothing
+		if ctx.Err() == nil { // the visitor leaving says nothing about the web server
+			s.shellFailedAt = time.Now()
 		}
-		return "", ErrShellUnavailable
+		return s.staleShell()
 	}
-	s.shell, s.shellAt = body, time.Now()
+	s.shell, s.shellAt, s.shellFailedAt = body, time.Now(), time.Time{}
 	return body, nil
+}
+
+// staleShell is the last shell fetched, which beats nothing. s.mu is held.
+func (s *SEOService) staleShell() (string, error) {
+	if s.shell != "" {
+		return s.shell, nil
+	}
+	return "", ErrShellUnavailable
 }
 
 func (s *SEOService) fetchShell(ctx context.Context) (string, error) {
@@ -231,7 +250,8 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	case strings.HasPrefix(path, "/c/"):
 		return s.categoryMeta(ctx, strings.TrimPrefix(path, "/c/"))
 	case strings.HasPrefix(path, "/legal/"):
-		return legalMeta(path), "", nil
+		m, err := s.legalMeta(ctx, path)
+		return m, "", err
 	case path == "/sold":
 		m := soldIndexMeta()
 		links, err := s.soldLinks(ctx)
@@ -597,15 +617,30 @@ var legalTitles = map[string]string{
 	"terms": "Terms of Service", "privacy": "Privacy Policy", "fees": "Fees", "acceptable-use": "Acceptable Use Policy", "cookies": "Cookie Policy",
 }
 
-func legalMeta(path string) pageMeta {
-	kind := strings.SplitN(strings.TrimPrefix(path, "/legal/"), "/", 2)[0]
-	title, ok := legalTitles[kind]
-	if !ok {
-		return notFoundMeta(path)
+// legalMeta covers /legal/<kind> and /legal/<kind>/v/<version>, for a version
+// that was published.
+func (s *SEOService) legalMeta(ctx context.Context, path string) (pageMeta, error) {
+	parts := strings.Split(strings.TrimPrefix(path, "/legal/"), "/")
+	title, ok := legalTitles[parts[0]]
+	switch {
+	case !ok || (len(parts) != 1 && (len(parts) != 3 || parts[1] != "v")):
+		return notFoundMeta(path), nil
+	case len(parts) == 3:
+		n, err := strconv.ParseInt(parts[2], 10, 32)
+		if err != nil || strconv.FormatInt(n, 10) != parts[2] {
+			return notFoundMeta(path), nil
+		}
+		_, err = repos.LegalVersion(ctx, s.pool, strings.ReplaceAll(parts[0], "-", "_"), int(n))
+		if errors.Is(err, repos.ErrNotFound) {
+			return notFoundMeta(path), nil
+		}
+		if err != nil {
+			return pageMeta{}, err
+		}
 	}
 	return pageMeta{
 		Status: http.StatusOK, Title: title + " · Product Exit", Description: title + " for Product Exit, the marketplace for software businesses.", Path: path,
-	}
+	}, nil
 }
 
 func clip(s string, max int) string {

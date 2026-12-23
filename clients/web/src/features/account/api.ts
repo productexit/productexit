@@ -101,6 +101,10 @@ export const referralSummarySchema = z.object({
   pendingCents: z.number().int(),
   approvedCents: z.number().int(),
   paidCents: z.number().int(),
+  /** What is owed in each currency; the three figures above are US dollars only. */
+  totals: z
+    .array(z.object({ currency: z.string(), pendingCents: z.number().int(), approvedCents: z.number().int(), paidCents: z.number().int() }))
+    .default([]),
   taxFormOnFile: z.boolean(),
   w9ThresholdCents: z.number().int(),
   terms: z.object({

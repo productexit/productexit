@@ -22,7 +22,7 @@ const brokerFeeStartKey = "broker_fee_invoicing_from"
 // Exit invoice. The fee was already collected through Escrow.com, so the
 // invoice is issued as paid: it is a compliant document, not a second charge.
 // Does nothing unless platform_settings.broker_fee_invoicing is on and Stripe
-// is configured. Each step uses an idempotency key derived from the deal.
+// is configured.
 func (s *DealStructuresService) billBrokerFees(ctx context.Context) {
 	if s.billing == nil {
 		return
@@ -84,21 +84,15 @@ func (s *DealStructuresService) issueBrokerFee(ctx context.Context, client *stri
 		return err
 	}
 	currency := strings.ToLower(f.Currency)
-	key := f.DealID.String()
-	invoiceID, err := client.CreateInvoice(ctx, customerID, currency, feeInvoiceDays, autoTax,
-		map[string]string{"deal_id": key, "kind": "broker_fee"}, "broker-fee-invoice-"+key)
+	invoiceID, _, err := issueFeeInvoice(ctx, client, feeInvoice{
+		kind: "broker_fee", keyPrefix: "broker-fee", dealID: f.DealID, customerID: customerID,
+		amountCents: fee, currency: currency, autoTax: autoTax, description: "Product Exit success fee, deal " + c.Reference,
+		finish: func(id string) error {
+			return client.PayInvoiceOutOfBand(ctx, id, "broker-fee-paid-"+f.DealID.String())
+		},
+	})
 	if err != nil {
-		return billingStripeFailure(ctx, "create broker fee invoice", err)
-	}
-	if err := client.CreateInvoiceItem(ctx, customerID, invoiceID, fee, currency,
-		"Product Exit success fee, deal "+c.Reference, "broker-fee-item-"+key); err != nil {
-		return billingStripeFailure(ctx, "create broker fee invoice item", err)
-	}
-	if err := client.FinalizeInvoice(ctx, invoiceID, "broker-fee-finalize-"+key); err != nil {
-		return billingStripeFailure(ctx, "finalise broker fee invoice", err)
-	}
-	if err := client.PayInvoiceOutOfBand(ctx, invoiceID, "broker-fee-paid-"+key); err != nil {
-		return billingStripeFailure(ctx, "mark broker fee invoice paid", err)
+		return err
 	}
 	return repos.MarkBrokerFeeInvoiced(ctx, s.pool, f.DealID, invoiceID)
 }

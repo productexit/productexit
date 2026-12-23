@@ -24,7 +24,7 @@ export function AdminEmailsPage() {
       <p className="mt-1 text-slate-600">Plain-text emails. Changes apply to the next email sent.</p>
       {query.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading templates…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{query.error.message}</p>
       ) : (
         <div className="mt-6 space-y-5">
@@ -52,7 +52,7 @@ export function AdminEmailsPage() {
                       {t.customized && t.updatedAt ? `Edited ${longDate(t.updatedAt)}` : 'Default'}
                     </span>
                   </button>
-                  {open && <Editor key={t.key + (t.updatedAt ?? '')} template={t} />}
+                  {open && <Editor key={t.key} template={t} />}
                 </li>
               )
             })}
@@ -148,7 +148,7 @@ function Deliveries({ templates }: { templates: EmailTemplate[] }) {
       )}
       {query.isPending ? (
         <p className="mt-4 text-slate-500 animate-loading">Loading deliveries…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-4 text-red-700">{query.error.message}</p>
       ) : query.data.length === 0 ? (
         <p className="mt-4 text-slate-600">No emails yet.</p>
@@ -273,7 +273,7 @@ function Editor({ template }: { template: EmailTemplate }) {
             type="button"
             disabled={reset.isPending}
             onClick={() => {
-              if (window.confirm('Restore the built-in text for this email?')) reset.mutate(template.key)
+              if (window.confirm('Restore the built-in text for this email?')) reset.mutate(template.key, { onSuccess: (restored) => { setSubject(restored.subject); setBody(restored.body) } })
             }}
             className="rounded-lg px-4 py-2 font-semibold text-slate-700 hover:bg-slate-100"
           >

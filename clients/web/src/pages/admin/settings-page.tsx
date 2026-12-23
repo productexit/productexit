@@ -15,10 +15,10 @@ export function AdminSettingsPage() {
       </header>
       {threshold.isPending ? (
         <p className="text-slate-500" aria-busy="true">Loading…</p>
-      ) : threshold.isError ? (
+      ) : threshold.isLoadingError ? (
         <p role="alert" className="text-red-700">{threshold.error.message}</p>
       ) : (
-        <ThresholdForm key={threshold.data.amountCents} current={threshold.data} />
+        <ThresholdForm current={threshold.data} />
       )}
       <ChannelListings />
     </div>
@@ -39,7 +39,7 @@ function ChannelListings() {
       </p>
       {setting.isPending ? (
         <p className="text-sm text-slate-500" aria-busy="true">Loading…</p>
-      ) : setting.isError ? (
+      ) : setting.isLoadingError ? (
         <p role="alert" className="text-sm text-red-700">{setting.error.message}</p>
       ) : (
         <>

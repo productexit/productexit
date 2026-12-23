@@ -6,7 +6,7 @@ import { buyerTypeLabel, tierLabel } from '../features/buyers/labels'
 import { billingModelLabel, categoryLabel } from '../features/marketplace/labels'
 import { profileName, usePublicProfile } from '../features/profile/api'
 import { TrackRecordSection } from '../features/reviews/track-record'
-import { ApiError } from '../lib/api'
+import { ApiError, isGone } from '../lib/api'
 import { initials, money } from '../lib/format'
 
 export function PublicProfilePage() {
@@ -15,12 +15,12 @@ export function PublicProfilePage() {
   const auth = useAuth()
 
   if (profile.isPending) return <p className="mx-auto max-w-2xl px-6 py-16 text-slate-500 animate-loading">Loading profile…</p>
-  if (profile.isError) {
+  if (profile.isLoadingError || isGone(profile.error)) {
     const notFound = profile.error instanceof ApiError && profile.error.status === 404
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <h1 className="text-3xl font-bold">{notFound ? 'Profile not found' : "We couldn't load this profile"}</h1>
-        <p className="mt-3 text-slate-600">{notFound ? 'This account may have been removed.' : profile.error.message}</p>
+        <p className="mt-3 text-slate-600">{notFound ? 'This account may have been removed.' : profile.error?.message}</p>
       </div>
     )
   }

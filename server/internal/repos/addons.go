@@ -38,18 +38,18 @@ func LatestValuationReport(ctx context.Context, db DBTX, productID, ownerID uuid
 }
 
 // ComparableSales lists public sales (the /sold record, epic 29) in a category
-// whose price falls in [low, high]. Hidden sales and channels are left out. It returns no
+// whose price falls in [low, high] of one currency. Hidden sales and channels are left out. It returns no
 // names: a sale is shown as a price and a date.
-func ComparableSales(ctx context.Context, db DBTX, category string, low, high int64, limit int) ([]models.ComparableSale, error) {
+func ComparableSales(ctx context.Context, db DBTX, category, currency string, low, high int64, limit int) ([]models.ComparableSale, error) {
 	rows, err := db.Query(ctx, `
 		SELECT p.category, p.stage, d.amount_cents, d.currency, d.completed_at
 		  FROM deals d
 		  JOIN listings l ON l.id = d.listing_id
 		  JOIN products p ON p.id = l.product_id
 		 WHERE d.status = 'completed' AND d.completed_at IS NOT NULL AND d.sale_visibility <> 'hidden'
-		   AND p.category = $1 AND `+notChannelSQL+` AND d.amount_cents BETWEEN $2 AND $3
+		   AND p.category = $1 AND `+notChannelSQL+` AND d.currency = $5 AND d.amount_cents BETWEEN $2 AND $3
 		 ORDER BY d.completed_at DESC
-		 LIMIT $4`, category, low, high, limit)
+		 LIMIT $4`, category, low, high, limit, currency)
 	if err != nil {
 		return nil, err
 	}

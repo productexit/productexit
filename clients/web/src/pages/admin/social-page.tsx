@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '../../features/auth/auth-context'
+import { useIsAdmin } from '../../features/auth/use-is-admin'
 import {
   networkLabel,
   statusLabel,
@@ -115,8 +115,7 @@ function Row({ post, isAdmin }: { post: AdminSocialPost; isAdmin: boolean }) {
 
 /** Staff: posts of new listings on Product Exit's Facebook Page and X account. Admins retry and delete. */
 export function AdminSocialPage() {
-  const auth = useAuth()
-  const isAdmin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
+  const isAdmin = useIsAdmin()
   const [status, setStatus] = useState<SocialPostStatus | ''>('')
   const posts = useSocialPosts(status)
   return (
@@ -142,7 +141,7 @@ export function AdminSocialPage() {
       <div className="mt-6" aria-live="polite">
         {posts.isPending ? (
           <p className="text-slate-500">Loading posts…</p>
-        ) : posts.isError ? (
+        ) : posts.isLoadingError ? (
           <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{posts.error.message}</p>
         ) : posts.data.posts.length === 0 ? (
           <p className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">No posts here.</p>

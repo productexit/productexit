@@ -41,7 +41,7 @@ export function AdminLegalPage() {
       </div>
       {docs.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading…</p>
-      ) : docs.isError ? (
+      ) : docs.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{docs.error.message}</p>
       ) : (
         <div className="mt-6 space-y-6">
@@ -80,6 +80,10 @@ function Editor({ kind, draft, base }: { kind: LegalKind; draft: AdminLegalDocum
 
   const input = () => ({ kind, body, effectiveAt: new Date(effective).toISOString(), requiresReacceptance: reaccept })
 
+  // What is published is the saved draft, never what is only typed here.
+  const unsaved = draft !== undefined &&
+    (body.trim() !== draft.body.trim() || effective !== toLocalInput(draft.effectiveAt) || reaccept !== draft.requiresReacceptance)
+
   function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     save.mutate(input())
@@ -116,11 +120,15 @@ function Editor({ kind, draft, base }: { kind: LegalKind; draft: AdminLegalDocum
           <button type="button" onClick={() => setPreview((p) => !p)} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">{preview ? 'Hide preview' : 'Preview'}</button>
           {draft && (
             <>
-              <button type="button" disabled={publish.isPending} onClick={() => publish.mutate(draft.id)} className="press rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60">Publish…</button>
-              <button type="button" disabled={discard.isPending} onClick={() => discard.mutate(draft.id)} className="rounded-lg px-4 py-2 font-semibold text-red-700 hover:bg-red-50">Discard draft</button>
+              <button type="button" disabled={publish.isPending || save.isPending || unsaved} onClick={() => {
+                const asks = draft.requiresReacceptance ? ' Every active member is emailed and must accept it.' : ''
+                if (window.confirm(`Publish version ${draft.version} (${kind.replaceAll('_', ' ')}), effective ${longDate(draft.effectiveAt)}? It can never be changed or removed.${asks}`)) publish.mutate(draft.id)
+              }} className="press rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-60">Publish…</button>
+              <button type="button" disabled={discard.isPending} onClick={() => { if (window.confirm('Discard this draft? Its text is deleted.')) discard.mutate(draft.id) }} className="rounded-lg px-4 py-2 font-semibold text-red-700 hover:bg-red-50">Discard draft</button>
             </>
           )}
         </div>
+        {unsaved && <p role="status" className="text-sm text-amber-800">You have unsaved changes. Save the draft before you publish it.</p>}
       </form>
       {preview && (
         <div className="mt-6 rounded-xl border border-slate-200 p-6" aria-label="Preview">

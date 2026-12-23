@@ -4,6 +4,7 @@ import { useCategoryPage, useListings } from '../features/marketplace/api'
 import { introParagraphs } from '../features/marketplace/category-intro'
 import { useBuyerUpdatesAction, useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
 import { emptyFilters } from '../features/marketplace/filters'
+import { categoryLabel } from '../features/marketplace/labels'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { categorySchema } from '../features/marketplace/schemas'
 import { NotFoundPage } from './not-found-page'
@@ -23,7 +24,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
   const filters = { ...emptyFilters, categories: [category] }
   const listings = useListings(filters)
   const items = listings.data?.pages.flatMap((p) => p.listings) ?? []
-  const label = page.data?.label ?? ''
+  const label = page.data?.label ?? categoryLabel(category)
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-12 lg:px-10">
@@ -47,7 +48,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
             {Array.from({ length: 3 }, (_, i) => <ListingCardSkeleton key={i} />)}
           </div>
-        ) : listings.isError ? (
+        ) : listings.isLoadingError ? (
           <p role="alert" className="text-red-700">{listings.error.message}</p>
         ) : items.length === 0 ? (
           <EmptyCategory label={label} filters={filters} />
@@ -56,6 +57,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
             <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
               {items.map((l) => <li key={l.id} className="flex"><ListingCard listing={l} /></li>)}
             </ul>
+            {listings.isFetchNextPageError && <p role="alert" className="mt-6 text-center text-red-700">{listings.error.message}</p>}
             {listings.hasNextPage && (
               <div className="mt-8 text-center">
                 <button

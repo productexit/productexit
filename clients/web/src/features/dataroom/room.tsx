@@ -25,9 +25,9 @@ function RoomBody({
       room={room}
       pending={action.isPending}
       error={error}
-      onAsk={room.canAsk ? (question, folderId) => {
+      onAsk={room.canAsk ? (question, folderId, onSent) => {
         setError('')
-        action.mutate({ path: askPath, method: 'POST', body: { question, folderId } }, { onError: fail })
+        action.mutate({ path: askPath, method: 'POST', body: { question, folderId } }, { onError: fail, onSuccess: onSent })
       } : undefined}
       onAnswer={canAnswer ? (questionId, answer, fileIds) => {
         setError('')
@@ -54,7 +54,7 @@ function ConnectedRoom({
   const query = useDataRoom(path, enabled)
   if (!enabled || (query.isError && query.error instanceof ApiError && query.error.status === 404)) return null
   if (query.isPending) return <p className="text-slate-500 animate-loading">Loading data room…</p>
-  if (query.isError) return <p role="alert" className="text-red-700">{query.error.message}</p>
+  if (query.isLoadingError) return <p role="alert" className="text-red-700">{query.error.message}</p>
   return <RoomBody path={path} room={query.data} askPath={askPath} answerPath={answerPath} canAnswer={canAnswer} canClose={canClose} />
 }
 

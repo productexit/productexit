@@ -17,7 +17,7 @@ export function AdminCategoriesPage() {
       </header>
       {categories.isPending ? (
         <p className="text-slate-500" aria-busy="true">Loading…</p>
-      ) : categories.isError ? (
+      ) : categories.isLoadingError ? (
         <p role="alert" className="text-red-700">{categories.error.message}</p>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">

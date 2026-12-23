@@ -19,7 +19,7 @@ import {
 export function TeamPanel() {
   const team = useMyTeam()
   if (team.isPending) return <p className="text-slate-500 animate-loading">Loading…</p>
-  if (team.isError) return <FormError error={team.error} />
+  if (team.isLoadingError) return <FormError error={team.error} />
   const state = team.data
   switch (state.role) {
     case 'member':
@@ -91,6 +91,7 @@ function OwnerView({ state }: { state: TeamState }) {
           </p>
         )}
         <Link to="/pricing" className="mt-4 inline-block font-semibold text-brand-700">See the Pro membership</Link>
+        <FormError error={remove.error} />
         {state.members.length > 0 && <MemberList state={state} onRemove={(id) => remove.mutate(id)} busy={remove.isPending} />}
       </section>
     )

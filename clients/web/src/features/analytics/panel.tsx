@@ -252,7 +252,7 @@ export function ListingAnalyticsPanel({ productId }: { productId: string }) {
       </div>
       {analytics.isPending ? (
         <p className="text-slate-500 animate-loading">Loading analytics…</p>
-      ) : analytics.isError ? (
+      ) : analytics.isLoadingError ? (
         <p role="alert" className="text-red-700">{analytics.error.message}</p>
       ) : analytics.data.listingId === null ? (
         <p className="text-slate-600">Analytics appear once this product has a listing.</p>

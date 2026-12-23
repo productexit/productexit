@@ -252,6 +252,53 @@ func (c *Client) CancelSubscription(ctx context.Context, id string) error {
 	return err
 }
 
+// ExistingInvoice is what a retry needs to know about an invoice that already exists.
+type ExistingInvoice struct {
+	ID       string
+	Status   string // draft, open, paid, void or uncollectible
+	HasLines bool
+}
+
+// FindInvoice looks through a customer's invoices for the one with this
+// metadata. Stripe forgets idempotency keys after a day or so, so a retry has
+// to look before it creates. An invoice that isn't void is preferred.
+func (c *Client) FindInvoice(ctx context.Context, customerID string, metadata map[string]string) (found ExistingInvoice, ok bool, err error) {
+	query := url.Values{"customer": {customerID}, "limit": {"100"}}
+	for {
+		var page struct {
+			Data []struct {
+				ID       string            `json:"id"`
+				Status   string            `json:"status"`
+				Metadata map[string]string `json:"metadata"`
+				Lines    struct {
+					Data []json.RawMessage `json:"data"`
+				} `json:"lines"`
+			} `json:"data"`
+			HasMore bool `json:"has_more"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/invoices?"+query.Encode(), nil, "", &page); err != nil {
+			return ExistingInvoice{}, false, err
+		}
+		for _, in := range page.Data {
+			matches := true
+			for k, v := range metadata {
+				matches = matches && in.Metadata[k] == v
+			}
+			if !matches {
+				continue
+			}
+			found, ok = ExistingInvoice{ID: in.ID, Status: in.Status, HasLines: len(in.Lines.Data) > 0}, true
+			if in.Status != "void" {
+				return found, true, nil
+			}
+		}
+		if !page.HasMore || len(page.Data) == 0 {
+			return found, ok, nil
+		}
+		query.Set("starting_after", page.Data[len(page.Data)-1].ID)
+	}
+}
+
 // CreateInvoice makes a draft invoice that the customer pays from an emailed
 // link. Items are added with CreateInvoiceItem, then it is finalised and sent.
 // Stripe returns the same invoice for a repeated idempotency key.

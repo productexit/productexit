@@ -93,6 +93,9 @@ export const studioProductCardSchema = z.object({
   listingStatus: listingStatusSchema.nullable(),
   listingType: listingTypeSchema.nullable(),
   askingPriceCents: cents.nullable(),
+  /** What it sold for: set only in the seller's archive. */
+  salePriceCents: cents.nullable().default(null),
+  saleCurrency: z.string().nullable().default(null),
   currentBidCents: cents.nullable(),
   currency: z.string().nullable(),
   bidCount: z.number().int(),
@@ -279,6 +282,9 @@ export const studioProductSchema = z.object({
   services: z.array(productServiceSchema),
   noThirdPartyAccounts: z.boolean(),
   listing: studioListingSchema.nullable(),
+  /** What it sold for: set only in the seller's archive. */
+  salePriceCents: cents.nullable().default(null),
+  saleCurrency: z.string().nullable().default(null),
   suggestedPriceCents: cents,
   suggestedRange: suggestedRangeSchema.nullable().default(null),
   offers: z.array(offerSchema),

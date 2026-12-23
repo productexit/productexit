@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -193,6 +195,17 @@ type ReferralSummary struct {
 	TaxFormOnFile    bool                   `json:"taxFormOnFile"`
 	W9ThresholdCents int64                  `json:"w9ThresholdCents"`
 	Terms            ReferralTerms          `json:"terms"`
+	// Totals holds the sums per currency. PendingCents, ApprovedCents and
+	// PaidCents above are the US dollar ones only.
+	Totals []ReferralTotal `json:"totals"`
+}
+
+// ReferralTotal is what a referrer has earned in one currency, by status.
+type ReferralTotal struct {
+	Currency      string `json:"currency"`
+	PendingCents  int64  `json:"pendingCents"`
+	ApprovedCents int64  `json:"approvedCents"`
+	PaidCents     int64  `json:"paidCents"`
 }
 
 // referralExampleSaleCents is the sale price the referral page works through
@@ -303,9 +316,46 @@ func (s *ReferralService) Summary(ctx context.Context, userID uuid.UUID) (Referr
 		Terms: terms,
 		Code:  code, Link: s.webOrigin + "/r/" + code,
 		Signups: stats.Signups, ListingsReferred: stats.ListingsReferred, ClosedDeals: stats.ClosedDeals,
-		Rewards: rewards, PendingCents: totals["pending"], ApprovedCents: totals["approved"], PaidCents: totals["paid"],
+		Rewards: rewards, Totals: referralTotals(totals),
+		PendingCents: totals["USD"]["pending"], ApprovedCents: totals["USD"]["approved"], PaidCents: totals["USD"]["paid"],
 		TaxFormOnFile: onFile, W9ThresholdCents: threshold,
 	}, nil
+}
+
+// referralTotals lists the currencies a referrer has earned in, by code. One
+// with only cancelled rewards is left out.
+func referralTotals(byCurrency map[string]map[string]int64) []ReferralTotal {
+	out := []ReferralTotal{}
+	for _, currency := range slices.Sorted(maps.Keys(byCurrency)) {
+		t := byCurrency[currency]
+		r := ReferralTotal{Currency: currency, PendingCents: t["pending"], ApprovedCents: t["approved"], PaidCents: t["paid"]}
+		if r.PendingCents != 0 || r.ApprovedCents != 0 || r.PaidCents != 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// overW9Threshold reports whether paying r takes the referrer's payouts this
+// year past the threshold (US cents). With no exchange rate for a currency it
+// says yes, so the form is asked for rather than missed.
+func overW9Threshold(ctx context.Context, tx repos.DBTX, r repos.RewardState, threshold int64, now time.Time) (bool, error) {
+	amounts, err := repos.PaidThisYear(ctx, tx, r.ReferrerID, now)
+	if err != nil {
+		return false, err
+	}
+	var total int64
+	for _, a := range append(amounts, repos.CurrencyAmount{Currency: r.Currency, Cents: r.AmountCents}) {
+		usd, ok, err := repos.USDCents(ctx, tx, a.Cents, a.Currency)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return true, nil
+		}
+		total += usd
+	}
+	return total > threshold, nil
 }
 
 func w9Threshold(ctx context.Context, db repos.DBTX) (int64, error) {
@@ -434,11 +484,11 @@ func (s *ReferralService) PayReward(ctx context.Context, actorID, rewardID uuid.
 			return err
 		}
 		if threshold > 0 {
-			paid, err := repos.PaidThisYearCents(ctx, tx, r.ReferrerID, s.now())
+			over, err := overW9Threshold(ctx, tx, r, threshold, s.now())
 			if err != nil {
 				return err
 			}
-			if paid+r.AmountCents > threshold {
+			if over {
 				onFile, err := repos.HasTaxForm(ctx, tx, r.ReferrerID)
 				if err != nil {
 					return err

@@ -12,7 +12,7 @@ export function WatchlistPage() {
       <div className="mt-8" aria-live="polite">
         {list.isPending ? (
           <p className="text-slate-500 animate-loading">Loading…</p>
-        ) : list.isError ? (
+        ) : list.isLoadingError ? (
           <p role="alert" className="text-red-700">{list.error.message}</p>
         ) : list.data.length === 0 ? (
           <EmptyState

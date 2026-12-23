@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { CheckIcon, FileIcon } from '../components/icons'
-import { ApiError } from '../lib/api'
+import { ApiError, isGone } from '../lib/api'
 import { activityTime, longDate, money, percentFromBps, shortDate } from '../lib/format'
 import { useDeal, useDealAction } from '../features/deals/api'
 import { activityText, agreementLabel, dealStatusLabel } from '../features/deals/labels'
@@ -56,7 +56,8 @@ function afterLetter(status: DealStatus): boolean {
 function steps(d: Deal): Step[] {
   const handoverDone = d.inspectionStartedAt !== null || d.completedAt !== null
   const loiSigned = Boolean(d.loi?.buyerSignedAt && d.loi.sellerSignedAt)
-  const afterLOI = afterLetter(d.status)
+  // A dispute or a cancellation doesn't undo due diligence that had ended.
+  const afterLOI = afterLetter(d.status) || d.agreementsSignedAt !== null
   const head: Step[] = [
     { label: 'Offer accepted', detail: shortDate(d.createdAt), done: true },
   ]
@@ -634,12 +635,13 @@ export function DealPage() {
   const deal = useDeal(dealId)
 
   if (deal.isPending) return <p className="mx-auto max-w-7xl px-6 py-16 text-slate-500 lg:px-10 animate-loading">Loading deal…</p>
-  if (deal.isError) {
+  // A failed poll keeps the room as it was, unless the deal is gone.
+  if (deal.isLoadingError || isGone(deal.error)) {
     const notFound = deal.error instanceof ApiError && deal.error.status === 404
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <h1 className="font-display text-3xl">{notFound ? 'Deal not found' : "We couldn't load this deal"}</h1>
-        <p className="mt-3 text-slate-600">{notFound ? "It doesn't exist or you aren't part of it." : deal.error.message}</p>
+        <p className="mt-3 text-slate-600">{notFound ? "It doesn't exist or you aren't part of it." : deal.error?.message}</p>
         <Link to="/deals" className="mt-6 inline-block font-semibold text-brand-600 hover:text-brand-800">← My deals</Link>
       </div>
     )

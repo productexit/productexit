@@ -28,7 +28,7 @@ export function DataRoomManage({ productId }: { productId: string }) {
   const path = `/api/v1/studio/products/${productId}/data-room`
   const query = useDataRoom(path)
   if (query.isPending) return <p className="text-slate-500 animate-loading">Loading data room…</p>
-  if (query.isError) return <p role="alert" className="text-red-700">{query.error.message}</p>
+  if (query.isLoadingError) return <p role="alert" className="text-red-700">{query.error.message}</p>
   return <Editor productId={productId} path={path} room={query.data} />
 }
 
@@ -39,9 +39,9 @@ function Editor({ productId, path, room }: { productId: string; path: string; ro
   const folder = room.folders.find((item) => item.id === folderId) ?? room.folders[0]
   const base = `/api/v1/studio/products/${productId}/data-room`
 
-  function run(req: { path: string; method: string; body?: unknown; form?: FormData }) {
+  function run(req: { path: string; method: string; body?: unknown; form?: FormData }, onDone?: () => void) {
     setError('')
-    action.mutate(req, { onError: (err) => setError(err.message) })
+    action.mutate(req, { onError: (err) => setError(err.message), onSuccess: onDone })
   }
 
   return (
@@ -55,7 +55,7 @@ function Editor({ productId, path, room }: { productId: string; path: string; ro
       <section className="rounded-2xl border border-slate-200 bg-white p-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h2 className="text-2xl font-bold tracking-tight">Folders</h2>
-          <AddFolder disabled={action.isPending} onAdd={(name) => run({ path: `${base}/folders`, method: 'POST', body: { name, access: 'seller_only', viewOnly: false } })} />
+          <AddFolder disabled={action.isPending} onAdd={(name, onAdded) => run({ path: `${base}/folders`, method: 'POST', body: { name, access: 'seller_only', viewOnly: false } }, onAdded)} />
         </div>
         {room.folders.length === 0 ? (
           <p className="mt-4 text-[15px] text-slate-600">No folders yet. Opening this page again restores the standard set.</p>
@@ -124,7 +124,7 @@ function move(folders: DataRoomFolder[], index: number, delta: number, send: (id
   send(ids)
 }
 
-function AddFolder({ onAdd, disabled }: { onAdd: (name: string) => void; disabled: boolean }) {
+function AddFolder({ onAdd, disabled }: { onAdd: (name: string, onAdded: () => void) => void; disabled: boolean }) {
   const [name, setName] = useState('')
   const id = useId()
   return (
@@ -134,8 +134,7 @@ function AddFolder({ onAdd, disabled }: { onAdd: (name: string) => void; disable
         event.preventDefault()
         const trimmed = name.trim()
         if (!trimmed) return
-        onAdd(trimmed)
-        setName('')
+        onAdd(trimmed, () => setName((current) => (current.trim() === trimmed ? '' : current)))
       }}
     >
       <label htmlFor={id} className="sr-only">New folder name</label>

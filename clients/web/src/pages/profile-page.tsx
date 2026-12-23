@@ -53,7 +53,7 @@ export function ProfilePage() {
   }, [status, refetch])
 
   if (me.isPending) return <p className="mx-auto max-w-2xl px-6 py-16 text-slate-500 animate-loading">Loading your profile…</p>
-  if (me.isError || !me.data) {
+  if (!me.data) {
     return (
       <p className="mx-auto max-w-2xl px-6 py-16 text-red-700" role="alert">
         {me.error instanceof Error ? me.error.message : 'Could not load your profile.'}

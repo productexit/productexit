@@ -15,6 +15,9 @@ import (
 type PublicSettings struct {
 	// SuccessFeeBps is the fee on closed deals in basis points (500 = 5%).
 	SuccessFeeBps int `json:"successFeeBps"`
+	// MinInspectionDays is platform_settings.min_inspection_days: the shortest
+	// inspection a counter-offer can ask for. A social channel's is longer.
+	MinInspectionDays int `json:"minInspectionDays"`
 	// AuctionDurationsDays are the durations a seller can pick for an auction.
 	AuctionDurationsDays []int `json:"auctionDurationsDays"`
 	// LOIThresholdCents is the offer size at which a letter of intent is required.
@@ -66,6 +69,10 @@ func (s *SettingsService) Public(ctx context.Context) (PublicSettings, error) {
 			return out, errors.New("platform setting success_fee_bps is missing")
 		}
 		return out, fmt.Errorf("read success_fee_bps: %w", err)
+	}
+	var err error
+	if out.MinInspectionDays, err = intSetting(ctx, s.pool, "min_inspection_days", 7, 1, 30); err != nil {
+		return out, err
 	}
 	rules, err := loadAuctionRules(ctx, s.pool)
 	if err != nil {

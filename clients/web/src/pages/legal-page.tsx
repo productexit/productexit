@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router'
 import { legalSlug, useLegalDocument, type LegalKind } from '../features/legal/api'
 import { LegalMarkdown } from '../features/legal/legal-markdown'
 import { longDate } from '../lib/format'
+import { PageError } from '../components/page-error'
 import { NotFoundPage } from './not-found-page'
 
 const KIND_BY_SLUG: Record<string, LegalKind> = {
@@ -20,7 +21,7 @@ export function LegalPage() {
 function LegalView({ slug, version }: { slug: string; version: number | null }) {
   const doc = useLegalDocument(slug, version)
   if (doc.isPending) return <p className="mx-auto max-w-3xl px-6 py-16 text-slate-500 animate-loading">Loading…</p>
-  if (doc.isError) return <NotFoundPage />
+  if (doc.isLoadingError) return <PageError error={doc.error} onRetry={() => void doc.refetch()} />
   const d = doc.data
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">

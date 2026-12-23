@@ -145,9 +145,19 @@ func TestOwnershipTransfersOnRelease(t *testing.T) {
 	if err != nil || len(archived) != 1 || archived[0].ID != productID {
 		t.Fatalf("archive = %+v err=%v", archived, err)
 	}
+	if got := archived[0]; got.SalePriceCents == nil || *got.SalePriceCents != d.AmountCents || got.SaleCurrency == nil || *got.SaleCurrency != d.Currency {
+		t.Fatalf("archive sale price = %v %v, want %d %s", got.SalePriceCents, got.SaleCurrency, d.AmountCents, d.Currency)
+	}
+	boughtCards, err := studio.Products(ctx, buyer)
+	if err != nil || len(boughtCards) != 1 || boughtCards[0].SalePriceCents != nil {
+		t.Fatalf("the new owner's product carries the sale: %+v err=%v", boughtCards, err)
+	}
 	copy, err := studio.ArchiveProduct(ctx, seller, productID)
 	if err != nil || copy.ContentEditable || copy.Name != "Msgtest" {
 		t.Fatalf("archive product editable=%v name=%q err=%v", copy.ContentEditable, copy.Name, err)
+	}
+	if copy.SalePriceCents == nil || *copy.SalePriceCents != d.AmountCents || copy.SaleCurrency == nil || *copy.SaleCurrency != d.Currency {
+		t.Fatalf("archived product sale price = %v %v", copy.SalePriceCents, copy.SaleCurrency)
 	}
 	var prompted bool
 	for _, src := range copy.Sources {

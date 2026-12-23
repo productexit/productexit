@@ -33,7 +33,7 @@ export function AdminBoostPage() {
   }, [moves])
 
   if (boost.isPending) return <p className="text-slate-500 animate-loading">Loading…</p>
-  if (boost.isError) return <p role="alert" className="text-red-700">{boost.error.message}</p>
+  if (boost.isLoadingError) return <p role="alert" className="text-red-700">{boost.error.message}</p>
   const b = boost.data
 
   const run: Run = (a, done) => {

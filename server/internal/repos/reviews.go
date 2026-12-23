@@ -102,11 +102,21 @@ func PublishDealReviews(ctx context.Context, db DBTX, dealID uuid.UUID) ([]Publi
 	return scanPublished(rows)
 }
 
-// PublishReviewsBefore publishes the reviews submitted at or before cutoff.
-func PublishReviewsBefore(ctx context.Context, db DBTX, cutoff time.Time) ([]PublishedReview, error) {
+// ReviewsDueToPublish lists the sealed reviews submitted at or before cutoff.
+func ReviewsDueToPublish(ctx context.Context, db DBTX, cutoff time.Time) ([]uuid.UUID, error) {
+	rows, err := db.Query(ctx, `SELECT id FROM deal_reviews WHERE published_at IS NULL AND created_at <= $1 ORDER BY created_at, id`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	return collectUUIDs(rows)
+}
+
+// PublishReview publishes one sealed review. It returns nothing when the
+// review is already public.
+func PublishReview(ctx context.Context, db DBTX, id uuid.UUID) ([]PublishedReview, error) {
 	rows, err := db.Query(ctx, `
-		UPDATE deal_reviews SET published_at = now() WHERE published_at IS NULL AND created_at <= $1
-		RETURNING id, deal_id, reviewee_id`, cutoff)
+		UPDATE deal_reviews SET published_at = now() WHERE id = $1 AND published_at IS NULL
+		RETURNING id, deal_id, reviewee_id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +341,8 @@ type ReviewReminderTarget struct {
 }
 
 // ReviewReminderTargets lists parties to remind: deals completed at least
-// `after` ago whose review window (`window`) is still open.
+// `after` ago whose review window (`window`) is still open, and who haven't
+// been reminded yet (the reminder's outbox row, written once per deal and role).
 func ReviewReminderTargets(ctx context.Context, db DBTX, after, window time.Duration, limit int) ([]ReviewReminderTarget, error) {
 	rows, err := db.Query(ctx, `
 		SELECT d.id, p.role, d.completed_at
@@ -340,6 +351,7 @@ func ReviewReminderTargets(ctx context.Context, db DBTX, after, window time.Dura
 		WHERE d.status = 'completed' AND d.completed_at <= now() - make_interval(secs => $1)
 		  AND d.completed_at > now() - make_interval(secs => $2)
 		  AND NOT EXISTS (SELECT 1 FROM deal_reviews r WHERE r.deal_id = d.id AND r.reviewer_id = p.uid)
+		  AND NOT EXISTS (SELECT 1 FROM email_outbox o WHERE o.dedupe_key = 'deal_review_reminder:' || d.id || ':' || p.role)
 		ORDER BY d.completed_at LIMIT $3`, after.Seconds(), window.Seconds(), limit)
 	if err != nil {
 		return nil, err

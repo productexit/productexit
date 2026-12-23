@@ -197,7 +197,7 @@ function LOIEditor({ deal }: { deal: Deal }) {
   return (
     <form onSubmit={save} className="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
       <h3 className="sm:col-span-2 text-xl font-semibold">Edit the draft</h3>
-      <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Agree a seller note or an earnout under Deal structure. Once a seller note is agreed, the price can’t change.</p>
+      <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Agree a seller note{deal.assetType === 'social_channel' ? '' : ' or an earnout'} under Deal structure. Once a seller note is agreed, the price can’t change.</p>
       <label className="text-sm font-medium">Price ({deal.currency})
         <input className={`${fieldClass} read-only:bg-slate-50`} inputMode="decimal" value={priceFixed ? String(loi.amountCents / 100) : price}
           onChange={(e) => setPrice(e.target.value)} readOnly={priceFixed} aria-describedby={priceFixed ? `${id}-price` : undefined} required />

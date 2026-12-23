@@ -303,7 +303,7 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
             seller.
           </p>
         )}
-        <BuyerOfferActions offer={offer} currency={listing.currency} listingName={listing.name} />
+        <BuyerOfferActions offer={offer} currency={listing.currency} listingName={listing.name} assetType={listing.assetType} />
       </div>
     )
   }

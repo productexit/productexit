@@ -300,6 +300,7 @@ function OffersCard({ product }: { product: StudioProduct }) {
                       amountCents={offer.amountCents}
                       useLoi={product.listing?.useLoi}
                       feeBps={product.listing?.feeBps}
+                      assetType={product.assetType}
                     />
                   </div>
                 )}
@@ -434,6 +435,7 @@ function ListedPanel({ product }: { product: StudioProduct }) {
               currency={l.currency}
               currentCents={l.reservePriceCents ?? l.currentBidCents ?? l.askingPriceCents}
               counter={counterBid}
+              assetType={product.assetType}
               onClose={() => setCounteringBid(false)}
             />
           )}

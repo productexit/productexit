@@ -612,7 +612,7 @@ function DealRoom({ deal }: { deal: Deal }) {
           {!letter && <Checklist deal={deal} />}
           {deal.status === 'completed' && <ReviewPanel dealId={deal.id} />}
           <SoldPanel deal={deal} />
-          <DealStructurePanel currency={deal.currency} dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status}
+          <DealStructurePanel assetType={deal.assetType} currency={deal.currency} dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status}
             escrowOpen={deal.escrow !== null && deal.escrow.status !== 'cancelled'} />
           <DDReviewPanel dealId={deal.id} role={deal.viewerRole === 'buyer' ? 'buyer' : 'seller'} status={deal.status} />
           <DealSignedDocuments dealId={deal.id} role={deal.viewerRole} />

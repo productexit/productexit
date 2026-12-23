@@ -198,7 +198,7 @@ const item = (n: number, title: string, code: string, sent: boolean, confirmed: 
 
 export function deal(overrides: Record<string, unknown> = {}) {
   return {
-    id: dealId, reference: 'SLB-2041', status: 'handover_in_progress', source: 'offer', viewerRole: 'buyer', listingId,
+    id: dealId, assetType: 'web_app', reference: 'SLB-2041', status: 'handover_in_progress', source: 'offer', viewerRole: 'buyer', listingId,
     saleType: 'asset', upfrontCents: null,
     productName: 'ShipLog',
     buyer: { id: '00000000-0000-4000-8000-00000000d3e1', displayName: 'Marcus R.' },

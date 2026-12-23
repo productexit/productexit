@@ -23,6 +23,7 @@ describe('a channel in the Studio', () => {
     for (const name of ['Edit stats', 'Edit tech & infrastructure', 'Edit connected sources']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
+    expect(screen.queryByRole('heading', { name: 'Sale types' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('suggested-range')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Valuation report' })).not.toBeInTheDocument()
     expect(screen.queryByText(/MRR|domain/i)).not.toBeInTheDocument()

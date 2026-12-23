@@ -25,9 +25,9 @@ type Metric = { label: string; value: string }
 function channelMetrics(channel: ListingChannel, currency: string): Metric[] {
   const metrics: Metric[] = []
   if (channel.subscribers !== null) metrics.push({ label: 'Subscribers', value: count.format(channel.subscribers) })
-  if (channel.monthlyViews !== null) metrics.push({ label: 'Monthly views', value: count.format(channel.monthlyViews) })
+  if (channel.monthlyViews !== null) metrics.push({ label: 'Views/mo', value: count.format(channel.monthlyViews) })
   if (channel.monthlyRevenueCents !== null) {
-    metrics.push({ label: 'Monthly revenue', value: formatMoney(channel.monthlyRevenueCents, currency, 'en-US', { trimZeroFraction: true }) })
+    metrics.push({ label: 'Revenue/mo', value: formatMoney(channel.monthlyRevenueCents, currency, 'en-US', { trimZeroFraction: true }) })
   }
   return metrics
 }

@@ -82,7 +82,7 @@ describe('listing cards', () => {
     renderApp('/')
     const channel = within(await article())
     expect(channel.queryByText('Subscribers')).not.toBeInTheDocument()
-    expect(channel.queryByText('Monthly revenue')).not.toBeInTheDocument()
+    expect(channel.queryByText('Revenue/mo')).not.toBeInTheDocument()
     expect(channel.queryByText(/reviewed by staff/)).not.toBeInTheDocument()
   })
 })

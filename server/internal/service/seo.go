@@ -159,7 +159,7 @@ type pageMeta struct {
 	Image       string // absolute URL
 	NoIndex     bool
 	JSONLD      []any
-	Noscript    string // the page's text and links as HTML, for crawlers that don't run scripts (seo_body.go)
+	BodyHTML    string // the page's text and links as HTML, for crawlers that don't run scripts (seo_body.go)
 	ListingID   *uuid.UUID
 }
 
@@ -235,7 +235,7 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	if page, ok := fixedPages[path]; ok {
 		m := fixedMeta(path, page)
 		if path == "/help" {
-			m.Noscript += guideLinks(slices.DeleteFunc(slices.Clone(s.guides.List()), func(g guides.Guide) bool { return !slices.Contains(g.Tags, "help") }))
+			m.BodyHTML += guideLinks(slices.DeleteFunc(slices.Clone(s.guides.List()), func(g guides.Guide) bool { return !slices.Contains(g.Tags, "help") }))
 		}
 		return m, "", nil
 	}
@@ -258,7 +258,7 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	case path == "/sold":
 		m := soldIndexMeta()
 		links, err := s.soldLinks(ctx)
-		m.Noscript += links
+		m.BodyHTML += links
 		return m, "", err
 	case strings.HasPrefix(path, "/sold/stories/"):
 		return s.storyMeta(ctx, strings.TrimPrefix(path, "/sold/stories/"), path)
@@ -303,7 +303,7 @@ var fixedPages = map[string]fixedPage{
 func fixedMeta(path string, p fixedPage) pageMeta {
 	return pageMeta{
 		Status: http.StatusOK, Title: p.title + " · Product Exit", Description: p.desc, Path: path,
-		Noscript: "<h1>" + html.EscapeString(p.heading) + "</h1><p>" + html.EscapeString(p.desc) + "</p>",
+		BodyHTML: "<h1>" + html.EscapeString(p.heading) + "</h1><p>" + html.EscapeString(p.desc) + "</p>",
 	}
 }
 
@@ -387,7 +387,7 @@ func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 	}
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: d.Path, Image: image,
-		NoIndex: d.Status == models.ListingEnded, JSONLD: []any{product, crumbs}, Noscript: listingBody(d, desc),
+		NoIndex: d.Status == models.ListingEnded, JSONLD: []any{product, crumbs}, BodyHTML: listingBody(d, desc),
 	}
 }
 
@@ -416,7 +416,7 @@ func (s *SEOService) profileMeta(ctx context.Context, ref string) (pageMeta, str
 	return pageMeta{
 		Status: http.StatusOK, Title: p.DisplayName + " · Product Exit", Description: desc, Path: path,
 		JSONLD:   profileLD(p, desc, s.opts.Origin+path, s.opts.Origin),
-		Noscript: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+		BodyHTML: "<h1>" + html.EscapeString(p.DisplayName) + "</h1><p>" + html.EscapeString(desc) + "</p>",
 	}, "", nil
 }
 
@@ -476,17 +476,17 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 	if len(paras) > 0 {
 		desc = clip(paras[0], 200)
 	}
-	var noscript strings.Builder
-	noscript.WriteString("<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1>")
-	noscript.WriteString(paragraphsHTML(paras))
+	var body strings.Builder
+	body.WriteString("<h1>" + html.EscapeString(page.Label) + " software and SaaS businesses for sale</h1>")
+	body.WriteString(paragraphsHTML(paras))
 	links, err := s.listingLinks(ctx, slug)
 	if err != nil {
 		return pageMeta{}, "", err
 	}
-	noscript.WriteString(links)
+	body.WriteString(links)
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: path,
-		Noscript: noscript.String(),
+		BodyHTML: body.String(),
 	}, "", nil
 }
 
@@ -495,7 +495,7 @@ func soldIndexMeta() pageMeta {
 	desc := "What software businesses sold for on Product Exit: multiples of annual revenue, time to sell and category medians."
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: "/sold",
-		Noscript: "<h1>Recently sold software and SaaS businesses</h1><p>" + html.EscapeString(desc) + "</p>",
+		BodyHTML: "<h1>Recently sold software and SaaS businesses</h1><p>" + html.EscapeString(desc) + "</p>",
 	}
 }
 
@@ -540,7 +540,7 @@ func (s *SEOService) saleMeta(ctx context.Context, ref, path string) (pageMeta, 
 				map[string]any{"@type": "ListItem", "position": 2, "name": subject, "item": s.opts.Origin + path},
 			},
 		}},
-		Noscript: "<h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+		BodyHTML: "<h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(desc) + "</p>",
 	}, "", nil
 }
 
@@ -567,7 +567,7 @@ func (s *SEOService) storyMeta(ctx context.Context, ref, path string) (pageMeta,
 	return pageMeta{
 		Status: http.StatusOK, Title: cs.Headline + " · Product Exit", Description: desc, Path: path,
 		JSONLD:   []any{articleLD(cs.Headline, desc, cs.PublishedAt, "Product Exit", url, nil)},
-		Noscript: "<h1>" + html.EscapeString(cs.Headline) + "</h1><p>" + html.EscapeString(desc) + "</p>",
+		BodyHTML: "<h1>" + html.EscapeString(cs.Headline) + "</h1><p>" + html.EscapeString(desc) + "</p>",
 	}, "", nil
 }
 
@@ -576,7 +576,7 @@ func guidesIndexMeta(list []guides.Guide) pageMeta {
 	desc := "Practical guides on valuing, preparing, structuring and handing over a software business."
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: "/guides",
-		Noscript: "<h1>Guides to buying and selling software and SaaS</h1><p>" + html.EscapeString(desc) + "</p>" + guideLinks(list),
+		BodyHTML: "<h1>Guides to buying and selling software and SaaS</h1><p>" + html.EscapeString(desc) + "</p>" + guideLinks(list),
 	}
 }
 
@@ -599,7 +599,7 @@ func (s *SEOService) guideMeta(slug, path string) (pageMeta, string, error) {
 	return pageMeta{
 		Status: http.StatusOK, Title: g.Title + " · Product Exit", Description: desc, Path: path,
 		JSONLD:   []any{articleLD(g.Title, desc, &d, g.Author, url, g.Tags)},
-		Noscript: body,
+		BodyHTML: body,
 	}, "", nil
 }
 
@@ -668,6 +668,10 @@ var (
 	shellSocialTag = regexp.MustCompile(`(?is)<meta\s+(?:property="og:|name="twitter:)[^>]*>\s*`)
 )
 
+// pageTextStyle hides the page's text from people running scripts, who are about
+// to get the app instead. Crawlers and anyone without scripts still have it.
+const pageTextStyle = `<style>@media (scripting: enabled) { #page-text { display: none } }</style>`
+
 // inject puts a page's meta into the SPA shell. Every value is escaped.
 func (s *SEOService) inject(shell string, m pageMeta) string {
 	esc := html.EscapeString
@@ -704,11 +708,14 @@ func (s *SEOService) inject(shell string, m pageMeta) string {
 			head.WriteString(`<script type="application/ld+json">` + string(b) + `</script>` + "\n")
 		}
 	}
+	if m.BodyHTML != "" {
+		head.WriteString(pageTextStyle + "\n")
+	}
 	if i := strings.Index(strings.ToLower(out), "</head>"); i >= 0 {
 		out = out[:i] + head.String() + out[i:]
 	}
-	if m.Noscript != "" {
-		out = rootDiv.ReplaceAllLiteralString(out, `<div id="root"></div><noscript>`+m.Noscript+`</noscript>`)
+	if m.BodyHTML != "" {
+		out = rootDiv.ReplaceAllLiteralString(out, `<div id="root"><main id="page-text">`+m.BodyHTML+`</main></div>`)
 	}
 	return out
 }

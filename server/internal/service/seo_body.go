@@ -17,9 +17,10 @@ import (
 
 // This file writes the HTML a crawler reads without running the app: the
 // page's own text and plain links to the pages below it, so listings, guides
-// and sales are found from the first response. It goes in the page's
-// <noscript>, so people with JavaScript never see it. Like the rest of the
-// head, it shows only what an anonymous visitor may see.
+// and sales are found from the first response. It goes inside #root as ordinary
+// markup, because some text extractors drop <noscript>. React clears #root when
+// it renders the app, and pageTextStyle hides the text until then. Like the rest
+// of the head, it shows only what an anonymous visitor may see.
 
 // guideHTML renders our own guides (with tables, as the app does). Raw HTML in
 // a guide is dropped, not passed through.
@@ -96,7 +97,7 @@ func (s *SEOService) homeMeta(ctx context.Context) (pageMeta, error) {
 	b.WriteString("</ul>")
 	return pageMeta{
 		Status: http.StatusOK, Title: "Product Exit: buy and sell software and YouTube channels", Description: defaultDescription, Path: "/",
-		Noscript: b.String(),
+		BodyHTML: b.String(),
 	}, nil
 }
 
@@ -110,7 +111,7 @@ func (s *SEOService) browseMeta(ctx context.Context) (pageMeta, error) {
 	desc := "Browse web apps, mobile apps, browser extensions, APIs, companies and YouTube channels for sale on Product Exit. No account needed."
 	return pageMeta{
 		Status: http.StatusOK, Title: "Software and YouTube channels for sale · Product Exit", Description: desc, Path: "/listings",
-		Noscript: textHTML("h1", "Software and YouTube channels for sale") + textHTML("p", desc) + links,
+		BodyHTML: textHTML("h1", "Software and YouTube channels for sale") + textHTML("p", desc) + links,
 	}, nil
 }
 

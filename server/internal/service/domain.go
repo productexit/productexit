@@ -71,6 +71,9 @@ func (s *StudioService) StartDomainCheck(ctx context.Context, ownerID, productID
 		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
+		if err := requireNotChannel(ctx, tx, productID); err != nil {
+			return err
+		}
 		if err := refuseIfNoDomain(ctx, tx, productID); err != nil {
 			return err
 		}
@@ -117,6 +120,9 @@ func (s *StudioService) CheckDomain(ctx context.Context, ownerID, productID uuid
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		if err := requireNotChannel(ctx, tx, productID); err != nil {
 			return err
 		}
 		if err := refuseIfNoDomain(ctx, tx, productID); err != nil {
@@ -248,6 +254,9 @@ func (s *StudioService) SetNoDomain(ctx context.Context, ownerID, productID uuid
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockOwnedEditable(ctx, tx, ownerID, productID); err != nil {
+			return err
+		}
+		if err := requireNotChannel(ctx, tx, productID); err != nil {
 			return err
 		}
 		if kind != nil {

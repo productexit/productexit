@@ -6,6 +6,8 @@ const (
 	ListingRestored         = "listing_restored"
 	ListingApproved         = "listing_approved"
 	ListingChangesRequested = "listing_changes_requested"
+	ChannelReviewApproved   = "channel_review_approved"
+	ChannelReviewDeclined   = "channel_review_declined"
 	DealSupportMessage      = "deal_support_message"
 	DealDisputeResolved     = "deal_dispute_resolved"
 	TermsUpdated            = "terms_updated"
@@ -77,6 +79,40 @@ A reviewer looked at {{.Listing}} and asked for changes before it can go live:
 
 Your listing is a draft again. Update it and publish it to send it back for review.
 
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ChannelReviewApproved, Name: "Channel revenue reviewed (seller)", Always: true,
+			Description: "Sent to a seller when staff approve the revenue exports for their social channel. Always sent.",
+			Variables:   marketVars(),
+			Subject:     "We reviewed the revenue for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+We checked the revenue exports you sent for {{.Listing}} against the monthly revenue you stated. Your listing shows the date of our review.
+
+If you change the channel link, its revenue or the currency, you'll need a new review.
+
+{{.URL}}
+
+The Product Exit team
+`,
+		},
+		{
+			Key: ChannelReviewDeclined, Name: "Channel revenue review declined (seller)", Always: true,
+			Description: "Sent to a seller when staff decline the revenue exports for their social channel. The reason is the one the admin typed. Always sent.",
+			Variables:   marketVars(Variable{"Reason", "The reason the admin gave", "The export covers one month only. Send the last 12 months."}),
+			Subject:     "We couldn't approve the revenue for {{.Listing}}",
+			Body: `Hi {{.Name}},
+
+We looked at the revenue exports you sent for {{.Listing}} and couldn't approve them.
+
+Reason:
+{{.Reason}}
+
+You can send new exports from your listing page:
 {{.URL}}
 
 The Product Exit team

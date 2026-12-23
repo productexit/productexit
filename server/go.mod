@@ -15,7 +15,7 @@ require (
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/pquerna/otp v1.5.0
 	github.com/prometheus/client_golang v1.25.0
-	github.com/signintech/gopdf v0.39.0
+	github.com/signintech/gopdf v0.39.1
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0

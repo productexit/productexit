@@ -6,6 +6,15 @@ updates:
   - package-ecosystem: npm
     directory: /clients/web
     schedule: { interval: weekly }
+    ignore:
+      # typescript-eslint needs TypeScript below 6.1.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+      # eslint-plugin-jsx-a11y does not support ESLint 10; @eslint/js moves with it.
+      - dependency-name: eslint
+        versions: [">=10.0.0"]
+      - dependency-name: "@eslint/js"
+        versions: [">=10.0.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

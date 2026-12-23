@@ -400,6 +400,33 @@ func SitemapListings(ctx context.Context, db DBTX, limit int) ([]SitemapListing,
 	return out, rows.Err()
 }
 
+// SearchHiddenListings are the listings platform_settings.search_hidden_listings
+// keeps out of search engines. They stay on the marketplace. Entries that aren't
+// ids, or a value that isn't an array, are ignored: a typo must not break a page.
+func SearchHiddenListings(ctx context.Context, db DBTX) (map[uuid.UUID]bool, error) {
+	rows, err := db.Query(ctx, `
+		SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(value) = 'array' THEN value ELSE '[]'::jsonb END)
+		FROM platform_settings WHERE key = 'search_hidden_listings'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var raw *string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if raw == nil {
+			continue
+		}
+		if id, err := uuid.Parse(*raw); err == nil {
+			out[id] = true
+		}
+	}
+	return out, rows.Err()
+}
+
 // MRRCaveatsFor returns the caveats of every connector that supplied months of
 // this product's history (a disconnected one still counts: its months stay).
 // Self-reported data and unconnected sources give none.

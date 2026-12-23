@@ -330,8 +330,13 @@ func (s *SEOService) listingMeta(ctx context.Context, ref, path string) (pageMet
 	if path != d.Path {
 		return pageMeta{}, d.Path, nil
 	}
+	hidden, err := repos.SearchHiddenListings(ctx, s.pool)
+	if err != nil {
+		return pageMeta{}, "", err
+	}
 	m := listingPageMeta(d, s.opts.Origin)
 	m.ListingID = &d.ID
+	m.NoIndex = m.NoIndex || hidden[d.ID]
 	return m, "", nil
 }
 
@@ -810,8 +815,15 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 		if err != nil {
 			return nil, err
 		}
+		hidden, err := repos.SearchHiddenListings(ctx, s.pool)
+		if err != nil {
+			return nil, err
+		}
 		urls := make([]sitemapURL, 0, len(rows))
 		for _, r := range rows {
+			if hidden[r.ID] {
+				continue
+			}
 			urls = append(urls, sitemapURL{
 				Loc:     s.opts.Origin + models.ListingPathFor(r.AssetType, r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
 				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),

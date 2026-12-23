@@ -156,6 +156,10 @@ func TestSEORespectsNDAMask(t *testing.T) {
 		if strings.Contains(page.HTML, "Detailed secret sauce") == descriptionHidden {
 			t.Errorf("hidden=%v: the description must show only while the NDA doesn't hide it", hidden)
 		}
+		techHidden := mode != "none" && hasSection(hidden, models.NDASectionTech)
+		if strings.Contains(page.HTML, "Tech stack: Go") == techHidden {
+			t.Errorf("hidden=%v: the tech stack must show only while the NDA doesn't hide it", hidden)
+		}
 		// The links on the home and category pages are masked too.
 		for _, index := range []string{"/", "/c/finance"} {
 			page, err := seo.Render(ctx, index)
@@ -456,5 +460,121 @@ func TestSEOGuideText(t *testing.T) {
 	body, err := guideBody(guides.Guide{Title: "T", Body: "Hi </noscript><script>alert(1)</script>"})
 	if err != nil || strings.Contains(body, "<script>") || strings.Contains(body, "</noscript>") {
 		t.Errorf("raw HTML in a guide must be dropped: %q (%v)", body, err)
+	}
+}
+
+// A listing named in search_hidden_listings still opens, but search engines are
+// told to skip it and nothing written for crawlers links it.
+func TestSEOSearchHiddenListing(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	seo := newSEO(t, pool)
+	hiddenID, hiddenName := seoListing(t, pool, "Sampleco", "published")
+	shownID, shownName := seoListing(t, pool, "Realco", "published")
+	hiddenPath, shownPath := models.ListingPath(hiddenID, hiddenName, false), models.ListingPath(shownID, shownName, false)
+
+	check := func(wantHidden bool) {
+		t.Helper()
+		for path, wantNoIndex := range map[string]bool{hiddenPath: wantHidden, shownPath: false} {
+			page, err := seo.Render(ctx, path)
+			if err != nil || page.Status != 200 || strings.Contains(page.HTML, `content="noindex"`) != wantNoIndex {
+				t.Errorf("%s: %v status=%d, want noindex=%v", path, err, page.Status, wantNoIndex)
+			}
+		}
+		texts := map[string]string{}
+		for _, index := range []string{"/", "/listings", "/c/finance"} {
+			page, err := seo.Render(ctx, index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts[index] = page.HTML
+		}
+		sm, err := seo.Sitemap(ctx, "listings")
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts["sitemap"] = sm
+		for where, text := range texts {
+			if strings.Contains(text, hiddenPath) == wantHidden {
+				t.Errorf("%s: lists the hidden listing = %v", where, !wantHidden)
+			}
+			if !strings.Contains(text, shownPath) {
+				t.Errorf("%s: lacks the other listing", where)
+			}
+		}
+	}
+
+	setSetting(t, pool, "search_hidden_listings", `["`+strings.ToUpper(hiddenID.String())+`", "not-an-id"]`)
+	check(true)
+	// A value of the wrong shape hides nothing and breaks no page.
+	setSetting(t, pool, "search_hidden_listings", `{"oops": true}`)
+	check(false)
+}
+
+func TestListingFacts(t *testing.T) {
+	ptr := func(n int64) *int64 { return &n }
+	base := models.ListingDetail{
+		AssetType: models.AssetMobileApp, Category: "productivity", BillingModel: models.BillingSubscription, Stage: models.StagePreRevenue,
+		ListingType: models.ListingTypeFixed, AskingPriceCents: 150_000, Currency: "USD", Status: models.ListingPublished,
+		PublishedAt: time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC), AgeMonths: 1,
+		TechStack: []string{"Swift", "<b>Kotlin</b>"}, Inclusions: []string{"Source code", "App Store listing"},
+		Traction: []models.TractionSignal{{Label: "Downloads", Value: 1200}},
+	}
+	with := func(change func(*models.ListingDetail)) models.ListingDetail {
+		d := base
+		change(&d)
+		return d
+	}
+	revenue := func(source string, status string) models.ListingDetail {
+		return with(func(d *models.ListingDetail) {
+			d.Stage = models.StagePostRevenue
+			d.Metrics = models.ListingMetrics{MRRCents: ptr(214_000), RevenueSource: source}
+			d.Verifications = []models.Verification{{Kind: models.VerificationRevenue, Status: status}}
+		})
+	}
+	cases := []struct {
+		name         string
+		d            models.ListingDetail
+		want, absent []string
+	}{
+		{"pre-revenue app", base, []string{
+			"<li>Type: Mobile app</li>", "<li>Category: Productivity</li>", "<li>Stage: Pre-revenue</li>", "<li>Billing: Subscription</li>",
+			"<li>Asking price: $1,500</li>", "<li>Status: For sale</li>", "<li>Listed: December 14, 2026</li>", "<li>Age: 1 month</li>",
+			"<li>Tech stack: Swift, &lt;b&gt;Kotlin&lt;/b&gt;</li>", "<li>Downloads: 1,200 (self-reported)</li>",
+			"<h2>What&#39;s included</h2><ul><li>Source code</li><li>App Store listing</li></ul>",
+		}, []string{"MRR", "<b>"}},
+		{"nothing optional", with(func(d *models.ListingDetail) {
+			d.TechStack, d.Inclusions, d.Traction, d.AgeMonths = nil, nil, nil, 0
+		}), []string{"Type: Mobile app"}, []string{"Tech stack", "included", "Age:", "Downloads"}},
+		{"self-reported revenue", revenue("self_reported", "none"), []string{"<li>MRR: $2,140 (self-reported)</li>"}, []string{"verified", "Downloads"}},
+		{"verified revenue", revenue("stripe", "passed"), []string{"<li>MRR: $2,140 (verified)</li>"}, []string{"self-reported"}},
+		{"verification withdrawn", revenue("stripe", "failed"), []string{"<li>MRR: $2,140 (self-reported)</li>"}, []string{"(verified)"}},
+		{"auction with a bid", with(func(d *models.ListingDetail) {
+			d.ListingType = models.ListingTypeAuction
+			d.Auction = &models.AuctionDetail{AuctionSummary: models.AuctionSummary{StartingBidCents: 10_000, CurrentBidCents: ptr(25_000)}}
+		}), []string{"<li>Current bid: $250</li>"}, []string{"Asking price"}},
+		{"auction without bids", with(func(d *models.ListingDetail) {
+			d.ListingType = models.ListingTypeAuction
+			d.Auction = &models.AuctionDetail{AuctionSummary: models.AuctionSummary{StartingBidCents: 10_000}}
+		}), []string{"<li>Starting bid: $100</li>"}, []string{"Asking price"}},
+		{"under offer", with(func(d *models.ListingDetail) { d.Status = models.ListingUnderOffer }), []string{"<li>Status: Under offer</li>"}, []string{"For sale"}},
+		{"channel", with(func(d *models.ListingDetail) {
+			d.AssetType, d.Traction, d.Stage = models.AssetSocialChannel, nil, models.StagePostRevenue
+			d.Channel = &models.ListingChannel{Niche: "Woodworking", Subscribers: ptr(52_000), MonthlyRevenueCents: ptr(90_000)}
+		}), []string{"<li>Type: YouTube channel</li>", "<li>Niche: Woodworking</li>", "<li>Subscribers: 52,000 (self-reported)</li>"},
+			[]string{"MRR", "Billing", "Stage", "$900"}},
+	}
+	for _, c := range cases {
+		got := listingFacts(c.d)
+		for _, want := range c.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: missing %q in\n%s", c.name, want, got)
+			}
+		}
+		for _, bad := range c.absent {
+			if strings.Contains(got, bad) {
+				t.Errorf("%s: has %q in\n%s", c.name, bad, got)
+			}
+		}
 	}
 }

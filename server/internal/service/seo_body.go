@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -42,15 +43,24 @@ func paragraphsHTML(paras []string) string {
 
 // listingLinks lists the public listings a visitor with no account sees, newest
 // first. An empty category means all of them. Search masks NDA-hidden names and
-// leaves out early access, as it does for the marketplace.
+// leaves out early access, as it does for the marketplace. Listings kept out of
+// search engines (search_hidden_listings) are left out here.
 func (s *SEOService) listingLinks(ctx context.Context, category string) (string, error) {
 	f := repos.ListingFilter{Limit: MaxListingPageSize}
 	if category != "" {
 		f.Categories = []string{category}
 	}
 	page, err := s.listings.Search(ctx, f, nil)
-	if err != nil || len(page.Listings) == 0 {
+	if err != nil {
 		return "", err
+	}
+	hidden, err := repos.SearchHiddenListings(ctx, s.pool)
+	if err != nil {
+		return "", err
+	}
+	page.Listings = slices.DeleteFunc(page.Listings, func(l models.ListingSummary) bool { return hidden[l.ID] })
+	if len(page.Listings) == 0 {
+		return "", nil
 	}
 	var b strings.Builder
 	b.WriteString("<h2>Listings</h2><ul>")
@@ -106,8 +116,115 @@ func (s *SEOService) browseMeta(ctx context.Context) (pageMeta, error) {
 
 // listingBody is a listing's text, from the already masked anonymous view.
 func listingBody(d models.ListingDetail, desc string) string {
-	return textHTML("h1", d.Name) + textHTML("p", desc) + paragraphsHTML(IntroParagraphs(d.Description)) +
+	return textHTML("h1", d.Name) + textHTML("p", desc) + paragraphsHTML(IntroParagraphs(d.Description)) + listingFacts(d) +
 		"<p>" + linkHTML("/c/"+d.Category, "More in "+models.CategoryLabel(d.Category)) + "</p>"
+}
+
+// listingFacts is what the listing page shows as badges and figures, written out
+// for crawlers. d is the masked view, so a section the NDA hides is empty here
+// and its line is left out. A figure says who stands behind it, as on the page.
+func listingFacts(d models.ListingDetail) string {
+	const selfReported = " (self-reported)"
+	channel := d.AssetType == models.AssetSocialChannel
+	var b strings.Builder
+	fact := func(label, value string) {
+		if value != "" {
+			b.WriteString(textHTML("li", label+": "+value))
+		}
+	}
+	b.WriteString("<h2>Details</h2><ul>")
+	fact("Type", assetTypeText(d.AssetType))
+	fact("Category", models.CategoryLabel(d.Category))
+	if channel {
+		if c := d.Channel; c != nil {
+			fact("Niche", c.Niche)
+			if c.Subscribers != nil {
+				fact("Subscribers", groupThousands(*c.Subscribers)+selfReported)
+			}
+		}
+	} else {
+		fact("Stage", stageText(d.Stage))
+		fact("Billing", billingText(d.BillingModel))
+		if d.Stage == models.StagePostRevenue {
+			if m := shownMRR(d); m != nil {
+				source := selfReported
+				if connectorRevenueSource(d.Metrics.RevenueSource) && slices.ContainsFunc(d.Verifications, func(v models.Verification) bool {
+					return v.Kind == models.VerificationRevenue && v.Status == "passed"
+				}) {
+					source = " (verified)"
+				}
+				fact("MRR", moneyText(*m, d.Currency)+source)
+			}
+		} else {
+			for _, t := range d.Traction {
+				fact(t.Label, groupThousands(t.Value)+selfReported)
+			}
+		}
+	}
+	switch {
+	case d.Auction == nil:
+		fact("Asking price", moneyText(d.AskingPriceCents, d.Currency))
+	case d.Auction.CurrentBidCents != nil:
+		fact("Current bid", moneyText(*d.Auction.CurrentBidCents, d.Currency))
+	default:
+		fact("Starting bid", moneyText(d.Auction.StartingBidCents, d.Currency))
+	}
+	switch d.Status {
+	case models.ListingPublished:
+		fact("Status", "For sale")
+	case models.ListingUnderOffer:
+		fact("Status", "Under offer")
+	case models.ListingEnded:
+		fact("Status", "Auction ended")
+	}
+	fact("Listed", d.PublishedAt.UTC().Format("January 2, 2006"))
+	if d.AgeMonths > 0 {
+		fact("Age", countText(int64(d.AgeMonths), "month"))
+	}
+	fact("Tech stack", strings.Join(d.TechStack, ", "))
+	b.WriteString("</ul>")
+	if len(d.Inclusions) > 0 {
+		b.WriteString(textHTML("h2", "What's included") + "<ul>")
+		for _, item := range d.Inclusions {
+			b.WriteString(textHTML("li", item))
+		}
+		b.WriteString("</ul>")
+	}
+	return b.String()
+}
+
+// assetTypeText names a listing's type as the page's badge does
+// (assetTypeLabel in clients/web features/marketplace/labels.ts).
+func assetTypeText(assetType string) string {
+	switch assetType {
+	case models.AssetWebApp:
+		return "Web app"
+	case models.AssetMobileApp:
+		return "Mobile app"
+	case models.AssetBrowserExtension:
+		return "Browser extension"
+	case models.AssetAPI:
+		return "API"
+	case models.AssetCompany:
+		return "Company"
+	case models.AssetSocialChannel:
+		return "YouTube channel"
+	case models.AssetOther:
+		return "Other software"
+	}
+	return ""
+}
+
+func billingText(model string) string {
+	switch model {
+	case models.BillingSubscription:
+		return "Subscription"
+	case models.BillingUsageBased:
+		return "Usage-based"
+	case models.BillingSeatBased:
+		return "Seat-based"
+	}
+	return ""
 }
 
 func (s *SEOService) soldLinks(ctx context.Context) (string, error) {

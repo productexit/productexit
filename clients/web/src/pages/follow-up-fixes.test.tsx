@@ -113,7 +113,7 @@ describe('the letter of intent', () => {
     supportDays: 30, conditions: '', governingLaw: 'Delaware', buyerSignedAt: null, sellerSignedAt: null, buyerSignedName: '', sellerSignedName: '',
     text: 'LETTER', textVersion: 2, documentHash: 'letter-1',
   }
-  const letter = (hash: string) => deal({ status: 'loi', usesLoi: true, agreementsSignedAt: null, fundedAt: null, loi: { ...loi, documentHash: hash } })
+  const letter = (hash: string) => deal({ status: 'loi', usesLoi: true, agreementsSignedAt: null, fundedAt: null, loi: { ...loi, documentHash: hash, text: `LETTER ${hash}` } })
 
   it('sends the version the edit started from, even after the other side changed it', async () => {
     let hash = 'letter-1'
@@ -132,7 +132,7 @@ describe('the letter of intent', () => {
     await user.type(await screen.findByLabelText('Conditions'), 'Mine')
     hash = 'letter-2'
     comeBack()
-    await new Promise((r) => setTimeout(r, 50))
+    await screen.findByText('LETTER letter-2')
     await user.click(screen.getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText(/The other side changed this letter/)).toBeInTheDocument()
     expect(bodies[0]?.documentHash).toBe('letter-1')
@@ -283,7 +283,7 @@ describe('your data', () => {
     }))
     renderApp('/account/data?export=a0000000-0000-4000-8000-000000000001')
     expect(await screen.findByText(/Building your copy/)).toBeInTheDocument()
-    expect(asked[0]).toBe('a0000000-0000-4000-8000-000000000001')
+    await waitFor(() => expect(asked[0]).toBe('a0000000-0000-4000-8000-000000000001'))
   })
 
   it('still opens the link older emails carry', async () => {
@@ -294,7 +294,7 @@ describe('your data', () => {
     }))
     renderApp('/account/export/a0000000-0000-4000-8000-000000000001')
     expect(await screen.findByText(/Building your copy/)).toBeInTheDocument()
-    expect(asked[0]).toBe('a0000000-0000-4000-8000-000000000001')
+    await waitFor(() => expect(asked[0]).toBe('a0000000-0000-4000-8000-000000000001'))
   })
 
   it('signs out once deletion is scheduled and still says when', async () => {

@@ -73,8 +73,8 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 }
 
 // ClearPersonalRecords removes the things that are the owner's alone: saved
-// searches, watchlist, buyer profile, proof of funds, channel revenue exports, notifications, push
-// devices and open verification or reset links. Blocks go in both directions: a deleted account
+// searches, watchlist, buyer profile, proof of funds, channel revenue exports,
+// notifications, push devices and open verification or reset links. Blocks go in both directions: a deleted account
 // can't contact anyone. Deal, agreement and message rows stay.
 func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	stmts := []string{
@@ -87,9 +87,6 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM buyer_profiles WHERE user_id = $1`,
 		`DELETE FROM proof_of_funds WHERE user_id = $1`,
 		`DELETE FROM proof_documents WHERE user_id = $1`,
-		// A product with offers or deals outlives its seller; their revenue exports don't.
-		`DELETE FROM channel_revenue_files WHERE review_id IN (SELECT r.id FROM channel_revenue_reviews r
-			JOIN products p ON p.id = r.product_id WHERE p.owner_id = $1 OR p.former_owner_id = $1)`,
 		`DELETE FROM notifications WHERE user_id = $1`,
 		`DELETE FROM push_devices WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,
@@ -97,6 +94,12 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_id = $1`,
 		`DELETE FROM buyer_team_members WHERE user_id = $1`,
 		`DELETE FROM buyer_teams WHERE owner_id = $1`,
+		// Their revenue exports, also for a channel they sold. The review rows
+		// stay as the record of a decision; one still waiting has nothing to show.
+		`DELETE FROM channel_revenue_files f USING channel_revenue_reviews rr, products p
+		  WHERE rr.id = f.review_id AND p.id = rr.product_id AND ` + channelReviewSellerSQL + ` = $1`,
+		`UPDATE channel_revenue_reviews rr SET status = 'withdrawn' FROM products p
+		  WHERE p.id = rr.product_id AND rr.status = 'pending' AND ` + channelReviewSellerSQL + ` = $1`,
 	}
 	for _, sql := range stmts {
 		if _, err := db.Exec(ctx, sql, userID); err != nil {
@@ -189,6 +192,16 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 	sections := map[string]string{
 		"profile.json":  `SELECT to_jsonb(u)` + secret + ` AS doc FROM users u WHERE u.id = $1`,
 		"products.json": `SELECT to_jsonb(p) AS doc FROM products p WHERE p.owner_id = $1 ORDER BY p.created_at`,
+		// What the seller wrote about a channel. Its buyer owns it after a sale.
+		"channels.json": `SELECT to_jsonb(c) AS doc FROM channel_details c JOIN products p ON p.id = c.product_id
+		                    WHERE $1 IN (p.owner_id, p.former_owner_id) ORDER BY p.created_at`,
+		// Only the reviews the owner sent, and never which staff member decided.
+		"channel_reviews.json": `SELECT to_jsonb(rr) - 'decided_by' || jsonb_build_object('files', COALESCE((
+		                              SELECT jsonb_agg(jsonb_build_object('id', f.id, 'fileName', f.file_name, 'contentType', f.content_type,
+		                                       'sizeBytes', f.size_bytes) ORDER BY f.created_at, f.id)
+		                                FROM channel_revenue_files f WHERE f.review_id = rr.id), '[]'::jsonb)) AS doc
+		                           FROM channel_revenue_reviews rr JOIN products p ON p.id = rr.product_id
+		                           WHERE ` + channelReviewSellerSQL + ` = $1 ORDER BY rr.submitted_at`,
 		// A seller sees bidders only as "Bidder 1", and never which staff member acted.
 		"listings.json": `SELECT to_jsonb(l) - 'high_bidder_id' - 'removed_by' - 'broker_id' AS doc
 		                    FROM listings l JOIN products p ON p.id = l.product_id

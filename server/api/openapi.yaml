@@ -9344,7 +9344,7 @@ components:
         category: { $ref: "#/components/schemas/Category" }
         categoryLabel: { type: string }
         businessModel: { type: string }
-        mrrBand: { type: string, description: 'A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue' }
+        mrrBand: { type: string, description: 'A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue. "Not shown" for a social channel' }
         priceBand: { type: string, description: 'A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k"' }
         multipleX100: { type: [integer, "null"], description: Price over annual revenue in hundredths. 320 is 3.20x. Null without revenue. }
         daysToSell: { type: [integer, "null"] }
@@ -9919,7 +9919,7 @@ components:
         publishedAt: { type: [string, "null"], format: date-time, description: Null until published }
         reply: { oneOf: [{ $ref: "#/components/schemas/ReviewReply" }, { type: "null" }] }
         hidden: { type: boolean, description: True when staff removed it from the profile and the rating }
-        listingName: { type: string, description: 'The listing, or "a SaaS business in {category}" while its NDA hides the identity' }
+        listingName: { type: string, description: 'The listing, or a generic name for its type ("a SaaS business in {category}") while its NDA hides the identity' }
     DealReviewState:
       type: object
       required: [canReview, windowEndsAt, revieweeId, revieweeName, revieweeRole, mine, theirs, publishesAt]

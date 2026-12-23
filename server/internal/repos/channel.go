@@ -1,5 +1,18 @@
 package repos
 
+import (
+	"context"
+
+	"github.com/google/uuid"
+)
+
+// ListingIsChannel reports whether a listing sells a social channel.
+func ListingIsChannel(ctx context.Context, db DBTX, listingID uuid.UUID) (bool, error) {
+	var yes bool
+	err := db.QueryRow(ctx, `SELECT p.asset_type = 'social_channel' FROM listings l JOIN products p ON p.id = l.product_id WHERE l.id = $1`, listingID).Scan(&yes)
+	return yes, translate(err)
+}
+
 // channelReviewedAtSQL is when staff approved the current revenue exports of
 // the channel p, or NULL. An approval counts only while the channel and its
 // revenue are still the ones reviewed.

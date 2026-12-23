@@ -202,7 +202,13 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 	if val == nil {
 		val = NewValuationService(s.pool, nil, "")
 	}
-	if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
+	if f.AssetType == models.AssetSocialChannel {
+		// The suggestions come from a model of software businesses.
+		p.SuggestedPriceCents = 0
+		if err := attachChannel(ctx, s.pool, userID, productID, archive, &p); err != nil {
+			return p, err
+		}
+	} else if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
 		return p, err
 	}
 	sold, err := repos.ProductSold(ctx, s.pool, productID)
@@ -657,6 +663,10 @@ func (s *StudioService) UpdateListing(ctx context.Context, ownerID, productID uu
 		}
 		if currency != nil && *currency != listing.Currency {
 			patch.Currency = currency
+			// A channel's reviewed revenue is in the listing's currency.
+			if err := repos.SupersedeChannelReviews(ctx, tx, productID); err != nil {
+				return err
+			}
 		}
 		patch.ClearPriceConfirmation = patch.AskingPriceCents != nil || patch.ListingType != nil ||
 			patch.ReservePriceCents != nil || patch.AuctionDays != nil
@@ -915,6 +925,11 @@ func publishableListing(ctx context.Context, tx pgx.Tx, ownerID, productID uuid.
 	}
 	if len(rows) == 0 {
 		return none, errProductNotFound
+	}
+	if rows[0].Ready.AssetType == models.AssetSocialChannel {
+		if err := requireChannelListings(ctx, tx); err != nil {
+			return none, err
+		}
 	}
 	if rows[0].Ready.Stage == models.StageBuilding {
 		return none, apierr.Conflict("Move the product to pre-revenue or post-revenue before listing.")

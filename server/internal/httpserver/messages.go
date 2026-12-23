@@ -39,23 +39,32 @@ func readMessageForm(w http.ResponseWriter, r *http.Request) (string, []service.
 		return "", nil, apierr.Validation("Send a message of up to 4,000 characters and at most 5 files of 10 MB each.")
 	}
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	files, err := formFiles(r)
+	if err != nil {
+		return "", nil, err
+	}
+	return r.FormValue("body"), files, nil
+}
+
+// formFiles reads the "files" of a parsed multipart form, each up to MaxAttachmentBytes.
+func formFiles(r *http.Request) ([]service.UploadedFile, error) {
 	var files []service.UploadedFile
 	for _, fh := range r.MultipartForm.File["files"] {
 		if fh.Size > service.MaxAttachmentBytes {
-			return "", nil, apierr.Validation("\"" + fh.Filename + "\" is larger than 10 MB.")
+			return nil, apierr.Validation("\"" + fh.Filename + "\" is larger than 10 MB.")
 		}
 		f, err := fh.Open()
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		data, err := io.ReadAll(io.LimitReader(f, service.MaxAttachmentBytes+1))
 		_ = f.Close()
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		files = append(files, service.UploadedFile{Filename: fh.Filename, Data: data})
 	}
-	return r.FormValue("body"), files, nil
+	return files, nil
 }
 
 func (h *handlers) inquire(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {

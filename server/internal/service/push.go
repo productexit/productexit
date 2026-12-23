@@ -142,6 +142,8 @@ var pushAlerts = map[string]string{
 	emailtpl.ListingRestored:         "Your listing was restored",
 	emailtpl.ListingApproved:         "Your listing was approved",
 	emailtpl.ListingChangesRequested: "Your listing needs changes",
+	emailtpl.ChannelReviewApproved:   "Your channel's revenue was reviewed",
+	emailtpl.ChannelReviewDeclined:   "Your revenue review was declined",
 	emailtpl.FeaturedEnding:          "Your featured placement ends soon",
 	emailtpl.PlanNotPublished:        "Your listing wasn't published",
 	emailtpl.BoostReviewReady:        "Your boost ad is ready to review",

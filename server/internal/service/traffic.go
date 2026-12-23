@@ -78,6 +78,9 @@ func (s *TrafficService) ConnectPlausible(ctx context.Context, ownerID, productI
 	if err != nil {
 		return err
 	}
+	if err := requireNotChannel(ctx, s.pool, productID); err != nil {
+		return err
+	}
 	if err := s.heldSellerTraffic(ctx, productID); err != nil {
 		return err
 	}

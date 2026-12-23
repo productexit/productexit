@@ -28,3 +28,14 @@ func SetSettingIfMissing(ctx context.Context, db DBTX, key string, value any) (b
 	}
 	return tag.RowsAffected() == 1, nil
 }
+
+// SetSetting stores a platform setting, replacing any earlier value.
+func SetSetting(ctx context.Context, db DBTX, key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, raw)
+	return err
+}

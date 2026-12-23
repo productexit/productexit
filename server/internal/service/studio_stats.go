@@ -105,6 +105,9 @@ func (s *StudioService) UpdateStats(ctx context.Context, ownerID, productID uuid
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}
+		if err := requireNotChannel(ctx, tx, productID); err != nil {
+			return err
+		}
 		stored, err := repos.TractionSignals(ctx, tx, productID)
 		if err != nil {
 			return err

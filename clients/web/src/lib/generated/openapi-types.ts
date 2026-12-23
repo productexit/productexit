@@ -18895,7 +18895,7 @@ export interface components {
             category: components["schemas"]["Category"];
             categoryLabel: string;
             businessModel: string;
-            /** @description A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue */
+            /** @description A range in the currency of the sale, such as "$5k–$10k/month", or Pre-revenue. "Not shown" for a social channel */
             mrrBand: string;
             /** @description A range in the currency of the sale, such as "$50k–$100k" or "EUR 50k–EUR 100k" */
             priceBand: string;
@@ -19530,7 +19530,7 @@ export interface components {
             reply: components["schemas"]["ReviewReply"] | null;
             /** @description True when staff removed it from the profile and the rating */
             hidden: boolean;
-            /** @description The listing, or "a SaaS business in {category}" while its NDA hides the identity */
+            /** @description The listing, or a generic name for its type ("a SaaS business in {category}") while its NDA hides the identity */
             listingName: string;
         };
         DealReviewState: {

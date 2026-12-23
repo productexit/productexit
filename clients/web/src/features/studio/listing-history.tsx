@@ -38,13 +38,19 @@ export function ListingStats({ listings }: { listings: StudioListingRow[] }) {
   )
 }
 
-function PastRow({ listing: l, now }: { listing: StudioListingRow; now: Date }) {
+/** productSold: the product is the buyer's now, so its Studio page isn't the seller's to open. */
+function PastRow({ listing: l, productSold, now }: { listing: StudioListingRow; productSold: boolean; now: Date }) {
+  const href = !productSold ? `/studio/listings/${l.productId}` : l.dealId ? `/deals/${l.dealId}` : null
   const price = l.currentBidCents ?? l.askingPriceCents
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-3 py-5">
       <div className="min-w-0 flex-1 basis-60">
         <div className="flex flex-wrap items-center gap-2">
-          <Link to={`/studio/listings/${l.productId}`} className="text-lg font-semibold hover:text-brand-700">{l.productName}</Link>
+          {href ? (
+            <Link to={href} className="text-lg font-semibold hover:text-brand-700">{l.productName}</Link>
+          ) : (
+            <span className="text-lg font-semibold">{l.productName}</span>
+          )}
           <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${listingStatusTone(l.status)}`}>{listingStatusLabel(l.status)}</span>
         </div>
         <p className="mt-0.5 text-sm text-slate-500">
@@ -69,11 +75,12 @@ function PastRow({ listing: l, now }: { listing: StudioListingRow; now: Date }) 
 export function PastListings({ listings, now }: { listings: StudioListingRow[]; now: Date }) {
   const past = listings.filter((l) => isPast(l.status))
   if (past.length === 0) return null
+  const sold = new Set(past.filter((l) => l.status === 'sold').map((l) => l.productId))
   return (
     <section aria-labelledby="past-listings" className="mt-8 rounded-2xl border border-slate-200 bg-white px-7 py-5">
       <h2 id="past-listings" className="text-2xl font-bold tracking-tight">Past listings</h2>
       <ul className="divide-y divide-slate-200">
-        {past.map((l) => <PastRow key={l.id} listing={l} now={now} />)}
+        {past.map((l) => <PastRow key={l.id} listing={l} productSold={sold.has(l.productId)} now={now} />)}
       </ul>
     </section>
   )

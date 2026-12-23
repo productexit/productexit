@@ -66,11 +66,16 @@ func (s *AddOnService) reportAccess(ctx context.Context, db repos.DBTX, ownerID,
 	} else if ok {
 		return nil
 	}
+	former, err := repos.ProductFormerOwner(ctx, db, productID)
+	if err != nil {
+		return err
+	}
 	listing, err := repos.CurrentListing(ctx, db, productID, false)
 	if err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return err
 	}
-	if err == nil {
+	// After a sale the listing and its plan are the seller's.
+	if err == nil && former == uuid.Nil {
 		plan, err := repos.GetListingPlan(ctx, db, listing.ID)
 		if err != nil {
 			return err
@@ -90,7 +95,7 @@ func (s *AddOnService) Report(ctx context.Context, ownerID, productID uuid.UUID)
 	if err := s.reportAccess(ctx, s.pool, ownerID, productID); err != nil {
 		return models.ValuationReport{}, err
 	}
-	if id, at, raw, found, err := repos.LatestValuationReport(ctx, s.pool, productID); err != nil {
+	if id, at, raw, found, err := repos.LatestValuationReport(ctx, s.pool, productID, ownerID); err != nil {
 		return models.ValuationReport{}, err
 	} else if found {
 		return decodeReport(id, productID, at, raw)
@@ -138,7 +143,7 @@ func (s *AddOnService) buildReport(ctx context.Context, productID uuid.UUID) (mo
 	} else if channel {
 		return models.ValuationReportPayload{}, errNoChannelReport
 	}
-	series, err := repos.MetricSeries(ctx, s.pool, productID)
+	series, err := repos.MetricSeries(ctx, s.pool, productID, time.Time{})
 	if err != nil {
 		return models.ValuationReportPayload{}, err
 	}
@@ -232,8 +237,8 @@ func (s *AddOnService) RequestDDReview(ctx context.Context, buyerID, dealID uuid
 		return models.DDReview{}, err
 	}
 	notes = strings.TrimSpace(notes)
-	if len(notes) > 4000 {
-		return models.DDReview{}, apierr.Validation("Keep the notes under 4,000 characters.")
+	if err := checkLen("Notes", notes, 0, 4000); err != nil {
+		return models.DDReview{}, err
 	}
 	var reqID uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -362,7 +367,8 @@ func (s *AddOnService) AssignDDReview(ctx context.Context, actorID, requestID, a
 	})
 }
 
-// CancelDDReview ends a review that hasn't been delivered. The buyer or an admin may do it.
+// CancelDDReview ends a review that hasn't been delivered. The buyer or an admin
+// may do it. Before a reviewer has started, the purchase can be used again.
 func (s *AddOnService) CancelDDReview(ctx context.Context, actorID, requestID uuid.UUID, isAdmin bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		req, err := repos.LockServiceRequest(ctx, tx, requestID)
@@ -381,7 +387,13 @@ func (s *AddOnService) CancelDDReview(ctx context.Context, actorID, requestID uu
 		if err := repos.SetServiceRequestStatus(ctx, tx, requestID, "cancelled"); err != nil {
 			return err
 		}
-		return repos.AddAudit(ctx, tx, actorID, "dd_review.cancelled", "service_request", requestID, map[string]any{})
+		returned := req.Status == "requested"
+		if returned {
+			if err := repos.ReturnServicePurchase(ctx, tx, requestID); err != nil {
+				return err
+			}
+		}
+		return repos.AddAudit(ctx, tx, actorID, "dd_review.cancelled", "service_request", requestID, map[string]any{"purchaseReturned": returned})
 	})
 }
 
@@ -398,7 +410,7 @@ func (s *AddOnService) ReviewerRoom(ctx context.Context, reviewerID, requestID u
 	if err != nil {
 		return models.DataRoom{}, errRoomNotFound
 	}
-	a, err := s.dataRoom.viewer(ctx, productID, reviewerID, owner, mode, false)
+	a, err := s.dataRoom.viewer(ctx, s.pool, productID, reviewerID, owner, mode, false)
 	if err != nil {
 		return models.DataRoom{}, err
 	}
@@ -520,8 +532,8 @@ func (s *AddOnService) CreateManagedLead(ctx context.Context, sellerID, productI
 		return err
 	}
 	message = strings.TrimSpace(message)
-	if len(message) > 4000 {
-		return apierr.Validation("Keep the message under 4,000 characters.")
+	if err := checkLen("Message", message, 0, 4000); err != nil {
+		return err
 	}
 	min, err := s.ManagedSaleMinCents(ctx)
 	if err != nil {

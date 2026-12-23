@@ -229,13 +229,14 @@ func TestSellerRevenueHeldForEarnout(t *testing.T) {
 		t.Fatalf("earnout: %v %v", ok, err)
 	}
 	ds := &DealStructuresService{pool: pool}
-	mrr, trailing, _, _, err := ds.measure(ctx, e, productID)
-	if err != nil {
-		t.Fatal(err)
+	exec(t, pool, `INSERT INTO product_metrics (product_id, period, source, mrr_cents, revenue_cents) VALUES ($1, $2, 'stripe', 70000, 70000)`, productID, thisMonth.AddDate(0, -2, 0))
+	got, ok, err := ds.measure(ctx, e, productID, thisMonth.AddDate(0, 1, 0))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
 	}
-	// This month from the buyer's Paddle, last month from the seller's Stripe.
-	if mrr != 50000 || trailing != 150000 {
-		t.Fatalf("measured mrr=%d trailing=%d", mrr, trailing)
+	// This month from the buyer's Paddle, the two before it from the seller's Stripe.
+	if got.mrr != 50000 || got.trailing != 220000 {
+		t.Fatalf("measured %+v", got)
 	}
 
 	// Each side may disconnect only its own link.

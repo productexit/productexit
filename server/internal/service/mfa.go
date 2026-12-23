@@ -257,7 +257,7 @@ func (s *MFAService) CompleteLogin(ctx context.Context, challengeToken, code, re
 		return Session{}, err
 	}
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
-	if err != nil {
+	if err != nil || user.DeletedAt != nil {
 		return Session{}, apierr.New(http.StatusUnauthorized, CodeMFAChallenge, "Your sign-in expired. Enter your password again.")
 	}
 	if user.SuspendedAt != nil {

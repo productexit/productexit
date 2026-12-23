@@ -186,10 +186,13 @@ func ConfirmInstallment(ctx context.Context, db DBTX, id, dealID uuid.UUID, asBu
 }
 
 // DueInstallmentReminders lists unpaid payments due on or before a date that
-// haven't been reminded. The caller marks each one reminded.
+// haven't been reminded, on completed deals only: nothing is owed before the
+// sale closes or after it falls through. The caller marks each one reminded.
 func DueInstallmentReminders(ctx context.Context, db DBTX, onOrBefore time.Time) ([]InstallmentRow, error) {
 	rows, err := db.Query(ctx, `SELECT `+installmentCols+` FROM deal_installments
-		WHERE paid_at IS NULL AND reminded_at IS NULL AND due_on <= $1 ORDER BY due_on LIMIT 200`, onOrBefore)
+		WHERE paid_at IS NULL AND reminded_at IS NULL AND due_on <= $1
+		  AND EXISTS (SELECT 1 FROM deals d WHERE d.id = deal_id AND d.status = 'completed')
+		ORDER BY due_on LIMIT 200`, onOrBefore)
 	if err != nil {
 		return nil, err
 	}

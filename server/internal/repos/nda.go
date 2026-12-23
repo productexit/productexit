@@ -125,10 +125,12 @@ func NDAStatusFor(ctx context.Context, db DBTX, productID, userID uuid.UUID) (st
 	return status, translate(err)
 }
 
-// PendingNDACount counts signatures awaiting the seller's decision on a product.
+// PendingNDACount counts signatures awaiting the owner's decision on a product.
 func PendingNDACount(ctx context.Context, db DBTX, productID uuid.UUID) (int, error) {
 	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM nda_signatures WHERE product_id = $1 AND status = 'pending'`,
+	err := db.QueryRow(ctx, `SELECT count(*) FROM nda_signatures s
+		JOIN products p ON p.id = s.product_id JOIN listings l ON l.id = s.listing_id
+		WHERE s.product_id = $1 AND s.status = 'pending' AND `+listedBySQL+` = p.owner_id`,
 		productID).Scan(&n)
 	return n, err
 }
@@ -164,6 +166,7 @@ const ndaSignatureSelect = `
 	       (SELECT count(*)::int FROM deals bd WHERE bd.buyer_id = u.id AND bd.status = 'completed')
 	FROM nda_signatures s
 	JOIN products p ON p.id = s.product_id
+	JOIN listings l ON l.id = s.listing_id
 	JOIN users u ON u.id = s.signer_id
 	LEFT JOIN nda_documents d ON d.id = s.document_id`
 
@@ -184,11 +187,11 @@ func scanNDASignature(row scanner) (models.NDASignature, error) {
 	return s, err
 }
 
-// NDASignaturesForSeller lists signatures on the seller's products: pending
+// NDASignaturesForSeller lists signatures on the listings the seller made: pending
 // first, then newest first.
 func NDASignaturesForSeller(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.NDASignature, error) {
 	rows, err := db.Query(ctx, ndaSignatureSelect+`
-		WHERE p.owner_id = $1
+		WHERE `+listedBySQL+` = $1
 		ORDER BY (s.status = 'pending') DESC, s.signed_at DESC
 		LIMIT 500`, ownerID)
 	if err != nil {
@@ -206,10 +209,10 @@ func NDASignaturesForSeller(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]
 	return out, rows.Err()
 }
 
-// GetNDASignatureForSeller loads one signature on the seller's products,
+// GetNDASignatureForSeller loads one signature on a listing the seller made,
 // locking it when lock is set. ErrNotFound for anyone else's.
 func GetNDASignatureForSeller(ctx context.Context, db DBTX, id, ownerID uuid.UUID, lock bool) (models.NDASignature, error) {
-	q := ndaSignatureSelect + ` WHERE s.id = $1 AND p.owner_id = $2`
+	q := ndaSignatureSelect + ` WHERE s.id = $1 AND ` + listedBySQL + ` = $2`
 	if lock {
 		q += ` FOR UPDATE OF s`
 	}

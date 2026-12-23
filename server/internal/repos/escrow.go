@@ -107,6 +107,13 @@ func UpdateEscrow(ctx context.Context, db DBTX, id uuid.UUID, status string, buy
 	return err
 }
 
+// DeferEscrowSync sends a transaction that couldn't be synced to the back of
+// the queue, so failing ones never keep the rest from being read.
+func DeferEscrowSync(ctx context.Context, db DBTX, id uuid.UUID) error {
+	_, err := db.Exec(ctx, `UPDATE escrow_transactions SET synced_at = now() WHERE id = $1`, id)
+	return err
+}
+
 // DealPartyEmails returns the buyer's and seller's account emails. Only the
 // escrow provider sees them; they are never returned to the other party.
 func DealPartyEmails(ctx context.Context, db DBTX, dealID uuid.UUID) (buyer, seller string, err error) {

@@ -171,7 +171,8 @@ details into a reply.
 **Lost two-factor device and recovery codes**
 
 > We can start a two-factor reset for the account this email came from. You'll
-> get an email, then confirm it's you with an identity check (Stripe Identity).
+> get an email. Log in on the website with your password, choose "Verify your
+> identity instead", and complete the identity check (Stripe Identity).
 > Two-factor is only removed after that check passes. We never ask for codes by
 > email.
 

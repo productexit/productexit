@@ -3,7 +3,6 @@ import {
   activityTime,
   bpsToText,
   centsToText,
-  dollarsToCents,
   initials,
   moneyTextToCents,
   moneyCompact,
@@ -40,8 +39,6 @@ describe('format', () => {
   it('derives initials and parses dollars', () => {
     expect(initials('Priya N.')).toBe('PN')
     expect(initials('marcus')).toBe('M')
-    expect(dollarsToCents('$60,000')).toBe(6_000_000)
-    expect(dollarsToCents('')).toBeNull()
   })
 
   it('parses and prints stat inputs with cents and percents', () => {
@@ -51,6 +48,13 @@ describe('format', () => {
     expect(moneyTextToCents('')).toBeNull()
     expect(moneyTextToCents('1.234')).toBeNull()
     expect(moneyTextToCents('abc')).toBeNull()
+    expect(moneyTextToCents('$60,000')).toBe(6_000_000)
+    expect(moneyTextToCents('2500.50')).toBe(250_050)
+    expect(moneyTextToCents('€2,500.00')).toBe(250_000)
+    // A minus sign or a decimal comma is refused, never read as another amount.
+    expect(moneyTextToCents('-500')).toBeNull()
+    expect(moneyTextToCents('2,50')).toBeNull()
+    expect(moneyTextToCents('2500,50')).toBeNull()
     expect(percentTextToBps('5.4%')).toBe(540)
     expect(percentTextToBps('118')).toBe(11_800)
     expect(percentTextToBps('-1')).toBeNull()

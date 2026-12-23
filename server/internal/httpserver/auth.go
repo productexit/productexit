@@ -95,9 +95,10 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	if sess.MFARequired {
 		// No session yet: the client asks for the second factor with this token.
 		writeJSON(w, http.StatusOK, map[string]any{
-			"mfaRequired":  true,
-			"mfaToken":     sess.MFAToken,
-			"mfaExpiresAt": sess.MFAExpiresAt,
+			"mfaRequired":     true,
+			"mfaToken":        sess.MFAToken,
+			"mfaExpiresAt":    sess.MFAExpiresAt,
+			"mfaResetPending": sess.MFAResetPending,
 		})
 		return
 	}

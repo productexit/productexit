@@ -33,6 +33,7 @@ import Testing
         "/health": (.website, "for the load balancer and monitoring"),
         "/health/ready": (.website, "for deploys and monitoring"),
         "/api/v1/auth/password-reset/confirm": (.website, "the link in a reset email opens the website (stage 1)"),
+        "/api/v1/auth/login/mfa/reset-identity": (.website, "the email from support sends people to the website (stage 1)"),
         "/api/v1/auth/password": (.website, "the website's; the app sends its refresh token itself to POST /me/password, which keeps its session (AGENTS.md)"),
         "/api/v1/boosts/survey": (.website, "a page the server shows from a link in the boost email"),
         "/api/v1/email/unsubscribe": (.website, "a page the server shows from a link in an email"),

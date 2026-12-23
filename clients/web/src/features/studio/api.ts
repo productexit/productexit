@@ -377,6 +377,13 @@ export function useWithdrawFromReview(productId: string) {
   )
 }
 
+/** Take a live listing off the market, back to a draft. Its open offers are declined. */
+export function useWithdrawListing(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/listing/withdraw`, productResponseSchema, { method: 'POST' }),
+  )
+}
+
 /** Ended auctions: sell to the highest bidder, or relist with the same settings. */
 export function useEndedAuctionActions(productId: string) {
   const qc = useQueryClient()

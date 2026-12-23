@@ -120,6 +120,8 @@ func providerName(kind string) string {
 		return "Lemon Squeezy"
 	case dodopayments.Kind:
 		return "Dodo Payments"
+	case trafficKindPlausible:
+		return "Plausible"
 	default:
 		return "Stripe"
 	}
@@ -190,7 +192,7 @@ func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productI
 	if !apiKeyKind(kind) {
 		return apierr.NotFound("That source can't be disconnected here.")
 	}
-	if err := s.revenueDisconnectAllowed(ctx, ownerID, productID, kind); err != nil {
+	if err := sourceDisconnectAllowed(ctx, s.pool, ownerID, productID, kind); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, kind)
@@ -348,7 +350,7 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 // marked with the date the feed stopped. A failure to revoke on Stripe's side
 // is logged but doesn't keep the token: it is wiped locally either way.
 func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productID uuid.UUID) error {
-	if err := s.revenueDisconnectAllowed(ctx, ownerID, productID, "stripe"); err != nil {
+	if err := sourceDisconnectAllowed(ctx, s.pool, ownerID, productID, "stripe"); err != nil {
 		return err
 	}
 	src, err := repos.RevenueSource(ctx, s.pool, productID, "stripe")
@@ -510,16 +512,21 @@ func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 	res, err := conn.Compute(ctx, since)
 	if errors.Is(err, stripeconnect.ErrRevoked) || errors.Is(err, revenue.ErrRevoked) {
 		derr := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if ok, err := repos.LockSourceForImport(ctx, tx, src.ID, src.TokenEnc); err != nil || !ok {
+				return err // a newer key may be fine
+			}
 			if err := repos.DisconnectRevenueSource(ctx, tx, src.ProductID, src.Kind); err != nil {
 				return err
 			}
-			return repos.RefreshMetricSummary(ctx, tx, src.ProductID)
+			if err := repos.RefreshMetricSummary(ctx, tx, src.ProductID); err != nil {
+				return err
+			}
+			return repos.FinishSync(ctx, tx, src.ID, name+" access was revoked. Connect again to resume syncing.", "", now.Add(revenueSyncEvery))
 		})
-		ferr := repos.FinishSync(ctx, s.pool, src.ID, name+" access was revoked. Connect again to resume syncing.", "", now.Add(revenueSyncEvery))
 		// A revoked key is the seller's choice; failing to act on it is ours.
-		if err := errors.Join(derr, ferr); err != nil {
-			metrics.Fail(ctx, err)
-			s.logger.ErrorContext(ctx, "revenue sync: could not disconnect a revoked source", "product", src.ProductID, "err", err)
+		if derr != nil {
+			metrics.Fail(ctx, derr)
+			s.logger.ErrorContext(ctx, "revenue sync: could not disconnect a revoked source", "product", src.ProductID, "err", derr)
 		}
 		return
 	}
@@ -529,6 +536,9 @@ func (s *RevenueService) syncSource(ctx context.Context, src repos.SourceRow) {
 	}
 	note := strings.Join(res.Warnings, " ")
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if ok, err := repos.LockSourceForImport(ctx, tx, src.ID, src.TokenEnc); err != nil || !ok {
+			return err // disconnected or reconnected meanwhile: these figures are no longer its
+		}
 		changed, err := repos.SaveConnectorMetrics(ctx, tx, src.ProductID, src.Kind, res.Months, src.ImportFrom)
 		if err != nil {
 			return err

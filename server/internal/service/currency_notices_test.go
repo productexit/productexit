@@ -316,12 +316,12 @@ func TestInstallmentAndEarnoutEmailsUseTheDealCurrency(t *testing.T) {
 			}
 			exec(t, pool, `UPDATE deals SET status = 'completed', completed_at = now() WHERE id = $1`, dealID)
 			exec(t, pool, `INSERT INTO product_metrics (product_id, period, mrr_cents, source)
-				SELECT l.product_id, (date_trunc('month', now()) - interval '1 month')::date, 5000, 'stripe'
-				FROM listings l JOIN deals d ON d.listing_id = l.id WHERE d.id = $1`, dealID)
+				SELECT l.product_id, (date_trunc('month', now()) - make_interval(months => g))::date, 5000, 'stripe'
+				FROM listings l JOIN deals d ON d.listing_id = l.id, generate_series(1, 3) g WHERE d.id = $1`, dealID)
 			if err := repos.CreateEarnoutSchedule(ctx, pool, dealID, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			exec(t, pool, `UPDATE earnout_measurements SET measure_on = current_date - 1 WHERE deal_id = $1`, dealID)
+			exec(t, pool, `UPDATE earnout_measurements SET measure_on = current_date - 3 WHERE deal_id = $1`, dealID)
 			exec(t, pool, `UPDATE deal_installments SET due_on = current_date + 1 WHERE deal_id = $1`, dealID)
 			svc.RunOnce(ctx)
 			authSvc.mailWG.Wait()

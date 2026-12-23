@@ -506,18 +506,19 @@ func matchSavedSearches(ctx context.Context, tx repos.DBTX, listingID uuid.UUID)
 
 // matchNewlyPublic alerts free accounts about listings whose early access ended.
 func (s *WatchService) matchNewlyPublic(ctx context.Context) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	var failed error
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		ids, err := repos.NewlyPublicListings(ctx, tx, 100)
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			if err := matchSavedSearches(ctx, tx, id); err != nil {
-				return err
-			}
-		}
+		// A listing that fails is rolled back alone and tried again next time.
+		failed = safego.Each(ctx, "match newly public listing", ids, func(id uuid.UUID) error {
+			return pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return matchSavedSearches(ctx, tx, id) })
+		})
 		return nil
 	})
+	return errors.Join(err, failed)
 }
 
 // channelFacts are what an email says about a channel in place of MRR, from the
@@ -580,24 +581,27 @@ func (s *WatchService) RunScheduler(ctx context.Context, interval time.Duration)
 
 // Tick does one round of scheduled work as of now.
 func (s *WatchService) Tick(ctx context.Context, now time.Time) error {
+	// Each job runs even when an earlier one failed.
+	var errs []error
 	if err := s.matchNewlyPublic(ctx); err != nil {
-		return fmt.Errorf("newly public listings: %w", err)
+		errs = append(errs, fmt.Errorf("newly public listings: %w", err))
 	}
 	if err := s.auctionReminders(ctx); err != nil {
-		return fmt.Errorf("auction reminders: %w", err)
+		errs = append(errs, fmt.Errorf("auction reminders: %w", err))
 	}
 	if err := s.flushWatchEmails(ctx, now); err != nil {
-		return fmt.Errorf("watchlist emails: %w", err)
+		errs = append(errs, fmt.Errorf("watchlist emails: %w", err))
 	}
 	if err := s.sendDigests(ctx, now); err != nil {
-		return fmt.Errorf("digests: %w", err)
+		errs = append(errs, fmt.Errorf("digests: %w", err))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // auctionReminders tells watchers an auction has 24 hours, then 1 hour, left.
 // The event key makes each reminder go out once.
 func (s *WatchService) auctionReminders(ctx context.Context) error {
+	var errs []error
 	for _, w := range []struct {
 		within time.Duration
 		kind   string
@@ -606,15 +610,13 @@ func (s *WatchService) auctionReminders(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		errs = append(errs, safego.Each(ctx, "auction reminder", ids, func(id uuid.UUID) error {
+			return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 				return notifyWatchers(ctx, tx, id, w.kind, "", w.kind)
-			}); err != nil {
-				return err
-			}
-		}
+			})
+		}))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // flushWatchEmails turns each user's pending watch events into one email, and
@@ -625,8 +627,8 @@ func (s *WatchService) flushWatchEmails(ctx context.Context, now time.Time) erro
 	if err != nil {
 		return err
 	}
-	for _, uid := range users {
-		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return safego.Each(ctx, "watchlist email", users, func(uid uuid.UUID) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			recent, err := repos.WatchEmailSince(ctx, tx, uid, now.Add(-watchEmailInterval))
 			if err != nil || recent {
 				return err
@@ -653,11 +655,7 @@ func (s *WatchService) flushWatchEmails(ctx context.Context, now time.Time) erro
 			}
 			return repos.MarkWatchEventsEmailed(ctx, tx, ids)
 		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 // sendDigests emails the daily and weekly saved-search matches once it is past
@@ -669,7 +667,7 @@ func (s *WatchService) sendDigests(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	for _, uid := range users {
+	return safego.Each(ctx, "saved-search digest", users, func(uid uuid.UUID) error {
 		tz, err := repos.UserTimezone(ctx, s.pool, uid)
 		if err != nil {
 			return err
@@ -680,7 +678,7 @@ func (s *WatchService) sendDigests(ctx context.Context, now time.Time) error {
 		}
 		local := now.In(loc)
 		if local.Hour() < digestHour {
-			continue
+			return nil
 		}
 		// Members' instant searches never wait; a pending instant hit belongs to a
 		// free account, which gets it daily.
@@ -688,7 +686,7 @@ func (s *WatchService) sendDigests(ctx context.Context, now time.Time) error {
 		if local.Weekday() == time.Monday {
 			freqs = append(freqs, "weekly")
 		}
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			key := "saved_search_digest:" + uid.String() + ":" + local.Format("2006-01-02")
 			if done, err := repos.DigestSentOn(ctx, tx, key); err != nil || done {
 				return err
@@ -699,11 +697,7 @@ func (s *WatchService) sendDigests(ctx context.Context, now time.Time) error {
 			}
 			return s.queueDigest(ctx, tx, uid, hits, freqs, key)
 		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 func (s *WatchService) queueDigest(ctx context.Context, tx pgx.Tx, uid uuid.UUID, hits []repos.PendingDigestHit, freqs []string, key string) error {

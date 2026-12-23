@@ -241,11 +241,14 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 		if err := requireStepUp(ctx, tx, actorID, moneyIn(offer.AmountCents, offer.Currency)); err != nil {
 			return err
 		}
+		if !negotiable(listing) {
+			return apierr.Conflict("This listing already has a deal in progress.")
+		}
 		var sellerSigning *Signing
-		loi := terms.usesLOI(listing, offer.AmountCents)
+		// A share sale always opens a letter of intent, so nothing is signed yet.
+		loi := terms.usesLOI(listing, offer.AmountCents) || saleTypeOf(offer.SaleType) == models.SaleShare
 		if role == "seller" {
-			// A share sale always opens a letter of intent, so nothing is signed yet.
-			if !loi && saleTypeOf(offer.SaleType) != models.SaleShare {
+			if !loi {
 				if err := in.checkConsent(); err != nil {
 					return err
 				}
@@ -254,13 +257,7 @@ func (s *OfferService) Accept(ctx context.Context, actorID, offerID uuid.UUID, i
 				}
 				sellerSigning = &in.Signing
 			}
-			if listing.Status != models.ListingPublished {
-				return apierr.Conflict("This listing already has a deal in progress.")
-			}
 		} else {
-			if !negotiable(listing) {
-				return apierr.Conflict("This listing already has a deal in progress.")
-			}
 			if err := requireIdentityForAmount(ctx, tx, actorID, offer.AmountCents, offer.Currency); err != nil {
 				return err
 			}

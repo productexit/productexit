@@ -390,7 +390,12 @@ The Product Exit team
 		Subject: "Verify your identity to finish a two-factor reset",
 		Body: `Hi {{.Name}},
 
-Our support team has asked for two-factor authentication to be reset on your Product Exit account ({{.Email}}). To finish it, verify your identity again from your Security settings. Your two-factor stays on until that check is done.
+Our support team has asked for two-factor authentication to be reset on your Product Exit account ({{.Email}}). To finish it:
+
+1. Log in on the Product Exit website with your email and password.
+2. When it asks for a code, choose "Verify your identity instead".
+
+Your two-factor stays on until that check is done. If you're already logged in, you can also start the check from your profile.
 
 If you didn't expect this, contact support right away.
 

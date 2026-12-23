@@ -268,6 +268,9 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.Post("/studio/products/{productId}/listing/withdraw-review", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.WithdrawFromReview(r.Context(), u, p)
 	}))
+	r.Post("/studio/products/{productId}/listing/withdraw", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
+		return h.deps.Studio.WithdrawListing(r.Context(), u, p)
+	}))
 	r.Post("/studio/products/{productId}/listing/relist", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.Relist(r.Context(), u, p)
 	}))

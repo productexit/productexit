@@ -5,6 +5,7 @@ import { MessageIcon } from '../../components/icons'
 import { useAuth } from '../auth/auth-context'
 import { useInquire } from './api'
 import { Composer } from './composer'
+import { returnTo } from '../auth/return-to'
 
 /** "Message the seller": asks a question about one listing. Signed-out visitors are sent to sign in first. */
 export function AskSeller({ listingId, listingName, sellerName }: { listingId: string; listingName: string; sellerName: string }) {
@@ -16,7 +17,7 @@ export function AskSeller({ listingId, listingName, sellerName }: { listingId: s
 
   function start() {
     if (auth.status !== 'authenticated') {
-      navigate('/login', { state: { from: location.pathname } })
+      navigate('/login', { state: { from: returnTo(location) } })
       return
     }
     inquire.reset()

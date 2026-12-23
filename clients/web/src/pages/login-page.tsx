@@ -8,6 +8,11 @@ import type { MfaChallenge } from '../features/security/api'
 import { MfaChallengeForm } from '../features/security/mfa-challenge'
 import { Turnstile } from '../features/security/turnstile'
 
+/** The code form is gone, and focus with it: move it to the result. */
+function focusOnMount(el: HTMLElement | null) {
+  el?.focus()
+}
+
 export function LoginPage() {
   const login = useLogin()
   const navigate = useNavigate()
@@ -15,6 +20,7 @@ export function LoginPage() {
   const state = location.state as { from?: string; passwordUpdated?: boolean } | null
   const from = state?.from ?? '/studio'
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
+  const [resetDone, setResetDone] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileKey, setTurnstileKey] = useState(0)
   const siteKey = useTurnstileSiteKey()
@@ -45,7 +51,11 @@ export function LoginPage() {
     return (
       <div className="mx-auto max-w-md px-6 py-16">
         <h1 className="text-3xl font-bold">Two-factor check</h1>
-        <MfaChallengeForm challenge={challenge} onDone={() => navigate(from, { replace: true })} />
+        <MfaChallengeForm
+          challenge={challenge}
+          onDone={() => navigate(from, { replace: true })}
+          onReset={() => { setResetDone(true); setChallenge(null) }}
+        />
       </div>
     )
   }
@@ -56,6 +66,16 @@ export function LoginPage() {
       {state?.passwordUpdated && (
         <p role="status" className="mt-4 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
           Password updated. Log in with your new password.
+        </p>
+      )}
+      {resetDone && (
+        <p ref={focusOnMount} tabIndex={-1} role="status" className="mt-4 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+          Two-factor is off now. Log in again with your password, then turn it back on in your security settings.
+        </p>
+      )}
+      {!resetDone && new URLSearchParams(location.search).get('identity') === 'returned' && (
+        <p role="status" className="mt-4 rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-800">
+          Thanks. Log in with your password to finish. If it still asks for a code, choose “Verify your identity instead” once more.
         </p>
       )}
       <form onSubmit={onSubmit} className="mt-8 space-y-4">
@@ -72,7 +92,7 @@ export function LoginPage() {
       </form>
       <p className="mt-6 text-sm text-slate-600">
         New here?{' '}
-        <Link to="/signup" className="font-semibold text-brand-700">
+        <Link to={state?.from ? `/signup?next=${encodeURIComponent(state.from)}` : '/signup'} className="font-semibold text-brand-700">
           Create an account
         </Link>
       </p>

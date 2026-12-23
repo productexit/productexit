@@ -6,6 +6,7 @@ import { HeartIcon } from '../../components/icons'
 import { ApiError } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { useToggleWatch, useWatchedIds } from './api'
+import { returnTo } from '../auth/return-to'
 
 const PENDING_KEY = 'productexit.pendingWatch'
 
@@ -24,7 +25,7 @@ export function WatchButton({ listingId, name, className = '' }: { listingId: st
       } catch {
         // Without storage the visitor just signs in and taps the heart again.
       }
-      void navigate('/login', { state: { from: location.pathname } })
+      void navigate('/login', { state: { from: returnTo(location) } })
       return
     }
     toggle.mutate({ listingId, watch: !watched })

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -238,6 +239,17 @@ func (c *Client) GetSubscription(ctx context.Context, id string) (Subscription, 
 		return Subscription{}, err
 	}
 	return out, nil
+}
+
+// CancelSubscription ends a subscription now, without a refund. One Stripe no
+// longer has, or has already ended, is not an error.
+func (c *Client) CancelSubscription(ctx context.Context, id string) error {
+	err := c.do(ctx, http.MethodDelete, "/subscriptions/"+url.PathEscape(id), nil, "", nil)
+	var refused *APIError
+	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+		return nil
+	}
+	return err
 }
 
 // CreateInvoice makes a draft invoice that the customer pays from an emailed

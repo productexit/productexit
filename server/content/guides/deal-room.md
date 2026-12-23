@@ -87,7 +87,7 @@ For a private repository, either give the buyer admin access before transferring
 
 ## Messages
 
-Use the **Activity** card to message the other party. It also lists every step of the deal: signatures, funding, handover and support notes. Keep deal conversations here so there is a complete record if anything goes wrong. Product Exit never shares one party's email address with the other.
+Use the **Activity** card to message the other party. They are notified, at most once an hour. It also lists every step of the deal: signatures, funding, handover and support notes. Keep deal conversations here so there is a complete record if anything goes wrong. Product Exit never shares one party's email address with the other.
 
 ## The data room
 

@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
-import { dollarsToCents, centsToText, money } from '../../lib/format'
+import { amountHint, centsToText, money, moneyTextToCents } from '../../lib/format'
 import type { AssetType } from '../marketplace/schemas'
 import type { CounterInput } from './api'
 
@@ -46,7 +46,7 @@ export function CounterDialog({
   const [termsNote, setTermsNote] = useState('')
   const [expires, setExpires] = useState('7')
 
-  const cents = dollarsToCents(amount)
+  const cents = moneyTextToCents(amount)
   const inspectionDays = optionalInt(inspection)
   const supportDays = optionalInt(support)
   const expiresInDays = optionalInt(expires)
@@ -71,8 +71,9 @@ export function CounterDialog({
       <form onSubmit={onSubmit} className="space-y-4">
         <label className="block text-sm font-medium text-slate-700">
           Your price ({currency})
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="numeric" required autoComplete="off" className={`${input} font-mono`} />
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required autoComplete="off" className={`${input} font-mono`} />
         </label>
+        {amount.trim() !== '' && cents === null && <p role="alert" className="text-sm text-red-700">{amountHint}</p>}
         <p className="text-sm text-slate-500">Currently {money(currentCents, currency)}.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium text-slate-700">

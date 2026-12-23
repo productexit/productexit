@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { dollarsToCents, longDate, money } from '../../lib/format'
+import { amountHint, centsToText, longDate, money, moneyTextToCents } from '../../lib/format'
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
 import { SignatureFields } from './signature-field'
@@ -162,7 +162,8 @@ export function LOIPanel({ deal }: { deal: Deal }) {
 function LOIEditor({ deal }: { deal: Deal }) {
   const loi = deal.loi!
   const action = useDealAction(deal.id)
-  const [price, setPrice] = useState(String(Math.round(loi.amountCents / 100)))
+  const [price, setPrice] = useState(centsToText(loi.amountCents))
+  const [priceError, setPriceError] = useState('')
   const [assets, setAssets] = useState(loi.assets)
   const [ddDays, setDdDays] = useState(String(loi.ddDays))
   const [exclusivityDays, setExclusivityDays] = useState(String(loi.exclusivityDays))
@@ -176,7 +177,8 @@ function LOIEditor({ deal }: { deal: Deal }) {
 
   function save(e: FormEvent) {
     e.preventDefault()
-    const amountCents = priceFixed ? loi.amountCents : dollarsToCents(price)
+    const amountCents = priceFixed ? loi.amountCents : moneyTextToCents(price)
+    setPriceError(amountCents === null ? amountHint : '')
     const dd = Number(ddDays)
     const exclusivity = Number(exclusivityDays)
     const support = Number(supportDays)
@@ -199,7 +201,7 @@ function LOIEditor({ deal }: { deal: Deal }) {
       <h3 className="sm:col-span-2 text-xl font-semibold">Edit the draft</h3>
       <p className="sm:col-span-2 text-sm text-slate-600">A change clears both signatures. Agree a seller note{deal.assetType === 'social_channel' ? '' : ' or an earnout'} under Deal structure. Once a seller note is agreed, the price can’t change.</p>
       <label className="text-sm font-medium">Price ({deal.currency})
-        <input className={`${fieldClass} read-only:bg-slate-50`} inputMode="decimal" value={priceFixed ? String(loi.amountCents / 100) : price}
+        <input className={`${fieldClass} read-only:bg-slate-50`} inputMode="decimal" value={priceFixed ? centsToText(loi.amountCents) : price}
           onChange={(e) => setPrice(e.target.value)} readOnly={priceFixed} aria-describedby={priceFixed ? `${id}-price` : undefined} required />
         {priceFixed && (
           <span id={`${id}-price`} className="mt-1 block text-sm font-normal text-slate-600">
@@ -229,6 +231,7 @@ function LOIEditor({ deal }: { deal: Deal }) {
         <textarea className={fieldClass} rows={3} maxLength={2000} value={conditions} onChange={(e) => setConditions(e.target.value)} />
       </label>
       <div className="sm:col-span-2 empty:hidden"><RequirementFailure error={action.error} /></div>
+      {priceError && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{priceError}</p>}
       <div>
         <button type="submit" disabled={action.isPending} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
           Save draft

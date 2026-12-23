@@ -55,7 +55,7 @@ If the Escrow.com transaction is cancelled before the buyer pays, the deal stays
 Once the buyer has paid, the transaction can only end on Escrow.com:
 
 - **Released to the seller:** the deal is **Completed**.
-- **Refunded to the buyer:** the deal is **Refunded**. The listing is not put back on the marketplace automatically.
+- **Refunded to the buyer:** the deal is **Refunded**. The listing is not put back on the marketplace automatically: a fixed-price listing becomes a draft the seller can edit and publish again, and an auction ends, so the seller can relist it.
 
 ## Staying safe
 

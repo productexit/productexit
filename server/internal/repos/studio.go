@@ -313,7 +313,7 @@ func CurrentListing(ctx context.Context, db DBTX, productID uuid.UUID, lock bool
 	return l, err
 }
 
-// SellerListings lists every listing on the owner's products: live ones
+// SellerListings lists every listing the seller made (listedBySQL): live ones
 // (draft, published, under offer, ended) first, then newest first.
 func SellerListings(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.StudioListingRow, error) {
 	rows, err := db.Query(ctx, `
@@ -323,7 +323,7 @@ func SellerListings(ctx context.Context, db DBTX, ownerID uuid.UUID) ([]models.S
 		       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id),
 		       (SELECT d.id FROM deals d WHERE d.listing_id = l.id ORDER BY d.created_at DESC LIMIT 1)
 		FROM listings l JOIN products p ON p.id = l.product_id
-		WHERE p.owner_id = $1
+		WHERE `+listedBySQL+` = $1
 		ORDER BY (l.status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, l.created_at DESC
 		LIMIT 200`, ownerID)
 	if err != nil {
@@ -510,6 +510,10 @@ func DeleteProduct(ctx context.Context, db DBTX, productID uuid.UUID) error {
 		return err
 	}
 	if _, err := db.Exec(ctx, `DELETE FROM listings WHERE product_id = $1`, productID); err != nil {
+		return err
+	}
+	// The report describes only this product. What was paid for it stays in billing_purchases.
+	if _, err := db.Exec(ctx, `DELETE FROM valuation_reports WHERE product_id = $1`, productID); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx, `DELETE FROM products WHERE id = $1`, productID)

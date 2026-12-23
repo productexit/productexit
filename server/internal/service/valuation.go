@@ -224,7 +224,7 @@ func InputsFromMetrics(in saasmetrics.Input, category string, ageMonths int) (va
 // SuggestedRange values a product from its stored metrics, verified figures
 // first. It returns nil when the product has no revenue to value.
 func (s *ValuationService) SuggestedRange(ctx context.Context, productID uuid.UUID) (*models.SuggestedRange, error) {
-	series, err := repos.MetricSeries(ctx, s.pool, productID)
+	series, err := repos.MetricSeries(ctx, s.pool, productID, time.Time{})
 	if err != nil {
 		return nil, err
 	}

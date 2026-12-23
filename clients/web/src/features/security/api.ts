@@ -31,6 +31,8 @@ export const mfaChallengeSchema = z.object({
   mfaRequired: z.literal(true),
   mfaToken: z.string(),
   mfaExpiresAt: time,
+  /** Support asked for two-factor to be reset, and an identity check can finish it. */
+  mfaResetPending: z.boolean().optional(),
 })
 export type MfaChallenge = z.infer<typeof mfaChallengeSchema>
 
@@ -86,6 +88,14 @@ export function useVerifyStepUp() {
     mutationFn: (input: SecondFactor) =>
       apiFetch('/api/v1/me/mfa/step-up', z.undefined(), { method: 'POST', body: input }),
     onSuccess: () => qc.invalidateQueries({ queryKey: mfaKeys.status }),
+  })
+}
+
+/** Starts, or finishes, the identity check of a two-factor reset for someone who can't give a code. */
+export function useResetIdentity() {
+  return useMutation({
+    mutationFn: (mfaToken: string) =>
+      apiFetch('/api/v1/auth/login/mfa/reset-identity', z.object({ url: z.string(), done: z.boolean() }), { method: 'POST', body: { mfaToken } }),
   })
 }
 

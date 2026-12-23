@@ -97,10 +97,10 @@ func LockDueAuctions(ctx context.Context, db DBTX, limit int, exclude []uuid.UUI
 	return out, rows.Err()
 }
 
-// HasBidFrom reports whether the user has bid on the listing.
+// HasBidFrom reports whether the user has a standing bid on the listing.
 func HasBidFrom(ctx context.Context, db DBTX, listingID, userID uuid.UUID) (bool, error) {
 	var one int
-	err := db.QueryRow(ctx, `SELECT 1 FROM bids WHERE listing_id = $1 AND bidder_id = $2 LIMIT 1`, listingID, userID).Scan(&one)
+	err := db.QueryRow(ctx, `SELECT 1 FROM bids WHERE listing_id = $1 AND bidder_id = $2 AND voided_at IS NULL LIMIT 1`, listingID, userID).Scan(&one)
 	if errors.Is(translate(err), ErrNotFound) {
 		return false, nil
 	}

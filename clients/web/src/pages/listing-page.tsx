@@ -16,6 +16,8 @@ import { BuyerAcknowledgement, ListingDisclaimer } from '../features/legal/ackno
 import { BuyerOfferActions } from '../features/offers/buyer-actions'
 import { ReportListing } from '../features/listing/report-listing'
 import { WatchButton } from '../features/watch/watch-button'
+import { annualRevenueCents } from '../features/listing/annual-revenue'
+import { ChannelSection } from '../features/listing/channel-section'
 import { AuctionPanel, BidHistory } from '../features/listing/auction-panel'
 import { ListingLinks } from '../features/links/listing-links'
 import { ListingGallery } from '../features/media/gallery'
@@ -27,7 +29,7 @@ import { EarlyAccessNotice, MetricsExport } from '../features/membership/listing
 import { NdaPanel } from '../features/nda/nda-panel'
 import { ListingDataRoom } from '../features/dataroom/room'
 import type { ListingDetail, RevenueSource, Verification } from '../features/listing/schemas'
-import { billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
+import { assetTypeLabel, billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
 import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
 import { PlanBadge } from '../features/promotions/badges'
 import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
@@ -384,7 +386,10 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
 function ListingView({ listing }: { listing: ListingDetail }) {
   const m = listing.metrics
   const source = revenueSourceLabel(m.revenueSource)
-  const annual = m.mrrCents !== null && m.mrrCents > 0 ? m.mrrCents * 12 : null
+  const annual = annualRevenueCents(listing)
+  const channel = listing.channel
+  // The company itself is for sale, not its assets.
+  const sharesOnly = listing.assetType === 'company' && listing.saleTypesAccepted.length === 1 && listing.saleTypesAccepted[0] === 'share'
   const passed = listing.verifications.filter((v) => v.status === 'passed')
   const tech = listing.tech
   const techSummary = [
@@ -408,6 +413,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-4">
             <h1 className="font-display text-5xl">{listing.name}</h1>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">{assetTypeLabel(listing.assetType)}</span>
             <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{stageLabel(listing.stage)}</span>
             {listing.auction && <span className="rounded-full bg-ink px-3 py-1 text-sm font-semibold text-white">Auction</span>}
             <PlanBadge plan={listing.plan} />
@@ -415,7 +421,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             {!listing.viewer?.isSeller && <WatchButton listingId={listing.id} name={listing.name} />}
           </div>
           <p className="mt-3 text-lg text-slate-600">
-            {listing.tagline} {billingModelLabel(listing.billingModel)} billing · listed {timeAgo(listing.publishedAt)}.
+            {listing.tagline} {channel ? 'Listed' : `${billingModelLabel(listing.billingModel)} billing · listed`} {timeAgo(listing.publishedAt)}.
           </p>
         </div>
         {listing.viewer?.isSeller && listing.viewer.productId && (
@@ -434,9 +440,15 @@ function ListingView({ listing }: { listing: ListingDetail }) {
           <NdaPanel listing={listing} />
           <ListingDataRoom listingId={listing.id} isSeller={listing.viewer?.isSeller ?? false} />
           <ListingGallery name={listing.name} video={listing.video} images={listing.images} />
-          <MetricsGrid listing={listing} />
-          <MetricsPanel metrics={listing.saasMetrics} currency={listing.currency} />
-          {listing.traffic && <VerifiedTrafficCard traffic={listing.traffic} />}
+          {channel ? (
+            <ChannelSection channel={channel} currency={listing.currency} />
+          ) : (
+            <>
+              <MetricsGrid listing={listing} />
+              <MetricsPanel metrics={listing.saasMetrics} currency={listing.currency} />
+            </>
+          )}
+          {!channel && listing.traffic && <VerifiedTrafficCard traffic={listing.traffic} />}
           <ListingDisclaimer />
 
           {listing.auction && (
@@ -446,7 +458,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             </Card>
           )}
 
-          {listing.stage === 'post_revenue' && listing.mrrHistory.length >= 2 && (
+          {!channel && listing.stage === 'post_revenue' && listing.mrrHistory.length >= 2 && (
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-2xl font-bold tracking-tight">MRR, last {listing.mrrHistory.length} months</h2>
@@ -470,7 +482,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
 
           {(listing.description || listing.saleReason) && (
             <Card>
-              <h2 className="text-2xl font-bold tracking-tight">About the product</h2>
+              <h2 className="text-2xl font-bold tracking-tight">{channel ? 'About the channel' : 'About the product'}</h2>
               {listing.description && <ExpandableText text={listing.description} />}
               {listing.saleReason && (
                 <>
@@ -496,7 +508,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             </Card>
           )}
 
-          {(tech.languages.length > 0 || tech.services.length > 0) && (
+          {!channel && (tech.languages.length > 0 || tech.services.length > 0) && (
             <Card>
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h2 className="text-2xl font-bold tracking-tight">Tech &amp; infrastructure</h2>
@@ -532,12 +544,18 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             </Card>
           )}
 
-          {tech.code && <CodeCard code={tech.code} />}
+          {!channel && tech.code && <CodeCard code={tech.code} />}
         </div>
 
         <aside className="space-y-6" aria-label="Buy this product">
           <Card>
             {!listing.viewer?.isSeller && <BuyerRequirementsNotice requirements={listing.buyerRequirements} />}
+            {sharesOnly && (
+              <p className="mb-5 rounded-xl bg-brand-50 p-4 text-[15px] leading-relaxed text-brand-800">
+                <span className="font-semibold">Sold as shares.</span> You buy the company itself, with everything it owns and owes. The sale starts
+                with a letter of intent.
+              </p>
+            )}
             {listing.auction ? (
               <AuctionPanel listing={listing} auction={listing.auction} />
             ) : (
@@ -610,7 +628,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
                 </li>
               )}
               {passed.length === 0 && !listing.seller.identityVerified && !listing.seller.backgroundClear && (
-                <li className="text-[15px] text-slate-600">No checks completed yet. Figures are self-reported.</li>
+                <li className="text-[15px] text-slate-600">{channel?.revenueReviewedAt ? 'Nothing here is verified by a connected account. Staff reviewed the seller’s revenue exports only.' : 'No checks completed yet. Figures are self-reported.'}</li>
               )}
             </ul>
           </Card>

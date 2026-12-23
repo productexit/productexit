@@ -1,4 +1,4 @@
-import type { ListingStatus, Offer, StudioColumn } from './schemas'
+import type { ChannelReview, ListingStatus, Offer, StudioColumn } from './schemas'
 
 /** Pipeline column names; also the names of the product stages they hold. */
 export function columnLabel(c: StudioColumn): string {
@@ -101,6 +101,25 @@ export function receivedOfferStatusTone(status: Offer['status']): string {
       return 'bg-slate-100 text-slate-600'
     default: {
       const exhaustive: never = status
+      return exhaustive
+    }
+  }
+}
+
+/** The review step's state in a few words, for the readiness checklist. Empty when there's nothing to add. */
+export function channelReviewNote(review: ChannelReview | null): string {
+  if (!review) return ''
+  switch (review.status) {
+    case 'pending':
+      return 'Waiting for staff'
+    case 'declined':
+      return 'Declined'
+    case 'approved':
+    case 'withdrawn':
+    case 'superseded':
+      return ''
+    default: {
+      const exhaustive: never = review.status
       return exhaustive
     }
   }

@@ -1,10 +1,12 @@
-import { categorySchema, type BillingModel, type Category, type ListingSort, type ListingType, type Stage } from './schemas'
+import { assetTypeSchema, categorySchema, type AssetType, type BillingModel, type Category, type ListingSort, type ListingType, type Stage } from './schemas'
 
 export const categories: readonly Category[] = categorySchema.options
 
 export const billingModels: readonly BillingModel[] = ['subscription', 'usage_based', 'seat_based']
 
 export const listingSorts: readonly ListingSort[] = ['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon', 'profit_desc', 'growth_desc']
+
+export const assetTypes: readonly AssetType[] = assetTypeSchema.options
 
 export const listingTypes: readonly ListingType[] = ['fixed_price', 'auction']
 
@@ -97,6 +99,30 @@ export function billingModelLabel(model: BillingModel): string {
       return 'Seat-based'
     default: {
       const exhaustive: never = model
+      return exhaustive
+    }
+  }
+}
+
+/** What a listing sells, as buyers and sellers see it named. */
+export function assetTypeLabel(type: AssetType): string {
+  switch (type) {
+    case 'web_app':
+      return 'Web app'
+    case 'mobile_app':
+      return 'Mobile app'
+    case 'browser_extension':
+      return 'Browser extension'
+    case 'api':
+      return 'API'
+    case 'company':
+      return 'Company'
+    case 'social_channel':
+      return 'YouTube channel'
+    case 'other':
+      return 'Other software'
+    default: {
+      const exhaustive: never = type
       return exhaustive
     }
   }

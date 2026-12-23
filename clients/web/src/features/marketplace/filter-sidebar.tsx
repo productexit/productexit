@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { currencySymbol, symbolPadding } from '../../lib/format'
 import { usePublicSettings } from '../platform/api'
 import { emptyFilters, hasActiveFilters, parseDollars, parsePercent, toggle, type MarketplaceFilters } from './filters'
-import { billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
+import { assetTypeLabel, assetTypes, billingModelLabel, billingModels, categories, categoryLabel, categoryMatches, listingTypeLabel, listingTypes } from './labels'
 
 type Props = {
   filters: MarketplaceFilters
@@ -119,6 +119,9 @@ function PercentInput({ label, value, onCommit }: { label: string; value: number
 export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }: Props) {
   const set = (patch: Partial<MarketplaceFilters>) => onChange({ ...filters, ...patch })
   const [categoryQuery, setCategoryQuery] = useState('')
+  const channelListings = usePublicSettings().data?.channelListingsEnabled ?? false
+  // Channels stay in the list while one is selected, so a shared link's filter can be cleared.
+  const visibleTypes = assetTypes.filter((t) => t !== 'social_channel' || channelListings || filters.assetTypes.includes(t))
   const boundsCurrency = filters.currency || displayCurrency || 'USD'
 
   // Keep selected stacks visible even if they fall out of the facet list.
@@ -129,6 +132,17 @@ export function FilterSidebar({ filters, onChange, techStacks, displayCurrency }
 
   return (
     <div>
+      <FilterGroup title="Type">
+        {visibleTypes.map((t) => (
+          <Checkbox
+            key={t}
+            label={assetTypeLabel(t)}
+            checked={filters.assetTypes.includes(t)}
+            onChange={() => set({ assetTypes: toggle(filters.assetTypes, t) })}
+          />
+        ))}
+      </FilterGroup>
+
       <FilterGroup title="Category">
         <input
           type="search"

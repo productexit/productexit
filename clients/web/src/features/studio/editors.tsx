@@ -30,7 +30,14 @@ export function EditorShell({
   children: ReactNode
 }) {
   return (
-    <form onSubmit={onSubmit} className="mt-3 animate-enter space-y-3 rounded-xl bg-slate-50 p-4">
+    <form
+      onSubmit={(e) => {
+        // The button stays focusable while saving, so a second press must do nothing.
+        if (pending) e.preventDefault()
+        else onSubmit(e)
+      }}
+      className="mt-3 animate-enter space-y-3 rounded-xl bg-slate-50 p-4"
+    >
       {children}
       {error && (
         <p role="alert" className="text-sm text-red-700">
@@ -38,7 +45,7 @@ export function EditorShell({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={pending || submitDisabled} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
+        <button type="submit" disabled={submitDisabled} aria-disabled={pending} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink-soft disabled:opacity-60 aria-disabled:opacity-60">
           {pending ? 'Saving…' : 'Save'}
         </button>
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:text-ink">
@@ -175,6 +182,8 @@ export function ListingCopyEditor({ product, onDone }: EditorProps) {
   const [reason, setReason] = useState(product.listing?.saleReason ?? '')
   const [inclusions, setInclusions] = useState((product.listing?.inclusions ?? []).join('\n'))
 
+  const channel = product.assetType === 'social_channel'
+
   return (
     <EditorShell
       pending={updateProduct.isPending || updateListing.isPending}
@@ -194,7 +203,7 @@ export function ListingCopyEditor({ product, onDone }: EditorProps) {
         )
       }}
     >
-      <Labeled label="About the product">
+      <Labeled label={channel ? 'About the channel' : 'About the product'}>
         {(id) => <textarea id={id} rows={4} maxLength={10000} value={description} onChange={(e) => setDescription(e.target.value)} className={inputClass} />}
       </Labeled>
       <Labeled label="Why you are selling">

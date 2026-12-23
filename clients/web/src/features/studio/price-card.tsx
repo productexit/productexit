@@ -97,7 +97,10 @@ export function PriceCard({ product }: { product: StudioProduct }) {
   const durationId = useId()
   const loiId = useId()
   const editable = !listing || listing.status === 'draft' || listing.status === 'withdrawn'
-  const annual = product.mrrCents && product.mrrCents > 0 ? product.mrrCents * 12 : null
+  const channel = product.assetType === 'social_channel'
+  // A channel has revenue but no MRR.
+  const monthly = channel ? (product.channel?.monthlyRevenueCents ?? 0) : (product.mrrCents ?? 0)
+  const annual = monthly > 0 ? monthly * 12 : null
   const durations = settings.data?.auctionDurationsDays ?? [3, 5, 7, 10, 14, 30]
 
   const min = annual ? Math.max(STEP, Math.round(annual / 2 / STEP) * STEP) : STEP
@@ -144,7 +147,7 @@ export function PriceCard({ product }: { product: StudioProduct }) {
 
       {editable && <CurrencyField value={currency} onChange={(code) => update.mutate({ currency: code })} />}
 
-      <SuggestedRangeBlock product={product} price={type === 'fixed_price' ? price : (listing?.reservePriceCents ?? listing?.askingPriceCents ?? price)} />
+      {!channel && <SuggestedRangeBlock product={product} price={type === 'fixed_price' ? price : (listing?.reservePriceCents ?? listing?.askingPriceCents ?? price)} />}
 
       {type === 'fixed_price' ? (
         <>
@@ -217,8 +220,12 @@ export function PriceCard({ product }: { product: StudioProduct }) {
       )}
       <p className="mt-5 text-[15px] leading-relaxed text-slate-700">
         {annual
-          ? `Based on ${money(product.mrrCents ?? 0, currency)} ${product.revenueVerified ? 'verified ' : ''}MRR (${money(annual, currency)} a year). `
-          : 'No revenue yet, so price on traction and the code. '}
+          ? channel
+            ? `Based on ${money(monthly, currency)} a month in channel revenue (${money(annual, currency)} a year). `
+            : `Based on ${money(monthly, currency)} ${product.revenueVerified ? 'verified ' : ''}MRR (${money(annual, currency)} a year). `
+          : channel
+            ? 'No revenue yet, so price on the audience and the content. '
+            : 'No revenue yet, so price on traction and the code. '}
         {type === 'fixed_price' ? 'You set the price; buyers can still make offers.' : 'Buyers bid against each other; the highest bid wins.'}
       </p>
     </section>

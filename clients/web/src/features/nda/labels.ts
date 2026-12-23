@@ -44,6 +44,27 @@ export function ndaSectionHelp(section: NDASection): string {
   }
 }
 
+/** ndaSectionHelp for a YouTube channel, which hides other facts under the same sections. */
+export function ndaChannelSectionHelp(section: NDASection): string {
+  switch (section) {
+    case 'identity':
+      return 'Buyers see “Confidential listing” and no channel link. Your tagline, category and niche still show, so keep them generic.'
+    case 'description':
+      return 'The About section, content notes and why you’re selling.'
+    case 'financials':
+      return 'Monthly revenue and profit, and the date staff reviewed them.'
+    case 'traction':
+      return 'Subscribers and monthly views.'
+    case 'media':
+    case 'tech':
+      return ndaSectionHelp(section)
+    default: {
+      const exhaustive: never = section
+      return exhaustive
+    }
+  }
+}
+
 export function ndaStatusLabel(status: NDASignature['status']): string {
   switch (status) {
     case 'pending':

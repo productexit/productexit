@@ -3,7 +3,7 @@ import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import { useAuth } from '../auth/auth-context'
 import { listingSummarySchema } from '../marketplace/schemas'
-import { categorySchema } from '../marketplace/schemas'
+import { assetTypeSchema, categorySchema } from '../marketplace/schemas'
 
 const watchlistKey = ['watchlist'] as const
 const savedKey = ['saved-searches'] as const
@@ -53,6 +53,7 @@ export const savedQuerySchema = z.object({
   q: z.string().optional(),
   category: z.array(categorySchema).optional(),
   billingModel: z.array(z.string()).optional(),
+  assetType: z.array(assetTypeSchema).optional(),
   stage: z.string().optional(),
   listingType: z.string().optional(),
   techStack: z.array(z.string()).optional(),

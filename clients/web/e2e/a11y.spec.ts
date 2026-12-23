@@ -70,6 +70,7 @@ const ADMIN_PATHS = [
   '/admin/users',
   '/admin/audit',
   '/admin/proof-of-funds',
+  '/admin/channel-reviews',
   '/admin/api-keys',
   '/admin/integrations',
   '/admin/kpis',

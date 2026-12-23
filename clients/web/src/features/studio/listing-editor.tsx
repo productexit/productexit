@@ -2,9 +2,11 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { ProductLogo } from '../../components/product-logo'
 import { bpsToText, centsToText, currencySymbol, moneyTextToCents, percentTextToBps, symbolPadding } from '../../lib/format'
-import { billingModelLabel, billingModels } from '../marketplace/labels'
-import type { BillingModel, Category } from '../marketplace/schemas'
+import { assetTypeLabel, assetTypes, billingModelLabel, billingModels } from '../marketplace/labels'
+import type { AssetType, BillingModel, Category } from '../marketplace/schemas'
 import { CategoryField } from './category-field'
+import { ChannelDetailsEditor } from './channel-editor'
+import { ChannelRevenueReview } from './channel-review'
 import { ConnectedSources } from './connected-sources'
 import { useRemoveLogo, useUpdateProduct, useUpdateStats, useUploadLogo } from './api'
 import { EditorShell, inputClass, Labeled, ListingCopyEditor, ServicesEditor } from './editors'
@@ -84,7 +86,12 @@ function DetailsEditor({ product, onDone }: Props) {
   const [category, setCategory] = useState<Category>(product.category)
   const [billing, setBilling] = useState<BillingModel>(product.billingModel)
   const [stack, setStack] = useState(product.techStack.join(', '))
+  const [assetType, setAssetType] = useState<AssetType>(product.assetType)
   const categoryId = useId()
+  const channel = product.assetType === 'social_channel'
+  const status = product.listing?.status
+  // Like the stage, the type is fixed once the listing is submitted, and a channel is always a channel.
+  const typeEditable = !channel && (status === undefined || status === 'draft' || status === 'withdrawn')
 
   return (
     <EditorShell
@@ -98,43 +105,68 @@ function DetailsEditor({ product, onDone }: Props) {
           {
             name,
             tagline,
-            websiteUrl: website.trim(),
             category,
-            billingModel: billing,
-            techStack: stack.split(',').map((t) => t.trim()).filter(Boolean),
+            ...(typeEditable && assetType !== product.assetType ? { assetType } : {}),
+            ...(channel
+              ? {}
+              : {
+                  websiteUrl: website.trim(),
+                  billingModel: billing,
+                  techStack: stack.split(',').map((t) => t.trim()).filter(Boolean),
+                }),
           },
           { onSuccess: onDone },
         )
       }}
     >
+      {typeEditable ? (
+        <Labeled label="What you’re selling">
+          {(id) => (
+            <select id={id} value={assetType} onChange={(e) => setAssetType(e.target.value as AssetType)} className={inputClass}>
+              {assetTypes.filter((t) => t !== 'social_channel').map((t) => <option key={t} value={t}>{assetTypeLabel(t)}</option>)}
+            </select>
+          )}
+        </Labeled>
+      ) : (
+        <p className="text-sm text-slate-600">
+          What you’re selling: <span className="font-semibold text-ink">{assetTypeLabel(product.assetType)}</span>.{' '}
+          {channel ? 'To sell something else, start a new listing.' : 'This can’t change while you’re listed.'}
+        </p>
+      )}
       <Labeled label="Name">
         {(id) => <input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />}
       </Labeled>
       <Labeled label="Tagline">
         {(id) => <input id={id} maxLength={160} value={tagline} onChange={(e) => setTagline(e.target.value)} className={inputClass} />}
       </Labeled>
-      <Labeled label="Website">
-        {(id) => (
-          <input id={id} type="url" maxLength={200} placeholder="https://yourproduct.com" value={website}
-            onChange={(e) => setWebsite(e.target.value)} className={inputClass} />
-        )}
-      </Labeled>
+      {!channel && (
+        <Labeled label="Website">
+          {(id) => (
+            <input id={id} type="url" maxLength={200} placeholder="https://yourproduct.com" value={website}
+              onChange={(e) => setWebsite(e.target.value)} className={inputClass} />
+          )}
+        </Labeled>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={categoryId} className="text-sm font-medium text-slate-700">Category</label>
           <CategoryField id={categoryId} value={category} onChange={setCategory} />
         </div>
-        <Labeled label="Billing model">
-          {(id) => (
-            <select id={id} value={billing} onChange={(e) => setBilling(e.target.value as BillingModel)} className={inputClass}>
-              {billingModels.map((b) => <option key={b} value={b}>{billingModelLabel(b)}</option>)}
-            </select>
-          )}
-        </Labeled>
+        {!channel && (
+          <Labeled label="Billing model">
+            {(id) => (
+              <select id={id} value={billing} onChange={(e) => setBilling(e.target.value as BillingModel)} className={inputClass}>
+                {billingModels.map((b) => <option key={b} value={b}>{billingModelLabel(b)}</option>)}
+              </select>
+            )}
+          </Labeled>
+        )}
       </div>
-      <Labeled label="Tech stack (comma separated)">
-        {(id) => <input id={id} placeholder="Next.js, Postgres, Stripe" value={stack} onChange={(e) => setStack(e.target.value)} className={inputClass} />}
-      </Labeled>
+      {!channel && (
+        <Labeled label="Tech stack (comma separated)">
+          {(id) => <input id={id} placeholder="Next.js, Postgres, Stripe" value={stack} onChange={(e) => setStack(e.target.value)} className={inputClass} />}
+        </Labeled>
+      )}
     </EditorShell>
   )
 }
@@ -299,7 +331,7 @@ function StatsEditor({ product, onDone }: Props) {
   )
 }
 
-type SectionKey = 'logo' | 'media' | 'links' | 'details' | 'infra' | 'stats' | 'copy' | 'nda' | 'sources'
+type SectionKey = 'logo' | 'media' | 'links' | 'details' | 'channel' | 'channel_review' | 'infra' | 'stats' | 'copy' | 'nda' | 'sources'
 
 function linksDetail(p: StudioProduct): string {
   const n = p.socials.length + p.links.length
@@ -321,6 +353,14 @@ function mediaDetail(p: StudioProduct): string {
   return have ? `${have} on your listing.` : 'Add a featured video and photos. Listings with visuals stand out.'
 }
 
+function channelDetail(p: StudioProduct): string {
+  return p.channel ? `${p.channel.niche}. Link, audience, monetization and revenue.` : 'Add the link, audience, monetization and revenue.'
+}
+
+/** Rows about a software product's code, billing and domain. A channel has none of them. */
+const softwareOnly: readonly SectionKey[] = ['infra', 'stats', 'sources']
+const channelOnly: readonly SectionKey[] = ['channel', 'channel_review']
+
 function sourcesDetail(p: StudioProduct): string {
   const n = p.sources.filter((s) => !s.disconnectedAt).length
   return n > 0 ? `${n} source${n === 1 ? '' : 's'} connected.` : 'Connect your revenue and other services to verify your numbers.'
@@ -334,20 +374,29 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
   const [params] = useSearchParams()
   // Coming back from Stripe (?stripe=…), start on the sources so the outcome is visible.
   const [open, setOpen] = useState<SectionKey | null>(() => (params.has('stripe') ? 'sources' : null))
-  const close = () => setOpen(null)
+  const buttonId = (key: SectionKey) => `edit-${key}-${product.id}`
+  const channel = product.assetType === 'social_channel'
+  // The editor closes with the focused button inside it, so focus goes back to the row's own button.
+  const close = () => {
+    if (open) document.getElementById(buttonId(open))?.focus()
+    setOpen(null)
+  }
   const live = product.listing?.status === 'published'
 
-  const rows: { key: SectionKey; title: string; detail: string; editor: ReactNode }[] = [
+  const allRows: { key: SectionKey; title: string; detail: string; editor: ReactNode }[] = [
     { key: 'logo', title: 'Logo', detail: product.logoUrl ? 'Shown on the marketplace and your listing.' : 'No logo yet. Buyers see your product’s initial.', editor: <LogoEditor product={product} onDone={close} /> },
     { key: 'media', title: 'Photos and video', detail: mediaDetail(product), editor: <MediaEditor product={product} onDone={close} /> },
     { key: 'links', title: 'Socials and links', detail: linksDetail(product), editor: <LinksEditor product={product} onDone={close} /> },
-    { key: 'details', title: 'Name and details', detail: 'Name, tagline, website, category, billing model and tech stack.', editor: <DetailsEditor product={product} onDone={close} /> },
+    { key: 'details', title: 'Name and details', detail: channel ? 'Name, tagline and category.' : 'What you’re selling, name, tagline, website, category, billing model and tech stack.', editor: <DetailsEditor product={product} onDone={close} /> },
+    { key: 'channel', title: 'Channel details', detail: channelDetail(product), editor: <ChannelDetailsEditor product={product} onDone={close} /> },
+    { key: 'channel_review', title: 'Revenue review', detail: 'Our staff check your revenue exports. Only they see the files.', editor: <ChannelRevenueReview product={product} /> },
     { key: 'infra', title: 'Tech & infrastructure', detail: 'The accounts and services that transfer with the sale, and what each costs per month.', editor: <ServicesEditor product={product} onDone={close} /> },
     { key: 'stats', title: 'Stats', detail: 'The numbers at the top of your listing, and its age.', editor: <StatsEditor product={product} onDone={close} /> },
     { key: 'copy', title: 'About and what’s included', detail: 'The description, why you’re selling, and what comes with the sale.', editor: <ListingCopyEditor product={product} onDone={close} /> },
     { key: 'nda', title: 'NDA', detail: ndaDetail(product), editor: <NdaEditor product={product} onDone={close} /> },
     { key: 'sources', title: 'Connected sources', detail: sourcesDetail(product), editor: <ConnectedSources product={product} /> },
   ]
+  const rows = allRows.filter((row) => !(channel ? softwareOnly : channelOnly).includes(row.key))
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-7">
@@ -372,6 +421,7 @@ export function ListingContentPanel({ product }: { product: StudioProduct }) {
               </div>
               <button
                 type="button"
+                id={buttonId(row.key)}
                 disabled={!product.contentEditable && row.key !== 'sources'}
                 aria-label={`Edit ${row.title.toLowerCase()}`}
                 aria-expanded={open === row.key}

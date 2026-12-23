@@ -7,6 +7,7 @@ import { useNow } from '../../lib/use-now'
 import { useAuth } from '../auth/auth-context'
 import { useDisplayCurrency } from '../currency/use-display-currency'
 import { usePlaceBid } from './api'
+import { annualRevenueCents } from './annual-revenue'
 import type { AuctionDetail, ListingDetail } from './schemas'
 
 type Props = { listing: ListingDetail; auction: AuctionDetail }
@@ -27,7 +28,7 @@ export function AuctionPanel({ listing, auction: a }: Props) {
   const current = a.currentBidCents ?? a.startingBidCents
   const left = a.endsAt ? timeLeft(a.endsAt, now) : null
   const open = a.open && left !== 'Ended'
-  const annual = listing.metrics.mrrCents && listing.metrics.mrrCents > 0 ? listing.metrics.mrrCents * 12 : null
+  const annual = annualRevenueCents(listing)
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

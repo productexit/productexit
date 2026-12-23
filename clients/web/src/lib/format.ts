@@ -53,6 +53,16 @@ export function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** "Nov 12, 2026" in UTC: for a calendar date ("2026-11-12") and for dates the server also writes in UTC. */
+export function utcDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** "Nov 2026" in UTC. */
+export function utcMonth(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
 /**
  * "Jan 14, 2027" for a dated promotion's `endsAt`, which the server stores as
  * 00:00 UTC of the day after the last featured day. Always shown in UTC so the

@@ -38,6 +38,8 @@ export const testListings = [
     logoUrl: '',
     tagline: 'Embeddable changelog and release-notes widget for SaaS teams.',
     category: 'developer_tools',
+    assetType: 'web_app',
+    channel: null,
     billingModel: 'subscription',
     stage: 'post_revenue',
     techStack: ['Next.js', 'Postgres'],
@@ -67,6 +69,8 @@ export const testListings = [
     logoUrl: '',
     tagline: 'A clean dashboard for Node background jobs and retries.',
     category: 'developer_tools',
+    assetType: 'web_app',
+    channel: null,
     billingModel: 'usage_based',
     stage: 'pre_revenue',
     techStack: ['TypeScript', 'Redis'],
@@ -114,12 +118,14 @@ export const paidBackgroundCheck = {
   currency: 'usd',
 }
 
+const publicSettings = { successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true, channelListingsEnabled: false }
+
 export const handlers = [
   http.get('*/api/v1/me/background-check', () => HttpResponse.json(paidBackgroundCheck)),
   http.get('*/api/v1/esign-consent', () => HttpResponse.json(testConsent)),
   http.get('*/api/v1/legal', () => HttpResponse.json({ documents: legalDocuments })),
   http.get('*/api/v1/me/legal/pending', () => HttpResponse.json({ pending: [] })),
-  http.get('*/api/v1/settings', () => HttpResponse.json({ successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true })),
+  http.get('*/api/v1/settings', () => HttpResponse.json(publicSettings)),
   http.get('*/api/v1/listings/featured', () => HttpResponse.json({ listings: [] })),
   http.get('*/api/v1/managed-sale/threshold', () => HttpResponse.json({ minCents: 25_000_000, minByCurrency: { USD: 25_000_000, EUR: 23_148_148, AUD: 0, CAD: 0, GBP: 0 } })),
   http.get('*/api/v1/deals/:id/structure', () =>
@@ -234,3 +240,7 @@ export const handlers = [
 
 /** Start tests signed in (the refresh cookie "exists"). */
 export const signedIn = http.post('*/api/v1/auth/refresh', () => HttpResponse.json(testSession))
+
+/** The public settings with some values changed. */
+export const settingsWith = (overrides: Record<string, unknown>) =>
+  http.get('*/api/v1/settings', () => HttpResponse.json({ ...publicSettings, ...overrides }))

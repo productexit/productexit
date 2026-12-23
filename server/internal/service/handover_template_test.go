@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -37,7 +38,7 @@ func TestHandoverListsEveryProcessor(t *testing.T) {
 
 	var items []repos.NewHandoverItem
 	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
-		items, err = handoverTemplate(ctx, tx, p.ID)
+		items, err = handoverTemplate(ctx, tx, p.ID, models.AssetWebApp)
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -142,6 +142,15 @@ func (s *DealStructuresService) SetSaleTypes(ctx context.Context, ownerID, produ
 		if err != nil {
 			return err
 		}
+		if models.Valid(models.SaleShare, clean) {
+			row, err := repos.LockListing(ctx, tx, listing.ID)
+			if err != nil {
+				return err
+			}
+			if isChannel(row.AssetType) {
+				return apierr.Conflict("A channel can only be sold as an asset. To sell the company that owns it, list a company instead.")
+			}
+		}
 		if err := repos.SetSaleTypes(ctx, tx, listing.ID, clean); err != nil {
 			return err
 		}
@@ -544,6 +553,11 @@ func (s *DealStructuresService) ProposeEarnout(ctx context.Context, buyerID, dea
 		}
 		if role != "buyer" {
 			return errDealNotFound
+		}
+		// Measurements use the revenue Product Exit imports, and nothing imports a
+		// channel's: every one would come out as zero.
+		if isChannel(d.AssetType) {
+			return apierr.Conflict("An earnout isn't available for a channel, because Product Exit can't measure its revenue after the sale.")
 		}
 		if postCloseStatuses[d.Status] || d.Status == models.DealCancelled || d.Status == models.DealRefunded {
 			return apierr.Conflict("An earnout has to be agreed before the deal completes.")

@@ -73,7 +73,7 @@ func AnonymiseUser(ctx context.Context, db DBTX, userID uuid.UUID, placeholderEm
 }
 
 // ClearPersonalRecords removes the things that are the owner's alone: saved
-// searches, watchlist, buyer profile, proof of funds, notifications, push
+// searches, watchlist, buyer profile, proof of funds, channel revenue exports, notifications, push
 // devices and open verification or reset links. Blocks go in both directions: a deleted account
 // can't contact anyone. Deal, agreement and message rows stay.
 func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error {
@@ -87,6 +87,9 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 		`DELETE FROM buyer_profiles WHERE user_id = $1`,
 		`DELETE FROM proof_of_funds WHERE user_id = $1`,
 		`DELETE FROM proof_documents WHERE user_id = $1`,
+		// A product with offers or deals outlives its seller; their revenue exports don't.
+		`DELETE FROM channel_revenue_files WHERE review_id IN (SELECT r.id FROM channel_revenue_reviews r
+			JOIN products p ON p.id = r.product_id WHERE p.owner_id = $1 OR p.former_owner_id = $1)`,
 		`DELETE FROM notifications WHERE user_id = $1`,
 		`DELETE FROM push_devices WHERE user_id = $1`,
 		`DELETE FROM email_verification_tokens WHERE user_id = $1`,

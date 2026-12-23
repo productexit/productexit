@@ -72,6 +72,7 @@ func withoutEmails(text string, emails ...string) string {
 // agreementTerms gathers what the agreement templates say about a deal.
 func agreementTerms(ctx context.Context, db repos.DBTX, d models.Deal) (AgreementTerms, error) {
 	t := AgreementTerms{
+		AssetType: d.AssetType,
 		BuyerName: d.Buyer.DisplayName, SellerName: d.Seller.DisplayName, ProductName: d.ProductName,
 		Reference: d.Reference, Price: formatMoneyIn(d.AmountCents, d.Currency),
 		InspectionDays: d.InspectionDays, SupportDays: d.SupportDays, NonCompeteMonths: d.NonCompeteMonths,

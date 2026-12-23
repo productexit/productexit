@@ -18960,6 +18960,8 @@ export interface components {
             body: string;
         };
         Deal: {
+            /** @description What is being sold. A social channel takes no earnout, and its inspection is at least 14 days. */
+            assetType: components["schemas"]["AssetType"];
             /** @description Blanks in the agreements the parties fill in */
             agreementFields: components["schemas"]["AgreementField"][];
             /** @description A document with blanks left can't be signed (production) */

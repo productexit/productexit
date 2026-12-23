@@ -333,7 +333,7 @@ type Deal struct {
 	// SaleType is asset or share (epic 28.1).
 	SaleType string `json:"saleType"`
 	// AssetType is what is being sold; it shapes the agreements.
-	AssetType string `json:"-"`
+	AssetType string `json:"assetType"`
 	// Sale visibility on /sold (epic 29.1). The seller answers once the deal
 	// completes. SaleIdentityConfidential means an NDA hides the name, so only
 	// anonymous or hidden is allowed.

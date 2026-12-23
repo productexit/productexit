@@ -532,6 +532,27 @@ func TestPublishChannel(t *testing.T) {
 	wantCode(t, err, "CONFLICT")
 	_, err = studio.SendChannelReview(ctx, seller, p.ID, reviewInput())
 	wantCode(t, err, "CONFLICT")
+	exec(t, pool, `UPDATE listings SET status = 'published' WHERE id = $1`, p.Listing.ID)
+
+	// Declining newer exports ends the earlier approval too.
+	if p, err = studio.SendChannelReview(ctx, seller, p.ID, reviewInput()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.DecideChannelReview(ctx, adminID, p.ChannelReview.ID, "decline", "The export doesn't match."); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = NewListingService(pool).Detail(ctx, p.Listing.ID, nil); err != nil || d.Channel == nil || d.Channel.RevenueReviewedAt != nil {
+		t.Fatalf("after a declined refresh = %+v, %v", d.Channel, err)
+	}
+
+	// Staff can't approve a waiting channel while channels are off.
+	exec(t, pool, `UPDATE listings SET status = 'pending_review', submitted_at = now() WHERE id = $1`, p.Listing.ID)
+	setSetting(t, pool, "channel_listings_enabled", "false")
+	wantCode(t, admin.ApproveListing(ctx, adminID, p.Listing.ID), "CONFLICT")
+	setSetting(t, pool, "channel_listings_enabled", "true")
+	if err := admin.ApproveListing(ctx, adminID, p.Listing.ID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The exports are the seller's private data: a sale never passes them on.

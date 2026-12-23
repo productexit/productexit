@@ -146,8 +146,10 @@ const (
 // Offer is a buyer's offer on a listing.
 type Offer struct {
 	// ID is the latest offer of the thread: the one to act on.
-	ID          uuid.UUID  `json:"id"`
-	ListingID   uuid.UUID  `json:"listingId"`
+	ID        uuid.UUID `json:"id"`
+	ListingID uuid.UUID `json:"listingId"`
+	// AssetType is what is being sold; it sets the shortest inspection.
+	AssetType   string     `json:"assetType"`
 	ProductName string     `json:"productName"`
 	BuyerName   string     `json:"buyerName"`
 	AmountCents int64      `json:"amountCents"`

@@ -72,7 +72,7 @@ export function DealsPage() {
                   {o.dealId && <Link to={`/deals/${o.dealId}`} className="text-sm font-semibold text-brand-600">Open deal room</Link>}
                   {o.status === 'pending' && (
                     <div className="basis-full">
-                      <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} />
+                      <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} assetType={o.assetType} />
                     </div>
                   )}
                 </li>

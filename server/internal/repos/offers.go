@@ -226,7 +226,7 @@ func DeclineOtherOffers(ctx context.Context, db DBTX, listingID, keep uuid.UUID)
 const latestInThread = `NOT EXISTS (SELECT 1 FROM offers c WHERE c.parent_offer_id = o.id)`
 
 const offerSelect = `
-	SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
+	SELECT o.id, o.listing_id, p.asset_type, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
 	       o.created_at, o.decided_at, d.id, o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note,
 	       o.paused_at
 	FROM offers o
@@ -244,7 +244,7 @@ func scanOffers(ctx context.Context, db DBTX, sql string, args ...any) ([]models
 	out := []models.Offer{}
 	for rows.Next() {
 		var o models.Offer
-		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
+		if err := rows.Scan(&o.ID, &o.ListingID, &o.AssetType, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID,
 			&o.ThreadID, &o.ProposedBy, &o.ExpiresAt, &o.InspectionDays, &o.SupportDays, &o.TermsNote, &o.PausedAt); err != nil {
 			return nil, err
@@ -324,7 +324,7 @@ func OffersByBuyer(ctx context.Context, db DBTX, buyerID uuid.UUID) ([]models.Of
 // then newest first.
 func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models.ReceivedOffer, error) {
 	rows, err := db.Query(ctx, `
-		SELECT o.id, o.listing_id, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
+		SELECT o.id, o.listing_id, p.asset_type, p.name, b.display_name, o.amount_cents, o.currency, o.message, o.status,
 		       o.created_at, o.decided_at, d.id, p.id, l.asking_price_cents, l.status,
 		       COALESCE(l.support_days, 0), COALESCE(l.non_compete_months, 0), o.buyer_id,
 		       o.thread_id, o.proposed_by, o.expires_at, o.inspection_days, o.support_days, o.terms_note, o.paused_at, l.use_loi, o.sale_type,
@@ -349,7 +349,7 @@ func OffersForSeller(ctx context.Context, db DBTX, sellerID uuid.UUID) ([]models
 	for rows.Next() {
 		var o models.ReceivedOffer
 		var listingFee *int
-		if err := rows.Scan(&o.ID, &o.ListingID, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
+		if err := rows.Scan(&o.ID, &o.ListingID, &o.AssetType, &o.ProductName, &o.BuyerName, &o.AmountCents, &o.Currency,
 			&o.Message, &o.Status, &o.CreatedAt, &o.DecidedAt, &o.DealID, &o.ProductID, &o.AskingPriceCents,
 			&o.ListingStatus, &o.SupportDays, &o.NonCompeteMonths, &o.BuyerID,
 			// SupportDays on the embedded offer is shadowed by ReceivedOffer.SupportDays

@@ -54,6 +54,7 @@ export const offerStepSchema = z.object({
 export const offerSchema = z.object({
   id: z.uuid(),
   listingId: z.uuid(),
+  assetType: assetTypeSchema,
   productName: z.string(),
   buyerName: z.string(),
   amountCents: cents,

@@ -8740,10 +8740,11 @@ components:
       enum: [pending, accepted, declined, withdrawn, countered, expired]
     Offer:
       type: object
-      required: [id, listingId, productName, buyerName, amountCents, currency, message, status, createdAt, decidedAt, dealId,
+      required: [id, assetType, listingId, productName, buyerName, amountCents, currency, message, status, createdAt, decidedAt, dealId,
                  threadId, proposedBy, awaiting, expiresAt, proposedInspectionDays, proposedSupportDays, termsNote, round, history, pausedAt]
       description: One negotiation. The fields are those of its latest proposal; history lists every proposal, oldest first.
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
         threadId: { type: string, format: uuid }
         proposedBy: { $ref: "#/components/schemas/OfferSide" }
         awaiting: { type: string, enum: [buyer, seller, ""], description: "Who must answer while the offer is pending; empty once it is decided" }
@@ -9333,9 +9334,10 @@ components:
         createdAt: { type: string, format: date-time }
     SoldSale:
       type: object
-      required: [id, visibility, name, priceCents, currency, category, categoryLabel, businessModel, mrrBand, priceBand,
+      required: [id, assetType, visibility, name, priceCents, currency, category, categoryLabel, businessModel, mrrBand, priceBand,
                  multipleX100, daysToSell, completedOn, badges]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
         id: { type: string, format: uuid, description: The deal id }
         visibility: { type: string, enum: [full, anonymous] }
         name: { type: [string, "null"], description: Only for a full sale }

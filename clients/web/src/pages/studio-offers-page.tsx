@@ -89,7 +89,7 @@ function SentOffers({ offers }: { offers: Offer[] }) {
             )}
             {o.status === 'pending' && (
               <div className="basis-full">
-                <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} />
+                <BuyerOfferActions offer={{ ...o, inspectionDays: o.proposedInspectionDays, supportDays: o.proposedSupportDays }} currency={o.currency} listingName={o.productName} assetType={o.assetType} />
               </div>
             )}
           </li>

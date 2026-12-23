@@ -18140,6 +18140,7 @@ export interface components {
         OfferStatus: "pending" | "accepted" | "declined" | "withdrawn" | "countered" | "expired";
         /** @description One negotiation. The fields are those of its latest proposal; history lists every proposal, oldest first. */
         Offer: {
+            assetType: components["schemas"]["AssetType"];
             /** Format: uuid */
             threadId: string;
             proposedBy: components["schemas"]["OfferSide"];
@@ -18877,6 +18878,7 @@ export interface components {
             createdAt: string;
         };
         SoldSale: {
+            assetType: components["schemas"]["AssetType"];
             /**
              * Format: uuid
              * @description The deal id

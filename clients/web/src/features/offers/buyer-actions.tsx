@@ -27,8 +27,7 @@ export function BuyerOfferActions({ offer, currency, listingName, assetType }: {
   offer: Pending
   currency: string
   listingName: string
-  /** Left out where the offer doesn't say what is being sold; the server still checks the terms. */
-  assetType?: AssetType
+  assetType: AssetType
 }) {
   const navigate = useNavigate()
   const { accept, decline, withdraw } = useBuyerResponse(offer.id)

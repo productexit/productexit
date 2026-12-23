@@ -184,7 +184,7 @@ export function listedProduct() {
       requireVerifiedIdentity: false, requireProofOfFunds: false, proofTier: '50k_250k', useLoi: false, underLoi: false, publicAt: null, earlyAccessOptOut: false, socialAutopostOptOut: false, socialPosting: null, plan: 'basic', planFeeBps: null, feeBps: 500,
     },
     offers: [{
-      id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell',
+      id: '40000000-0000-4000-8000-000000000002', listingId: '20000000-0000-4000-8000-000000000002', productName: 'Formwell', assetType: 'web_app' as const,
       buyerName: 'Marcus R.', amountCents: 14_000_000, currency: 'USD', message: 'Interested.', status: 'pending',
       createdAt: '2026-11-21T00:00:00Z', decidedAt: null, dealId: null, ...thread('40000000-0000-4000-8000-000000000002', 14_000_000),
     }],
@@ -322,7 +322,7 @@ export const thread = (id: string, amountCents: number, overrides: Record<string
 const receivedOffer = (n: number, overrides: Record<string, unknown>) => {
   const buyerName = typeof overrides.buyerName === 'string' ? overrides.buyerName : 'Marcus R.'
   return {
-    id: `40000000-0000-4000-8000-00000000001${n}`, listingId: '20000000-0000-4000-8000-000000000002', productId: '10000000-0000-4000-8000-000000000002',
+    id: `40000000-0000-4000-8000-00000000001${n}`, assetType: 'web_app' as const, listingId: '20000000-0000-4000-8000-000000000002', productId: '10000000-0000-4000-8000-000000000002',
     productName: 'Formwell', buyerName, amountCents: 13_200_000, currency: 'USD', message: '', status: 'pending',
     createdAt: '2026-11-21T00:00:00Z', decidedAt: null, dealId: null, askingPriceCents: 15_000_000, listingStatus: 'published',
     supportDays: 14, nonCompeteMonths: 12, useLoi: false, feeBps: 500, saleType: 'asset',
@@ -336,7 +336,7 @@ export const receivedOffers = [
   receivedOffer(1, { message: 'Can close this month.' }),
   receivedOffer(2, { buyerName: 'Jordan T.', amountCents: 12_000_000 }),
   receivedOffer(3, {
-    listingId: '20000000-0000-4000-8000-000000000005', productId: '10000000-0000-4000-8000-000000000005', productName: 'Pagecraft',
+    listingId: '20000000-0000-4000-8000-000000000005', productId: '10000000-0000-4000-8000-000000000005', productName: 'Pagecraft', assetType: 'web_app' as const,
     buyerName: 'Ana P.', amountCents: 3_000_000, askingPriceCents: 3_000_000, status: 'accepted', listingStatus: 'sold',
     decidedAt: '2026-06-05T00:00:00Z', dealId,
   }),

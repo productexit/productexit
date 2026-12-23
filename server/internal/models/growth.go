@@ -83,6 +83,7 @@ type PublicAPIListing struct {
 	Name             string           `json:"name"`
 	Tagline          string           `json:"tagline"`
 	Category         string           `json:"category"`
+	AssetType        string           `json:"assetType"`
 	BillingModel     string           `json:"billingModel"`
 	Stage            string           `json:"stage"`
 	TechStack        []string         `json:"techStack"`

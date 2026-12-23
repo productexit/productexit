@@ -171,7 +171,7 @@ func (s *ListingService) SharedDetail(ctx context.Context, listingID uuid.UUID, 
 		}
 	}
 	// Pro buyers get every month; the NDA mask below still applies to it.
-	if d.ProViewer {
+	if d.ProViewer && d.AssetType != models.AssetSocialChannel {
 		if d.MRRHistory, err = repos.MRRHistory(ctx, s.pool, d.ProductID, 0); err != nil {
 			return d, err
 		}
@@ -204,6 +204,9 @@ func NormalizeListingFilter(f repos.ListingFilter) (repos.ListingFilter, error) 
 		return f, err
 	}
 	if f.BillingModels, err = validEnums("billingModel", f.BillingModels, models.BillingModels); err != nil {
+		return f, err
+	}
+	if f.AssetTypes, err = validEnums("assetType", f.AssetTypes, models.AssetTypes); err != nil {
 		return f, err
 	}
 	if f.Stage != "" && !models.Valid(f.Stage, models.Stages) {

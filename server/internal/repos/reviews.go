@@ -118,7 +118,7 @@ const reviewSelect = `
 	       CASE WHEN r.reviewer_id = d.buyer_id THEN 'buyer' ELSE 'seller' END,
 	       r.reviewee_id, r.rating, r.accuracy, r.communication, r.handover, r.body,
 	       r.created_at, r.published_at, r.reply_body, r.replied_at, r.hidden_at IS NOT NULL,
-	       p.name, p.category, ` + `(p.nda_mode <> 'none' AND 'identity' = ANY(p.nda_hidden))` + `
+	       p.name, p.asset_type, p.category, ` + `(p.nda_mode <> 'none' AND 'identity' = ANY(p.nda_hidden))` + `
 	FROM deal_reviews r
 	JOIN deals d ON d.id = r.deal_id
 	JOIN listings l ON l.id = d.listing_id
@@ -129,13 +129,13 @@ type rowScanner interface{ Scan(...any) error }
 
 func scanReview(row rowScanner) (models.Review, error) {
 	var r models.Review
-	var avatar, replyBody, name, category string
+	var avatar, replyBody, name, assetType, category string
 	var avatarUpdated time.Time
 	var repliedAt *time.Time
 	var hides bool
 	err := row.Scan(&r.ID, &r.DealID, &r.ReviewerID, &r.ReviewerName, &avatar, &avatarUpdated, &r.ReviewerRole,
 		&r.RevieweeID, &r.Rating, &r.Accuracy, &r.Communication, &r.Handover, &r.Body,
-		&r.CreatedAt, &r.PublishedAt, &replyBody, &repliedAt, &r.Hidden, &name, &category, &hides)
+		&r.CreatedAt, &r.PublishedAt, &replyBody, &repliedAt, &r.Hidden, &name, &assetType, &category, &hides)
 	if err != nil {
 		return r, translate(err)
 	}
@@ -145,7 +145,7 @@ func scanReview(row rowScanner) (models.Review, error) {
 	}
 	r.ListingName = name
 	if hides {
-		r.ListingName = models.HiddenListingName(category)
+		r.ListingName = models.HiddenListingName(assetType, category)
 	}
 	return r, nil
 }
@@ -299,7 +299,7 @@ func UserTrackRecord(ctx context.Context, db DBTX, userID uuid.UUID) (models.Tra
 	}
 
 	rows, err := db.Query(ctx, `
-		SELECT p.name, p.category, (p.nda_mode <> 'none' AND 'identity' = ANY(p.nda_hidden)),
+		SELECT p.name, p.asset_type, p.category, (p.nda_mode <> 'none' AND 'identity' = ANY(p.nda_hidden)),
 		       CASE WHEN d.buyer_id = $1 THEN 'buyer' ELSE 'seller' END, d.completed_at
 		FROM deals d JOIN listings l ON l.id = d.listing_id JOIN products p ON p.id = l.product_id
 		WHERE d.status = 'completed' AND d.completed_at IS NOT NULL AND (d.buyer_id = $1 OR d.seller_id = $1)
@@ -310,13 +310,13 @@ func UserTrackRecord(ctx context.Context, db DBTX, userID uuid.UUID) (models.Tra
 	defer rows.Close()
 	for rows.Next() {
 		var ref models.DealRef
-		var category string
+		var assetType, category string
 		var hides bool
-		if err := rows.Scan(&ref.ListingName, &category, &hides, &ref.Role, &ref.CompletedAt); err != nil {
+		if err := rows.Scan(&ref.ListingName, &assetType, &category, &hides, &ref.Role, &ref.CompletedAt); err != nil {
 			return t, err
 		}
 		if hides {
-			ref.ListingName = models.HiddenListingName(category)
+			ref.ListingName = models.HiddenListingName(assetType, category)
 		}
 		t.RecentDeals = append(t.RecentDeals, ref)
 	}

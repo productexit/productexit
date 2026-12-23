@@ -365,7 +365,7 @@ func daysLive(publishedAt *time.Time, days int, now time.Time) float64 {
 // are people only on both sides.
 func (s *AnalyticsService) benchmark(ctx context.Context, listingID uuid.UUID, f repos.TipFacts, publishedAt *time.Time, days int, since time.Time, views, visitors int) (*models.AnalyticsBenchmark, error) {
 	low, high, label := PriceBand(f.AskingPriceCents, f.Currency)
-	peers, err := repos.ComparableListings(ctx, s.pool, listingID, f.Category, f.Currency, low, high, since)
+	peers, err := repos.ComparableListings(ctx, s.pool, listingID, f.AssetType, f.Category, f.Currency, low, high, since)
 	if err != nil {
 		return nil, err
 	}
@@ -412,11 +412,12 @@ func (s *AnalyticsService) tips(ctx context.Context, productID uuid.UUID, f repo
 			Detail: fmt.Sprintf("Your first replies take about %.0f hours. Aim for under a day.", *f.AvgReplyHours),
 			Href:   "/studio/messages"})
 	}
-	if !f.RevenueVerified && f.Stage != "pre_revenue" {
+	channel := f.AssetType == models.AssetSocialChannel // nothing to connect, and no MRR to price from
+	if !channel && !f.RevenueVerified && f.Stage != "pre_revenue" {
 		tips = append(tips, models.AnalyticsTip{Key: "no_verified_revenue", Title: "Verify your revenue",
 			Detail: "Buyers trust numbers that come straight from Stripe or Paddle. Connect a revenue source.", Href: edit})
 	}
-	if f.ListingType == "fixed_price" {
+	if !channel && f.ListingType == "fixed_price" {
 		mrr, err := s.mrr(ctx, productID)
 		if err != nil {
 			return nil, err

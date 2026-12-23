@@ -589,6 +589,62 @@ SELECT '30000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000
        now() - interval '3 hours'
 WHERE NOT EXISTS (SELECT 1 FROM messages WHERE deal_id = '30000000-0000-4000-8000-000000000001');
 
+-- ---------------------------------------------------------------- listing types
+-- Most demo products are web apps, the column's default. Promptdesk is an app
+-- on phones, and Tallymatch (in the catalogue below) is sold as a company.
+UPDATE products SET asset_type = 'mobile_app' WHERE id = '10000000-0000-4000-8000-000000000007';
+
+-- Channel listings are off by default; the demo data has one.
+INSERT INTO platform_settings (key, value) VALUES ('channel_listings_enabled', 'true')
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+-- A YouTube channel. It has no website, tech stack, metrics or verifications,
+-- and billing_model is only a placeholder. The channel is fictional.
+INSERT INTO products (id, owner_id, name, tagline, description, category, billing_model, asset_type, stage, tech_stack, website_url, started_on, runbook) VALUES
+    ('10000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-00000000d3e2', 'Small Engine Bench',
+     'Faceless repair tutorials for mowers, chainsaws and generators.',
+     'Small Engine Bench is a faceless YouTube channel of small-engine repair tutorials: hands, tools and a voice-over, never a presenter. There are 214 videos, and most views come from search, so older videos keep earning. A freelance editor and a voice artist make one video a week from a shared script template, and both are willing to stay on. Income is AdSense plus a few parts-store affiliate links.',
+     'media', 'subscription', 'social_channel', 'post_revenue', '{}', NULL, current_date - interval '29 months',
+     'One video a week: script template, filming notes, editor and voice artist contacts are in the shared folder.')
+ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, name = EXCLUDED.name,
+    tagline = EXCLUDED.tagline, description = EXCLUDED.description, runbook = EXCLUDED.runbook,
+    stage = EXCLUDED.stage, category = EXCLUDED.category, asset_type = EXCLUDED.asset_type;
+
+INSERT INTO channel_details (product_id, platform, channel_url, niche, subscribers, monthly_views, monetized, brand_account,
+    active_strikes, content_notes, monthly_revenue_cents, monthly_profit_cents) VALUES
+    ('10000000-0000-4000-8000-000000000008', 'youtube', 'https://www.youtube.com/@productexit-demo-engine-bench', 'Small engine repair',
+     48200, 310000, true, true, 0,
+     'All footage is original. The voice-over is a hired artist with a written release, and the music is licensed from a subscription library.',
+     74000, 52000)
+ON CONFLICT (product_id) DO UPDATE SET platform = EXCLUDED.platform, channel_url = EXCLUDED.channel_url, niche = EXCLUDED.niche,
+    subscribers = EXCLUDED.subscribers, monthly_views = EXCLUDED.monthly_views, monetized = EXCLUDED.monetized,
+    brand_account = EXCLUDED.brand_account, active_strikes = EXCLUDED.active_strikes, content_notes = EXCLUDED.content_notes,
+    monthly_revenue_cents = EXCLUDED.monthly_revenue_cents, monthly_profit_cents = EXCLUDED.monthly_profit_cents;
+
+-- Staff approved its revenue exports (no files in the demo). It matches the
+-- channel's address and revenue above, or it would not count.
+INSERT INTO channel_revenue_reviews (id, product_id, status, channel_url, monthly_revenue_cents, period_from, period_to, submitted_at, decided_at) VALUES
+    ('c1000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000008', 'approved',
+     'https://www.youtube.com/@productexit-demo-engine-bench', 74000,
+     (date_trunc('month', current_date) - interval '12 months')::date, (date_trunc('month', current_date) - interval '1 day')::date,
+     now() - interval '6 days', now() - interval '5 days')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, channel_url = EXCLUDED.channel_url,
+    monthly_revenue_cents = EXCLUDED.monthly_revenue_cents;
+
+INSERT INTO listings (id, product_id, status, asking_price_cents, published_at, sale_reason, support_days, non_compete_months, price_confirmed_at) VALUES
+    (pg_temp.seed_listing_id(8), '10000000-0000-4000-8000-000000000008', 'published', 1980000, now() - interval '3 days',
+     'I have run out of repair topics I can film in my own garage. The search traffic is steady and the team can carry on without me.',
+     30, 12, now() - interval '4 days')
+ON CONFLICT (id) DO UPDATE SET sale_reason = EXCLUDED.sale_reason, support_days = EXCLUDED.support_days,
+    non_compete_months = EXCLUDED.non_compete_months, price_confirmed_at = EXCLUDED.price_confirmed_at;
+
+INSERT INTO listing_inclusions (listing_id, label, position)
+SELECT pg_temp.seed_listing_id(8), v.label, v.pos
+FROM (VALUES ('YouTube channel (primary ownership of its Brand Account)', 0), ('214 published videos and their source files', 1),
+             ('Channel art, intro and thumbnail templates', 2), ('Script template and 20 unused scripts', 3),
+             ('Editor and voice artist introductions', 4), ('30 days of seller support after close', 5)) AS v (label, pos)
+WHERE NOT EXISTS (SELECT 1 FROM listing_inclusions WHERE listing_id = pg_temp.seed_listing_id(8));
+
 -- ================================================================ catalogue
 -- Fourteen more marketplace listings. All fictional: names, numbers and copy
 -- are invented (modelled on typical small-SaaS deals, roughly 2-3x ARR), and any
@@ -811,6 +867,10 @@ SELECT pg_temp.seed_listing_id(c.n),
        c.support_days, c.non_compete, now() - make_interval(days => c.days_listed + 1)
 FROM seed_catalog c
 ON CONFLICT (id) DO NOTHING;
+
+-- Tallymatch is a company with two founders: its shares are for sale.
+UPDATE products SET asset_type = 'company' WHERE id = '10000000-0000-4000-8000-000000000102';
+UPDATE listings SET sale_types_accepted = ARRAY['share'] WHERE id = pg_temp.seed_listing_id(102);
 
 INSERT INTO listing_inclusions (listing_id, label, position)
 SELECT pg_temp.seed_listing_id(c.n), i.label, i.pos - 1

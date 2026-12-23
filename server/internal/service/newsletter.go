@@ -306,10 +306,10 @@ func (s *NewsletterService) digestData(ctx context.Context, db repos.DBTX, utc, 
 func (s *NewsletterService) digestListing(c models.ListingSummary) string {
 	title, path := c.Name+": "+c.Tagline, c.Path
 	if c.NDARequired {
-		title = "Confidential listing · " + models.CategoryLabel(c.Category)
-		path = models.ListingPath(c.ID, "", true)
+		title = "Confidential " + models.AssetNounOr(c.AssetType, "listing") + " · " + models.CategoryLabel(c.Category)
+		path = models.ListingPathFor(c.AssetType, c.ID, "", true)
 	}
-	parts := []string{formatMoneyIn(c.PriceNow(), c.Currency)}
+	parts := append([]string{formatMoneyIn(c.PriceNow(), c.Currency)}, channelFacts(c)...)
 	if c.MRRCents != nil && *c.MRRCents > 0 {
 		parts = append(parts, "MRR "+formatMoneyIn(*c.MRRCents, c.Currency))
 	}
@@ -323,7 +323,7 @@ func (s *NewsletterService) digestListing(c models.ListingSummary) string {
 }
 
 func (s *NewsletterService) digestSale(sale models.SoldSale) string {
-	title := sale.CategoryLabel + " business"
+	title := sale.CategoryLabel + " " + models.AssetNounOr(sale.AssetType, "business")
 	if sale.Name != nil {
 		title = *sale.Name
 	}

@@ -31,6 +31,12 @@ export const categorySchema = z.enum([
 ])
 export type Category = z.infer<typeof categorySchema>
 
+/** What a listing sells, separate from its industry category. */
+export const assetTypeSchema = z.enum(['web_app', 'mobile_app', 'browser_extension', 'api', 'company', 'social_channel', 'other'])
+export type AssetType = z.infer<typeof assetTypeSchema>
+
+export const channelPlatformSchema = z.enum(['youtube'])
+
 export const billingModelSchema = z.enum(['subscription', 'usage_based', 'seat_based'])
 export type BillingModel = z.infer<typeof billingModelSchema>
 
@@ -54,6 +60,24 @@ export const auctionSummarySchema = z.object({
 })
 export type AuctionSummary = z.infer<typeof auctionSummarySchema>
 
+/** A social channel as buyers see it. Null fields are hidden by the NDA or not stated. */
+export const listingChannelSchema = z.object({
+  platform: channelPlatformSchema,
+  channelUrl: z.string().nullable(),
+  niche: z.string(),
+  subscribers: z.number().int().nullable(),
+  monthlyViews: z.number().int().nullable(),
+  monetized: z.boolean(),
+  brandAccount: z.boolean(),
+  activeStrikes: z.number().int(),
+  contentNotes: z.string().nullable(),
+  monthlyRevenueCents: z.number().int().nullable(),
+  monthlyProfitCents: z.number().int().nullable(),
+  /** When staff looked at the seller's exports. Never the same as verified revenue. */
+  revenueReviewedAt: z.iso.datetime({ offset: true }).nullable(),
+})
+export type ListingChannel = z.infer<typeof listingChannelSchema>
+
 export const listingSummarySchema = z.object({
   id: z.uuid(),
   path: z.string(),
@@ -61,6 +85,9 @@ export const listingSummarySchema = z.object({
   logoUrl: z.string(),
   tagline: z.string(),
   category: categorySchema,
+  assetType: assetTypeSchema,
+  /** Set only for a social channel. */
+  channel: listingChannelSchema.nullable(),
   billingModel: billingModelSchema,
   stage: stageSchema,
   techStack: z.array(z.string()),
@@ -110,6 +137,7 @@ export const contractMatches = {
   listing: true satisfies Same<ListingSummary, Api['ListingSummary']>,
   page: true satisfies Same<ListingPage, Api['ListingPage']>,
   facets: true satisfies Same<ListingFacets, Api['ListingFacets']>,
+  channel: true satisfies Same<ListingChannel, Api['ListingChannel']>,
   sort: true satisfies Same<ListingSort, Api['ListingSort']>,
 }
 

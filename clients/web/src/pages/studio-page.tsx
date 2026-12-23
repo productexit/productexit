@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { formatCount, money } from '../lib/format'
 import { useNow } from '../lib/use-now'
 import { useStudioListings, useStudioProducts } from '../features/studio/api'
+import { assetTypeLabel } from '../features/marketplace/labels'
 import { columnLabel, listingStatusLabel, listingStatusTone } from '../features/studio/labels'
 import { SellerOnboarding } from '../features/onboarding/panel'
 import { DeleteListingButton } from '../features/studio/delete-listing'
@@ -60,7 +61,7 @@ function snapshot(p: StudioProductCard): string | null {
       return p.askingPriceCents !== null ? `${money(p.askingPriceCents, currency)} asking` : null
     case 'post_revenue':
       return p.mrrCents !== null
-        ? [`${money(p.mrrCents, currency)} MRR`, p.payingCustomers !== null && `${p.payingCustomers} customers`].filter(Boolean).join(' · ')
+        ? [`${money(p.mrrCents, currency)} ${p.assetType === 'social_channel' ? 'a month' : 'MRR'}`, p.payingCustomers !== null && `${p.payingCustomers} customers`].filter(Boolean).join(' · ')
         : null
     case 'pre_revenue':
       return p.traction ? `${formatCount(p.traction.value)} ${p.traction.label.toLowerCase()}` : null
@@ -91,6 +92,7 @@ function ListingRow({ product }: { product: StudioProductCard }) {
     <tr onClick={openRow} className="cursor-pointer border-b border-slate-200 last:border-0 hover:bg-slate-50">
       <th scope="row" className="py-4 pr-4 pl-7 text-left font-normal">
         <Link to={href} className="text-lg font-semibold tracking-tight hover:text-brand-700">{product.name}</Link>
+        {product.assetType !== 'web_app' && <p className="mt-0.5 text-xs font-semibold text-slate-600">{assetTypeLabel(product.assetType)}</p>}
         {product.tagline && <p className="mt-0.5 text-sm text-slate-500">{product.tagline}</p>}
       </th>
       <td className="px-4 py-4 text-slate-700">{columnLabel(product.column)}</td>

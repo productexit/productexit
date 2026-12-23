@@ -19,6 +19,8 @@ export function listingDetail(viewer: unknown = null, overrides: Record<string, 
     description: 'ShipLog lets product teams publish release notes once.',
     saleReason: "It's outgrown the evenings I can give it.",
     category: 'developer_tools',
+    assetType: 'web_app',
+    channel: null,
     billingModel: 'subscription',
     stage: 'post_revenue',
     techStack: ['Next.js', 'Postgres'],
@@ -122,17 +124,17 @@ export const readiness = (doneKeys: string[]) =>
 
 export const studioCards = [
   {
-    id: '10000000-0000-4000-8000-000000000011', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
+    id: '10000000-0000-4000-8000-000000000011', assetType: 'web_app', name: 'Tidepool', tagline: 'Hosted feature flags for small teams.', stage: 'building',
     column: 'building', readyCount: 0, readyTotal: 6, commitCount: 212, mrrCents: null, payingCustomers: null, traction: null,
     listingStatus: null, listingType: null, askingPriceCents: null, currentBidCents: null, currency: null, bidCount: 0, endsAt: null, pendingOffers: 0, traffic: null, activeDealId: null, deleteBlockedReason: '',
   },
   {
-    id: productId, name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
+    id: productId, assetType: 'web_app', name: 'Snapcron', tagline: 'Cron monitoring with Slack alerts.', stage: 'post_revenue',
     column: 'post_revenue', readyCount: 3, readyTotal: 6, commitCount: 418, mrrCents: 31_000, payingCustomers: 38, traction: null,
     listingStatus: 'draft', listingType: 'fixed_price', askingPriceCents: 900_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 0, traffic: { views7d: 0, watchers: 0, newWatchers7d: 0 }, activeDealId: null, deleteBlockedReason: '',
   },
   {
-    id: '10000000-0000-4000-8000-000000000002', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
+    id: '10000000-0000-4000-8000-000000000002', assetType: 'web_app', name: 'Formwell', tagline: 'Intake forms for clinics.', stage: 'post_revenue',
     column: 'listed', readyCount: 6, readyTotal: 6, commitCount: null, mrrCents: 480_000, payingCustomers: 41, traction: null,
     listingStatus: 'published', listingType: 'fixed_price', askingPriceCents: 15_000_000, saleTypesAccepted: ['asset'], currentBidCents: null, currency: 'USD', bidCount: 0, endsAt: null, pendingOffers: 2, traffic: { views7d: 128, watchers: 9, newWatchers7d: 3 }, activeDealId: null, deleteBlockedReason: 'This listing has offers, so it can\'t be deleted.',
   },
@@ -140,7 +142,7 @@ export const studioCards = [
 
 export function studioProduct(overrides: Record<string, unknown> = {}) {
   return {
-    id: productId, name: 'Snapcron', logoUrl: '', images: [], video: null, socials: [], links: [], contentEditable: true,
+    id: productId, assetType: 'web_app', channel: null, channelReview: null, name: 'Snapcron', logoUrl: '', images: [], video: null, socials: [], links: [], contentEditable: true,
     nda: { mode: 'none', hidden: [], documentName: '', pendingCount: 0, documentCheck: '', documentBlanks: [], documentBlanksConfirmed: false },
     stats: {
       mrrCents: 31_000, trailingRevenueCents: null, payingCustomers: 38, churnBps: null, nrrBps: null, monthlyCostsCents: null,
@@ -196,7 +198,7 @@ const item = (n: number, title: string, code: string, sent: boolean, confirmed: 
 
 export function deal(overrides: Record<string, unknown> = {}) {
   return {
-    id: dealId, reference: 'SLB-2041', status: 'handover_in_progress', source: 'offer', viewerRole: 'buyer', listingId,
+    id: dealId, assetType: 'web_app', reference: 'SLB-2041', status: 'handover_in_progress', source: 'offer', viewerRole: 'buyer', listingId,
     saleType: 'asset', upfrontCents: null,
     productName: 'ShipLog',
     buyer: { id: '00000000-0000-4000-8000-00000000d3e1', displayName: 'Marcus R.' },
@@ -464,4 +466,56 @@ export const boostReport = {
   refundsFlagged: 1, refundFlaggedCents: 29_900, refundsIssued: 0, refundIssuedCents: 0,
   clicks: 900, paidViews: 610, costPerClickCents: 68, costPerPaidViewCents: 100,
   repeatSellers: 1, sellers: 4, againYes: 2, againNo: 1,
+}
+
+/** A YouTube channel as buyers see it. */
+export function listingChannel(overrides: Record<string, unknown> = {}) {
+  return {
+    platform: 'youtube', channelUrl: 'https://www.youtube.com/@quietmoney', niche: 'Personal finance explainers',
+    subscribers: 48_200, monthlyViews: 310_000, monetized: true, brandAccount: true, activeStrikes: 0,
+    contentNotes: 'Voice-over is AI-generated. Music is licensed.', monthlyRevenueCents: 142_000, monthlyProfitCents: 98_000,
+    revenueReviewedAt: '2026-11-12T00:30:00Z',
+    ...overrides,
+  }
+}
+
+/** The same channel on a listing page. It has none of the software fields. */
+export function channelListing(channel: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) {
+  const base = listingDetail()
+  return listingDetail(null, {
+    name: 'Quiet Money', path: '/listings/quiet-money-20000000', tagline: 'Calm personal finance videos.', category: 'media',
+    assetType: 'social_channel', channel: listingChannel(channel), techStack: [], askingPriceCents: 3_408_000,
+    metrics: {
+      mrrCents: null, trailingRevenueCents: null, payingCustomers: null, churnBps: null, nrrBps: null, monthlyCostsCents: null,
+      revenueSource: '', revenueSyncedAt: null, revenueVerifiedUntil: null,
+    },
+    mrrHistory: [], mrrCaveats: [], saasMetrics: [], verifications: [], inclusions: [],
+    tech: { ...base.tech, commitCount: null, testCoverageBps: null, codeScanPassed: false, languages: [], services: [] },
+    ...overrides,
+  })
+}
+
+/** A YouTube channel draft in the Studio, with its details saved and no revenue review yet. */
+export function channelProduct(overrides: Record<string, unknown> = {}) {
+  return studioProduct({
+    name: 'Quiet Money', assetType: 'social_channel', category: 'media', techStack: [], mrrCents: null, revenueVerified: false, sources: [],
+    channel: {
+      platform: 'youtube', channelUrl: 'https://www.youtube.com/@quietmoney', niche: 'Personal finance explainers', subscribers: 48_200,
+      monthlyViews: 310_000, monetized: true, brandAccount: true, activeStrikes: 0, contentNotes: '', monthlyRevenueCents: 142_000, monthlyProfitCents: null,
+    },
+    readiness: ['channel_details', 'channel_revenue_review', 'listing_copy', 'asking_price', 'handover_terms'].map((key) => ({
+      key, done: key === 'channel_details', detail: `${key} detail`, optional: false,
+    })),
+    ...overrides,
+  })
+}
+
+/** A revenue review as its seller sees it. */
+export function channelReview(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '70000000-0000-4000-8000-000000000001', status: 'pending', monthlyRevenueCents: 142_000, periodFrom: '2026-08-01', periodTo: '2026-10-31',
+    submittedAt: '2026-11-10T00:00:00Z', decidedAt: null, reason: '',
+    files: [{ id: '71000000-0000-4000-8000-000000000001', fileName: 'adsense.csv', contentType: 'text/csv', sizeBytes: 2_048 }],
+    ...overrides,
+  }
 }

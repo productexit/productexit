@@ -36,6 +36,7 @@ export const adminNav: AdminNavGroup[] = [
       { to: '/admin/reports', label: 'Message reports', hint: 'Reported messages', adminOnly: false, badge: 'openReports' },
       { to: '/admin/review-reports', label: 'Review reports', hint: 'Reported reviews', adminOnly: false, badge: 'openReviewReports' },
       { to: '/admin/proof-of-funds', label: 'Proof of funds', hint: 'Check buyer statements', adminOnly: true },
+      { to: '/admin/channel-reviews', label: 'Channel revenue reviews', hint: "Check sellers' revenue exports", adminOnly: true },
     ],
   },
   {
@@ -70,7 +71,7 @@ export const adminNav: AdminNavGroup[] = [
   {
     label: 'Platform',
     items: [
-      { to: '/admin/settings', label: 'Settings', hint: 'Identity check threshold', adminOnly: true },
+      { to: '/admin/settings', label: 'Settings', hint: 'Identity checks, channel listings', adminOnly: true },
       { to: '/admin/integrations', label: 'Integrations', hint: 'Stripe, Checkr, Escrow.com, Turnstile, email', adminOnly: true },
       { to: '/admin/api-keys', label: 'API keys', hint: 'Partner access to listings', adminOnly: true },
       { to: '/admin/audit', label: 'Audit log', hint: 'Money, roles, and other changes', adminOnly: true },

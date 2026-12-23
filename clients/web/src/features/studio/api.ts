@@ -3,7 +3,7 @@ import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
 import type { ProductService } from '../listing/schemas'
 import type { LabeledLink } from '../links/schemas'
-import type { BillingModel, Category, ListingType } from '../marketplace/schemas'
+import type { AssetType, BillingModel, Category, ListingType } from '../marketplace/schemas'
 import type { NDAMode, NDASection } from '../nda/schemas'
 import {
   acceptOfferResponseSchema,
@@ -12,6 +12,7 @@ import {
   productResponseSchema,
   productsResponseSchema,
   receivedOffersResponseSchema,
+  type ChannelDetails,
   type DomainMethod,
   type NoDomainKind,
   type ProductStage,
@@ -102,6 +103,7 @@ function useProductMutation<TInput>(productId: string, request: (input: TInput) 
 
 export type ProductPatch = Partial<Record<'name' | 'tagline' | 'description' | 'runbook' | 'websiteUrl', string>> & {
   stage?: ProductStage
+  assetType?: AssetType
   category?: Category
   billingModel?: BillingModel
   techStack?: string[]
@@ -110,6 +112,30 @@ export type ProductPatch = Partial<Record<'name' | 'tagline' | 'description' | '
 export function useUpdateProduct(productId: string) {
   return useProductMutation(productId, (patch: ProductPatch) =>
     apiFetch(`/api/v1/studio/products/${productId}`, productResponseSchema, { method: 'PATCH', body: patch }),
+  )
+}
+
+/** Save a YouTube channel's details. The server sets the stage from the revenue. */
+export function useSaveChannel(productId: string) {
+  return useProductMutation(productId, (channel: ChannelDetails) =>
+    apiFetch(`/api/v1/studio/products/${productId}/channel`, productResponseSchema, { method: 'PUT', body: channel }),
+  )
+}
+
+/** Send revenue exports to staff. They back the saved monthly revenue. */
+export function useSubmitChannelReview(productId: string) {
+  return useProductMutation(productId, ({ files, periodFrom, periodTo }: { files: File[]; periodFrom: string; periodTo: string }) => {
+    const form = new FormData()
+    for (const file of files) form.append('files', file)
+    form.append('periodFrom', periodFrom)
+    form.append('periodTo', periodTo)
+    return apiFetch(`/api/v1/studio/products/${productId}/channel/revenue-review`, productResponseSchema, { method: 'POST', form })
+  })
+}
+
+export function useWithdrawChannelReview(productId: string) {
+  return useProductMutation(productId, () =>
+    apiFetch(`/api/v1/studio/products/${productId}/channel/revenue-review`, productResponseSchema, { method: 'DELETE' }),
   )
 }
 
@@ -283,6 +309,7 @@ export type NewProductInput = {
   category: Category
   billingModel: BillingModel
   stage: ProductStage
+  assetType: AssetType
   techStack: string[]
   websiteUrl: string
 }

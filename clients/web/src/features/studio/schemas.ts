@@ -5,7 +5,7 @@ import { mediaImageSchema, mediaVideoSchema } from '../media/schemas'
 import { buyerSummarySchema, proofTierSchema } from '../buyers/schemas'
 import { studioNdaSchema } from '../nda/schemas'
 import { productServiceSchema } from '../listing/schemas'
-import { billingModelSchema, categorySchema, listingTypeSchema } from '../marketplace/schemas'
+import { assetTypeSchema, billingModelSchema, categorySchema, channelPlatformSchema, listingTypeSchema } from '../marketplace/schemas'
 import { saleTypeSchema } from '../deals/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
 import { socialNetworkSchema } from '../social/api'
@@ -30,6 +30,8 @@ export const readinessKeySchema = z.enum([
   'listing_copy',
   'asking_price',
   'handover_terms',
+  'channel_details',
+  'channel_revenue_review',
 ])
 export type ReadinessKey = z.infer<typeof readinessKeySchema>
 export const noDomainKindSchema = z.enum(['browser_extension', 'mobile_app', 'api_only', 'other'])
@@ -76,6 +78,7 @@ export type Offer = z.infer<typeof offerSchema>
 
 export const studioProductCardSchema = z.object({
   id: z.uuid(),
+  assetType: assetTypeSchema,
   name: z.string(),
   tagline: z.string(),
   stage: productStageSchema,
@@ -209,8 +212,45 @@ export const productStatsSchema = z.object({
 })
 export type ProductStats = z.infer<typeof productStatsSchema>
 
+/** A social channel's facts as the seller states them. Money is a monthly average. */
+export const channelDetailsSchema = z.object({
+  platform: channelPlatformSchema,
+  channelUrl: z.string(),
+  niche: z.string(),
+  subscribers: z.number().int(),
+  monthlyViews: z.number().int(),
+  monetized: z.boolean(),
+  brandAccount: z.boolean(),
+  activeStrikes: z.number().int(),
+  contentNotes: z.string(),
+  monthlyRevenueCents: cents,
+  monthlyProfitCents: cents.nullable(),
+})
+export type ChannelDetails = z.infer<typeof channelDetailsSchema>
+
+export const channelReviewStatusSchema = z.enum(['pending', 'approved', 'declined', 'withdrawn', 'superseded'])
+export type ChannelReviewStatus = z.infer<typeof channelReviewStatusSchema>
+
+/** Staff's check of the seller's revenue exports. */
+export const channelReviewSchema = z.object({
+  id: z.uuid(),
+  status: channelReviewStatusSchema,
+  monthlyRevenueCents: cents,
+  periodFrom: z.iso.date(),
+  periodTo: z.iso.date(),
+  submittedAt: time,
+  decidedAt: time.nullable(),
+  reason: z.string(),
+  files: z.array(z.object({ id: z.uuid(), fileName: z.string(), contentType: z.string(), sizeBytes: z.number().int() })),
+})
+export type ChannelReview = z.infer<typeof channelReviewSchema>
+
 export const studioProductSchema = z.object({
   id: z.uuid(),
+  assetType: assetTypeSchema,
+  /** A social channel's details, once the seller saved them, and its latest revenue review. */
+  channel: channelDetailsSchema.nullable(),
+  channelReview: channelReviewSchema.nullable(),
   name: z.string(),
   logoUrl: z.string(),
   images: z.array(mediaImageSchema),
@@ -304,6 +344,8 @@ export const contractMatches = {
   card: true satisfies Same<StudioProductCard, Api['StudioProductCard']>,
   product: true satisfies Same<StudioProduct, Api['StudioProduct']>,
   stats: true satisfies Same<ProductStats, Api['ProductStats']>,
+  channel: true satisfies Same<ChannelDetails, Api['ChannelDetails']>,
+  channelReview: true satisfies Same<ChannelReview, Api['ChannelReview']>,
   offer: true satisfies Same<Offer, Api['Offer']>,
   receivedOffer: true satisfies Same<ReceivedOffer, Api['ReceivedOffer']>,
   listingRow: true satisfies Same<StudioListingRow, Api['StudioListingRow']>,

@@ -4,9 +4,9 @@
 // and the three must list the same values. No database is needed.
 import { describe, expect, it } from 'vitest'
 import { kycStatusSchema } from '../admin/api'
-import { listingTypeSchema } from '../marketplace/schemas'
+import { assetTypeSchema, channelPlatformSchema, listingTypeSchema } from '../marketplace/schemas'
 import { listingPlanSchema } from '../promotions/schemas'
-import { listingStatusSchema, noDomainKindSchema, offerSchema, productStageSchema } from '../studio/schemas'
+import { channelReviewStatusSchema, listingStatusSchema, noDomainKindSchema, offerSchema, productStageSchema } from '../studio/schemas'
 import { NDA_SECTIONS, listingNdaSchema, ndaModeSchema } from '../nda/schemas'
 
 const migrations = import.meta.glob<string>('../../../../../server/migrations/*.sql', { query: '?raw', import: 'default', eager: true })
@@ -61,6 +61,10 @@ const domains: Record<string, Domain> = {
   // Go has no constant for 'building' (a product that is not a listing yet), so only the database is compared.
   'product stage': { column: 'products.stage', go: null, web: productStageSchema.options },
   'no-domain kind': { column: 'products.no_domain_kind', go: /^NoDomain(BrowserExtension|MobileApp|APIOnly|Other)$/, web: noDomainKindSchema.options },
+  'asset type': { column: 'products.asset_type', go: /^Asset(WebApp|MobileApp|BrowserExtension|API|Company|SocialChannel|Other)$/, web: assetTypeSchema.options },
+  // Go has one constant for it, declared on its own, so only the database is compared.
+  'channel platform': { column: 'channel_details.platform', go: null, web: channelPlatformSchema.options },
+  'channel review status': { column: 'channel_revenue_reviews.status', go: /^ChannelReview(Pending|Approved|Declined|Withdrawn|Superseded)$/, web: channelReviewStatusSchema.options },
   'listing plan': { column: 'listings.plan', go: /^Plan(Basic|Plus|Premium)$/, web: listingPlanSchema.options },
 }
 

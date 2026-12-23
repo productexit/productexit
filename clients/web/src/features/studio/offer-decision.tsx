@@ -4,6 +4,7 @@ import { handoverContract } from '../deals/contract'
 import { SignatureFields } from '../deals/signature-field'
 import { useSigning } from '../deals/signing'
 import { useCounterOffer } from '../offers/api'
+import type { AssetType } from '../marketplace/schemas'
 import { CounterDialog } from '../offers/counter-dialog'
 import { FeeSummary } from '../deals/fee-summary'
 import { usePublicSettings } from '../platform/api'
@@ -21,7 +22,9 @@ export function OfferDecision({
   amountCents,
   useLoi = false,
   feeBps,
+  assetType,
 }: {
+  assetType?: AssetType
   offerId: string
   productId: string
   productName: string
@@ -136,6 +139,7 @@ export function OfferDecision({
           currency={currency}
           currentCents={amountCents}
           counter={counter}
+          assetType={assetType}
           onClose={() => setCountering(false)}
         />
       )}

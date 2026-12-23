@@ -2,6 +2,7 @@ import type { FormEvent } from 'react'
 import { FormError, SubmitButton } from '../../components/form'
 import { longDate, money as formatDealMoney } from '../../lib/format'
 import { SignatureFields } from '../deals/signature-field'
+import type { AssetType } from '../marketplace/schemas'
 import { signingError, useDocumentSigning } from '../deals/signing'
 import { useDealStructure, useStructureMutation, type DealStructure } from './api'
 
@@ -11,11 +12,13 @@ const cents = (dollars: FormDataEntryValue | null) => Math.round(Number(dollars 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
 /** The deal's shape beyond the price: share sale, seller note, earnout and support. */
-export function DealStructurePanel({ dealId, role, status, currency, escrowOpen = false }: {
+export function DealStructurePanel({ dealId, role, status, currency, assetType, escrowOpen = false }: {
   dealId: string
   role: Role
   status: string
   currency?: string
+  /** A social channel takes no earnout. */
+  assetType: AssetType
   /** Escrow.com has a transaction for this deal, so a note can't be agreed any more. */
   escrowOpen?: boolean
 }) {
@@ -38,7 +41,7 @@ export function DealStructurePanel({ dealId, role, status, currency, escrowOpen 
       )}
       {open && (!escrowOpen || s.sellerNote?.status === 'accepted') && <SellerNoteBlock currency={currency} dealId={dealId} role={role} structure={s} />}
       {s.sellerNote?.status === 'accepted' && <Schedule currency={currency} dealId={dealId} role={role} structure={s} />}
-      {!closed && <EarnoutBlock currency={currency} dealId={dealId} role={role} structure={s} locked={completed} />}
+      {!closed && assetType !== 'social_channel' && <EarnoutBlock currency={currency} dealId={dealId} role={role} structure={s} locked={completed} />}
       {!closed && <TransitionBlock dealId={dealId} role={role} structure={s} completed={completed} />}
     </section>
   )

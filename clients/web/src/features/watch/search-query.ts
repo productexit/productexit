@@ -1,5 +1,5 @@
 import { billingModelSchema, listingTypeSchema, stageSchema } from '../marketplace/schemas'
-import { categoryLabel } from '../marketplace/labels'
+import { assetTypeLabel, categoryLabel } from '../marketplace/labels'
 import { emptyFilters, type MarketplaceFilters } from '../marketplace/filters'
 import type { SavedQuery } from './api'
 import { currencySymbol } from '../../lib/format'
@@ -9,6 +9,7 @@ export function toSavedQuery(f: MarketplaceFilters): SavedQuery {
   const q: SavedQuery = {}
   if (f.q) q.q = f.q
   if (f.categories.length) q.category = f.categories
+  if (f.assetTypes.length) q.assetType = f.assetTypes
   if (f.billingModels.length) q.billingModel = f.billingModels
   if (f.stage) q.stage = f.stage
   if (f.listingType) q.listingType = f.listingType
@@ -31,6 +32,7 @@ export function fromSavedQuery(q: SavedQuery): MarketplaceFilters {
   return {
     ...emptyFilters,
     q: q.q ?? '',
+    assetTypes: q.assetType ?? [],
     categories: q.category ?? [],
     billingModels: (q.billingModel ?? []).flatMap((b) => {
       const parsed = billingModelSchema.safeParse(b)
@@ -57,6 +59,7 @@ export function defaultSearchName(f: MarketplaceFilters): string {
   const short = (n: number) => symbol + (n >= 1000 ? `${Math.round(n / 1000)}k` : n)
   const parts: string[] = []
   if (f.q) parts.push(`“${f.q}”`)
+  if (f.assetTypes.length) parts.push(f.assetTypes.map(assetTypeLabel).join(', '))
   if (f.categories.length) parts.push(f.categories.map(categoryLabel).join(', '))
   if (f.stage) parts.push(f.stage === 'pre_revenue' ? 'Pre-revenue' : 'Post-revenue')
   if (f.minPrice && f.maxPrice) parts.push(`${short(f.minPrice)}–${short(f.maxPrice)}`)

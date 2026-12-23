@@ -577,8 +577,8 @@ func (s *SocialService) recordFailure(ctx context.Context, job repos.SocialJob, 
 // revenue may be claimed (verified, financials not masked) and the newest
 // month came from a connector. nil otherwise.
 func socialCardMRR(d models.ListingDetail) *int64 {
-	m := d.Metrics.MRRCents
-	if m == nil || *m <= 0 || !revenueClaimAllowed(d) || !connectorRevenueSource(d.Metrics.RevenueSource) {
+	m := shownMRR(d)
+	if m == nil || !revenueClaimAllowed(d) || !connectorRevenueSource(d.Metrics.RevenueSource) {
 		return nil
 	}
 	return m
@@ -595,7 +595,7 @@ func socialCardDetail(d models.ListingDetail) models.ListingDetail {
 // (the "Revenue verified" badge in a post's text).
 func revenueVerified(d models.ListingDetail) bool {
 	for _, v := range d.Verifications {
-		if v.Kind == models.VerificationRevenue && v.Status == "passed" {
+		if v.Kind == models.VerificationRevenue && badgeShown(d, v) {
 			return true
 		}
 	}
@@ -616,7 +616,7 @@ func socialFingerprint(d models.ListingDetail) (string, []string) {
 	_, _ = fmt.Fprint(sum, socialContentVersion, "|", d.Name, "|", d.Tagline, "|", d.Category, "|", d.Stage, "|",
 		d.ListingType, "|", d.AskingPriceCents, "|", d.Currency, "|", d.Path, "|", d.LogoURL != "", "|", mrr)
 	for _, v := range d.Verifications {
-		if v.Status == "passed" {
+		if badgeShown(d, v) {
 			_, _ = fmt.Fprint(sum, "|", v.Kind)
 		}
 	}
@@ -636,7 +636,7 @@ func socialFingerprint(d models.ListingDetail) (string, []string) {
 // socialName is the listing's name, or the generic phrase while its identity is hidden.
 func socialName(d models.ListingDetail) string {
 	if d.Name == "" || d.Name == models.ConfidentialName || d.NDASettings.Hides(models.NDASectionIdentity) {
-		return "A SaaS business in " + models.CategoryLabel(d.Category)
+		return models.HiddenListingTitle(d.AssetType, d.Category)
 	}
 	return d.Name
 }
@@ -655,7 +655,7 @@ func socialText(d models.ListingDetail, link string, limit int) string {
 	priceLine := models.CategoryLabel(d.Category) + " · " + askLabel + " " + moneyText(d.AskingPriceCents, d.Currency)
 	var badges []string
 	for _, v := range d.Verifications {
-		if v.Status == "passed" {
+		if badgeShown(d, v) {
 			badges = append(badges, verificationText(v.Kind))
 		}
 	}

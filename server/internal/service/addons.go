@@ -127,9 +127,17 @@ func decodeReport(id, productID uuid.UUID, at time.Time, raw []byte) (models.Val
 	return models.ValuationReport{ID: id.String(), ProductID: productID.String(), CreatedAt: at, Payload: p}, nil
 }
 
+// errNoChannelReport: the model prices software from recurring revenue.
+var errNoChannelReport = apierr.Conflict("The valuation report is for software businesses. It can't value a channel.")
+
 // buildReport runs the model over the product's metrics and assembles the
 // sensitivity table, comparables and recommendations.
 func (s *AddOnService) buildReport(ctx context.Context, productID uuid.UUID) (models.ValuationReportPayload, error) {
+	if channel, err := repos.IsChannel(ctx, s.pool, productID); err != nil {
+		return models.ValuationReportPayload{}, err
+	} else if channel {
+		return models.ValuationReportPayload{}, errNoChannelReport
+	}
 	series, err := repos.MetricSeries(ctx, s.pool, productID)
 	if err != nil {
 		return models.ValuationReportPayload{}, err

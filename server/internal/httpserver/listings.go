@@ -43,6 +43,7 @@ func parseListingFilter(q url.Values) (repos.ListingFilter, error) {
 		Query:         q.Get("q"),
 		Categories:    q["category"],
 		BillingModels: q["billingModel"],
+		AssetTypes:    q["assetType"],
 		Stage:         q.Get("stage"),
 		ListingType:   q.Get("listingType"),
 		TechStack:     q["techStack"],

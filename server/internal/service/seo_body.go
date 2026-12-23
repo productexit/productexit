@@ -104,7 +104,7 @@ func (s *SEOService) soldLinks(ctx context.Context) (string, error) {
 	var b strings.Builder
 	b.WriteString("<ul>")
 	for _, sale := range sales {
-		name := sale.CategoryLabel + " software business"
+		name := sale.CategoryLabel + " " + models.AssetNounOr(sale.AssetType, "software business")
 		if sale.Name != nil {
 			name = *sale.Name
 		}

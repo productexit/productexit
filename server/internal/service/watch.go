@@ -224,6 +224,7 @@ type searchQuery struct {
 	Q               string   `json:"q,omitempty"`
 	Category        []string `json:"category,omitempty"`
 	BillingModel    []string `json:"billingModel,omitempty"`
+	AssetType       []string `json:"assetType,omitempty"`
 	Stage           string   `json:"stage,omitempty"`
 	ListingType     string   `json:"listingType,omitempty"`
 	TechStack       []string `json:"techStack,omitempty"`
@@ -251,7 +252,7 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 		return nil, repos.ListingFilter{}, apierr.Validation("The search has an option the marketplace doesn't know: " + err.Error())
 	}
 	f, err := NormalizeListingFilter(repos.ListingFilter{
-		Query: q.Q, Categories: q.Category, BillingModels: q.BillingModel, Stage: q.Stage, ListingType: q.ListingType,
+		Query: q.Q, Categories: q.Category, BillingModels: q.BillingModel, AssetTypes: q.AssetType, Stage: q.Stage, ListingType: q.ListingType,
 		TechStack: q.TechStack, MinPriceCents: q.MinPriceCents, MaxPriceCents: q.MaxPriceCents, Currency: q.Currency,
 		RevenueVerified: q.RevenueVerified, CodeScanPassed: q.CodeScanPassed,
 		MaxChurnBps: q.MaxChurnBps, MinNRRBps: q.MinNRRBps, MinGrowthBps: q.MinGrowthBps, MinMarginBps: q.MinMarginBps,
@@ -260,7 +261,7 @@ func parseSearch(raw json.RawMessage) (json.RawMessage, repos.ListingFilter, err
 		return nil, f, err
 	}
 	canonical, err := json.Marshal(searchQuery{
-		Q: f.Query, Category: f.Categories, BillingModel: f.BillingModels, Stage: f.Stage, ListingType: f.ListingType,
+		Q: f.Query, Category: f.Categories, BillingModel: f.BillingModels, AssetType: f.AssetTypes, Stage: f.Stage, ListingType: f.ListingType,
 		TechStack: f.TechStack, MinPriceCents: f.MinPriceCents, MaxPriceCents: f.MaxPriceCents, Currency: f.Currency,
 		RevenueVerified: f.RevenueVerified, CodeScanPassed: f.CodeScanPassed,
 		MaxChurnBps: f.MaxChurnBps, MinNRRBps: f.MinNRRBps, MinGrowthBps: f.MinGrowthBps, MinMarginBps: f.MinMarginBps,
@@ -519,8 +520,29 @@ func (s *WatchService) matchNewlyPublic(ctx context.Context) error {
 	})
 }
 
+// channelFacts are what an email says about a channel in place of MRR, from the
+// masked card. Its revenue is left out: it is only the seller's word.
+func channelFacts(c models.ListingSummary) []string {
+	if c.AssetType != models.AssetSocialChannel {
+		return nil
+	}
+	facts := []string{models.AssetNoun(c.AssetType)}
+	if c.Channel != nil && c.Channel.Subscribers != nil {
+		facts = append(facts, countText(*c.Channel.Subscribers, "subscriber"))
+	}
+	return facts
+}
+
+// countText is "1 subscriber" or "48,200 subscribers".
+func countText(n int64, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return groupThousands(n) + " " + noun
+}
+
 func cardSummary(c models.ListingSummary) string {
-	parts := []string{moneyIn(c.AskingPriceCents, c.Currency).String()}
+	parts := append([]string{moneyIn(c.AskingPriceCents, c.Currency).String()}, channelFacts(c)...)
 	if c.MRRCents != nil && *c.MRRCents > 0 {
 		parts = append(parts, "MRR "+moneyIn(*c.MRRCents, c.Currency).String())
 	}

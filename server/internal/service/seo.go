@@ -317,14 +317,17 @@ func moneyText(cents int64, currency string) string { return formatMoneyIn(cents
 func listingPageMeta(d models.ListingDetail, origin string) pageMeta {
 	category := models.CategoryLabel(d.Category)
 	price := moneyText(d.AskingPriceCents, d.Currency)
-	title := fmt.Sprintf("%s: %s software for sale · %s · Product Exit", d.Name, category, price)
+	title := fmt.Sprintf("%s: %s %s for sale · %s · Product Exit", d.Name, category, models.AssetNounOr(d.AssetType, "software"), price)
 
 	var parts []string
 	if d.Tagline != "" {
 		parts = append(parts, strings.TrimRight(d.Tagline, ".")+".")
 	}
-	if d.Metrics.MRRCents != nil && *d.Metrics.MRRCents > 0 {
-		parts = append(parts, "MRR "+moneyText(*d.Metrics.MRRCents, d.Currency)+".")
+	if m := shownMRR(d); m != nil {
+		parts = append(parts, "MRR "+moneyText(*m, d.Currency)+".")
+	}
+	if d.Channel != nil && d.Channel.Subscribers != nil {
+		parts = append(parts, countText(*d.Channel.Subscribers, "subscriber")+".")
 	}
 	if d.AgeMonths > 0 {
 		parts = append(parts, fmt.Sprintf("%d months old.", d.AgeMonths))
@@ -483,7 +486,7 @@ func (s *SEOService) saleMeta(ctx context.Context, ref, path string) (pageMeta, 
 		return pageMeta{}, "", err
 	}
 	category := models.CategoryLabel(sale.Category)
-	subject := category + " software business"
+	subject := category + " " + models.AssetNounOr(sale.AssetType, "software business")
 	if sale.Name != nil {
 		subject = *sale.Name
 	}
@@ -772,7 +775,7 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 		urls := make([]sitemapURL, 0, len(rows))
 		for _, r := range rows {
 			urls = append(urls, sitemapURL{
-				Loc:     s.opts.Origin + models.ListingPath(r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
+				Loc:     s.opts.Origin + models.ListingPathFor(r.AssetType, r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
 				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),
 			})
 		}

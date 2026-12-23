@@ -15,6 +15,7 @@ type MatchSubject struct {
 	Status           string
 	Category         string
 	BillingModel     string
+	Channel          bool // a social channel: no MRR, and BillingModel is a placeholder
 	Currency         string
 	PriceCents       int64
 	MRRCents         *int64 // latest month, post-revenue products only
@@ -26,13 +27,13 @@ type MatchSubject struct {
 func GetMatchSubject(ctx context.Context, db DBTX, listingID uuid.UUID) (MatchSubject, error) {
 	var m MatchSubject
 	err := db.QueryRow(ctx, `
-		SELECT p.owner_id, l.status, p.category, p.billing_model, trim(l.currency), `+priceSQL+`,
+		SELECT p.owner_id, l.status, p.category, p.billing_model, NOT (`+notChannelSQL+`), trim(l.currency), `+priceSQL+`,
 		       (SELECT pm.mrr_cents FROM product_metrics pm WHERE pm.product_id = p.id AND p.stage = 'post_revenue'
 		        ORDER BY pm.period DESC, (pm.source = 'self_reported'), pm.id DESC LIMIT 1),
 		       `+ndaHidesSQL(models.NDASectionFinancials)+`, l.matches_computed_at
 		FROM listings l JOIN products p ON p.id = l.product_id
 		WHERE l.id = $1 FOR NO KEY UPDATE OF l`, listingID).
-		Scan(&m.SellerID, &m.Status, &m.Category, &m.BillingModel, &m.Currency, &m.PriceCents, &m.MRRCents, &m.FinancialsHidden, &m.ComputedAt)
+		Scan(&m.SellerID, &m.Status, &m.Category, &m.BillingModel, &m.Channel, &m.Currency, &m.PriceCents, &m.MRRCents, &m.FinancialsHidden, &m.ComputedAt)
 	return m, translate(err)
 }
 
@@ -45,18 +46,21 @@ type ProfileCriteria struct {
 }
 
 // CandidateProfiles returns the buyer profiles that state at least one criterion
-// and whose category and business model criteria allow the listing.
-func CandidateProfiles(ctx context.Context, db DBTX, sellerID uuid.UUID, category, billingModel string) ([]ProfileCriteria, error) {
+// and whose category and business model criteria allow the listing. A channel has
+// no business model or MRR, so those criteria neither exclude it nor, on their
+// own, make a match.
+func CandidateProfiles(ctx context.Context, db DBTX, subject MatchSubject) ([]ProfileCriteria, error) {
 	rows, err := db.Query(ctx, `
 		SELECT bp.user_id, bp.budget_min_cents, bp.budget_max_cents, bp.categories, bp.business_models,
 		       bp.min_mrr_cents, bp.max_mrr_cents
 		FROM buyer_profiles bp JOIN users u ON u.id = bp.user_id
 		WHERE bp.user_id <> $1 AND `+matchableUserSQL+`
 		  AND (cardinality(bp.categories) = 0 OR $2 = ANY(bp.categories))
-		  AND (cardinality(bp.business_models) = 0 OR $3 = ANY(bp.business_models))
-		  AND (cardinality(bp.categories) > 0 OR cardinality(bp.business_models) > 0
-		       OR COALESCE(bp.budget_min_cents, bp.budget_max_cents, bp.min_mrr_cents, bp.max_mrr_cents) IS NOT NULL)`,
-		sellerID, category, billingModel)
+		  AND ($4 OR cardinality(bp.business_models) = 0 OR $3 = ANY(bp.business_models))
+		  AND (cardinality(bp.categories) > 0 OR COALESCE(bp.budget_min_cents, bp.budget_max_cents) IS NOT NULL
+		       OR (NOT $4 AND (cardinality(bp.business_models) > 0
+		                       OR COALESCE(bp.min_mrr_cents, bp.max_mrr_cents) IS NOT NULL)))`,
+		subject.SellerID, subject.Category, subject.BillingModel, subject.Channel)
 	if err != nil {
 		return nil, err
 	}

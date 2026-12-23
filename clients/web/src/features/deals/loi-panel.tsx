@@ -3,7 +3,7 @@ import { amountHint, centsToText, longDate, money, moneyTextToCents } from '../.
 import { useNow } from '../../lib/use-now'
 import { useDealAction } from './api'
 import { SignatureFields } from './signature-field'
-import { signingError, useDocumentSigning, useSigning, type DocumentSigningBody } from './signing'
+import { isDocumentChanged, signingError, useDocumentSigning, useSigning, type DocumentSigningBody } from './signing'
 import type { Deal } from './schemas'
 import { RequirementFailure } from '../buyers/requirements'
 
@@ -171,6 +171,9 @@ function LOIEditor({ deal }: { deal: Deal }) {
   const [supportDays, setSupportDays] = useState(String(loi.supportDays))
   const [conditions, setConditions] = useState(loi.conditions)
   const [governingLaw, setGoverningLaw] = useState(loi.governingLaw)
+  // The version these fields came from. The server refuses to save over a newer one, so nobody undoes a change they haven't seen.
+  const [basedOn, setBasedOn] = useState(loi.documentHash)
+  const [conflict, setConflict] = useState('')
   const id = useId()
   // An agreed seller note plus the upfront part is the price, and the note is signed.
   const priceFixed = deal.upfrontCents !== null
@@ -183,8 +186,9 @@ function LOIEditor({ deal }: { deal: Deal }) {
     const exclusivity = Number(exclusivityDays)
     const support = Number(supportDays)
     if (amountCents === null || !Number.isInteger(dd) || !Number.isInteger(exclusivity) || !Number.isInteger(support)) return
-    action.mutate({
-      type: 'loiEdit',
+    setConflict('')
+    const edit = {
+      type: 'loiEdit' as const,
       amountCents,
       assets,
       ddDays: dd,
@@ -193,8 +197,16 @@ function LOIEditor({ deal }: { deal: Deal }) {
       supportDays: support,
       conditions,
       governingLaw,
+      documentHash: basedOn,
+    }
+    action.mutate(edit, {
+      onSuccess: (saved) => { if (saved.loi) setBasedOn(saved.loi.documentHash) },
+      onError: (error) => { if (isDocumentChanged(error)) setConflict(error.message) },
     })
   }
+
+  // The other side's letter is on screen now, so saving again is a choice to change it.
+  if (conflict !== '' && basedOn !== loi.documentHash) setBasedOn(loi.documentHash)
 
   return (
     <form onSubmit={save} className="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
@@ -230,7 +242,8 @@ function LOIEditor({ deal }: { deal: Deal }) {
       <label className="sm:col-span-2 text-sm font-medium">Conditions
         <textarea className={fieldClass} rows={3} maxLength={2000} value={conditions} onChange={(e) => setConditions(e.target.value)} />
       </label>
-      <div className="sm:col-span-2 empty:hidden"><RequirementFailure error={action.error} /></div>
+      <div className="sm:col-span-2 empty:hidden"><RequirementFailure error={conflict === '' ? action.error : null} /></div>
+      {conflict !== '' && <p role="alert" className="sm:col-span-2 text-sm text-red-700">{conflict} The letter above is the current one. Saving again replaces their changes with yours.</p>}
       {priceError && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{priceError}</p>}
       <div>
         <button type="submit" disabled={action.isPending} className="rounded-xl bg-ink px-5 py-3 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">

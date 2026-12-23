@@ -190,11 +190,11 @@ export function StudioOffersPage() {
         Accepting one opens a deal room and declines the rest.
       </p>
 
-      {sent.isError && <p role="alert" className="mt-6 text-red-700">{sent.error.message}</p>}
+      {sent.isLoadingError && <p role="alert" className="mt-6 text-red-700">{sent.error.message}</p>}
 
-      {offers.isPending || (!offers.isError && all.length === 0 && sent.isPending) ? (
+      {offers.isPending || (!offers.isLoadingError && all.length === 0 && sent.isPending) ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading offers…</p>
-      ) : offers.isError ? (
+      ) : offers.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{offers.error.message}</p>
       ) : (
         <>

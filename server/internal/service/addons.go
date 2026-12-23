@@ -26,6 +26,7 @@ const (
 	CodePurchaseRequired   = "PURCHASE_REQUIRED"
 	maxDeliverableBytes    = 10 << 20
 	managedDefaultMinCents = 25_000_000
+	reportCurrency         = "USD" // the report's figures are US dollars
 	reportDisclaimer       = "An estimate from Product Exit's valuation model. It is not an appraisal or financial advice. The figures are frozen as of the date shown."
 )
 
@@ -169,7 +170,7 @@ func (s *AddOnService) buildReport(ctx context.Context, productID uuid.UUID) (mo
 		sens.MidCents = append(sens.MidCents, row)
 	}
 
-	comps, err := repos.ComparableSales(ctx, s.pool, category, res.MidCents/2, res.MidCents*2, 10)
+	comps, err := repos.ComparableSales(ctx, s.pool, category, reportCurrency, res.MidCents/2, res.MidCents*2, 10)
 	if err != nil {
 		return models.ValuationReportPayload{}, err
 	}

@@ -45,7 +45,7 @@ export type DealAction =
   | { type: 'issue'; reason: string }
   | { type: 'escrow' }
   | { type: 'escrowRefresh' }
-  | { type: 'loiEdit'; amountCents: number; assets: string; ddDays: number; exclusivityDays: number; targetClose: string; supportDays: number; conditions: string; governingLaw: string }
+  | { type: 'loiEdit'; amountCents: number; assets: string; ddDays: number; exclusivityDays: number; targetClose: string; supportDays: number; conditions: string; governingLaw: string; documentHash: string }
   | { type: 'loiSign'; signing: DocumentSigningBody }
   | { type: 'loiProceed' }
   | { type: 'loiConfirm' }
@@ -86,6 +86,7 @@ function request(dealId: string, action: DealAction): { path: string; body?: unk
           supportDays: action.supportDays,
           conditions: action.conditions,
           governingLaw: action.governingLaw,
+          documentHash: action.documentHash,
         },
       }
     case 'loiSign':

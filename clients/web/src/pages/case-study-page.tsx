@@ -2,13 +2,13 @@ import { Link, useParams } from 'react-router'
 import { useCaseStudy } from '../features/sold/api'
 import { saleMultiple, salePrice, saleTitle } from '../features/sold/format'
 import { shortDate } from '../lib/format'
-import { NotFoundPage } from './not-found-page'
+import { PageError } from '../components/page-error'
 
 /** /sold/stories/<id>: a published success story, with the timeline from the deal. */
 export function CaseStudyPage() {
   const { storyId = '' } = useParams()
   const story = useCaseStudy(storyId)
-  if (story.isError) return <NotFoundPage />
+  if (story.isLoadingError) return <PageError error={story.error} onRetry={() => void story.refetch()} />
   if (story.isPending) return <p className="mx-auto max-w-3xl px-6 py-16 text-slate-500" aria-busy="true">Loading…</p>
   const cs = story.data
   const paragraphs = cs.summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)

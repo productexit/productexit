@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { signedIn, testSession, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
@@ -171,7 +171,12 @@ describe('admin legal editor', () => {
     expect(within(screen.getByLabelText('Preview')).getByText('Draft text')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save draft' }))
     await waitFor(() => expect(calls[0]).toContain('save:{"kind":"terms","body":"Draft text"'))
-    await user.click(screen.getByRole('button', { name: 'Publish…' }))
+    // Publishing waits for the save, and asks first.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const publish = screen.getByRole('button', { name: 'Publish…' })
+    await waitFor(() => expect(publish).toBeEnabled())
+    await user.click(publish)
     await waitFor(() => expect(calls).toContain('publish'))
+    confirm.mockRestore()
   })
 })

@@ -59,6 +59,8 @@ export const savedQuerySchema = z.object({
   techStack: z.array(z.string()).optional(),
   minPriceCents: z.number().int().optional(),
   maxPriceCents: z.number().int().optional(),
+  /** What the price limits are in. */
+  currency: z.string().optional(),
   revenueVerified: z.boolean().optional(),
   codeScanPassed: z.boolean().optional(),
   maxChurnBps: z.number().int().optional(),

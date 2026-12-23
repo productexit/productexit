@@ -300,7 +300,7 @@ function ProfileForm({ profile }: { profile: BuyerProfile }) {
 export function BuyerProfilePage() {
   const profile = useBuyerProfile()
   if (profile.isPending) return <p className="mx-auto max-w-3xl px-6 py-16 text-slate-500">Loading…</p>
-  if (profile.isError) {
+  if (profile.isLoadingError) {
     return <p role="alert" className="mx-auto max-w-3xl px-6 py-16 text-red-700">{profile.error.message}</p>
   }
   const data = profile.data
@@ -313,7 +313,7 @@ export function BuyerProfilePage() {
           <Link to="/profile" className="font-semibold text-brand-700">Edit your account profile</Link>
         </p>
       </div>
-      <ProfileForm key={`${data.updatedAt ?? 'new'}-${data.completeness}-${data.proof.status}-${data.proof.pending}`} profile={data} />
+      <ProfileForm profile={data} />
       <ProofPanel proof={data.proof} />
     </div>
   )

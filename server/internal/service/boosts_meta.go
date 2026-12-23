@@ -60,6 +60,9 @@ const (
 	// boostEndTimeSlack is how far the ad set's end may drift from ends_at
 	// before the syncer moves it.
 	boostEndTimeSlack = 5 * time.Minute
+	// boostStartSlack is how much of its run a boost that hasn't delivered yet
+	// may lose before the ad set's end is moved on.
+	boostStartSlack = 12 * time.Hour
 	// Overspend: spend above the media budget by more than 2% (Meta's lifetime
 	// budget should prevent it).
 	boostOverspendPct = 102
@@ -1025,13 +1028,23 @@ func (s *BoostService) reconcile(ctx context.Context, m *boostMeta, b *repos.Boo
 			return err
 		}
 	}
-	if adSet := extString(*b, extAdSet); adSet != "" && desired == boostDesiredActive && b.EndsAt != nil {
+	if adSet := extString(*b, extAdSet); adSet != "" && desired == boostDesiredActive {
 		applied, _ := time.Parse(time.RFC3339, extString(*b, extEndTime))
-		if gap := applied.Sub(*b.EndsAt); gap > boostEndTimeSlack || gap < -boostEndTimeSlack {
-			if err := m.client.SetEndTime(ctx, adSet, *b.EndsAt); err != nil {
+		var end time.Time
+		if b.EndsAt != nil {
+			if gap := applied.Sub(*b.EndsAt); gap > boostEndTimeSlack || gap < -boostEndTimeSlack {
+				end = *b.EndsAt
+			}
+		} else if full := s.now().UTC().AddDate(0, 0, b.DurationDays); live && full.Sub(applied) > boostStartSlack {
+			// Not delivered yet (a long review, a pause, a retry): without this
+			// the ad set would end before the seller got their days, or before it began.
+			end = full
+		}
+		if !end.IsZero() {
+			if err := m.client.SetEndTime(ctx, adSet, end); err != nil {
 				return err
 			}
-			return s.saveExternal(ctx, b, map[string]any{extEndTime: b.EndsAt.UTC().Format(time.RFC3339)})
+			return s.saveExternal(ctx, b, map[string]any{extEndTime: end.UTC().Format(time.RFC3339)})
 		}
 	}
 	return nil
@@ -1133,13 +1146,19 @@ func (s *BoostService) RetryMeta(ctx context.Context, actorID, id uuid.UUID) err
 		if el := listingBoostable(listing); !el.Eligible {
 			return boostUnavailable(el.Reason, el.Message)
 		}
+		// The seller may have bought another boost since; one runs at a time.
+		if active, err := repos.HasActiveBoost(ctx, tx, listing.ListingID); err != nil {
+			return err
+		} else if active {
+			return boostUnavailable(models.BoostReasonAlreadyBoosted, "This listing has another boost now. One boost runs at a time, so retry this one after it ends.")
+		}
 		if _, err := transitionBoost(ctx, tx, id, boostChange{actor: &actorID, from: []string{models.BoostRejected}, to: models.BoostApproved,
 			reason: "retry after Meta's rejection",
 			apply: func(b *repos.BoostRow) error {
 				b.External[extRetries] = extInt(*b, extRetries) + 1
 				delete(b.External, extDesired)
 				b.EndedAt, b.EndReason, b.ReviewNote = nil, "", ""
-				b.StartsAt, b.EndsAt, b.ResultsDueAt = nil, nil, nil
+				b.StartsAt, b.EndsAt, b.ResultsDueAt, b.ResultsSentAt = nil, nil, nil, nil
 				b.RefundFlaggedAt, b.RefundReason, b.RefundCents = nil, "", 0
 				return nil
 			}}); err != nil {

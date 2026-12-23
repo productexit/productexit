@@ -20,10 +20,10 @@ export function StudioSettingsPage() {
   if (me.isPending || settings.isPending) {
     return <p className="text-slate-500 animate-loading">Loading your settings…</p>
   }
-  if (me.isError || !me.data) {
+  if (!me.data) {
     return <p role="alert" className="text-red-700">{me.error instanceof Error ? me.error.message : 'Could not load your account.'}</p>
   }
-  if (settings.isError || !settings.data) {
+  if (!settings.data) {
     return <p role="alert" className="text-red-700">{settings.error instanceof Error ? settings.error.message : 'Could not load your settings.'}</p>
   }
 

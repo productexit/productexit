@@ -243,7 +243,7 @@ func (s *LegalService) DeleteDraft(ctx context.Context, id uuid.UUID) error {
 func (s *LegalService) Publish(ctx context.Context, actorID, id uuid.UUID) (models.AdminLegalDocument, error) {
 	var out models.AdminLegalDocument
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		r, err := repos.LegalByID(ctx, tx, id)
+		r, err := repos.LockLegal(ctx, tx, id)
 		if errors.Is(err, repos.ErrNotFound) {
 			return apierr.NotFound("Draft not found.")
 		}

@@ -37,7 +37,7 @@ export function PricingPage() {
     <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-display text-4xl">Buyer plans</h1>
       <p className="mt-2 text-slate-600">Browsing and making offers are free. Pro is for buyers who want to move first.</p>
-      {settings.isError ? (
+      {settings.isLoadingError ? (
         <p role="alert" className="mt-8 text-red-700">{settings.error.message}</p>
       ) : !settings.data ? (
         <p className="mt-8 text-slate-500 animate-loading">Loading…</p>
@@ -72,7 +72,7 @@ export function PricingPage() {
           </p>
         ) : catalog.isPending ? (
           <p className="mt-2 text-slate-500 animate-loading">Loading…</p>
-        ) : catalog.isError ? (
+        ) : catalog.isLoadingError ? (
           <p role="alert" className="mt-2 text-red-700">{catalog.error.message}</p>
         ) : plans.length === 0 ? (
           <p className="mt-2 text-slate-600">Pro isn't on sale yet.</p>

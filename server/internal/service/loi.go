@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -40,7 +41,14 @@ type LOIInput struct {
 	SupportDays     int    `json:"supportDays"`
 	Conditions      string `json:"conditions"`
 	GoverningLaw    string `json:"governingLaw"`
+	// DocumentHash is the letter the editor opened. A save from an older copy
+	// is refused instead of undoing the other side's change. Clients that
+	// predate it leave it out.
+	DocumentHash string `json:"documentHash"`
 }
+
+var errLetterChanged = apierr.New(http.StatusConflict, CodeDocumentChanged,
+	"The other side changed this letter after you opened it. Read their changes, then make yours again.")
 
 // EditLOI replaces the draft. Any change clears both signatures and is logged with a diff.
 func (s *DealService) EditLOI(ctx context.Context, userID, dealID uuid.UUID, in LOIInput) (models.Deal, error) {
@@ -54,6 +62,9 @@ func (s *DealService) EditLOI(ctx context.Context, userID, dealID uuid.UUID, in 
 	return s.transition(ctx, userID, dealID, func(tx pgx.Tx, d models.Deal, role string) error {
 		if !d.UsesLOI || d.Status != models.DealLOI {
 			return apierr.Conflict("The letter of intent can only be edited while it is a draft.")
+		}
+		if in.DocumentHash != "" && in.DocumentHash != loiHash(d) {
+			return errLetterChanged
 		}
 		changes := loiDiff(d, draft)
 		if len(changes) == 0 {

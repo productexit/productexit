@@ -2,13 +2,13 @@ import { Link, useParams } from 'react-router'
 import { useGuide } from '../features/sold/api'
 import { GuideMarkdown } from '../features/sold/guide-markdown'
 import { shortDate } from '../lib/format'
-import { NotFoundPage } from './not-found-page'
+import { PageError } from '../components/page-error'
 
 /** /guides/<slug>: one guide. */
 export function GuidePage() {
   const { slug = '' } = useParams()
   const guide = useGuide(slug)
-  if (guide.isError) return <NotFoundPage />
+  if (guide.isLoadingError) return <PageError error={guide.error} onRetry={() => void guide.refetch()} />
   if (guide.isPending) return <p className="mx-auto max-w-3xl px-6 py-16 text-slate-500" aria-busy="true">Loading…</p>
   const g = guide.data
   return (

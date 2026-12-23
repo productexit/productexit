@@ -54,9 +54,10 @@ export function OfferDecision({
   // into the contract on open, back to Accept on cancel.
   const acceptRef = useRef<HTMLButtonElement>(null)
   const contractRef = useRef<HTMLPreElement>(null)
+  const letterRef = useRef<HTMLParagraphElement>(null)
   const wasConfirming = useRef(false)
   useEffect(() => {
-    if (confirming) contractRef.current?.focus()
+    if (confirming) (contractRef.current ?? letterRef.current)?.focus()
     else if (wasConfirming.current) acceptRef.current?.focus()
     wasConfirming.current = confirming
   }, [confirming])
@@ -113,7 +114,7 @@ export function OfferDecision({
         <div className="mt-3 max-w-xl animate-fade space-y-3">
           <FeeSummary priceCents={amountCents} currency={currency} feeBps={feeBps ?? settings.data?.successFeeBps} escrowFeePayer={settings.data?.escrowFeePayer} />
           {loi ? (
-            <p className="text-sm text-slate-600">
+            <p ref={letterRef} tabIndex={-1} className="text-sm focus:outline-none text-slate-600">
               {useLoi
                 ? 'This listing uses a letter of intent. Accepting opens one for both of you to sign. It is non-binding except for exclusivity and confidentiality. Other offers stay open until you both sign.'
                 : `${loiRule(threshold, currency)} It is non-binding except for exclusivity and confidentiality. Other offers stay open until you both sign.`}

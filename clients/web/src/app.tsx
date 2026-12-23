@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from 'react'
-import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router'
 import { AdminLayout } from './components/admin-layout'
 import { Layout } from './components/layout'
 import { RouteErrorOutlet, RoutedErrorBoundary } from './components/route-error-boundary'
@@ -102,6 +102,12 @@ function Redirect({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search }} replace />
 }
 
+/** Where "your copy is ready" emails used to link. */
+function ExportLink() {
+  const { exportId = '' } = useParams()
+  return <Navigate to={{ pathname: '/account/data', search: `?export=${encodeURIComponent(exportId)}` }} replace />
+}
+
 /** /studio?product= used to open the detail on this page. */
 function StudioIndex() {
   const [params] = useSearchParams()
@@ -148,6 +154,7 @@ export function App() {
             <Route path="account/billing" element={<RequireAuth><AccountBillingPage /></RequireAuth>} />
             <Route path="account/security" element={<RequireAuth><SecurityPage /></RequireAuth>} />
             <Route path="account/data" element={<RequireAuth><AccountDataPage /></RequireAuth>} />
+            <Route path="account/export/:exportId" element={<ExportLink />} />
             <Route path="account/referrals" element={<RequireAuth><AccountReferralsPage /></RequireAuth>} />
             <Route path="account/team" element={<RequireAuth><AccountTeamPage /></RequireAuth>} />
             <Route path="team/join" element={<TeamJoinPage />} />

@@ -1,4 +1,5 @@
 import { assetTypeSchema, billingModelSchema, categorySchema, listingSortSchema, listingTypeSchema, stageSchema } from './schemas'
+import { moneyTextToCents } from '../../lib/format'
 import type { AssetType, BillingModel, Category, ListingSort, ListingType, Stage } from './schemas'
 
 /**
@@ -63,12 +64,13 @@ function validValues<T>(values: string[], schema: { safeParse: (v: unknown) => {
   return uniq(out)
 }
 
+/** A typed or linked price in whole units ("$12,500", "1500.50"); anything it can't read for certain is dropped. */
 export function parseDollars(value: string | null): number | null {
   if (value === null) return null
-  const digits = value.replace(/[^\d]/g, '')
-  if (digits === '') return null
-  const n = Number(digits)
-  return Number.isSafeInteger(n) && n <= maxPriceDollars ? n : null
+  const cents = moneyTextToCents(value.replace(/\.\s*$/, ''))
+  if (cents === null) return null
+  const n = Math.round(cents / 100)
+  return n <= maxPriceDollars ? n : null
 }
 
 /** An ISO currency code such as "EUR"; anything else is dropped. */
@@ -156,8 +158,9 @@ export function toApiQuery(f: MarketplaceFilters, limit: number): string {
   return params.toString()
 }
 
+/** Whether anything narrows the list. The order and the display currency don't. */
 export function hasActiveFilters(f: MarketplaceFilters): boolean {
-  return writeFilters({ ...f, sort: 'newest' }).size > 0
+  return writeFilters({ ...f, sort: 'newest', currency: null }).size > 0
 }
 
 export function toggle<T>(values: readonly T[], value: T): T[] {

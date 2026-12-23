@@ -157,7 +157,7 @@ export function AdminChannelReviewsPage() {
       {notice && <p role="status" className="mt-4 text-sm font-semibold text-green-800">{notice}</p>}
       {reviews.isPending ? (
         <p className="mt-6 text-slate-500">Loading…</p>
-      ) : reviews.isError ? (
+      ) : reviews.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{reviews.error.message}</p>
       ) : reviews.data.length === 0 ? (
         <p className="mt-6 text-slate-600">Nothing in this queue.</p>

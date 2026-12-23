@@ -80,7 +80,7 @@ export function AdminListingsPage() {
       <section className="relative mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-live="polite">
         {listings.isPending ? (
           <p className="p-6 text-slate-500 animate-loading">Loading listings…</p>
-        ) : listings.isError ? (
+        ) : listings.isLoadingError ? (
           <p role="alert" className="p-6 text-red-700">{listings.error.message}</p>
         ) : rows.length === 0 ? (
           <p className="p-6 text-slate-600">No listings match.</p>
@@ -103,6 +103,7 @@ export function AdminListingsPage() {
             </tbody>
           </table>
         )}
+        {listings.isFetchNextPageError && <p role="alert" className="p-3 text-center text-red-700">{listings.error.message}</p>}
         {listings.hasNextPage && (
           <div className="border-t border-slate-200 p-3 text-center">
             <button

@@ -95,11 +95,11 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 			return nil
 		}
 		if target.PlatformRole == models.RoleAdmin && role != models.RoleAdmin {
-			n, err := repos.CountAdmins(ctx, tx)
+			n, err := repos.CountOtherAdmins(ctx, tx, targetID)
 			if err != nil {
 				return err
 			}
-			if n <= 1 {
+			if n == 0 {
 				return apierr.Conflict("Product Exit needs at least one admin.")
 			}
 		}

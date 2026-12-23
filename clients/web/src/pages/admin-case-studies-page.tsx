@@ -23,7 +23,7 @@ export function AdminCaseStudiesPage() {
         <h3 id="stories-list-heading" className="text-xl font-bold">All stories</h3>
         {stories.isPending ? (
           <p className="mt-4 text-slate-500" aria-busy="true">Loading…</p>
-        ) : stories.isError ? (
+        ) : stories.isLoadingError ? (
           <p role="alert" className="mt-4 text-red-700">{stories.error.message}</p>
         ) : stories.data.length === 0 ? (
           <p className="mt-4 text-slate-600">No stories yet.</p>

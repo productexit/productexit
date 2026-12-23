@@ -236,6 +236,7 @@ function Listings() {
                     </li>
                   ))}
                 </ul>
+                {listings.isFetchNextPageError && <p role="alert" className="mt-6 text-center text-red-700">{listings.error.message}</p>}
                 {listings.hasNextPage && (
                   <div className="mt-8 text-center">
                     <button

@@ -175,6 +175,26 @@ private func threads(_ name: String) throws -> [OfferThread] {
     }
 }
 
+/// What a counter shows and asks for, from `GET /settings`.
+@Suite struct FeeTermsTests {
+    private func terms(_ json: String) throws -> FeeTerms { try APIJSON.decoder().decode(FeeTerms.self, from: Data(json.utf8)) }
+
+    /// The seller pays the success fee, at a rate that depends on their listing: the platform's own could be wrong.
+    @Test func leavesTheSuccessFeeOut() throws {
+        let terms = try terms(#"{"successFeeBps":500,"escrowFeePayer":"buyer","minInspectionDays":3}"#)
+        #expect(terms.summary(priceCents: 1_000_000, currency: "USD", locale: enUS)?.lines == ["Escrow.com fee: paid by the buyer."])
+    }
+
+    @Test func givesTheShortestInspection() throws {
+        let three = try terms(#"{"successFeeBps":500,"escrowFeePayer":"buyer","minInspectionDays":3}"#)
+        #expect(three.shortestInspection(assetType: "web_app") == 3)
+        #expect(three.shortestInspection(assetType: "social_channel") == 14)
+        let older = try terms(#"{"successFeeBps":500,"escrowFeePayer":"buyer"}"#) // a server from before the field
+        #expect(older.shortestInspection(assetType: nil) == 7)
+        #expect(FeeTerms.shortestInspection(nil, assetType: "social_channel") == 14)
+    }
+}
+
 /// The website's `FirstOfferNudge`: until their first offer, an unfinished buyer profile is pointed out on the form.
 @Suite struct FirstOfferNudgeTests {
     private func profile(completeness: Int, offerCount: Int) throws -> BuyerProfile {

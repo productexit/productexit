@@ -447,19 +447,16 @@ func (s *PromotionService) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, f := range ending {
+	return safego.Each(ctx, "featured ending notice", ending, func(f repos.EndingFeature) error {
 		date := f.EndsAt.UTC().Format("January 2, 2006")
-		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			return enqueue(ctx, tx, notice{
 				userID: f.SellerID, key: emailtpl.FeaturedEnding, dedupe: f.EntitlementID.String(),
 				path: studioListingPath(f.ProductID), title: f.ProductName + " stops being featured soon", body: "Ends " + date + ".",
 				data: map[string]string{"Listing": f.ProductName, "Ends": date},
 			})
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+		})
+	})
 }
 
 // BillingReport is the admin's money view. The handler requires an admin.

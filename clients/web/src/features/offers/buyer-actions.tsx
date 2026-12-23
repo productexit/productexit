@@ -51,7 +51,8 @@ export function BuyerOfferActions({ offer, currency, listingName, assetType }: {
           {offer.message && <p className="mt-1">“{offer.message}”</p>}
           {offer.termsNote && <p className="mt-1">{offer.termsNote}</p>}
           {offer.expiresAt && <p className="mt-1 text-sm text-brand-800">Answer by {activityTime(offer.expiresAt)}.</p>}
-          <div className="mt-2"><FeeSummary priceCents={offer.amountCents} currency={currency} feeBps={settings.data?.successFeeBps} escrowFeePayer={settings.data?.escrowFeePayer} /></div>
+          {/* The seller pays the success fee, at a rate that depends on their listing, so none is quoted here. */}
+          <div className="mt-2"><FeeSummary priceCents={offer.amountCents} currency={currency} feeBps={null} escrowFeePayer={settings.data?.escrowFeePayer} /></div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

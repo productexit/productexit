@@ -16,6 +16,8 @@ export function toSavedQuery(f: MarketplaceFilters): SavedQuery {
   if (f.techStack.length) q.techStack = f.techStack
   if (f.minPrice) q.minPriceCents = f.minPrice * 100
   if (f.maxPrice) q.maxPriceCents = f.maxPrice * 100
+  // The limits mean nothing without the currency they were typed in.
+  if (f.currency && (f.minPrice || f.maxPrice)) q.currency = f.currency
   if (f.revenueVerified) q.revenueVerified = true
   if (f.codeScanPassed) q.codeScanPassed = true
   if (f.maxChurn !== null) q.maxChurnBps = Math.round(f.maxChurn * 100)
@@ -42,6 +44,7 @@ export function fromSavedQuery(q: SavedQuery): MarketplaceFilters {
     listingType: listingType.success ? listingType.data : null,
     minPrice: q.minPriceCents ? Math.round(q.minPriceCents / 100) : null,
     maxPrice: q.maxPriceCents ? Math.round(q.maxPriceCents / 100) : null,
+    currency: q.currency ?? null,
     revenueVerified: q.revenueVerified ?? false,
     codeScanPassed: q.codeScanPassed ?? false,
     maxChurn: q.maxChurnBps === undefined ? null : q.maxChurnBps / 100,

@@ -222,6 +222,15 @@ export function useAssignServiceRequest() {
   })
 }
 
+/** Staff cancel for the buyer. A review nobody started gives the purchase back. */
+export function useCancelServiceRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (requestId: string) => apiFetch(`/api/v1/admin/service-requests/${requestId}/cancel`, z.undefined(), { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'service-requests'] }),
+  })
+}
+
 export function useDeliverReview() {
   const qc = useQueryClient()
   return useMutation({

@@ -131,7 +131,7 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	if err := svc.billFee(ctx, client, *mine); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"POST /v1/customers", "POST /v1/invoices", "POST /v1/invoiceitems",
+	want := []string{"POST /v1/customers", "GET /v1/invoices", "POST /v1/invoices", "POST /v1/invoiceitems",
 		"POST /v1/invoices/in_test_fee/finalize", "POST /v1/invoices/in_test_fee/send"}
 	if got := strings.Join(recorded(), "\n"); got != strings.Join(want, "\n") {
 		t.Fatalf("Stripe calls:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))

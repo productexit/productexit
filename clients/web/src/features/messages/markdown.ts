@@ -83,28 +83,28 @@ export function normalizeUrl(input: string): string | null {
 
 /** A paragraph that starts like a heading, quote or list item must not turn into one. */
 function escapeLead(text: string): string {
-  return text.replace(/^(#{1,6}(?=\s)|[-+>](?=\s)|\d+(?=\.\s))/, '\\$1')
+  return text.replace(/^(#{1,6}(?=\s)|[-+>](?=\s))/, '\\$1').replace(/^(\d+)\.(?=\s)/, '$1\\.')
 }
 
 const BLOCKS = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'])
 
-function list(el: HTMLElement, depth: number): string {
+/** `pad` is the indent of the item it sits in: Markdown nests a list only under its item's text. */
+function list(el: HTMLElement, pad: string): string {
   const ordered = el.tagName === 'OL'
-  const pad = '  '.repeat(depth)
   const lines: string[] = []
   let n = 1
   for (const li of Array.from(el.children)) {
     if (li.tagName !== 'LI') continue
+    const marker = ordered ? `${n++}. ` : '- '
     const text: string[] = []
     const nested: string[] = []
     for (const child of Array.from(li.childNodes)) {
       if (child instanceof HTMLElement && (child.tagName === 'UL' || child.tagName === 'OL')) {
-        nested.push(list(child, depth + 1))
+        nested.push(list(child, pad + ' '.repeat(marker.length)))
       } else {
         text.push(inline(child))
       }
     }
-    const marker = ordered ? `${n++}. ` : '- '
     lines.push(`${pad}${marker}${text.join('').trim()}`)
     lines.push(...nested)
   }
@@ -117,7 +117,7 @@ function block(node: Node): string[] {
     return t.trim() ? [t] : []
   }
   if (!(node instanceof HTMLElement)) return []
-  if (node.tagName === 'UL' || node.tagName === 'OL') return [list(node, 0)]
+  if (node.tagName === 'UL' || node.tagName === 'OL') return [list(node, '')]
   if (node.tagName === 'BLOCKQUOTE') {
     const inner = blocks(node).join('\n\n')
     return [inner.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')]

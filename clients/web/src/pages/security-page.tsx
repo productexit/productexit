@@ -11,6 +11,7 @@ import {
   type MfaSetup,
   type SecondFactor,
 } from '../features/security/api'
+import { copyText } from '../lib/clipboard'
 import { longDateTime } from '../lib/format'
 
 /** Settings → Security: turn two-factor on or off, manage recovery codes, and see who you blocked. */
@@ -118,7 +119,7 @@ function EnableTwoFactor({ onCodes }: { onCodes: (codes: string[]) => void }) {
 
 /** The recovery codes are shown once. Copy or download them before leaving.*/
 export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<boolean | null>(null)
   const text = codes.join('\n')
   function download() {
     const url = URL.createObjectURL(new Blob([`Product Exit recovery codes\n\n${text}\n`], { type: 'text/plain' }))
@@ -145,8 +146,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard?.writeText(text)
-            setCopied(true)
+            void copyText(text).then(setCopied)
           }}
           className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 font-semibold hover:bg-amber-100"
         >
@@ -159,6 +159,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
           I've saved them
         </button>
       </div>
+      {copied === false && <p role="alert" className="text-sm text-red-800">We couldn’t copy the codes. Download them, or select and copy them yourself.</p>}
     </section>
   )
 }

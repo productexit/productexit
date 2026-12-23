@@ -34,8 +34,8 @@ export function moneyCompact(cents: number, currency = 'USD'): string {
 }
 
 /** Basis points as a percentage: 310 → "3.1%", 10400 → "104%". */
-export function percentFromBps(bps: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(bps / 10_000)
+export function percentFromBps(bps: number, digits = 2): string {
+  return new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: digits }).format(bps / 10_000)
 }
 
 /** "Nov 12". Add the year when it isn't this year. */

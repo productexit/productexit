@@ -156,6 +156,8 @@ func (s *AdminService) MessageReports(ctx context.Context, actorID uuid.UUID, st
 	return out, nil
 }
 
+var errNoOpenReports = apierr.Conflict("This message has no open reports.")
+
 // ResolveMessageReport decides every open report on one message together.
 // suspend_sender uses the normal suspension flow, which needs a reason the
 // sender will see.
@@ -170,16 +172,20 @@ func (s *AdminService) ResolveMessageReport(ctx context.Context, actorID, messag
 	if action == models.ReportSuspendSender && reason == "" {
 		return apierr.Validation("Give a reason. The sender will see it.")
 	}
-	var senderID uuid.UUID
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		sender, listingName, err := repos.ChatMessageSender(ctx, tx, messageID)
+	if action == models.ReportSuspendSender {
+		// First, so a refused suspension leaves the report open to decide again.
+		if err := s.suspendReportedSender(ctx, actorID, messageID, reason); err != nil {
+			return err
+		}
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		_, listingName, err := repos.ChatMessageSender(ctx, tx, messageID)
 		if errors.Is(err, repos.ErrNotFound) {
 			return apierr.NotFound("Message not found.")
 		}
 		if err != nil {
 			return err
 		}
-		senderID = sender
 		if action != models.ReportDismiss {
 			if err := repos.RemoveChatMessage(ctx, tx, messageID, actorID); err != nil {
 				return err
@@ -190,7 +196,7 @@ func (s *AdminService) ResolveMessageReport(ctx context.Context, actorID, messag
 			return err
 		}
 		if len(reporters) == 0 {
-			return apierr.Conflict("This message has no open reports.")
+			return errNoOpenReports
 		}
 		if err := repos.AddAudit(ctx, tx, actorID, "message.report_"+action, "conversation_message", messageID,
 			map[string]any{"reports": len(reporters)}); err != nil {
@@ -209,11 +215,25 @@ func (s *AdminService) ResolveMessageReport(ctx context.Context, actorID, messag
 		}
 		return nil
 	})
+}
+
+// suspendReportedSender suspends the sender of a message with open reports.
+// A sender someone already suspended is fine: the report can still be closed.
+func (s *AdminService) suspendReportedSender(ctx context.Context, actorID, messageID uuid.UUID, reason string) error {
+	sender, _, err := repos.ChatMessageSender(ctx, s.pool, messageID)
+	if errors.Is(err, repos.ErrNotFound) {
+		return apierr.NotFound("Message not found.")
+	}
 	if err != nil {
 		return err
 	}
-	if action == models.ReportSuspendSender {
-		_, err = s.Suspend(ctx, actorID, senderID, reason)
+	if open, err := repos.HasOpenMessageReports(ctx, s.pool, messageID); err != nil {
+		return err
+	} else if !open {
+		return errNoOpenReports
 	}
-	return err
+	if _, err := s.Suspend(ctx, actorID, sender, reason); err != nil && !errors.Is(err, errAlreadySuspended) {
+		return err
+	}
+	return nil
 }

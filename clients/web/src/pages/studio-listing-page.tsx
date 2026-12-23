@@ -510,7 +510,7 @@ function ProductDetail({ id }: { id: string }) {
   const tab = tabParam === 'data' || tabParam === 'analytics' ? tabParam : 'listing'
   const product = useStudioProduct(id)
   if (product.isPending) return <p className="text-slate-500 animate-loading">Loading…</p>
-  if (product.isError) return <p role="alert" className="text-red-700">{product.error.message}</p>
+  if (product.isLoadingError) return <p role="alert" className="text-red-700">{product.error.message}</p>
   const p = product.data
   const listed = p.column === 'listed'
   // A channel has no code, company, billing connector or SaaS metrics, so their cards don't apply.

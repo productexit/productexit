@@ -72,8 +72,9 @@ type StudioProductCard struct {
 	ListingType      *string         `json:"listingType"`
 	AskingPriceCents *int64          `json:"askingPriceCents"`
 	CurrentBidCents  *int64          `json:"currentBidCents"`
-	// Currency is the listing's, which every amount here is in; null until the product has a listing.
-	Currency      *string    `json:"currency"`
+	// Currency is the listing's, which every other amount here is in; null until the product has a listing.
+	Currency *string `json:"currency"`
+	SaleFigures
 	BidCount      int        `json:"bidCount"`
 	EndsAt        *time.Time `json:"endsAt"`
 	PendingOffers int        `json:"pendingOffers"`
@@ -82,6 +83,13 @@ type StudioProductCard struct {
 	ActiveDealID *uuid.UUID      `json:"activeDealId"`
 	// DeleteBlockedReason is empty when the product can be deleted, else why not.
 	DeleteBlockedReason string `json:"deleteBlockedReason"`
+}
+
+// SaleFigures is what the seller's own completed sale brought in. Set only in
+// the seller's archive: the listing there holds what was asked, not agreed.
+type SaleFigures struct {
+	SalePriceCents *int64  `json:"salePriceCents"`
+	SaleCurrency   *string `json:"saleCurrency"`
 }
 
 // DomainChallenge is what a seller publishes to prove they control a domain:
@@ -301,7 +309,8 @@ type StudioProduct struct {
 	Services             []ProductService `json:"services"`
 	NoThirdPartyAccounts bool             `json:"noThirdPartyAccounts"`
 	Listing              *StudioListing   `json:"listing"`
-	SuggestedPriceCents  int64            `json:"suggestedPriceCents"`
+	SaleFigures
+	SuggestedPriceCents int64 `json:"suggestedPriceCents"`
 	// SuggestedRange is the valuation model's range for the stored metrics; nil without revenue.
 	SuggestedRange *SuggestedRange `json:"suggestedRange"`
 	Offers         []Offer         `json:"offers"`

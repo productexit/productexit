@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Dialog } from '../../components/dialog'
 import { FormError } from '../../components/form'
+import { useIsAdmin } from '../../features/auth/use-is-admin'
 import { Stars } from '../../features/reviews/rating'
 import { useDecideReview, useReportedReviews } from '../../features/reviews/api'
 import type { ReportedReview } from '../../features/reviews/schemas'
@@ -31,7 +32,7 @@ export function AdminReviewReportsPage() {
       <div className="mt-6 space-y-4" aria-live="polite">
         {reviews.isPending ? (
           <p className="text-slate-500 animate-loading">Loading reports…</p>
-        ) : reviews.isError ? (
+        ) : reviews.isLoadingError ? (
           <p role="alert" className="text-red-700">{reviews.error.message}</p>
         ) : reviews.data.length === 0 ? (
           <p className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">{status === 'open' ? 'No open reports.' : 'Nothing closed yet.'}</p>
@@ -45,6 +46,7 @@ export function AdminReviewReportsPage() {
 
 function Report({ r }: { r: ReportedReview }) {
   const decide = useDecideReview()
+  const isAdmin = useIsAdmin()
   const [hiding, setHiding] = useState(false)
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-6" aria-label={`Review by ${r.reviewerName} about ${r.revieweeName}`}>
@@ -62,6 +64,7 @@ function Report({ r }: { r: ReportedReview }) {
         ))}
       </ul>
       {r.hidden && r.hiddenReason && <p className="mt-2 text-sm text-slate-600">Hidden because: {r.hiddenReason}</p>}
+      {isAdmin && (
       <div className="mt-4 flex flex-wrap gap-2">
         {r.status === 'open' && (
           <button type="button" disabled={decide.isPending} onClick={() => decide.mutate({ reviewId: r.id, action: 'dismiss' })} className="press rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">Dismiss</button>
@@ -73,6 +76,7 @@ function Report({ r }: { r: ReportedReview }) {
           <button type="button" disabled={decide.isPending} onClick={() => decide.mutate({ reviewId: r.id, action: 'unhide' })} className="press rounded-lg border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">Show again</button>
         )}
       </div>
+      )}
       <div className="mt-2"><FormError error={decide.error} /></div>
       {hiding && <HideDialog r={r} onClose={() => setHiding(false)} />}
     </article>

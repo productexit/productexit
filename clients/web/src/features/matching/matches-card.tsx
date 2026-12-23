@@ -15,7 +15,7 @@ export function MatchesCard({ productId }: { productId: string }) {
     <section aria-labelledby="matches-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
       <h2 id="matches-heading" className="text-2xl font-bold tracking-tight">Matched buyers</h2>
       {matches.isPending && <p className="mt-3 text-slate-500 animate-loading">Looking for buyers…</p>}
-      {matches.isError && <p role="alert" className="mt-3 text-sm text-red-700">{matches.error.message}</p>}
+      {matches.isLoadingError && <p role="alert" className="mt-3 text-sm text-red-700">{matches.error.message}</p>}
       {m && (
         <>
           <p className="mt-3 text-lg font-semibold">

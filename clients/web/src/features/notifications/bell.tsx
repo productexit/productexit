@@ -81,7 +81,7 @@ export function NotificationBell() {
           <div className="max-h-96 overflow-y-auto">
             {recent.isPending ? (
               <p className="px-4 py-6 text-slate-500 animate-loading">Loading…</p>
-            ) : recent.isError ? (
+            ) : recent.isLoadingError ? (
               <p role="alert" className="px-4 py-6 text-red-700">Couldn't load your notifications.</p>
             ) : recent.data.length === 0 ? (
               <p className="px-4 py-6 text-slate-600">Nothing yet. Offers, bids, deals and messages show up here.</p>

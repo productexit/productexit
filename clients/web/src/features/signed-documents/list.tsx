@@ -78,7 +78,7 @@ export function DealSignedDocuments({ dealId, role }: { dealId: string; role: 'b
       </p>
       {query.isPending ? (
         <p className="mt-3 text-slate-500 animate-loading">Loading signed documents…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-3 text-red-700">{query.error.message}</p>
       ) : query.data.length === 0 ? (
         <p className="mt-3 text-slate-600">Nothing has been fully signed yet.</p>
@@ -106,7 +106,7 @@ export function MySignedDocuments() {
       <p className="mt-1 text-slate-600">Your copies of the agreements and NDAs you are a party to.</p>
       {query.isPending ? (
         <p className="mt-3 text-slate-500 animate-loading">Loading signed documents…</p>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p role="alert" className="mt-3 text-red-700">{query.error.message}</p>
       ) : query.data.length === 0 ? (
         <p className="mt-3 text-slate-600">You have no signed documents yet.</p>

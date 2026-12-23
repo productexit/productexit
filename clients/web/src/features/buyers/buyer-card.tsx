@@ -21,7 +21,7 @@ export function BuyerCard({ buyer }: { buyer: BuyerSummary }) {
   const range = budget(buyer)
   const year = new Date(buyer.memberSince).getUTCFullYear()
   const deals = `${buyer.acquisitions} completed ${buyer.acquisitions === 1 ? 'acquisition' : 'acquisitions'} on Product Exit`
-  const response = buyer.responseRateBps === null ? 'No replies yet' : `${percentFromBps(buyer.responseRateBps)} response rate`
+  const response = buyer.responseRateBps === null ? 'No replies yet' : `${percentFromBps(buyer.responseRateBps, 1)} response rate`
   const meta = [type, range, `member since ${year}`, deals, response].filter(Boolean).join(' · ')
 
   return (

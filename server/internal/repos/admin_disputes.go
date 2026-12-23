@@ -297,6 +297,13 @@ func CloseMessageReports(ctx context.Context, db DBTX, messageID, staffID uuid.U
 	return out, rows.Err()
 }
 
+// HasOpenMessageReports reports whether a message has a report to decide.
+func HasOpenMessageReports(ctx context.Context, db DBTX, messageID uuid.UUID) (bool, error) {
+	var open bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM message_reports WHERE message_id = $1 AND status = 'open')`, messageID).Scan(&open)
+	return open, err
+}
+
 // ChatMessageSender returns the sender of a message and its listing name.
 func ChatMessageSender(ctx context.Context, db DBTX, messageID uuid.UUID) (senderID uuid.UUID, listingName string, err error) {
 	err = db.QueryRow(ctx, `SELECT m.sender_id, p.name FROM conversation_messages m

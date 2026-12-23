@@ -41,7 +41,7 @@ type AdminUserFilter struct {
 const adminUserWhere = `
 	($1 = '' OR email ILIKE $2 ESCAPE '\' OR display_name ILIKE $2 ESCAPE '\' OR id::text = lower($1))
 	AND ($3 = '' OR platform_role = $3)
-	AND ($4 = '' OR ($4 = 'suspended' AND suspended_at IS NOT NULL) OR ($4 = 'active' AND suspended_at IS NULL))`
+	AND ($4 = '' OR ($4 = 'suspended' AND suspended_at IS NOT NULL) OR ($4 = 'active' AND suspended_at IS NULL AND deleted_at IS NULL))`
 
 // ListAdminUsers returns accounts matching the filter, plus the full match
 // count. An empty filter matches every account.
@@ -189,12 +189,17 @@ func DeleteEmailTemplate(ctx context.Context, db DBTX, key string) error {
 	return err
 }
 
-// CountAdmins returns how many live accounts have the admin role.
-// Anonymised rows are excluded, matching promoteAdmin, so a deleted admin
-// cannot stand in for the last real one.
-func CountAdmins(ctx context.Context, db DBTX) (int, error) {
+// CountOtherAdmins returns how many admins would be left without one account:
+// live ones, neither suspended nor on their way out. It holds a lock until the
+// transaction ends, so two admins leaving at once can't each count the other.
+// Call it after locking the account's own row, as every caller does.
+func CountOtherAdmins(ctx context.Context, tx DBTX, except uuid.UUID) (int, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('productexit.last_admin', 0))`); err != nil {
+		return 0, err
+	}
 	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM users WHERE platform_role = 'admin' AND deleted_at IS NULL`).Scan(&n)
+	err := tx.QueryRow(ctx, `SELECT count(*)::int FROM users WHERE platform_role = 'admin' AND id <> $1
+		AND deleted_at IS NULL AND suspended_at IS NULL AND deletion_scheduled_for IS NULL`, except).Scan(&n)
 	return n, err
 }
 

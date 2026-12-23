@@ -157,7 +157,7 @@ export function StudioNdasPage() {
 
       {ndas.isPending ? (
         <p className="mt-10 text-slate-500 animate-loading">Loading NDAs…</p>
-      ) : ndas.isError ? (
+      ) : ndas.isLoadingError ? (
         <p role="alert" className="mt-10 text-red-700">{ndas.error.message}</p>
       ) : (
         <>

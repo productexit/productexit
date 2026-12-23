@@ -31,7 +31,7 @@ export function CodeCard({ code }: { code: ListingCode }) {
         <Fact label="Commits, last 30 days" value={formatCount(code.commits30d)} />
         <Fact label="Commits, last 90 days" value={formatCount(code.commits90d)} />
         <Fact label="Last commit" value={code.lastCommitAt ? longDate(code.lastCommitAt) : '—'} />
-        <Fact label="Contributors" value={formatCount(code.contributors)} />
+        <Fact label="Contributors" value={code.contributors > 0 ? formatCount(code.contributors) : '—'} />
         <Fact label="Repository age" value={age(code.repoAgeMonths)} />
         <Fact label="Open issues" value={formatCount(code.openIssues)} />
         <Fact label="Lines of code (approx.)" value={`~${formatCount(code.approxLines)}`} />
@@ -39,7 +39,7 @@ export function CodeCard({ code }: { code: ListingCode }) {
       </dl>
       {languages.length > 0 && (
         <p className="mt-5 text-[15px] text-slate-600">
-          {languages.map((l) => `${l.name} ${percentFromBps(l.shareBps)}`).join(' · ')}
+          {languages.map((l) => `${l.name} ${percentFromBps(l.shareBps, 1)}`).join(' · ')}
         </p>
       )}
       {code.repoNames.length > 0 && (

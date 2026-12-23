@@ -347,36 +347,43 @@ func (s *ReviewService) RunScheduler(ctx context.Context, interval time.Duration
 	}
 }
 
-// Tick does one round of scheduled work.
+// Tick does one round of scheduled work. A review or reminder that fails is
+// reported and the rest still go.
 func (s *ReviewService) Tick(ctx context.Context, now time.Time) error {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		published, err := repos.PublishReviewsBefore(ctx, tx, now.Add(-reviewPublishAfter(ctx, tx)))
-		if err != nil {
-			return err
-		}
-		return notifyPublished(ctx, tx, published)
-	})
+	return errors.Join(s.publishDue(ctx, now), s.sendReminders(ctx, now))
+}
+
+func (s *ReviewService) publishDue(ctx context.Context, now time.Time) error {
+	due, err := repos.ReviewsDueToPublish(ctx, s.pool, now.Add(-reviewPublishAfter(ctx, s.pool)))
 	if err != nil {
 		return fmt.Errorf("publish: %w", err)
 	}
+	return safego.Each(ctx, "publish review", due, func(id uuid.UUID) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			published, err := repos.PublishReview(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			return notifyPublished(ctx, tx, published)
+		})
+	})
+}
+
+func (s *ReviewService) sendReminders(ctx context.Context, now time.Time) error {
 	window := reviewWindow(ctx, s.pool)
 	targets, err := repos.ReviewReminderTargets(ctx, s.pool, reviewReminderAfter, window, 200)
 	if err != nil {
 		return fmt.Errorf("reminders: %w", err)
 	}
-	for _, t := range targets {
-		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return safego.Each(ctx, "review reminder", targets, func(t repos.ReviewReminderTarget) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			return notifyDeal(ctx, tx, t.DealID, dealNote{
 				key: emailtpl.DealReviewReminder, to: []string{t.Role},
 				title: "Reminder: review your deal for {Listing}", body: "Your review period is closing.",
 				extra: map[string]string{"Days": daysLeft(t.CompletedAt.Add(window), now)},
 			})
 		})
-		if err != nil {
-			return fmt.Errorf("reminder: %w", err)
-		}
-	}
-	return nil
+	})
 }
 
 // AttachTrackRecord fills a public profile's track record and reviews.

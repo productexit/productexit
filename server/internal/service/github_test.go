@@ -35,6 +35,8 @@ type fakeGitHub struct {
 	hidden      bool // the installation can no longer see the repo
 	uninstalled []int64
 	admins      map[string]bool
+	tokenStatus int  // non-zero: minting an installation token answers this
+	tooLarge    bool // the contributor list is too large for the API
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +57,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.uninstalled = append(f.uninstalled, f.installID)
 		w.WriteHeader(http.StatusNoContent)
 	case strings.HasSuffix(p, "/access_tokens"):
+		if f.tokenStatus != 0 {
+			w.WriteHeader(f.tokenStatus)
+			return
+		}
 		if f.hidden {
 			http.NotFound(w, r)
 			return
@@ -79,6 +85,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", `<http://x/commits?per_page=1&page=88>; rel="last"`)
 		_, _ = w.Write([]byte(`[{}]`))
 	case strings.HasSuffix(p, "/contributors"):
+		if f.tooLarge {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"The history or contributor list is too large to list contributors for this repository via the API.","status":"403"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`[{},{},{}]`))
 	case strings.HasSuffix(p, "/.github/workflows"):
 		_, _ = w.Write([]byte(`[{"name":"ci.yml"}]`))

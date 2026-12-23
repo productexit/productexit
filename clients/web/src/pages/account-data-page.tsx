@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { ApiError } from '../lib/api'
 import { fetchExport, useDeleteAccount, useRequestExport } from '../features/account/api'
-import { longDateTime } from '../lib/format'
+import { useAuth } from '../features/auth/auth-context'
 import { MySignedDocuments } from '../features/signed-documents/list'
 
 /** Settings → Your data: export a copy of it, or delete the account. */
@@ -22,7 +24,9 @@ export function AccountDataPage() {
 
 function ExportSection() {
   const request = useRequestExport()
-  const [exportId, setExportId] = useState<string | null>(null)
+  // The "your copy is ready" email links here with the export's id.
+  const [params] = useSearchParams()
+  const [exportId, setExportId] = useState<string | null>(params.get('export'))
   const [status, setStatus] = useState<string | null>(null)
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
   const [error, setError] = useState<Error | null>(null)
@@ -103,29 +107,34 @@ function ExportSection() {
 
 function DeleteSection() {
   const remove = useDeleteAccount()
-  const [scheduled, setScheduled] = useState<string | null>(null)
+  const { setSession } = useAuth()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const scheduled = useRef(false)
+
+  // The server has ended every session. This tab signs out as the page goes away, once the login page,
+  // which says when the account goes, has taken its place: any sooner and RequireAuth would redirect instead.
+  useLayoutEffect(() => () => {
+    if (!scheduled.current) return
+    setSession(null)
+    queryClient.clear()
+  }, [queryClient, setSession])
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     remove.mutate(
       { password: String(form.get('password')), confirm: String(form.get('confirm')) },
-      { onSuccess: (res) => setScheduled(res.scheduledFor) },
+      {
+        onSuccess: (res) => {
+          scheduled.current = true
+          void navigate('/login', { replace: true, state: { deletionScheduledFor: res.scheduledFor } })
+        },
+      },
     )
   }
 
   const blocked = remove.error instanceof ApiError && remove.error.code === 'ACCOUNT_DELETE_BLOCKED'
-
-  if (scheduled) {
-    return (
-      <section aria-labelledby="delete-heading" className="space-y-3 rounded-xl border border-slate-200 p-5">
-        <h2 id="delete-heading" className="text-xl font-bold">Deletion scheduled</h2>
-        <p className="text-sm text-slate-700">
-          Your account will be deleted on {longDateTime(scheduled)}. We've signed you out. Log in before then to cancel it.
-        </p>
-      </section>
-    )
-  }
 
   return (
     <section aria-labelledby="delete-heading" className="space-y-4 rounded-xl border border-red-200 p-5">

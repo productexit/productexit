@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useAdminUsers, type AdminUser, type UserFilters } from '../../features/admin/api'
+import { useAdminUsers, type AdminUser, type AdminUserList, type UserFilters } from '../../features/admin/api'
 import { formatCount, shortDate } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
 import { identityLabel, roleLabel } from '../../features/admin/labels'
@@ -69,14 +69,28 @@ export function AdminUsersPage() {
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6" aria-live="polite">
         {people.isPending ? (
           <p className="text-slate-500 animate-loading">Loading people…</p>
-        ) : people.isError ? (
+        ) : people.isLoadingError ? (
           <p role="alert" className="text-red-700">{people.error.message}</p>
         ) : (
-          <Results people={people.data.users} total={people.data.total} filtered={Boolean(filters.query || filters.role || filters.status)} query={filters.query} />
+          <>
+            <Results people={uniquePeople(people.data.pages)} total={people.data.pages.at(-1)?.total ?? 0} filtered={Boolean(filters.query || filters.role || filters.status)} query={filters.query} />
+            {people.isFetchNextPageError && <p role="alert" className="mt-3 text-sm text-red-700">{people.error.message}</p>}
+            {people.hasNextPage && (
+              <button type="button" aria-disabled={people.isFetchingNextPage} onClick={() => { if (!people.isFetchingNextPage) void people.fetchNextPage() }}
+                className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-[15px] font-semibold hover:bg-slate-50 aria-disabled:opacity-60">
+                {people.isFetchingNextPage ? 'Loading…' : 'Load more'}
+              </button>
+            )}
+          </>
         )}
       </section>
     </div>
   )
+}
+
+/** Someone who joins while you page shifts everyone down by one: show each account once. */
+function uniquePeople(pages: AdminUserList[]): AdminUser[] {
+  return [...new Map(pages.flatMap((p) => p.users).map((u) => [u.id, u])).values()]
 }
 
 function Results({ people, total, filtered, query }: { people: AdminUser[]; total: number; filtered: boolean; query: string }) {

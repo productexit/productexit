@@ -346,7 +346,10 @@ func (s *BoostService) approve(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 				if boostable {
 					resumeBoost(b, now)
 				} else if listing.Status == models.ListingUnderOffer {
-					b.PauseReason = models.BoostPauseUnderOffer // resumes when the listing is back
+					// Resumes when the listing is back. The wait for that starts now
+					// (endStaleUnderOffer), and the pause so far is added to the end.
+					resumeBoost(b, now)
+					pauseBoost(b, models.BoostPauseUnderOffer, now)
 				}
 			}
 			return nil

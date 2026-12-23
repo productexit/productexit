@@ -111,11 +111,11 @@ func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 		// Same guard as SetRole: the last live admin cannot leave the platform
 		// with nobody who can grant the role.
 		if locked.PlatformRole == models.RoleAdmin {
-			n, err := repos.CountAdmins(ctx, tx)
+			n, err := repos.CountOtherAdmins(ctx, tx, userID)
 			if err != nil {
 				return err
 			}
-			if n <= 1 {
+			if n == 0 {
 				return apierr.Conflict("Product Exit needs at least one admin.")
 			}
 		}
@@ -277,11 +277,11 @@ func (s *AccountService) purgeOne(ctx context.Context, skip []uuid.UUID, claimed
 		// A colleague may have been demoted during the grace period. Do not
 		// anonymise the last live admin.
 		if user.PlatformRole == models.RoleAdmin {
-			n, err := repos.CountAdmins(ctx, tx)
+			n, err := repos.CountOtherAdmins(ctx, tx, id)
 			if err != nil {
 				return err
 			}
-			if n <= 1 {
+			if n == 0 {
 				blocked = append(blocked, "Product Exit needs at least one admin.")
 			}
 		}
@@ -460,7 +460,7 @@ func (s *AccountService) emailExportReady(ctx context.Context, userID, exportID 
 		return
 	}
 	s.auth.sendAsync(ctx, user, emailtpl.DataExportReady, map[string]string{
-		"Link": s.webOrigin + "/account/export/" + exportID.String(),
+		"Link": s.webOrigin + "/account/data?export=" + exportID.String(),
 	})
 }
 

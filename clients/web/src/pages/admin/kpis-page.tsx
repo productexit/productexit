@@ -92,7 +92,7 @@ export function AdminKpisPage() {
       <p className="mt-1 text-slate-600">Money is shown per currency and is never added across currencies.</p>
       {kpis.isPending ? (
         <p className="mt-6 text-slate-500 animate-loading">Loading…</p>
-      ) : kpis.isError ? (
+      ) : kpis.isLoadingError ? (
         <p role="alert" className="mt-6 text-red-700">{kpis.error.message}</p>
       ) : (
         <div className="mt-6 space-y-6">

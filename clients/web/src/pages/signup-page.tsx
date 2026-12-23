@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Field, FormError, SubmitButton } from '../components/form'
 import { ApiError } from '../lib/api'
+import { safeNext } from '../lib/safe-next'
 import { useSignup } from '../features/auth/api'
 import { residenceCountries } from '../features/auth/countries'
 import { useLegalList } from '../features/legal/api'
@@ -19,8 +20,7 @@ export function SignupPage() {
   // detour through /login comes back without the query) and send it with signup.
   const [referralCode] = useState(() => captureReferralCode(params))
   // After signup, go where the visitor was headed: only a path on this site.
-  const next = params.get('next')
-  const after = next && next.startsWith('/') && !next.startsWith('//') ? next : '/profile'
+  const after = safeNext(params.get('next')) ?? '/profile'
   const legal = useLegalList()
   const [agreed, setAgreed] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')

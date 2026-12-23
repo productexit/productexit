@@ -41,7 +41,7 @@ function statusLabel(status: QuestionStatus): string {
 
 function FilePreview({ file }: { file: DataRoomFile }) {
   const [url, setUrl] = useState('')
-  const [text, setText] = useState('')
+  const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState('')
   const urlRef = useRef('')
   useEffect(() => {
@@ -76,11 +76,12 @@ function FilePreview({ file }: { file: DataRoomFile }) {
   if (file.mime.startsWith('image/') && url) {
     return <img src={url} alt={file.name} className="mt-3 max-h-96 rounded-lg" />
   }
-  if (text) {
+  if (text === '') return <p className="mt-3 text-sm text-slate-600">This file is empty.</p>
+  if (text !== null) {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so keyboard users must be able to focus it
     return <pre tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none mt-3 max-h-96 overflow-auto rounded-lg bg-slate-50 p-4 text-sm whitespace-pre-wrap">{text}</pre>
   }
-  if (!url && !text && !error && (file.mime === 'application/pdf' || file.mime.startsWith('image/') || file.mime.startsWith('text/'))) {
+  if (!url && !error && (file.mime === 'application/pdf' || file.mime.startsWith('image/') || file.mime.startsWith('text/'))) {
     return <p className="mt-3 text-sm text-slate-500">Opening…</p>
   }
   return <p className="mt-3 text-sm text-slate-600">This file type opens as a download.</p>
@@ -95,7 +96,8 @@ export function DataRoomBrowser({
   error = '',
 }: {
   room: DataRoom
-  onAsk?: (question: string, folderId: string | null) => void
+  /** `onSent` runs once the seller has it, so a failed send keeps the text. */
+  onAsk?: (question: string, folderId: string | null, onSent: () => void) => void
   onClose?: (questionId: string) => void
   onAnswer?: (questionId: string, answer: string, fileIds: string[]) => void
   pending?: boolean
@@ -186,7 +188,8 @@ function Questions({
   room, onAsk, onClose, onAnswer, pending, error, askId,
 }: {
   room: DataRoom
-  onAsk?: (question: string, folderId: string | null) => void
+  /** `onSent` runs once the seller has it, so a failed send keeps the text. */
+  onAsk?: (question: string, folderId: string | null, onSent: () => void) => void
   onClose?: (questionId: string) => void
   onAnswer?: (questionId: string, answer: string, fileIds: string[]) => void
   pending: boolean
@@ -201,8 +204,8 @@ function Questions({
     event.preventDefault()
     const question = draft.trim()
     if (!question || !onAsk) return
-    onAsk(question, folderId || null)
-    setDraft('')
+    // Only what was sent is cleared, not what was typed while it was on its way.
+    onAsk(question, folderId || null, () => setDraft((current) => (current.trim() === question ? '' : current)))
   }
 
   return (

@@ -243,36 +243,57 @@ func RewardsForReferrer(ctx context.Context, db DBTX, referrerID uuid.UUID) ([]R
 	return out, rows.Err()
 }
 
-// RewardTotals sums a referrer's rewards by status, in cents. Mixed currencies
-// are summed as given; the platform pays in USD for now.
-func RewardTotals(ctx context.Context, db DBTX, referrerID uuid.UUID) (map[string]int64, error) {
+// CurrencyAmount is an amount in one currency.
+type CurrencyAmount struct {
+	Currency string
+	Cents    int64
+}
+
+// RewardTotals sums a referrer's rewards by currency and then status, in
+// cents. Amounts in different currencies are never added together.
+func RewardTotals(ctx context.Context, db DBTX, referrerID uuid.UUID) (map[string]map[string]int64, error) {
 	rows, err := db.Query(ctx,
-		`SELECT status, COALESCE(sum(amount_cents), 0)::bigint FROM referral_rewards WHERE referrer_id = $1 GROUP BY status`,
+		`SELECT currency, status, COALESCE(sum(amount_cents), 0)::bigint FROM referral_rewards WHERE referrer_id = $1 GROUP BY currency, status`,
 		referrerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int64{}
+	out := map[string]map[string]int64{}
 	for rows.Next() {
-		var status string
+		var currency, status string
 		var sum int64
-		if err := rows.Scan(&status, &sum); err != nil {
+		if err := rows.Scan(&currency, &status, &sum); err != nil {
 			return nil, err
 		}
-		out[status] = sum
+		if out[currency] == nil {
+			out[currency] = map[string]int64{}
+		}
+		out[currency][status] = sum
 	}
 	return out, rows.Err()
 }
 
-// PaidThisYearCents is what a referrer has been paid in the current calendar year.
-func PaidThisYearCents(ctx context.Context, db DBTX, referrerID uuid.UUID, now time.Time) (int64, error) {
-	var sum int64
-	err := db.QueryRow(ctx, `
-		SELECT COALESCE(sum(amount_cents), 0)::bigint FROM referral_rewards
-		 WHERE referrer_id = $1 AND status = 'paid' AND paid_at >= date_trunc('year', $2::timestamptz)`,
-		referrerID, now).Scan(&sum)
-	return sum, err
+// PaidThisYear is what a referrer has been paid in the current calendar year,
+// per currency.
+func PaidThisYear(ctx context.Context, db DBTX, referrerID uuid.UUID, now time.Time) ([]CurrencyAmount, error) {
+	rows, err := db.Query(ctx, `
+		SELECT currency, sum(amount_cents)::bigint FROM referral_rewards
+		 WHERE referrer_id = $1 AND status = 'paid' AND paid_at >= date_trunc('year', $2::timestamptz)
+		 GROUP BY currency ORDER BY currency`, referrerID, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CurrencyAmount
+	for rows.Next() {
+		var a CurrencyAmount
+		if err := rows.Scan(&a.Currency, &a.Cents); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // ReferralRewardBpsSQL is the referrer's share of the success fee in basis
@@ -376,14 +397,15 @@ func ApproveDueRewards(ctx context.Context, db DBTX, now time.Time) (int64, erro
 type RewardState struct {
 	ReferrerID  uuid.UUID
 	AmountCents int64
+	Currency    string
 	Status      string
 }
 
 // LockReward loads a reward row for the payout transaction.
 func LockReward(ctx context.Context, db DBTX, id uuid.UUID) (RewardState, error) {
 	var r RewardState
-	err := db.QueryRow(ctx, `SELECT referrer_id, amount_cents, status FROM referral_rewards WHERE id = $1 FOR UPDATE`, id).
-		Scan(&r.ReferrerID, &r.AmountCents, &r.Status)
+	err := db.QueryRow(ctx, `SELECT referrer_id, amount_cents, currency, status FROM referral_rewards WHERE id = $1 FOR UPDATE`, id).
+		Scan(&r.ReferrerID, &r.AmountCents, &r.Currency, &r.Status)
 	return r, translate(err)
 }
 

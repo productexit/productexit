@@ -20,7 +20,7 @@ export function DealsPage() {
           <h2 id="deals-heading" className="text-2xl font-bold tracking-tight">Deals</h2>
           {deals.isPending ? (
             <p className="mt-4 text-slate-500 animate-loading">Loading…</p>
-          ) : deals.isError ? (
+          ) : deals.isLoadingError ? (
             <p role="alert" className="mt-4 text-red-700">{deals.error.message}</p>
           ) : deals.data.length === 0 ? (
             <p className="mt-4 text-slate-600">
@@ -51,7 +51,7 @@ export function DealsPage() {
           <h2 id="offers-heading" className="text-2xl font-bold tracking-tight">Your offers</h2>
           {offers.isPending ? (
             <p className="mt-4 text-slate-500 animate-loading">Loading…</p>
-          ) : offers.isError ? (
+          ) : offers.isLoadingError ? (
             <p role="alert" className="mt-4 text-red-700">{offers.error.message}</p>
           ) : offers.data.length === 0 ? (
             <p className="mt-4 text-slate-600">

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { CheckIcon, ShieldCheckIcon } from '../components/icons'
 import { ProductLogo } from '../components/product-logo'
 import { IdentityBadge, VerifiedBadge } from '../components/verified-badge'
-import { ApiError } from '../lib/api'
+import { ApiError, isGone } from '../lib/api'
 import { CodeCard } from '../features/github/code-card'
 import { amountHint, currencySymbol, formatCount, initials, longDate, money, moneyTextToCents, percentFromBps, symbolPadding, timeAgo } from '../lib/format'
 import { useAuth } from '../features/auth/auth-context'
@@ -203,7 +203,7 @@ function LanguageBar({ languages }: { languages: ListingDetail['tech']['language
         {segments.map((l, i) => (
           <li key={l.name} className="flex items-center gap-2">
             <span className="size-2.5 rounded-sm" style={{ backgroundColor: languageColors[i] }} aria-hidden="true" />
-            {l.name} {percentFromBps(l.shareBps)}
+            {l.name} {percentFromBps(l.shareBps, 1)}
           </li>
         ))}
       </ul>
@@ -706,13 +706,14 @@ export function ListingPage() {
   if (listing.isPending) {
     return <p className="mx-auto max-w-7xl px-6 py-16 text-slate-500 lg:px-10 animate-loading">Loading listing…</p>
   }
-  if (listing.isError) {
+  // A failed refresh keeps the listing on screen, unless it is gone.
+  if (listing.isLoadingError || isGone(listing.error)) {
     const notFound = listing.error instanceof ApiError && listing.error.status === 404
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <h1 className="font-display text-3xl">{notFound ? 'Listing not found' : "We couldn't load this listing"}</h1>
         <p className="mt-3 text-slate-600">
-          {notFound ? 'It may have been sold or taken down.' : listing.error.message}
+          {notFound ? 'It may have been sold or taken down.' : listing.error?.message}
         </p>
         <Link to="/" className="mt-6 inline-block font-semibold text-brand-600 hover:text-brand-800">
           ← Back to the marketplace

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { FormError, SubmitButton } from '../components/form'
-import { useAssignServiceRequest, useDeliverReview, useServiceRequests, type ServiceRequest } from '../features/addons/api'
+import { useAssignServiceRequest, useCancelServiceRequest, useDeliverReview, useServiceRequests, type ServiceRequest } from '../features/addons/api'
+import { useIsAdmin } from '../features/auth/use-is-admin'
 import { longDate } from '../lib/format'
 
 const filters = ['requested', 'in_progress', 'delivered', ''] as const
@@ -34,6 +35,8 @@ export function AdminReviewsPage() {
 function ReviewRow({ request: r }: { request: ServiceRequest }) {
   const assign = useAssignServiceRequest()
   const deliver = useDeliverReview()
+  const cancel = useCancelServiceRequest()
+  const isAdmin = useIsAdmin()
   const [file, setFile] = useState<File | null>(null)
 
   function onAssign(e: FormEvent<HTMLFormElement>) {
@@ -52,7 +55,7 @@ function ReviewRow({ request: r }: { request: ServiceRequest }) {
         {r.assigneeName && ` · reviewer ${r.assigneeName}`}
       </p>
       {r.notes && <p className="whitespace-pre-wrap rounded bg-slate-50 p-3 text-slate-700">{r.notes}</p>}
-      {r.status === 'requested' && (
+      {isAdmin && r.status === 'requested' && (
         <form onSubmit={onAssign} className="flex flex-wrap items-end gap-3">
           <label className="text-sm font-medium text-slate-700">
             Reviewer's user id (staff)
@@ -76,6 +79,20 @@ function ReviewRow({ request: r }: { request: ServiceRequest }) {
           <SubmitButton pending={deliver.isPending}>Deliver</SubmitButton>
         </form>
       )}
+      {isAdmin && (r.status === 'requested' || r.status === 'in_progress') && (
+        <button
+          type="button"
+          disabled={cancel.isPending}
+          onClick={() => {
+            const purchase = r.status === 'requested' ? 'The buyer can use their purchase again.' : 'It has started, so it uses up the buyer’s purchase.'
+            if (window.confirm(`Cancel this review for ${r.buyerName}? ${purchase}`)) cancel.mutate(r.id)
+          }}
+          className="font-semibold text-red-700 hover:underline disabled:opacity-60"
+        >
+          {cancel.isPending ? 'Cancelling…' : 'Cancel the review'}
+        </button>
+      )}
+      <FormError error={cancel.error} />
       <FormError error={assign.error} />
       <FormError error={deliver.error} />
     </li>

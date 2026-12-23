@@ -224,10 +224,13 @@ type ListingDetail struct {
 	SaleReason       string        `json:"saleReason"`
 	Category         string        `json:"category"`
 	BillingModel     string        `json:"billingModel"`
-	Stage            string        `json:"stage"`
-	TechStack        []string      `json:"techStack"`
-	ListingType      string        `json:"listingType"`
-	AskingPriceCents int64         `json:"askingPriceCents"`
+	// AssetType is what is being sold; Channel is set only for a social channel.
+	AssetType        string          `json:"assetType"`
+	Channel          *ListingChannel `json:"channel"`
+	Stage            string          `json:"stage"`
+	TechStack        []string        `json:"techStack"`
+	ListingType      string          `json:"listingType"`
+	AskingPriceCents int64           `json:"askingPriceCents"`
 	// SaleTypesAccepted are the sale types the seller takes: asset, share or both (epic 28.1).
 	SaleTypesAccepted []string       `json:"saleTypesAccepted"`
 	Auction           *AuctionDetail `json:"auction"`

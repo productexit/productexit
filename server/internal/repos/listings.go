@@ -34,6 +34,7 @@ type ListingFilter struct {
 	Query         string
 	Categories    []string
 	BillingModels []string
+	AssetTypes    []string
 	Stage         string
 	ListingType   string
 	// MinPriceCents and MaxPriceCents bound the price in the listing's own currency.
@@ -96,7 +97,11 @@ func (f ListingFilter) where() (string, []any) {
 		conds = append(conds, "p.category = ANY("+arg(f.Categories)+")")
 	}
 	if len(f.BillingModels) > 0 {
-		conds = append(conds, "p.billing_model = ANY("+arg(f.BillingModels)+")")
+		// A channel has no billing model; the column only holds a placeholder.
+		conds = append(conds, "p.billing_model = ANY("+arg(f.BillingModels)+") AND p.asset_type <> 'social_channel'")
+	}
+	if len(f.AssetTypes) > 0 {
+		conds = append(conds, "p.asset_type = ANY("+arg(f.AssetTypes)+")")
 	}
 	if f.Stage != "" {
 		conds = append(conds, "p.stage = "+arg(f.Stage))
@@ -229,7 +234,7 @@ const domainUnverifiedSQL = `(p.no_domain_kind IS NOT NULL AND NOT EXISTS (
 // JOIN. Names, MRR and the like are masked by scanListingSummaries.
 func summarySelectSQL() string {
 	return `
-		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.stage, p.tech_stack,
+		SELECT l.id, p.id, p.name, p.logo_file, p.updated_at, p.tagline, p.category, p.billing_model, p.asset_type, ` + listingChannelSQL + `, p.stage, p.tech_stack,
 		       l.listing_type, l.asking_price_cents, l.current_bid_cents, l.bid_count, l.ends_at,
 		       COALESCE(l.current_bid_cents >= l.reserve_price_cents, false),
 		       l.currency, l.published_at,
@@ -267,7 +272,7 @@ func scanListingSummaries(rows pgx.Rows) ([]models.ListingSummary, error) {
 		var productID uuid.UUID
 		var a models.AuctionSummary
 		var nda models.NDASettings
-		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.Stage, &s.TechStack,
+		if err := rows.Scan(&s.ID, &productID, &s.Name, &logoFile, &productUpdated, &s.Tagline, &s.Category, &s.BillingModel, &s.AssetType, &s.Channel, &s.Stage, &s.TechStack,
 			&s.ListingType, &s.AskingPriceCents, &a.CurrentBidCents, &a.BidCount, &a.EndsAt, &a.ReserveMet,
 			&currency, &s.PublishedAt, &s.AgeMonths,
 			&s.MRRCents, &s.PayingCustomers, &s.Traction, &s.RevenueVerified, &s.CodeScanPassed,

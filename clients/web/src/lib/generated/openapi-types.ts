@@ -503,6 +503,8 @@ export interface paths {
                     q?: string;
                     category?: components["schemas"]["Category"][];
                     billingModel?: components["schemas"]["BillingModel"][];
+                    /** @description What is being sold */
+                    assetType?: components["schemas"]["AssetType"][];
                     stage?: components["schemas"]["Stage"];
                     listingType?: components["schemas"]["ListingType"];
                     minPriceCents?: number;
@@ -1421,6 +1423,108 @@ export interface paths {
                 409: components["responses"]["Error"];
             };
         };
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save a social channel's details
+         * @description Only for a social_channel product (409 otherwise). Saving sets the stage: post_revenue when monthlyRevenueCents is above zero, else pre_revenue. Changing the channel link or revenue withdraws a pending revenue review and supersedes an approved one. While the listing is live or in review the link, revenue, monetization and Brand Account answers are locked (409) and the rest can change.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChannelDetails"];
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studio/products/{productId}/channel/revenue-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send revenue exports to staff for review
+         * @description One to five files (PDF, CSV, PNG, JPEG or WebP, 10 MB each), private to the seller and staff. They back the saved monthlyRevenueCents. 409 while a review is pending, or when the channel has no saved revenue.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        files: string[];
+                        /** Format: date */
+                        periodFrom: string;
+                        /** Format: date */
+                        periodTo: string;
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        /** Withdraw the pending revenue review */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["StudioProduct"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/studio/products/{productId}/stats": {
@@ -8122,6 +8226,216 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/channel-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Revenue reviews of social channels, oldest pending first (admin) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "pending" | "approved" | "declined";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description At most 200 reviews */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            reviews: components["schemas"]["AdminChannelReview"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/channel-reviews/{reviewId}/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download an uploaded revenue export (admin, audited) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: string;
+                    fileId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file, always as an attachment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/channel-reviews/{reviewId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or decline a revenue review (admin, audited)
+         * @description The seller is notified. A decline needs a reason. 409 when it is no longer pending.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reviewId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        decision: "approve" | "decline";
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The decided review */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review: components["schemas"]["AdminChannelReview"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/channel-listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether social channels can be listed (admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The setting */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            enabled: boolean;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Turn social channel listings on or off (admin, audited)
+         * @description Off refuses new channels and publishing. Channels already live stay live.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The setting */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            enabled: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -16653,6 +16967,8 @@ export interface components {
             count: number;
         };
         PublicSettings: {
+            /** @description Social channels can be listed (platform_settings.channel_listings_enabled) */
+            channelListingsEnabled: boolean;
             /** @description A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) */
             publishRequiresKyc: boolean;
             /**
@@ -17206,9 +17522,108 @@ export interface components {
                 completedAt: string | null;
             }[];
         };
+        /**
+         * @description What a listing sells, separate from its industry category.
+         * @enum {string}
+         */
+        AssetType: "web_app" | "mobile_app" | "browser_extension" | "api" | "company" | "social_channel" | "other";
+        /** @enum {string} */
+        ChannelPlatform: "youtube";
+        /** @description A social channel's facts as the seller states them. Money is a monthly average in the listing's currency. */
+        ChannelDetails: {
+            platform: components["schemas"]["ChannelPlatform"];
+            /** @description A youtube.com channel address (/@handle, /channel/…, /c/… or /user/…) */
+            channelUrl: string;
+            niche: string;
+            /** Format: int64 */
+            subscribers: number;
+            /** Format: int64 */
+            monthlyViews: number;
+            /** @description In the YouTube Partner Program */
+            monetized: boolean;
+            /** @description On a Brand Account, which is how a channel changes owner */
+            brandAccount: boolean;
+            /** @description Copyright and Community Guidelines strikes in force */
+            activeStrikes: number;
+            /** @description Reused, licensed or AI-generated content, music rights and past strikes */
+            contentNotes: string;
+            /** Format: int64 */
+            monthlyRevenueCents: number;
+            /** Format: int64 */
+            monthlyProfitCents: number | null;
+        };
+        /** @description A social channel as buyers see it. Null fields are hidden by the NDA or not stated. */
+        ListingChannel: {
+            platform: components["schemas"]["ChannelPlatform"];
+            channelUrl: string | null;
+            niche: string;
+            /** Format: int64 */
+            subscribers: number | null;
+            /** Format: int64 */
+            monthlyViews: number | null;
+            monetized: boolean;
+            brandAccount: boolean;
+            activeStrikes: number;
+            contentNotes: string | null;
+            /** Format: int64 */
+            monthlyRevenueCents: number | null;
+            /** Format: int64 */
+            monthlyProfitCents: number | null;
+            /**
+             * Format: date-time
+             * @description When staff reviewed the seller's revenue exports. Not the same as verified revenue.
+             */
+            revenueReviewedAt: string | null;
+        };
+        /** @enum {string} */
+        ChannelReviewStatus: "pending" | "approved" | "declined" | "withdrawn" | "superseded";
+        ChannelReviewFile: {
+            /** Format: uuid */
+            id: string;
+            fileName: string;
+            contentType: string;
+            sizeBytes: number;
+        };
+        ChannelReview: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ChannelReviewStatus"];
+            /**
+             * Format: int64
+             * @description The figure the seller asked staff to review
+             */
+            monthlyRevenueCents: number;
+            /** Format: date */
+            periodFrom: string;
+            /** Format: date */
+            periodTo: string;
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** @description Why it was declined */
+            reason: string;
+            files: components["schemas"]["ChannelReviewFile"][];
+        };
+        AdminChannelReview: components["schemas"]["ChannelReview"] & {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            channelUrl: string;
+            currency: string;
+            /** Format: uuid */
+            sellerId: string;
+            sellerName: string;
+            sellerEmail: string;
+            /** @description Other products that claim the same channel */
+            otherProducts: number;
+        };
         /** @enum {string} */
         NoDomainKind: "browser_extension" | "mobile_app" | "api_only" | "other";
         ListingSummary: {
+            assetType: components["schemas"]["AssetType"];
+            /** @description Set only for a social channel */
+            channel: components["schemas"]["ListingChannel"] | null;
             /** Format: uuid */
             id: string;
             /** @description Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name. */
@@ -17543,6 +17958,9 @@ export interface components {
             note: string;
         };
         ListingDetail: {
+            assetType: components["schemas"]["AssetType"];
+            /** @description Set only for a social channel */
+            channel: components["schemas"]["ListingChannel"] | null;
             /** @description The seller has no verifiable domain (extension, app, API) and has not verified one. */
             domainUnverified: boolean;
             saleTypesAccepted: ("asset" | "share")[];
@@ -17814,6 +18232,7 @@ export interface components {
         /** @enum {string} */
         StudioColumn: "building" | "pre_revenue" | "post_revenue" | "listed";
         StudioProductCard: {
+            assetType: components["schemas"]["AssetType"];
             /** Format: uuid */
             id: string;
             name: string;
@@ -17948,7 +18367,7 @@ export interface components {
             tips: components["schemas"]["AnalyticsTip"][];
         };
         /** @enum {string} */
-        ReadinessKey: "connect_repo" | "code_scan" | "verify_revenue" | "connect_revenue_source" | "verify_domain" | "runbook" | "accounts" | "listing_copy" | "asking_price" | "handover_terms";
+        ReadinessKey: "connect_repo" | "code_scan" | "verify_revenue" | "connect_revenue_source" | "verify_domain" | "runbook" | "accounts" | "listing_copy" | "asking_price" | "handover_terms" | "channel_details" | "channel_revenue_review";
         ReadinessItem: {
             key: components["schemas"]["ReadinessKey"];
             done: boolean;
@@ -18056,6 +18475,11 @@ export interface components {
             underLoi: boolean;
         };
         StudioProduct: {
+            assetType: components["schemas"]["AssetType"];
+            /** @description A social channel's details; null until the seller saves them */
+            channel: components["schemas"]["ChannelDetails"] | null;
+            /** @description The latest revenue review of a social channel */
+            channelReview: components["schemas"]["ChannelReview"] | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -18130,6 +18554,8 @@ export interface components {
             importFrom: string;
         };
         CreateProductRequest: {
+            /** @description What is being sold; web_app when omitted. social_channel is refused (409) while channel listings are off, and its stage is set from its revenue. */
+            assetType?: components["schemas"]["AssetType"];
             name: string;
             tagline?: string;
             description?: string;
@@ -18150,6 +18576,8 @@ export interface components {
             techStack: string[];
         };
         UpdateProductRequest: {
+            /** @description Drafts only, and never to or from social_channel */
+            assetType?: components["schemas"]["AssetType"];
             name?: string;
             tagline?: string;
             description?: string;
@@ -19249,6 +19677,7 @@ export interface components {
             q?: string;
             category?: components["schemas"]["Category"][];
             billingModel?: string[];
+            assetType?: components["schemas"]["AssetType"][];
             stage?: string;
             listingType?: string;
             techStack?: string[];

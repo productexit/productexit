@@ -177,7 +177,7 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 	}
 	p := models.StudioProduct{
 		ID: card.ID, LogoURL: models.LogoURL(productID, f.LogoFile, f.UpdatedAt), Name: card.Name, Tagline: card.Tagline, Description: f.Description, Runbook: f.Runbook,
-		Category: f.Category, BillingModel: f.BillingModel, Stage: card.Stage, Column: card.Column,
+		Category: f.Category, BillingModel: f.BillingModel, AssetType: f.AssetType, Stage: card.Stage, Column: card.Column,
 		TechStack: f.TechStack, WebsiteURL: f.WebsiteURL, MRRCents: card.MRRCents,
 		RevenueVerified: row.Ready.RevenueVerified, Readiness: Readiness(row.Ready),
 		NoThirdPartyAccounts: row.Ready.NoThirdPartyAccounts, NoDomainKind: row.Ready.NoDomainKind,
@@ -248,14 +248,16 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 
 // CreateProductInput is a new product from the Studio.
 type CreateProductInput struct {
-	Name         string   `json:"name"`
-	Tagline      string   `json:"tagline"`
-	Description  string   `json:"description"`
-	Category     string   `json:"category"`
-	BillingModel string   `json:"billingModel"`
-	Stage        string   `json:"stage"`
-	TechStack    []string `json:"techStack"`
-	WebsiteURL   string   `json:"websiteUrl"`
+	Name         string `json:"name"`
+	Tagline      string `json:"tagline"`
+	Description  string `json:"description"`
+	Category     string `json:"category"`
+	BillingModel string `json:"billingModel"`
+	Stage        string `json:"stage"`
+	// AssetType is what is being sold. Empty (an older client) means a web app.
+	AssetType  string   `json:"assetType"`
+	TechStack  []string `json:"techStack"`
+	WebsiteURL string   `json:"websiteUrl"`
 }
 
 // CreateProduct adds a product to the owner's Studio.
@@ -279,6 +281,21 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 	if !models.Valid(in.Stage, models.ProductStages) {
 		return models.StudioProduct{}, apierr.Validation("Choose a stage.")
 	}
+	assetType := in.AssetType
+	if assetType == "" {
+		assetType = models.AssetWebApp
+	}
+	if !models.Valid(assetType, models.AssetTypes) {
+		return models.StudioProduct{}, apierr.Validation("Choose what you are selling.")
+	}
+	stage := in.Stage
+	if assetType == models.AssetSocialChannel {
+		if err := requireChannelListings(ctx, s.pool); err != nil {
+			return models.StudioProduct{}, err
+		}
+		// Saving the channel's details sets the stage from its revenue.
+		stage = models.StagePreRevenue
+	}
 	stack, err := cleanTechStack(in.TechStack)
 	if err != nil {
 		return models.StudioProduct{}, err
@@ -292,12 +309,18 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 		return models.StudioProduct{}, err
 	}
 
+	// With no website there is nothing to verify, so the domain step starts optional.
+	var noDomain *string
+	if website == nil {
+		noDomain = models.NoDomainKindFor(assetType)
+	}
+
 	var id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
 		id, err = repos.CreateProduct(ctx, tx, repos.NewProduct{
 			OwnerID: ownerID, Name: name, Tagline: tagline, Description: description, Category: in.Category, BillingModel: in.BillingModel,
-			Stage: in.Stage, TechStack: stack, WebsiteURL: website,
+			Stage: stage, AssetType: assetType, NoDomainKind: noDomain, TechStack: stack, WebsiteURL: website,
 		})
 		if err != nil {
 			return err
@@ -311,7 +334,7 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 }
 
 // UpdateProductInput patches product fields; nil fields are unchanged.
-// On a live listing everything but Stage may change.
+// On a live listing everything but Stage and AssetType may change.
 type UpdateProductInput struct {
 	Name         *string   `json:"name"`
 	Tagline      *string   `json:"tagline"`
@@ -320,6 +343,7 @@ type UpdateProductInput struct {
 	Stage        *string   `json:"stage"`
 	Category     *string   `json:"category"`
 	BillingModel *string   `json:"billingModel"`
+	AssetType    *string   `json:"assetType"`
 	TechStack    *[]string `json:"techStack"`
 	WebsiteURL   *string   `json:"websiteUrl"` // empty clears it
 }
@@ -329,7 +353,7 @@ type UpdateProductInput struct {
 func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uuid.UUID, in UpdateProductInput) (models.StudioProduct, error) {
 	patch := repos.ProductPatch{Name: trimPtr(in.Name), Tagline: trimPtr(in.Tagline),
 		Description: trimPtr(in.Description), Runbook: trimPtr(in.Runbook), Stage: in.Stage,
-		Category: in.Category, BillingModel: in.BillingModel}
+		Category: in.Category, BillingModel: in.BillingModel, AssetType: in.AssetType}
 	for _, c := range []struct {
 		label    string
 		v        *string
@@ -350,6 +374,9 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 	}
 	if in.BillingModel != nil && !models.Valid(*in.BillingModel, models.BillingModels) {
 		return models.StudioProduct{}, apierr.Validation("Choose a billing model.")
+	}
+	if in.AssetType != nil && !models.Valid(*in.AssetType, models.AssetTypes) {
+		return models.StudioProduct{}, apierr.Validation("Choose what you are selling.")
 	}
 	if in.TechStack != nil {
 		stack, err := cleanTechStack(*in.TechStack)
@@ -379,6 +406,9 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 			if in.Stage != nil {
 				return apierr.Conflict("The stage can't change while the product is listed or in review.")
 			}
+			if in.AssetType != nil {
+				return apierr.Conflict("What you are selling can't change while it is listed or in review.")
+			}
 			if patch.Description != nil && *patch.Description == "" {
 				return apierr.Validation("A listed product needs a description.")
 			}
@@ -386,6 +416,13 @@ func (s *StudioService) UpdateProduct(ctx context.Context, ownerID, productID uu
 		stored, err := repos.GetStudioProductFields(ctx, tx, productID)
 		if err != nil {
 			return err
+		}
+		wasChannel := stored.AssetType == models.AssetSocialChannel
+		if in.AssetType != nil && *in.AssetType != stored.AssetType && (wasChannel || *in.AssetType == models.AssetSocialChannel) {
+			return apierr.Conflict("A social channel can't be changed to or from another type. Start a new listing instead.")
+		}
+		if wasChannel && in.Stage != nil {
+			return apierr.Conflict("A channel's stage follows its revenue. Edit the channel details instead.")
 		}
 		if err := requireCleanText(append(addedText(stored.TechStack, patch.TechStack), changedText(stored.Name, patch.Name),
 			changedText(stored.Tagline, patch.Tagline), changedText(stored.Description, patch.Description))...); err != nil {

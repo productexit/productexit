@@ -23,7 +23,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	var costsOverride *int64
 	var auction models.AuctionDetail
 	err := db.QueryRow(ctx, `
-		SELECT l.id, l.status, p.id, p.name, p.logo_file, p.updated_at, p.monthly_costs_cents, p.tagline, p.description, l.sale_reason, p.category, p.billing_model,
+		SELECT l.id, l.status, p.id, p.name, p.logo_file, p.updated_at, p.monthly_costs_cents, p.tagline, p.description, l.sale_reason, p.category, p.billing_model, p.asset_type, `+listingChannelSQL+`,
 		       p.stage, p.tech_stack, l.listing_type, l.asking_price_cents, l.sale_types_accepted,
 		       l.reserve_price_cents, l.current_bid_cents, l.bid_count, l.ends_at, l.high_bidder_id,
 		       l.currency, l.published_at,
@@ -43,7 +43,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 		JOIN products p ON p.id = l.product_id
 		JOIN users u ON u.id = p.owner_id
 		WHERE l.id = $1 AND l.status IN ('published', 'under_offer', 'ended')`, id).Scan(
-		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel,
+		&d.ID, &d.Status, &productID, &d.Name, &logoFile, &productUpdated, &costsOverride, &d.Tagline, &d.Description, &d.SaleReason, &d.Category, &d.BillingModel, &d.AssetType, &d.Channel,
 		&d.Stage, &d.TechStack, &d.ListingType, &d.AskingPriceCents, &d.SaleTypesAccepted,
 		&d.ReservePriceCents, &auction.CurrentBidCents, &auction.BidCount, &auction.EndsAt, &d.HighBidderID,
 		&currency, &d.PublishedAt, &d.EarlyAccessUntil, &d.AgeMonths, &d.SupportDays, &d.NonCompeteMonths,

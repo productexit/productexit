@@ -210,6 +210,12 @@ paths:
           style: form
           explode: true
           schema: { type: array, items: { $ref: "#/components/schemas/BillingModel" } }
+        - name: assetType
+          in: query
+          style: form
+          explode: true
+          description: What is being sold
+          schema: { type: array, items: { $ref: "#/components/schemas/AssetType" } }
         - { name: stage, in: query, schema: { $ref: "#/components/schemas/Stage" } }
         - { name: listingType, in: query, schema: { $ref: "#/components/schemas/ListingType" } }
         - { name: minPriceCents, in: query, schema: { type: integer, format: int64, minimum: 0 } }
@@ -599,6 +605,58 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/channel:
+    put:
+      summary: Save a social channel's details
+      description: >
+        Only for a social_channel product (409 otherwise). Saving sets the stage: post_revenue when
+        monthlyRevenueCents is above zero, else pre_revenue. Changing the channel link or revenue withdraws a pending
+        revenue review and supersedes an approved one. While the listing is live or in review the link, revenue,
+        monetization and Brand Account answers are locked (409) and the rest can change.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelDetails" }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/studio/products/{productId}/channel/revenue-review:
+    post:
+      summary: Send revenue exports to staff for review
+      description: >
+        One to five files (PDF, CSV, PNG, JPEG or WebP, 10 MB each), private to the seller and staff. They back the saved monthlyRevenueCents.
+        409 while a review is pending, or when the channel has no saved revenue.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files, periodFrom, periodTo]
+              properties:
+                files: { type: array, minItems: 1, maxItems: 5, items: { type: string, format: binary } }
+                periodFrom: { type: string, format: date }
+                periodTo: { type: string, format: date }
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Withdraw the pending revenue review
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProductId" }]
+      responses:
+        "200": { $ref: "#/components/responses/StudioProduct" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/studio/products/{productId}/stats:
@@ -3506,6 +3564,98 @@ paths:
               schema: { $ref: "#/components/schemas/AdminKPIs" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/channel-reviews:
+    get:
+      summary: Revenue reviews of social channels, oldest pending first (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, declined], default: pending } }
+      responses:
+        "200":
+          description: At most 200 reviews
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reviews]
+                properties:
+                  reviews: { type: array, items: { $ref: "#/components/schemas/AdminChannelReview" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/channel-reviews/{reviewId}/files/{fileId}:
+    get:
+      summary: Download an uploaded revenue export (admin, audited)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: reviewId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: fileId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The file, always as an attachment
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/channel-reviews/{reviewId}/decision:
+    post:
+      summary: Approve or decline a revenue review (admin, audited)
+      description: The seller is notified. A decline needs a reason. 409 when it is no longer pending.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: reviewId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, decline] }
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        "200":
+          description: The decided review
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties:
+                  review: { $ref: "#/components/schemas/AdminChannelReview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/settings/channel-listings:
+    get:
+      summary: Whether social channels can be listed (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The setting
+          content:
+            application/json:
+              schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Turn social channel listings on or off (admin, audited)
+      description: Off refuses new channels and publishing. Channels already live stay live.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        "200":
+          description: The setting
+          content:
+            application/json:
+              schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+        "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/settings/identity-threshold:
     get:
@@ -7576,8 +7726,9 @@ components:
         count: { type: integer }
     PublicSettings:
       type: object
-      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks]
+      required: [successFeeBps, auctionDurationsDays, loiThresholdCents, loiThresholds, earlyAccessHours, freeSavedSearchLimit, freeWatchlistLimit, supportedCurrencies, fxRatesAsOf, waitlistMode, turnstileSiteKey, escrowFeePayer, publishRequiresKyc, listingReviewMode, backgroundChecks, channelListingsEnabled]
       properties:
+        channelListingsEnabled: { type: boolean, description: Social channels can be listed (platform_settings.channel_listings_enabled) }
         publishRequiresKyc: { type: boolean, description: A verified identity is needed before a listing can be published (platform_settings.publish_requires_kyc) }
         listingReviewMode: { type: string, enum: ["off", first_listing, all], description: "Whether publishing waits for staff review (platform_settings.listing_review_mode): off, the seller's first listing, or every listing" }
         escrowFeePayer: { type: string, enum: [buyer, seller, split], description: Who pays Escrow.com's own fee (platform_settings.escrow_fee_payer) }
@@ -8062,14 +8213,94 @@ components:
               note: { type: string }
               createdAt: { type: string, format: date-time }
               completedAt: { type: [string, "null"], format: date-time }
+    AssetType:
+      type: string
+      description: What a listing sells, separate from its industry category.
+      enum: [web_app, mobile_app, browser_extension, api, company, social_channel, other]
+    ChannelPlatform:
+      type: string
+      enum: [youtube]
+    ChannelDetails:
+      type: object
+      description: A social channel's facts as the seller states them. Money is a monthly average in the listing's currency.
+      required: [platform, channelUrl, niche, subscribers, monthlyViews, monetized, brandAccount, activeStrikes, contentNotes, monthlyRevenueCents, monthlyProfitCents]
+      properties:
+        platform: { $ref: "#/components/schemas/ChannelPlatform" }
+        channelUrl: { type: string, maxLength: 200, description: "A youtube.com channel address (/@handle, /channel/…, /c/… or /user/…)" }
+        niche: { type: string, minLength: 1, maxLength: 80 }
+        subscribers: { type: integer, format: int64, minimum: 0 }
+        monthlyViews: { type: integer, format: int64, minimum: 0 }
+        monetized: { type: boolean, description: In the YouTube Partner Program }
+        brandAccount: { type: boolean, description: "On a Brand Account, which is how a channel changes owner" }
+        activeStrikes: { type: integer, minimum: 0, maximum: 3, description: Copyright and Community Guidelines strikes in force }
+        contentNotes: { type: string, maxLength: 1000, description: "Reused, licensed or AI-generated content, music rights and past strikes" }
+        monthlyRevenueCents: { type: integer, format: int64, minimum: 0 }
+        monthlyProfitCents: { type: [integer, "null"], format: int64 }
+    ListingChannel:
+      type: object
+      description: A social channel as buyers see it. Null fields are hidden by the NDA or not stated.
+      required: [platform, channelUrl, niche, subscribers, monthlyViews, monetized, brandAccount, activeStrikes, contentNotes, monthlyRevenueCents, monthlyProfitCents, revenueReviewedAt]
+      properties:
+        platform: { $ref: "#/components/schemas/ChannelPlatform" }
+        channelUrl: { type: [string, "null"] }
+        niche: { type: string }
+        subscribers: { type: [integer, "null"], format: int64 }
+        monthlyViews: { type: [integer, "null"], format: int64 }
+        monetized: { type: boolean }
+        brandAccount: { type: boolean }
+        activeStrikes: { type: integer }
+        contentNotes: { type: [string, "null"] }
+        monthlyRevenueCents: { type: [integer, "null"], format: int64 }
+        monthlyProfitCents: { type: [integer, "null"], format: int64 }
+        revenueReviewedAt: { type: [string, "null"], format: date-time, description: "When staff reviewed the seller's revenue exports. Not the same as verified revenue." }
+    ChannelReviewStatus:
+      type: string
+      enum: [pending, approved, declined, withdrawn, superseded]
+    ChannelReviewFile:
+      type: object
+      required: [id, fileName, contentType, sizeBytes]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer }
+    ChannelReview:
+      type: object
+      required: [id, status, monthlyRevenueCents, periodFrom, periodTo, submittedAt, decidedAt, reason, files]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/ChannelReviewStatus" }
+        monthlyRevenueCents: { type: integer, format: int64, description: The figure the seller asked staff to review }
+        periodFrom: { type: string, format: date }
+        periodTo: { type: string, format: date }
+        submittedAt: { type: string, format: date-time }
+        decidedAt: { type: [string, "null"], format: date-time }
+        reason: { type: string, description: Why it was declined }
+        files: { type: array, items: { $ref: "#/components/schemas/ChannelReviewFile" } }
+    AdminChannelReview:
+      allOf:
+        - { $ref: "#/components/schemas/ChannelReview" }
+        - type: object
+          required: [productId, productName, channelUrl, currency, sellerId, sellerName, sellerEmail, otherProducts]
+          properties:
+            productId: { type: string, format: uuid }
+            productName: { type: string }
+            channelUrl: { type: string }
+            currency: { type: string }
+            sellerId: { type: string, format: uuid }
+            sellerName: { type: string }
+            sellerEmail: { type: string }
+            otherProducts: { type: integer, description: Other products that claim the same channel }
     NoDomainKind:
       type: string
       enum: [browser_extension, mobile_app, api_only, other]
     ListingSummary:
       type: object
       required: [id, path, name, logoUrl, tagline, category, billingModel, stage, techStack, listingType, askingPriceCents, auction, currency,
-                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, domainUnverified, ndaRequired, status, earlyAccess, plan, featured]
+                 publishedAt, ageMonths, mrrCents, payingCustomers, traction, revenueVerified, codeScanPassed, domainUnverified, ndaRequired, status, earlyAccess, plan, featured, assetType, channel]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
+        channel: { oneOf: [{ $ref: "#/components/schemas/ListingChannel" }, { type: "null" }], description: Set only for a social channel }
         id: { type: string, format: uuid }
         path: { type: string, description: "Canonical address, /listings/<slug>-<shortId>. The slug is generic while an NDA hides the name." }
         name: { type: string }
@@ -8365,8 +8596,10 @@ components:
       type: object
       required: [id, path, status, name, logoUrl, images, video, socials, links, tagline, description, saleReason, category, billingModel, stage, techStack,
                  listingType, askingPriceCents, saleTypesAccepted, auction, currency, publishedAt, ageMonths, metrics, mrrHistory, saasMetrics, mrrCaveats, traction, traffic, verifications,
-                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan, domainUnverified]
+                 inclusions, tech, seller, supportDays, nonCompeteMonths, inspectionDays, viewer, nda, buyerRequirements, underLoi, earlyAccessUntil, proViewer, plan, domainUnverified, assetType, channel]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
+        channel: { oneOf: [{ $ref: "#/components/schemas/ListingChannel" }, { type: "null" }], description: Set only for a social channel }
         domainUnverified: { type: boolean, description: "The seller has no verifiable domain (extension, app, API) and has not verified one." }
         saleTypesAccepted: { type: array, items: { type: string, enum: [asset, share] } }
         displayPriceCents: { type: [integer, "null"], format: int64, description: "Approximate price in the viewer's currency (when requested and a rate is known). Always marked approximate." }
@@ -8578,9 +8811,10 @@ components:
       enum: [building, pre_revenue, post_revenue, listed]
     StudioProductCard:
       type: object
-      required: [id, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
+      required: [id, assetType, name, tagline, stage, column, readyCount, readyTotal, commitCount, mrrCents, payingCustomers,
                  traction, listingStatus, listingType, askingPriceCents, currentBidCents, currency, bidCount, endsAt, pendingOffers, traffic, activeDealId, deleteBlockedReason]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
         id: { type: string, format: uuid }
         name: { type: string }
         tagline: { type: string }
@@ -8689,7 +8923,7 @@ components:
         tips: { type: array, items: { $ref: "#/components/schemas/AnalyticsTip" } }
     ReadinessKey:
       type: string
-      enum: [connect_repo, code_scan, verify_revenue, connect_revenue_source, verify_domain, runbook, accounts, listing_copy, asking_price, handover_terms]
+      enum: [connect_repo, code_scan, verify_revenue, connect_revenue_source, verify_domain, runbook, accounts, listing_copy, asking_price, handover_terms, channel_details, channel_revenue_review]
     ReadinessItem:
       type: object
       required: [key, done, detail, optional]
@@ -8769,8 +9003,11 @@ components:
     StudioProduct:
       type: object
       required: [id, name, logoUrl, images, video, socials, links, nda, stats, contentEditable, tagline, description, runbook, category, billingModel, stage, column, techStack, websiteUrl,
-                 mrrCents, revenueVerified, readiness, sources, domainChallenge, noDomainKind, services, noThirdPartyAccounts, listing, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason, revenueHandover]
+                 mrrCents, revenueVerified, readiness, sources, domainChallenge, noDomainKind, services, noThirdPartyAccounts, listing, suggestedPriceCents, suggestedRange, offers, activeDealId, deleteBlockedReason, revenueHandover, assetType, channel, channelReview]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType" }
+        channel: { oneOf: [{ $ref: "#/components/schemas/ChannelDetails" }, { type: "null" }], description: A social channel's details; null until the seller saves them }
+        channelReview: { oneOf: [{ $ref: "#/components/schemas/ChannelReview" }, { type: "null" }], description: The latest revenue review of a social channel }
         id: { type: string, format: uuid }
         name: { type: string }
         logoUrl: { type: string, description: Path to the product's logo; empty when it has none }
@@ -8819,6 +9056,7 @@ components:
       type: object
       required: [name, category, billingModel, stage]
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType", description: "What is being sold; web_app when omitted. social_channel is refused (409) while channel listings are off, and its stage is set from its revenue." }
         name: { type: string, minLength: 1, maxLength: 80 }
         tagline: { type: string, maxLength: 160 }
         description: { type: string, maxLength: 10000 }
@@ -8842,6 +9080,7 @@ components:
     UpdateProductRequest:
       type: object
       properties:
+        assetType: { $ref: "#/components/schemas/AssetType", description: "Drafts only, and never to or from social_channel" }
         name: { type: string, maxLength: 80 }
         tagline: { type: string, maxLength: 160 }
         description: { type: string, maxLength: 10000 }
@@ -9836,6 +10075,7 @@ components:
         q: { type: string }
         category: { type: array, items: { $ref: "#/components/schemas/Category" } }
         billingModel: { type: array, items: { type: string } }
+        assetType: { type: array, items: { $ref: "#/components/schemas/AssetType" } }
         stage: { type: string }
         listingType: { type: string }
         techStack: { type: array, items: { type: string } }

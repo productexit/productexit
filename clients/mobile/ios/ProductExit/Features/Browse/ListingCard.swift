@@ -43,7 +43,8 @@ struct ListingCard: View {
                     .lineLimit(3)
             }
             MetricTray(listing: listing)
-            if !listing.techStack.isEmpty { TechTags(names: Array(listing.techStack.prefix(3))) }
+            let techStack = ListingPresentation(listing).techStack
+            if !techStack.isEmpty { TechTags(names: Array(techStack.prefix(3))) }
             Hairline()
             HStack(alignment: .bottom) {
                 ListingPrice(listing: listing)
@@ -65,7 +66,7 @@ struct ListingCard: View {
     }
 }
 
-/// Category on the left and stage on the right, as on the web. The listing's own screen has every badge.
+/// Type and category on the left and stage on the right, as on the web. The listing's own screen has every badge.
 private struct CardHeader: View {
     let listing: Listing
 
@@ -74,7 +75,7 @@ private struct CardHeader: View {
         let badges = shown.badges.filter { $0 != .codeScanned }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                CategoryLabel(text: shown.category)
+                CategoryLabel(text: [shown.type, shown.category].compactMap(\.self).joined(separator: " · "))
                 Spacer(minLength: 8)
                 StageBadge(listing: listing)
             }

@@ -44,6 +44,12 @@ public struct ListingPresentation: Sendable {
     /// "food_and_beverage" is "Food & beverage". Works for categories added later.
     public var category: String { CategoryName.label(listing.category) }
 
+    /// "Mobile app". Nil for a web app, which is what most listings are, and for a type this app doesn't know.
+    public var type: String? { listing.type.listingLabel }
+
+    /// What it is built with. A channel isn't software.
+    public var techStack: [String] { listing.type == .socialChannel ? [] : listing.techStack }
+
     public var stage: String? {
         listing.stage.label
     }
@@ -71,8 +77,16 @@ public struct ListingPresentation: Sendable {
         return parts.joined(separator: spoken ? ", " : " · ")
     }
 
-    /// Revenue once there is some, traction before that.
+    /// Revenue once there is some, traction before that. A channel's audience and revenue, which is never MRR.
     public var metrics: [Metric] {
+        if listing.type == .socialChannel {
+            let count = { (value: Int64) in value.formatted(.number.locale(locale)) }
+            return [
+                Metric(label: "Subscribers", value: listing.channel?.subscribers.map(count)),
+                Metric(label: "Monthly views", value: listing.channel?.monthlyViews.map(count)),
+                Metric(label: "Monthly revenue", value: listing.channel?.monthlyRevenueCents.map(money)),
+            ]
+        }
         let age = Metric(label: "Age", value: listing.ageMonths < 1 ? "<1 mo" : "\(listing.ageMonths) mo")
         switch listing.stage {
         case .postRevenue:
@@ -95,6 +109,8 @@ public struct ListingPresentation: Sendable {
         if listing.auction != nil { badges.append(.auction) }
         if listing.ndaRequired { badges.append(.nda) }
         if listing.earlyAccess { badges.append(.earlyAccess) }
+        // Checks on software: a channel has none of them, and its revenue is never called verified.
+        guard listing.type != .socialChannel else { return badges }
         if listing.revenueVerified { badges.append(.verifiedRevenue) }
         if listing.codeScanPassed { badges.append(.codeScanned) }
         if listing.domainUnverified { badges.append(.unverifiedDomain) }

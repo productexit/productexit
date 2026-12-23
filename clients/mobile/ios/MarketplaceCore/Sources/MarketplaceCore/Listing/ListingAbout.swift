@@ -7,6 +7,7 @@ extension ListingSections {
     // MARK: About and links
 
     public struct About: Hashable, Sendable {
+        public let title: String
         public let description: String
         /// The first six sentences, when there are more.
         public let preview: String?
@@ -15,6 +16,7 @@ extension ListingSections {
         public let saleReason: String
 
         init(_ d: ListingDetail) {
+            title = d.type == .socialChannel ? "About the channel" : "About the product"
             description = d.description
             preview = Self.preview(d.description, sentences: 6)
             let words = d.description.split(whereSeparator: \.isWhitespace).count

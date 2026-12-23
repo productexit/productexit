@@ -30,7 +30,7 @@ struct BrowseView: View {
         _detailAPI = State(initialValue: ListingDetailAPI(client: client))
         _api = State(initialValue: api)
         _search = State(initialValue: ListingSearch(currency: { await api.priceCurrency() }) { try await api.page($0, offset: $1) })
-        _facets = State(initialValue: FilterFacets(facets: { try await api.facets() }) {
+        _facets = State(initialValue: FilterFacets(facets: { try await api.facets() }, assetTypes: { try await api.assetTypes() }) {
             try await api.count($0.priced(in: await api.priceCurrency()))
         })
         _categories = State(initialValue: Loader { try await api.categories() })

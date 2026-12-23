@@ -65,6 +65,9 @@ public struct ListingFilter: Hashable, Sendable {
     public var text = ""
     /// Category slugs, in the order they were chosen.
     public var categories: [String] = []
+    /// What is being sold, as `AssetType` slugs: a saved search may name one this app doesn't know, and dropping it
+    /// would widen the search.
+    public var assetTypes: [String] = []
     public var billingModels: [BillingModel] = []
     /// Nil for every stage. Only `.preRevenue` and `.postRevenue` mean anything.
     public var stage: ListingStage?
@@ -102,6 +105,7 @@ public struct ListingFilter: Hashable, Sendable {
         if !text.isEmpty { add("q", text) }
         for category in categories { add("category", category) }
         for model in billingModels where model != .unknown { add("billingModel", model.rawValue) }
+        for type in assetTypes { add("assetType", type) }
         if let stage = chosenStage { add("stage", stage.rawValue) }
         if let format { add("listingType", format.rawValue) }
         if let cents = Self.cents(minPrice) { add("minPriceCents", String(cents)) }
@@ -124,6 +128,7 @@ public struct ListingFilter: Hashable, Sendable {
             q: text.isEmpty ? nil : text,
             category: categories.isEmpty ? nil : categories,
             billingModel: billingModels.allSatisfy { $0 == .unknown } ? nil : billingModels.filter { $0 != .unknown }.map(\.rawValue),
+            assetType: assetTypes.isEmpty ? nil : assetTypes,
             stage: chosenStage?.rawValue,
             listingType: format?.rawValue,
             techStack: techStack.isEmpty ? nil : techStack,
@@ -174,6 +179,7 @@ public struct ListingFilter: Hashable, Sendable {
     /// One choice that narrows the results, shown as a removable chip.
     public enum Chip: Hashable, Sendable, Identifiable {
         case category(String)
+        case assetType(String)
         case billingModel(BillingModel)
         case stage
         case format
@@ -190,6 +196,7 @@ public struct ListingFilter: Hashable, Sendable {
     /// In the order the sheet shows them, the order of results last.
     public var chips: [Chip] {
         var chips: [Chip] = categories.map(Chip.category)
+        chips += assetTypes.map(Chip.assetType)
         chips += billingModels.map(Chip.billingModel)
         if chosenStage != nil { chips.append(.stage) }
         if format != nil { chips.append(.format) }
@@ -209,6 +216,7 @@ public struct ListingFilter: Hashable, Sendable {
         var filter = self
         switch chip {
         case .category(let slug): filter.categories.removeAll { $0 == slug }
+        case .assetType(let slug): filter.assetTypes.removeAll { $0 == slug }
         case .billingModel(let model): filter.billingModels.removeAll { $0 == model }
         case .stage: filter.stage = nil
         case .format: filter.format = nil
@@ -235,6 +243,7 @@ public struct ListingFilter: Hashable, Sendable {
     ) -> String {
         switch chip {
         case .category(let slug): return categoryName(slug)
+        case .assetType(let slug): return AssetType.label(slug)
         case .billingModel(let model): return model.label ?? model.rawValue
         case .stage: return chosenStage?.label ?? ""
         case .format: return format?.label ?? ""
@@ -308,6 +317,7 @@ public struct SavedSearchQuery: Codable, Hashable, Sendable {
     public var q: String?
     public var category: [String]?
     public var billingModel: [String]?
+    public var assetType: [String]?
     public var stage: String?
     public var listingType: String?
     public var techStack: [String]?

@@ -60,7 +60,7 @@ func TestSEOListingMeta(t *testing.T) {
 		`<link rel="canonical" href="https://productexit.test` + canonical + `" />`,
 		`property="og:image" content="https://productexit.test/api/v1/og/listings/` + id.String() + `.png"`,
 		`name="twitter:card" content="summary_large_image"`,
-		`"@type":"Product"`, `"@type":"BreadcrumbList"`, `"priceCurrency":"USD"`, "MRR $2,140.", "<noscript>",
+		`"@type":"Product"`, `"@type":"BreadcrumbList"`, `"priceCurrency":"USD"`, "MRR $2,140.", `<main id="page-text">`,
 	} {
 		if !strings.Contains(page.HTML, want) {
 			t.Errorf("missing %q in\n%s", want, page.HTML)
@@ -366,7 +366,7 @@ func TestSEOFixedPages(t *testing.T) {
 			for _, want := range []string{
 				"<title>" + title + "</title>",
 				`<link rel="canonical" href="https://productexit.test` + path + `" />`,
-				"<noscript><h1>",
+				`<main id="page-text"><h1>`,
 			} {
 				if !strings.Contains(page.HTML, want) {
 					t.Errorf("%s lacks %q in\n%s", asked, want, page.HTML)
@@ -457,8 +457,8 @@ func TestSEOGuideText(t *testing.T) {
 			t.Errorf("%s doesn't link the guides (%v)", index, err)
 		}
 	}
-	body, err := guideBody(guides.Guide{Title: "T", Body: "Hi </noscript><script>alert(1)</script>"})
-	if err != nil || strings.Contains(body, "<script>") || strings.Contains(body, "</noscript>") {
+	body, err := guideBody(guides.Guide{Title: "T", Body: "Hi </main><script>alert(1)</script>"})
+	if err != nil || strings.Contains(body, "<script>") || strings.Contains(body, "</main>") {
 		t.Errorf("raw HTML in a guide must be dropped: %q (%v)", body, err)
 	}
 }
@@ -576,5 +576,29 @@ func TestListingFacts(t *testing.T) {
 				t.Errorf("%s: has %q in\n%s", c.name, bad, got)
 			}
 		}
+	}
+}
+
+// Some text extractors drop <noscript>, so a page's text has to be ordinary body
+// markup. It sits inside #root, which React clears when it renders the app, and
+// a style hides it from anyone running scripts so it never flashes up first.
+func TestPageTextIsInTheBody(t *testing.T) {
+	s := &SEOService{}
+	out := s.inject(testShell, pageMeta{Title: "T", Description: "D", Path: "/", BodyHTML: "<h1>Hello</h1><p>World</p>"})
+	if want := `<div id="root"><main id="page-text"><h1>Hello</h1><p>World</p></main></div>`; !strings.Contains(out, want) {
+		t.Errorf("the page's text isn't inside #root:\n%s", out)
+	}
+	if strings.Contains(out, "<noscript") {
+		t.Error("the page's text is still in a noscript")
+	}
+	head, _, _ := strings.Cut(out, "</head>")
+	if !strings.Contains(head, pageTextStyle) {
+		t.Error("the head has no style to hide the text while the app loads")
+	}
+
+	// A page with no text (a 404) keeps the plain shell.
+	empty := s.inject(testShell, pageMeta{Title: "T", Path: "/x"})
+	if !strings.Contains(empty, `<div id="root"></div>`) || strings.Contains(empty, pageTextStyle) {
+		t.Errorf("a page without text should keep an empty root:\n%s", empty)
 	}
 }

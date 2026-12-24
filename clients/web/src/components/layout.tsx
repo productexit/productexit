@@ -7,6 +7,7 @@ import { PageTransition } from './page-transition'
 import { RouteFallback } from './route-fallback'
 import { UnreadBadge } from '../features/messages/unread-badge'
 import { NotificationBell } from '../features/notifications/bell'
+import { SocialAccounts } from './social-accounts'
 import { UserMenu } from './user-menu'
 import { CloseIcon, MenuIcon } from './icons'
 import { EmailNotVerifiedDialogHost, VerifyEmailBanner } from '../features/auth/verify-email'
@@ -198,6 +199,7 @@ export function Layout() {
               <Link to="/help" className="hover:text-ink">Help</Link>
             </li>
           </ul>
+          <SocialAccounts />
         </div>
       </footer>
     </div>

@@ -48,9 +48,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.productexit.app.feature.blocks.BlockMenu
 import com.productexit.app.feature.common.Avatar
+import com.productexit.app.feature.common.ButtonKind
 import com.productexit.app.feature.common.ConfirmDialog
 import com.productexit.app.feature.common.InlineError
 import com.productexit.app.feature.common.Loadable
@@ -118,7 +120,7 @@ private fun emailSupport(context: Context, page: String): Boolean {
     val query = "subject=" + Uri.encode("Report a profile") +
         "&body=" + Uri.encode("I'd like to report this profile: $page\n\nWhat's wrong:\n")
     return try {
-        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT?$query")))
+        context.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:$SUPPORT?$query".toUri()))
         true
     } catch (_: ActivityNotFoundException) {
         false
@@ -166,7 +168,7 @@ private fun Profile(profile: PublicProfile, state: ProfileState, vm: ProfileView
     if (state.moreError != null) {
         InlineError(state.moreError, vm::loadMore)
     } else if (state.hasMore) {
-        PeButton("Show more reviews", vm::loadMore, busy = state.loadingMore, kind = com.productexit.app.feature.common.ButtonKind.Outline)
+        PeButton("Show more reviews", vm::loadMore, busy = state.loadingMore, kind = ButtonKind.Outline)
     }
 
     profile.buyer?.let { Buyer(it) }

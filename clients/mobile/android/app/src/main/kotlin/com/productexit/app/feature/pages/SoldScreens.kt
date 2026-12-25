@@ -1,5 +1,6 @@
 package com.productexit.app.feature.pages
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -161,7 +162,7 @@ private fun Medians(state: Loadable<SoldAggregates>, vm: SoldViewModel) {
                     Quiet("No sales are public yet. Medians appear once a category has ${state.value.minSample} public sales.")
                 } else {
                     Surface(
-                        shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Column {
                             rows.forEachIndexed { index, row ->

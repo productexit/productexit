@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,7 +97,7 @@ private val ValuationField.text: FieldText
 @Composable
 private fun Form(vm: ValuationViewModel, state: ValuationState) {
     val focus = remember { ValuationField.entries.associateWith { FocusRequester() } }
-    var tries by remember { mutableStateOf(0) }
+    var tries by remember { mutableIntStateOf(0) }
     // After a try, to the first thing to fix.
     LaunchedEffect(tries) { if (tries > 0) state.firstProblem?.let { focus.getValue(it).requestFocus() } }
     PeCard {

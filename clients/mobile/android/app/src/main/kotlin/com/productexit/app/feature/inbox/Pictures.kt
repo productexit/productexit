@@ -1,5 +1,9 @@
+// Used only before Android 9, on JPEGs, to read which way up a photo is: not worth a library.
+@file:SuppressLint("ExifInterface")
+
 package com.productexit.app.feature.inbox
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +15,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -137,7 +142,7 @@ private fun decodeOld(bytes: ByteArray, side: Int): Bitmap? {
 
 private fun jpeg(bitmap: Bitmap): ByteArray {
     // A JPEG has no transparency: without this it would turn black.
-    val opaque = if (!bitmap.hasAlpha()) bitmap else Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888).also {
+    val opaque = if (!bitmap.hasAlpha()) bitmap else createBitmap(bitmap.width, bitmap.height).also {
         Canvas(it).apply {
             drawColor(Color.WHITE)
             drawBitmap(bitmap, 0f, 0f, null)

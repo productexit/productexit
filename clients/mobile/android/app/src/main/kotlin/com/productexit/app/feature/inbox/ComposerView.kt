@@ -173,7 +173,12 @@ private fun Attach(composer: Composer, scope: CoroutineScope) {
     val camera = rememberLauncherForActivityResult(TakePicture()) { taken ->
         val file = shot?.let(::File)
         shot = null
-        if (taken && file != null) addPhotos(listOf(Uri.fromFile(file))) { file.delete() } else file?.delete()
+        when {
+            !taken || file == null -> file?.delete()
+            // Android ended the app behind the camera, and a new launch empties the folder.
+            !file.exists() -> composer.couldNotAdd("The photo wasn't kept. Take it again.")
+            else -> addPhotos(listOf(Uri.fromFile(file))) { file.delete() }
+        }
     }
 
     fun start(launch: () -> Unit) {

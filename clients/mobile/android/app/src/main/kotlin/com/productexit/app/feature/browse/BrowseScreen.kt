@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.productexit.app.R
 import com.productexit.app.feature.common.Action
+import com.productexit.app.feature.common.ListingCard
 import com.productexit.app.feature.common.Loading
 import com.productexit.app.feature.common.Message
 import com.productexit.app.feature.common.TitledScreen
@@ -156,7 +157,7 @@ private fun Results(
                     )
                 }
             }
-            items(listings.orEmpty(), key = { it.id }) { ListingCard(it, now, onClick = { onOpen(it) }) }
+            items(listings.orEmpty(), key = { it.id }) { ListingCard(it, onClick = { onOpen(it) }, now = now) }
             if (state.loadingMore) {
                 item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {

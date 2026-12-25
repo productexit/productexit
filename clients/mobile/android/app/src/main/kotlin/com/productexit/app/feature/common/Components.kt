@@ -63,6 +63,7 @@ fun PeCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content
     }
 }
 
+/** What a colour means. The text always says it too. */
 enum class Tone { Neutral, Brand, Amber, Ink, Good, Bad }
 
 @Composable
@@ -187,12 +188,11 @@ fun NavRow(
     val color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Surface(onClick, modifier.fillMaxWidth(), color = Color.Transparent) {
         ListItem(
-            headlineContent = { Text(title, color = color) },
             supportingContent = detail?.let { { Text(it) } },
             leadingContent = icon?.let { { Icon(it, contentDescription = null) } },
             trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+        ) { Text(title, color = color) }
     }
 }
 

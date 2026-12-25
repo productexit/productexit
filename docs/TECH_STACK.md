@@ -304,8 +304,10 @@ The hosted deployment (staging and production) runs on one DigitalOcean droplet 
 
 | Job | What it does |
 |-----|--------------|
-| **server** | Postgres 16 service, `go vet`, golangci-lint, `go test ./...`, govulncheck, build |
-| **web** | `npm ci`, ESLint, `tsc -b`, Vitest, `vite build` |
+| **service-tests** (4 shards) | `internal/service` tests with `-race`, split by `scripts/ci/test-shard.sh`, each shard with its own Postgres 16 |
+| **server** | Postgres 16 service, `go vet`, golangci-lint, every other package's tests with `-race`, govulncheck, build, script tests |
+| **web** | `npm ci`, ESLint, `tsc -b`, OpenAPI types check, Vitest |
+| **lighthouse** | `vite build`, then Lighthouse (SEO 95 or above) |
 | **csp-smoke** | Playwright CSP smoke (`npm run test:e2e` in `clients/web`). Money flows are `npm run test:e2e:money` and are not in CI. |
 
 | Task | Command | CWD |

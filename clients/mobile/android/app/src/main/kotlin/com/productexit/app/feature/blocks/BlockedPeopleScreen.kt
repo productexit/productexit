@@ -1,6 +1,5 @@
 package com.productexit.app.feature.blocks
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -22,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -37,6 +35,7 @@ import com.productexit.app.feature.common.Loadable
 import com.productexit.app.feature.common.LoadableContent
 import com.productexit.app.feature.common.LocalCore
 import com.productexit.app.feature.common.Message
+import com.productexit.app.feature.pages.shortDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,10 +90,6 @@ fun BlockedPeopleScreen(vm: BlockedPeopleViewModel, modifier: Modifier = Modifie
 @Composable
 private fun Person(person: BlockedPerson, working: Boolean, onUnblock: () -> Unit) {
     val core = LocalCore.current
-    val date = DateUtils.formatDateTime(
-        LocalContext.current, person.createdAt.toEpochMilli(),
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
-    )
     // Large text leaves no room for the button beside the name, so it wraps under it.
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -109,7 +104,7 @@ private fun Person(person: BlockedPerson, working: Boolean, onUnblock: () -> Uni
             Avatar(person.displayName, core.imageUrl(person.avatarUrl))
             Column {
                 Text(person.displayName, style = MaterialTheme.typography.bodyLarge)
-                Text("Blocked $date", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Blocked ${person.createdAt.shortDate()}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         TextButton(

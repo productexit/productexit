@@ -99,13 +99,14 @@ func (s *SEOService) homeMeta(ctx context.Context) (pageMeta, error) {
 	b.WriteString("</ul><h2>More</h2><ul>")
 	for _, l := range [][2]string{
 		{"/listings", "All listings"}, {salePagesRoot, "Software businesses for sale"}, {"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
-		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"},
+		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"}, {"/about", "About"},
 	} {
 		b.WriteString("<li>" + linkHTML(l[0], l[1]) + "</li>")
 	}
 	b.WriteString("</ul>")
 	return pageMeta{
 		Status: http.StatusOK, Title: "Product Exit: buy and sell software and YouTube channels", Description: defaultDescription, Path: "/",
+		JSONLD:   []any{map[string]any{"@context": "https://schema.org", "@graph": []any{s.organizationLD(), s.websiteLD()}}},
 		BodyHTML: b.String(),
 	}, nil
 }

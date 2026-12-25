@@ -1,10 +1,12 @@
 import { Link, useSearchParams } from 'react-router'
+import { FactList } from '../components/fact-list'
 import { EmptyState } from '../components/empty-state'
 import { useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
 import { useCaseStudies, useSoldAggregates, useSoldSales } from '../features/sold/api'
 import { badgeLabels, saleMultiple, salePrice, saleTitle } from '../features/sold/format'
 import type { SoldSale } from '../features/sold/schemas'
 import { shortDate } from '../lib/format'
+import { soldReading } from '../lib/page-copy'
 
 /** /sold: what software businesses sold for, the category medians, and the success stories. */
 export function SoldPage() {
@@ -141,6 +143,11 @@ export function SoldPage() {
           </ul>
         </section>
       )}
+
+      <section aria-labelledby="reading-heading" className="mt-14 max-w-3xl">
+        <h2 id="reading-heading" className="font-display text-2xl">How to read these figures</h2>
+        <FactList facts={soldReading} className="mt-4 text-slate-600" />
+      </section>
     </div>
   )
 }

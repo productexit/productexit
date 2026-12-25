@@ -266,6 +266,13 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 		Origin: cfg.PublicWebOrigin, ShellURL: shellURL, Images: images,
 	})
 
+	// Tells Bing and others when a sitemap address appears, changes or goes.
+	indexNowEndpoint := ""
+	if cfg.Env == "production" {
+		indexNowEndpoint = service.IndexNowEndpoint
+	}
+	go service.NewIndexNowService(pool, logger, seoSvc, indexNowEndpoint).RunAnnouncer(closerCtx, 10*time.Minute)
+
 	// New public listings go to Product Exit's own Facebook Page and X account
 	// (platform_settings.social_autopost); removed listings' posts come down.
 	socialSvc := service.NewSocialService(pool, logger, integrationStore, listingSvc, seoSvc, cfg.PublicWebOrigin)

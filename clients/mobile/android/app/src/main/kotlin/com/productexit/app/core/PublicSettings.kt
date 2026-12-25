@@ -21,6 +21,8 @@ data class PublicSettings(
     /** Null from a server that has no listing types. */
     val channelListingsEnabled: Boolean? = null,
     val turnstileSiteKey: String? = null,
+    /** Who pays Escrow.com's own fee: `buyer`, `seller` or `split`. */
+    val escrowFeePayer: String? = null,
 )
 
 /** Reads the settings once, and again after ten minutes. */

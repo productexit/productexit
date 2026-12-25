@@ -114,6 +114,15 @@ class OffersApi(private val api: ApiClient) {
     suspend fun decline(offerId: String) = api.call("POST", "/api/v1/offers/${segment(offerId)}/decline")
     suspend fun withdraw(offerId: String) = api.call("POST", "/api/v1/offers/${segment(offerId)}/withdraw")
 
+    /** Until their first offer, an unfinished buyer profile is pointed out on the form. Null when there is nothing to say. */
+    suspend fun firstOfferNudge(): String? {
+        val profile = api.get<ProfileReply>("/api/v1/me/buyer-profile").profile
+        if (profile.offerCount > 0 || profile.completeness >= 100) return null
+        return "Your buyer profile is ${profile.completeness}% complete. Finish it so sellers know who you are before your first offer."
+    }
+
+    @Serializable private class ProfileReply(val profile: Profile)
+    @Serializable private class Profile(val completeness: Int, val offerCount: Int)
     @Serializable private class OfferList(val offers: List<OfferThread>)
     @Serializable private class Accepted(val dealId: String)
     @Serializable private class Empty

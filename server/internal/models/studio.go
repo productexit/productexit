@@ -16,7 +16,7 @@ const (
 
 // Readiness checklist item keys. connect_repo, code_scan, and runbook are
 // kept so older responses still parse; Readiness no longer emits them.
-// verify_revenue is omitted for pre-revenue products.
+// verify_revenue is optional, and omitted for pre-revenue products.
 const (
 	ReadyRepo     = "connect_repo"
 	ReadyCodeScan = "code_scan"

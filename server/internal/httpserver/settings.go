@@ -18,6 +18,7 @@ func (h *handlers) publicSettings(w http.ResponseWriter, r *http.Request) {
 		PublicSettings:   settings,
 		TurnstileSiteKey: h.turnstileSiteKey(),
 		BackgroundChecks: h.backgroundChecksOffered(r),
+		StripeConnect:    h.deps.Revenue != nil && h.deps.Revenue.StripeConnectOffered(),
 	})
 }
 

@@ -32,4 +32,7 @@ type publicSettingsBody struct {
 	// BackgroundChecks is true once Checkr is configured and a check can be
 	// bought (or checks are free). Until then the SPA hides background checks.
 	BackgroundChecks bool `json:"backgroundChecks"`
+	// StripeConnect is true once sellers can connect Stripe for verified
+	// revenue. Until then Studio hides it.
+	StripeConnect bool `json:"stripeConnect"`
 }

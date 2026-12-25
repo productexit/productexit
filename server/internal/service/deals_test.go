@@ -103,7 +103,7 @@ func TestStudioToDealFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Listing.Inclusions) != 2 || readyCount(p.Readiness) != 5 {
+	if len(p.Listing.Inclusions) != 2 || readyCount(p.Readiness) != 4 {
 		t.Fatalf("after edits: inclusions %v, ready %d", p.Listing.Inclusions, readyCount(p.Readiness))
 	}
 	if _, err := studio.Publish(ctx, seller, p.ID); err == nil {

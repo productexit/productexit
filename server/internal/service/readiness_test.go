@@ -17,7 +17,7 @@ func TestReadinessAllDone(t *testing.T) {
 		HasDescription: true, HasSaleReason: true, PriceConfirmed: true, HasHandoverTerms: true, HandoverSigned: true,
 	}
 	items := Readiness(in)
-	if len(items) != 6 || readyCount(items) != 6 {
+	if len(items) != 6 || readyCount(items) != 5 || requiredCount(items) != 5 {
 		t.Fatalf("items = %+v", items)
 	}
 	if itemByKey(items, models.ReadyRevenue).Detail != "Stripe · read-only access" {
@@ -59,6 +59,22 @@ func TestReadinessByStage(t *testing.T) {
 	half := Readiness(repos.ReadinessInput{HasDescription: true})
 	if copy := itemByKey(half, models.ReadyListingCopy); copy == nil || copy.Done {
 		t.Fatal("listing copy needs a sale reason too")
+	}
+}
+
+// A business with revenue can publish without connecting a payment provider:
+// its figures are then shown as self-reported.
+func TestReadinessRevenueIsOptional(t *testing.T) {
+	in := repos.ReadinessInput{
+		Stage: models.StagePostRevenue, DomainVerified: true, ServiceCount: 1, HasDescription: true, HasSaleReason: true,
+		PriceConfirmed: true, HasHandoverTerms: true, HandoverSigned: true,
+	}
+	items := Readiness(in)
+	if rev := itemByKey(items, models.ReadyRevenue); rev == nil || !rev.Optional || rev.Done {
+		t.Fatalf("revenue item = %+v", rev)
+	}
+	if left := requiredCount(items) - readyCount(items); left != 0 {
+		t.Fatalf("%d steps left, want 0", left)
 	}
 }
 

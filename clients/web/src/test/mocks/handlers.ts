@@ -118,7 +118,7 @@ export const paidBackgroundCheck = {
   currency: 'usd',
 }
 
-const publicSettings = { successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true, channelListingsEnabled: false }
+export const publicSettings = { successFeeBps: 500, auctionDurationsDays: [3, 5, 7, 10, 14, 30], loiThresholdCents: 5_000_000, loiThresholds: { USD: 5_000_000, EUR: 4_629_629, AUD: 7_638_888, CAD: 6_944_444, GBP: 0 }, earlyAccessHours: 48, freeSavedSearchLimit: 3, freeWatchlistLimit: 25, supportedCurrencies: ['USD', 'EUR', 'GBP', 'AUD', 'CAD'], fxRatesAsOf: '2026-11-24', waitlistMode: false, turnstileSiteKey: '', escrowFeePayer: 'buyer', publishRequiresKyc: false, listingReviewMode: 'off', backgroundChecks: true, stripeConnect: true, channelListingsEnabled: false }
 
 export const handlers = [
   http.get('*/api/v1/me/background-check', () => HttpResponse.json(paidBackgroundCheck)),

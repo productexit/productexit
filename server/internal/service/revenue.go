@@ -293,6 +293,12 @@ func (s *RevenueService) verifyState(state string, at time.Time) (productID, use
 	return productID, userID, nil
 }
 
+// StripeConnectOffered reports whether sellers can connect Stripe: the Connect
+// client id and the platform's secret key are both set.
+func (s *RevenueService) StripeConnectOffered() bool {
+	return s.client.Configured()
+}
+
 // StripeAuthorizeURL starts the OAuth flow for one of the owner's products.
 func (s *RevenueService) StripeAuthorizeURL(ctx context.Context, ownerID, productID uuid.UUID) (string, error) {
 	if err := s.connectableProduct(ctx, ownerID, productID); err != nil {

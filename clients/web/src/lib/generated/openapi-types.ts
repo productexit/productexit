@@ -17077,6 +17077,8 @@ export interface components {
             turnstileSiteKey: string;
             /** @description Background checks can be started: Checkr is configured and the check is on sale (or free). False hides them in the SPA. */
             backgroundChecks: boolean;
+            /** @description Sellers can connect Stripe for verified revenue: the Connect client id and secret key are set. False hides it in Studio. */
+            stripeConnect: boolean;
             /** @description Currencies a listing can be priced in (what Escrow.com settles) */
             supportedCurrencies: string[];
             /** @description Date (YYYY-MM-DD) of the reference rates behind converted prices; empty until the first refresh */

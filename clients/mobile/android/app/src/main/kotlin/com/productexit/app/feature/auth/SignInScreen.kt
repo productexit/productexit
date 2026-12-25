@@ -1,147 +1,76 @@
 package com.productexit.app.feature.auth
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.productexit.app.R
-import com.productexit.app.feature.common.TitledScreen
+import com.productexit.app.feature.common.Action
+import com.productexit.app.feature.common.Banner
+import com.productexit.app.feature.common.BotCheckView
+import com.productexit.app.feature.common.FormColumn
+import com.productexit.app.feature.common.PeButton
 
+/** @param reason why they are asked, when it isn't their own idea, or why they were signed out. */
 @Composable
-fun SignInScreen(viewModel: SignInViewModel, onClose: () -> Unit) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.step) { if (state.step == SignInStep.Done) onClose() }
-    BackHandler(enabled = state.step == SignInStep.SecondFactor) { viewModel.backToPassword() }
+internal fun PasswordStep(
+    viewModel: SignInViewModel,
+    state: SignInUiState,
+    email: String,
+    onEmail: (String) -> Unit,
+    reason: String?,
+    siteUrl: String,
+    onForgot: () -> Unit,
+    onSignUp: () -> Unit,
+    modifier: Modifier,
+    /** Tries the saved sign-in again. Null unless there is one and the server couldn't be reached. */
+    offline: (() -> Unit)? = null,
+) {
+    // Only in memory: saved state is written to disk.
+    var password by remember { mutableStateOf("") }
+    val submit = { viewModel.submitPassword(email, password) }
 
-    val back = { if (state.step == SignInStep.SecondFactor) viewModel.backToPassword() else onClose() }
-    TitledScreen(
-        title = if (state.step == SignInStep.SecondFactor) "Two-factor code" else "Sign in",
-        navigationIcon = { IconButton(back) { Icon(painterResource(R.drawable.ic_back), "Back") } },
-    ) { modifier ->
-        Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
-            when (state.step) {
-                SignInStep.Password, SignInStep.Done -> PasswordStep(state, viewModel::submitPassword)
-                SignInStep.SecondFactor -> SecondFactorStep(state, viewModel::submitCode, viewModel::useRecoveryCode)
-            }
+    FormColumn(modifier) {
+        Intro("Welcome back", "Buy and sell software businesses.")
+        if (reason != null) Banner(reason, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (offline != null) {
+            Banner(
+                "You're still signed in, but Product Exit can't be reached. Check your connection.",
+                title = "You're offline", action = Action("Try again", offline),
+            )
         }
+        EmailField(email, onEmail)
+        PasswordField("Password", password, { password = it }, onDone = submit)
+        viewModel.botCheck?.let { BotCheckView(it, siteUrl, onRetryLoad = viewModel::loadBotCheck) }
+        Notice(state.error)
+        PeButton("Sign in", submit, busy = state.busy)
+        LinkButton("Forgot password?", onForgot, enabled = !state.busy)
+        LinkButton("New here? Create an account", onSignUp, enabled = !state.busy)
     }
 }
 
 @Composable
-private fun PasswordStep(state: SignInUiState, onSubmit: (String, String) -> Unit) {
-    var email by rememberSaveable { mutableStateOf("") }
-    // Not rememberTextFieldState: saved state is written to disk.
-    val password = remember { TextFieldState() }
-    val submit = { onSubmit(email, password.text.toString()) }
-
-    OutlinedTextField(
-        value = email,
-        onValueChange = { email = it },
-        label = { Text("Email") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Email,
-            imeAction = ImeAction.Next,
-        ),
-        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
-    )
-    OutlinedSecureTextField(
-        state = password,
-        label = { Text("Password") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        onKeyboardAction = { submit() },
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp).semantics { contentType = ContentType.Password },
-    )
-    ErrorText(state.error)
-    SubmitButton("Sign in", state.busy, submit)
-}
-
-@Composable
-private fun SecondFactorStep(state: SignInUiState, onSubmit: (String) -> Unit, onUseRecoveryCode: (Boolean) -> Unit) {
+internal fun SecondFactorStep(viewModel: SignInViewModel, state: SignInUiState, reason: String?, modifier: Modifier) {
     val recovery = state.useRecoveryCode
     var code by remember(recovery) { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(recovery) { focus.requestFocus() }
+    val anchor = remember { FieldAnchor() }
+    LaunchedEffect(recovery) { anchor.show() }
+    val submit = { viewModel.submitCode(code) }
 
-    Text(
-        if (recovery) "Enter one of the recovery codes you saved." else "Enter the code from your authenticator app.",
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.padding(bottom = 16.dp),
-    )
-    OutlinedTextField(
-        value = code,
-        onValueChange = { code = it },
-        label = { Text(if (recovery) "Recovery code" else "Six-digit code") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            capitalization = if (recovery) KeyboardCapitalization.Characters else KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = if (recovery) KeyboardType.Text else KeyboardType.Number,
-            imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { onSubmit(code) }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-    )
-    ErrorText(state.error)
-    SubmitButton("Continue", state.busy) { onSubmit(code) }
-    TextButton({ onUseRecoveryCode(!recovery) }, Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
-        Text(if (recovery) "Use an authenticator code" else "Use a recovery code")
-    }
-}
-
-@Composable
-private fun ErrorText(error: String?) {
-    if (error == null) return
-    Text(
-        error,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-        // Read out by TalkBack when it appears.
-        modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
-
-@Composable
-private fun SubmitButton(label: String, busy: Boolean, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 48.dp), enabled = !busy) {
-        Text(if (busy) "Please wait" else label)
+    FormColumn(modifier) {
+        if (reason != null) Banner(reason, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Muted(if (recovery) "Enter one of the recovery codes you saved." else "Enter the code from your authenticator app.")
+        CodeField(recovery, code, { code = it }, anchor = anchor, onDone = submit)
+        Notice(state.error)
+        PeButton("Continue", submit, busy = state.busy)
+        LinkButton(
+            if (recovery) "Use an authenticator code" else "Use a recovery code",
+            { viewModel.useRecoveryCode(!recovery) }, enabled = !state.busy,
+        )
     }
 }

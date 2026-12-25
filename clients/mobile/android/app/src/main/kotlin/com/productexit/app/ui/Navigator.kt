@@ -50,6 +50,11 @@ class Navigator(
         go(SignInRoute)
     }
 
+    fun signUp() {
+        pending = null
+        go(SignUpRoute)
+    }
+
     /** Called by the sign-in screens when they leave the stack. */
     fun signInClosed(signedIn: Boolean) {
         val action = pending

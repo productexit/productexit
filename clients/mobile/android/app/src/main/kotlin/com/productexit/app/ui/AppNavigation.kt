@@ -39,6 +39,7 @@ import androidx.navigation.compose.rememberNavController
 import com.productexit.app.AppContainer
 import com.productexit.app.feature.account.accountGraph
 import com.productexit.app.feature.auth.AuthNotices
+import com.productexit.app.feature.auth.ConfirmEmailBanner
 import com.productexit.app.feature.auth.authGraph
 import com.productexit.app.feature.blocks.blocksGraph
 import com.productexit.app.feature.browse.browseGraph
@@ -86,7 +87,7 @@ fun AppNavigation(container: AppContainer, links: MutableStateFlow<AppLink?>) {
             bottomBar = { entry.currentTab()?.let { TabBar(nav, it, unread) } },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
-                NavHost(nav, startDestination = BrowseRoute) {
+                NavHost(nav, startDestination = BrowseRoute, Modifier.weight(1f)) {
                     browseGraph(container.browse)
                     savedGraph(container.saved)
                     inboxGraph(container.inbox)
@@ -97,6 +98,7 @@ fun AppNavigation(container: AppContainer, links: MutableStateFlow<AppLink?>) {
                     accountGraph(container.account)
                     authGraph(container.auth)
                 }
+                if (entry.currentTab() != null) ConfirmEmailBanner(container.auth)
             }
         }
         AuthNotices(container.auth)

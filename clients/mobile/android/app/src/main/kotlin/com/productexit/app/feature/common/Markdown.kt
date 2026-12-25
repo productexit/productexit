@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -203,6 +204,9 @@ object Markdown {
     }
 }
 
+/** Opens the links in markdown some other way than the navigator does, such as inside a dialog. */
+val LocalOnLink = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** Draws markdown. Links open in the app when it has the page, else in the browser. */
 @Composable
 fun MarkdownText(markdown: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge) {
@@ -269,10 +273,10 @@ private fun Cells(cells: List<List<Span>>, style: TextStyle) {
 
 @Composable
 private fun styled(spans: List<Span>): AnnotatedString {
-    val navigator = LocalNavigator.current
+    val onLink = LocalOnLink.current ?: LocalNavigator.current::openUrl
     val linkColor = MaterialTheme.colorScheme.primary
     val codeColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    return remember(spans, linkColor, navigator) {
+    return remember(spans, linkColor, onLink) {
         buildAnnotatedString {
             spans.forEach { span ->
                 val look = SpanStyle(
@@ -287,7 +291,7 @@ private fun styled(spans: List<Span>): AnnotatedString {
                     withStyle(look) { append(span.text) }
                 } else {
                     val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
-                    withLink(LinkAnnotation.Clickable(url, styles) { navigator.openUrl(url) }) { withStyle(look) { append(span.text) } }
+                    withLink(LinkAnnotation.Clickable(url, styles) { onLink(url) }) { withStyle(look) { append(span.text) } }
                 }
             }
         }

@@ -7,6 +7,7 @@ import com.productexit.app.core.net.ErrorCode
 import com.productexit.app.core.session.SecondFactor
 import com.productexit.app.core.session.SessionRepository
 import com.productexit.app.core.session.SignInResult
+import com.productexit.app.feature.common.BotCheck
 import com.productexit.app.feature.common.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,7 @@ data class SignInUiState(
  * The two sign-in steps. Passwords and codes stay in memory: never in saved
  * instance state, which the system writes to disk.
  */
-class SignInViewModel(private val session: SessionRepository) : ViewModel() {
+class SignInViewModel(private val session: SessionRepository, val botCheck: BotCheck? = null) : ViewModel() {
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state.asStateFlow()
 
@@ -38,8 +39,15 @@ class SignInViewModel(private val session: SessionRepository) : ViewModel() {
             _state.update { it.copy(error = "Enter your email and password.") }
             return
         }
+        if (_state.value.busy || botCheck?.allowsSubmit() == false) return
         // The password is sent exactly as typed: spaces can be part of it.
-        attempt { session.signIn(email.trim(), password) }
+        attempt {
+            try {
+                session.signIn(email.trim(), password, botCheck?.token)
+            } finally {
+                botCheck?.reset() // a token works once
+            }
+        }
     }
 
     fun submitCode(value: String) {
@@ -55,6 +63,10 @@ class SignInViewModel(private val session: SessionRepository) : ViewModel() {
             SecondFactor.Code(value.filterNot(Char::isWhitespace))
         }
         attempt { session.signInWithSecondFactor(token, factor) }
+    }
+
+    fun loadBotCheck() {
+        viewModelScope.launch { botCheck?.load() }
     }
 
     fun useRecoveryCode(use: Boolean) = _state.update { it.copy(useRecoveryCode = use, error = null) }

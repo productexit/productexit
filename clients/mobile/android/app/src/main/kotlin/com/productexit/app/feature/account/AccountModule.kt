@@ -25,3 +25,4 @@ fun NavGraphBuilder.accountGraph(module: AccountModule) {
     composable<HelpRoute> { Stub("HelpRoute") }
     composable<LegalRoute> { Stub("LegalRoute") }
 }
+@kotlinx.serialization.Serializable data object ChangeEmailRoute

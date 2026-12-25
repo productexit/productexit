@@ -13,6 +13,7 @@ import { ForgotPasswordPage } from './pages/forgot-password-page'
 import { GitHubCallbackPage } from './pages/github-callback-page'
 import { GuidePage } from './pages/guide-page'
 import { GuidesPage } from './pages/guides-page'
+import { AboutPage } from './pages/about-page'
 import { HelpPage } from './pages/help-page'
 import { LegalPage } from './pages/legal-page'
 import { ListingPage } from './pages/listing-page'
@@ -27,6 +28,7 @@ import { PricingPage } from './pages/pricing-page'
 import { ProfilePage } from './pages/profile-page'
 import { PublicProfilePage } from './pages/public-profile-page'
 import { ResetPasswordPage } from './pages/reset-password-page'
+import { SalePage } from './pages/sale-page'
 import { SignupPage } from './pages/signup-page'
 import { SoldPage } from './pages/sold-page'
 import { SoldSalePage } from './pages/sold-sale-page'
@@ -126,6 +128,8 @@ export function App() {
             <Route index element={<HomePage />} />
             <Route path="listings" element={<BrowsePage />} />
             <Route path="listings/:listingId" element={<ListingPage />} />
+            <Route path="software-businesses-for-sale" element={<SalePage />} />
+            <Route path="software-businesses-for-sale/:list" element={<SalePage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="signup" element={<SignupPage />} />
             <Route path="valuation" element={<ValuationPage />} />
@@ -143,6 +147,7 @@ export function App() {
             <Route path="guides" element={<GuidesPage />} />
             <Route path="guides/:slug" element={<GuidePage />} />
             <Route path="help" element={<HelpPage />} />
+            <Route path="about" element={<AboutPage />} />
             <Route path="legal/:kind" element={<LegalPage />} />
             <Route path="legal/:kind/v/:version" element={<LegalPage />} />
             <Route path="terms" element={<Redirect to="/legal/terms" />} />

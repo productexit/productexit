@@ -234,14 +234,30 @@ func (s *SEOService) render(ctx context.Context, rawPath string) (SEOPage, error
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
 	if page, ok := fixedPages[path]; ok {
 		m := fixedMeta(path, page)
-		if path == "/help" {
+		switch path {
+		case "/help":
 			m.BodyHTML += guideLinks(slices.DeleteFunc(slices.Clone(s.guides.List()), func(g guides.Guide) bool { return !slices.Contains(g.Tags, "help") }))
+		case "/pricing":
+			body, err := s.pricingBody(ctx)
+			if err != nil {
+				return pageMeta{}, "", err
+			}
+			m.BodyHTML += body
+		case "/valuation":
+			m.BodyHTML += valuationBody()
 		}
 		return m, "", nil
+	}
+	if page, ok := salePageFor(path); ok {
+		m, err := s.saleListMeta(ctx, page)
+		return m, "", err
 	}
 	switch {
 	case path == "/":
 		m, err := s.homeMeta(ctx)
+		return m, "", err
+	case path == "/about":
+		m, err := s.aboutMeta(ctx)
 		return m, "", err
 	case path == "/listings":
 		m, err := s.browseMeta(ctx)
@@ -257,8 +273,8 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 		return m, "", err
 	case path == "/sold":
 		m := soldIndexMeta()
-		links, err := s.soldLinks(ctx)
-		m.BodyHTML += links
+		body, err := s.soldBody(ctx)
+		m.BodyHTML += body
 		return m, "", err
 	case strings.HasPrefix(path, "/sold/stories/"):
 		return s.storyMeta(ctx, strings.TrimPrefix(path, "/sold/stories/"), path)
@@ -469,10 +485,9 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 		return pageMeta{}, "", err
 	}
 	title := page.Label + " software and SaaS businesses for sale · Product Exit"
-	// The page stays indexable with no listings: its intro is the content. The
-	// description is the intro's first paragraph, or a plain line if an intro was never written.
+	// The description is the intro's first paragraph, or a plain line if an intro was never written.
 	paras := IntroParagraphs(page.Intro)
-	desc := "Buy and sell " + strings.ToLower(page.Label) + " software and SaaS businesses on Product Exit, with verified figures, escrow and a guided handover."
+	desc := "Buy and sell " + strings.ToLower(page.Label) + " software and SaaS businesses on Product Exit, with escrow and a guided handover."
 	if len(paras) > 0 {
 		desc = clip(paras[0], 200)
 	}
@@ -484,9 +499,11 @@ func (s *SEOService) categoryMeta(ctx context.Context, slug string) (pageMeta, s
 		return pageMeta{}, "", err
 	}
 	body.WriteString(links)
+	// With nothing for sale the page still opens, but search engines skip it
+	// until it has a listing (the sitemap leaves it out too).
 	return pageMeta{
 		Status: http.StatusOK, Title: title, Description: desc, Path: path,
-		BodyHTML: body.String(),
+		NoIndex: links == "", BodyHTML: body.String(),
 	}, "", nil
 }
 
@@ -733,6 +750,8 @@ func (s *SEOService) Robots() string {
 type sitemapURL struct {
 	Loc     string `xml:"loc"`
 	LastMod string `xml:"lastmod,omitempty"`
+	// version changes whenever the page does, for IndexNow; LastMod is only a day.
+	version string
 }
 
 func renderURLSet(urls []sitemapURL) string {
@@ -834,17 +853,36 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 			urls = append(urls, sitemapURL{
 				Loc:     s.opts.Origin + models.ListingPathFor(r.AssetType, r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
 				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),
+				version: r.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			})
 		}
 		return urls, nil
 	case "categories":
-		urls := make([]sitemapURL, 0, len(models.Categories))
-		for _, c := range models.Categories {
+		// Only pages with something for sale; the empty ones are noindex.
+		hidden, err := repos.SearchHiddenListings(ctx, s.pool)
+		if err != nil {
+			return nil, err
+		}
+		stocked, err := repos.StockedCategories(ctx, s.pool, slices.Collect(maps.Keys(hidden)))
+		if err != nil {
+			return nil, err
+		}
+		urls := make([]sitemapURL, 0, len(salePages)+len(stocked))
+		for _, p := range salePages {
+			_, total, err := s.indexableListings(ctx, p.filter)
+			if err != nil {
+				return nil, err
+			}
+			if total > 0 {
+				urls = append(urls, sitemapURL{Loc: s.opts.Origin + p.path})
+			}
+		}
+		for _, c := range stocked {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/c/" + c})
 		}
 		return urls, nil
 	case "static":
-		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/listings"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
+		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/listings"}, {Loc: s.opts.Origin + "/about"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
 		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
 		}

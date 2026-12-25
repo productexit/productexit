@@ -16,6 +16,7 @@ import { Analytics } from '../features/platform/analytics'
 import { PendingWatchHost } from '../features/watch/watch-button'
 import { CookieNotice } from '../features/legal/cookie-notice'
 import { ReacceptanceHost } from '../features/legal/reacceptance'
+import { SALE_PAGES_ROOT } from '../features/marketplace/sale-pages'
 import { RateLimitToastHost } from '../features/platform/toast'
 import { COMPANY_LEGAL_NAME, FOOTER_TAGLINE } from '../lib/positioning'
 
@@ -184,6 +185,9 @@ export function Layout() {
               </li>
             ))}
             <li>
+              <Link to={SALE_PAGES_ROOT} className="hover:text-ink">Software for sale</Link>
+            </li>
+            <li>
               <Link to="/sold" className="hover:text-ink">Recently sold</Link>
             </li>
             <li>
@@ -197,6 +201,9 @@ export function Layout() {
             </li>
             <li>
               <Link to="/help" className="hover:text-ink">Help</Link>
+            </li>
+            <li>
+              <Link to="/about" className="hover:text-ink">About</Link>
             </li>
           </ul>
           <SocialAccounts />

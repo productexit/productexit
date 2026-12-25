@@ -8,6 +8,8 @@ import { useCalculateValuation, useEmailValuationReport } from '../features/valu
 import { savePrefill } from '../features/valuation/prefill'
 import type { ValuationInputs, ValuationResult } from '../features/valuation/schemas'
 import { moneyTextToCents } from '../lib/format'
+import { FactList } from '../components/fact-list'
+import { valuationCaveat, valuationExample, valuationFactors, valuationMethod } from '../lib/page-copy'
 
 const inputClass =
   'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -342,14 +344,12 @@ export function ValuationPage() {
         <h2 id="valuation-method" className="text-xl font-bold tracking-tight">
           How this works
         </h2>
-        <p className="mt-2 leading-relaxed text-slate-600">
-          Small SaaS businesses usually sell for a multiple of their annual recurring revenue. We start from a typical multiple for your category, based on public
-          small-business SaaS benchmarks until we have enough sales on Product Exit, then adjust it for growth, churn, profit margin, age, how much of your time the business
-          needs, how concentrated your customers are and whether your revenue is verified. The low and high figures are a fixed spread around the middle.
-        </p>
-        <p className="mt-3 text-sm font-medium text-slate-700">
-          This is an estimate, not financial advice. What a buyer pays depends on the buyer and on diligence.
-        </p>
+        <p className="mt-2 leading-relaxed text-slate-600">{valuationMethod}</p>
+        <h3 className="mt-6 font-bold">What moves the multiple</h3>
+        <FactList facts={valuationFactors} className="mt-2 text-slate-600" />
+        <h3 className="mt-6 font-bold">A worked example</h3>
+        <p className="mt-2 leading-relaxed text-slate-600">{valuationExample}</p>
+        <p className="mt-6 text-sm font-medium text-slate-700">{valuationCaveat}</p>
         <p className="mt-3 text-sm text-slate-600">
           Already know your price? <Link to="/signup" className="font-semibold text-brand-700">Create an account</Link> and list it.
         </p>

@@ -213,9 +213,8 @@ func TestSEOEscapesAndPages(t *testing.T) {
 	if err != nil || cat.Status != 200 || !strings.Contains(cat.HTML, "<title>Finance software and SaaS businesses for sale · Product Exit</title>") {
 		t.Fatalf("category: %v %d", err, cat.Status)
 	}
-	// A category with no listings is still a page worth indexing: its intro is the content.
 	if strings.Contains(cat.HTML, "noindex") || strings.Contains(cat.HTML, `name="description" content=""`) {
-		t.Fatalf("empty category page is noindex or has no description:\n%s", cat.HTML)
+		t.Fatalf("a category with a listing is noindex or has no description:\n%s", cat.HTML)
 	}
 	if bad, _ := seo.Render(ctx, "/c/nonsense"); bad.Status != 404 {
 		t.Fatalf("unknown category = %d", bad.Status)
@@ -347,7 +346,7 @@ func TestSEOProfileAggregateRating(t *testing.T) {
 // canonical link, and are announced in the sitemap.
 func TestSEOFixedPages(t *testing.T) {
 	ctx := context.Background()
-	seo := newSEO(t, nil)
+	seo := newSEO(t, newTestPool(t)) // /pricing reads the plans
 	static, err := seo.Sitemap(ctx, "static")
 	if err != nil {
 		t.Fatal(err)

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { FormError } from '../components/form'
 import { useAuth } from '../features/auth/auth-context'
 import { intervalLabel, isProPlan, useBillingCatalog, useCheckout, useMyBilling } from '../features/billing/api'
-import { usePublicSettings, type PublicSettings } from '../features/platform/api'
+import { formatBps, usePublicSettings, type PublicSettings } from '../features/platform/api'
 import { formatMoney } from '../lib/money'
 
 function comparison(s: PublicSettings): { feature: string; free: string; pro: string }[] {
@@ -104,6 +104,16 @@ export function PricingPage() {
         <div className="mt-3"><FormError error={checkout.error} /></div>
         <p className="mt-3 text-sm text-slate-600">Cancel any time from your billing page. Pro lasts to the end of the period you paid for.</p>
       </section>
+
+      {settings.data && (
+        <section aria-labelledby="selling-heading" className="mt-10">
+          <h2 id="selling-heading" className="text-xl font-bold">Selling</h2>
+          <p className="mt-2 text-slate-600">
+            Listing is free. When a sale closes, the seller pays a success fee, normally {formatBps(settings.data.successFeeBps, 'en-US')} of the sale price.{' '}
+            <Link to="/legal/fees" className="font-semibold text-brand-700">All fees</Link>
+          </p>
+        </section>
+      )}
     </div>
   )
 }

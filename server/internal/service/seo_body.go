@@ -42,30 +42,39 @@ func paragraphsHTML(paras []string) string {
 	return b.String()
 }
 
-// listingLinks lists the public listings a visitor with no account sees, newest
-// first. An empty category means all of them. Search masks NDA-hidden names and
-// leaves out early access, as it does for the marketplace. Listings kept out of
-// search engines (search_hidden_listings) are left out here.
-func (s *SEOService) listingLinks(ctx context.Context, category string) (string, error) {
-	f := repos.ListingFilter{Limit: MaxListingPageSize}
-	if category != "" {
-		f.Categories = []string{category}
-	}
+// indexableListings are the listings matching f that a visitor with no account
+// sees, newest first, and how many there are. Search masks NDA-hidden names and
+// figures and leaves out early access, as it does for the marketplace. Listings
+// kept out of search engines (search_hidden_listings) are left out here.
+func (s *SEOService) indexableListings(ctx context.Context, f repos.ListingFilter) ([]models.ListingSummary, int, error) {
+	f.Limit = MaxListingPageSize
 	page, err := s.listings.Search(ctx, f, nil)
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
 	hidden, err := repos.SearchHiddenListings(ctx, s.pool)
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
-	page.Listings = slices.DeleteFunc(page.Listings, func(l models.ListingSummary) bool { return hidden[l.ID] })
-	if len(page.Listings) == 0 {
-		return "", nil
+	found := len(page.Listings)
+	list := slices.DeleteFunc(page.Listings, func(l models.ListingSummary) bool { return hidden[l.ID] })
+	return list, page.Total - (found - len(list)), nil
+}
+
+// listingLinks lists the indexable listings with links. An empty category means
+// all of them. It is "" when there are none.
+func (s *SEOService) listingLinks(ctx context.Context, category string) (string, error) {
+	f := repos.ListingFilter{}
+	if category != "" {
+		f.Categories = []string{category}
+	}
+	list, _, err := s.indexableListings(ctx, f)
+	if err != nil || len(list) == 0 {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("<h2>Listings</h2><ul>")
-	for _, l := range page.Listings {
+	for _, l := range list {
 		b.WriteString("<li>" + linkHTML(l.Path, l.Name))
 		if l.Tagline != "" {
 			b.WriteString(": " + html.EscapeString(l.Tagline))
@@ -89,14 +98,15 @@ func (s *SEOService) homeMeta(ctx context.Context) (pageMeta, error) {
 	}
 	b.WriteString("</ul><h2>More</h2><ul>")
 	for _, l := range [][2]string{
-		{"/listings", "All listings"}, {"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
-		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"},
+		{"/listings", "All listings"}, {salePagesRoot, "Software businesses for sale"}, {"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
+		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"}, {"/about", "About"},
 	} {
 		b.WriteString("<li>" + linkHTML(l[0], l[1]) + "</li>")
 	}
 	b.WriteString("</ul>")
 	return pageMeta{
 		Status: http.StatusOK, Title: "Product Exit: buy and sell software and YouTube channels", Description: defaultDescription, Path: "/",
+		JSONLD:   []any{map[string]any{"@context": "https://schema.org", "@graph": []any{s.organizationLD(), s.websiteLD()}}},
 		BodyHTML: b.String(),
 	}, nil
 }

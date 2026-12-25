@@ -9,6 +9,7 @@ const articles: { slug: string; title: string; summary: string }[] = [
   { slug: 'escrow-steps', title: 'Escrow, step by step', summary: 'What the buyer and seller each do on Escrow.com, who pays which fee, and the inspection period.' },
   { slug: 'disputes', title: 'Disputes', summary: 'How to raise an issue, what support can and can’t do, and how an issue ends.' },
   { slug: 'contacting-support', title: 'Contacting support', summary: 'What to include, how fast we reply, and what we will never ask you for.' },
+  { slug: 'deleting-your-account', title: 'Deleting your account', summary: 'How to delete your account and its data, what is removed after 14 days, and what is kept.' },
 ]
 
 const faqs: { q: string; a: ReactNode }[] = [

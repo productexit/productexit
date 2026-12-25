@@ -49,7 +49,7 @@ Our replies come from support@productexit.com. If someone claiming to be Product
 - **Lost two-factor device and recovery codes.** Email support from your account's address. We can start a reset. Then log in on the website with your password, choose **Verify your identity instead**, and complete the identity check. Only then is two-factor removed.
 - **Not receiving emails.** Check your spam folder and your notification settings. If emails to your address bounced, we may have paused sending to it; tell us and we can turn it back on.
 - **Escrow status looks wrong.** The deal room can lag Escrow.com by about 5 minutes. Use **Check status** on the **Escrow** card first. See [Escrow, step by step](/guides/escrow-steps).
-- **Your data or deleting your account.** Go to **Account → Your data** to export your data or delete your account.
+- **Your data or deleting your account.** Go to **Account → Your data** to export your data or delete your account. See [Deleting your account](/guides/deleting-your-account).
 
 ## Reporting a security problem
 

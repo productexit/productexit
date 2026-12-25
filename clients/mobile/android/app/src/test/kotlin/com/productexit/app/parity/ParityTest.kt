@@ -62,7 +62,12 @@ class ParityTest {
     )
 
     /** Paths the app builds from a helper, by the parts that must be in its sources, with interpolations as `{}`. */
-    private val builtFromParts = mapOf<String, List<String>>()
+    private val builtFromParts = mapOf(
+        "/api/v1/auth/login" to listOf("\"/api/v1/auth/{}\"", "signIn(\"login\""),
+        "/api/v1/auth/login/mfa" to listOf("\"/api/v1/auth/{}\"", "signIn(\"login/mfa\""),
+        "/api/v1/auth/signup" to listOf("\"/api/v1/auth/{}\"", "signIn(\"signup\""),
+        "/api/v1/auth/refresh" to listOf("\"/api/v1/auth/{}\"", "call(\"refresh\""),
+    )
 
     /** Not for buyers before a deal: the admin portal, other services' webhooks, Studio and deal rooms. */
     private fun outOfScope(path: String) = listOf("/api/v1/admin", "/api/v1/webhooks", "/api/v1/studio", "/api/v1/deals")

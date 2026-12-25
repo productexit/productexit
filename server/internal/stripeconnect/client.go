@@ -61,6 +61,12 @@ type APIError struct {
 
 func (e *APIError) Error() string { return fmt.Sprintf("stripe status %d %s", e.Status, e.Code) }
 
+// Configured reports whether sellers can connect an account.
+func (c *Client) Configured() bool {
+	_, err := c.configured()
+	return err == nil
+}
+
 func (c *Client) configured() (Config, error) {
 	cfg := c.cfg()
 	if cfg.ClientID == "" || cfg.SecretKey == "" {

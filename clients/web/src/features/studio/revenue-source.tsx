@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { longDate, money, timeAgo } from '../../lib/format'
+import { useStripeConnectOffered } from '../platform/api'
 import { useConnectApiKeySource, useConnectStripe, useDisconnectApiKeySource, useDisconnectStripe, type ApiKeySourceKind } from './api'
 import { activeSource, activeStripe } from './stripe-source'
 import type { Source, StudioProduct } from './schemas'
@@ -24,10 +25,11 @@ function syncText(s: Source): string {
   }
 }
 
-/** Connect button for the checklist: Stripe read-only access, nothing is ever written. */
+/** Connect button for the checklist: Stripe read-only access, nothing is ever written. Hidden until Stripe is set up on the site. */
 export function ConnectStripeButton({ product, label = 'Connect' }: { product: StudioProduct; label?: string }) {
   const connect = useConnectStripe(product.id)
-  if (activeStripe(product)) return null
+  const offered = useStripeConnectOffered()
+  if (!offered || activeStripe(product)) return null
   return (
     <span className="flex shrink-0 flex-col items-end gap-1">
       <button type="button" className={buttonClass} disabled={connect.isPending} onClick={() => connect.mutate()}>
@@ -78,10 +80,13 @@ function ConnectOutcome({ productId }: { productId: string }) {
 export function StripeSourceRow({ product }: { product: StudioProduct }) {
   const disconnect = useDisconnectStripe(product.id)
   const connect = useConnectStripe(product.id)
+  const offered = useStripeConnectOffered()
   const live = activeStripe(product)
   const past = product.sources.find((s) => s.kind === 'stripe' && s.disconnectedAt !== null)
   const stats = product.stats
   const currency = product.listing?.currency ?? 'USD'
+  // Not set up on the site: only a seller who already connected needs the row.
+  if (!offered && !live && !past) return null
 
   return (
     <li>
@@ -106,11 +111,11 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
           >
             {disconnect.isPending ? 'Disconnecting…' : 'Disconnect'}
           </button>
-        ) : (
+        ) : offered ? (
           <button type="button" className={buttonClass} disabled={connect.isPending} onClick={() => connect.mutate()}>
             {connect.isPending ? 'Opening…' : past ? 'Reconnect' : 'Connect'}
           </button>
-        )}
+        ) : null}
       </div>
       {live?.syncStatus === 'error' && live.syncNote && (
         <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { productId, readiness, studioProduct } from '../../test/mocks/fixtures'
-import { signedIn } from '../../test/mocks/handlers'
+import { publicSettings, signedIn } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
 
@@ -83,6 +83,36 @@ describe('Stripe connection in Studio', () => {
     open(studioProduct({ sources: [stripe] }), '?stripe=connected')
     const sources = await screen.findByRole('region', { name: 'Connected sources' })
     expect(within(sources).getByRole('status')).toHaveTextContent('Stripe is connected')
+  })
+
+  it('hides Stripe until it is set up on the site, keeping the other providers', async () => {
+    server.use(
+      http.get('*/api/v1/settings', async () => HttpResponse.json({ ...publicSettings, stripeConnect: false })),
+    )
+    open(studioProduct({ readiness: readiness([]), sources: [] }))
+    const sources = await openSources()
+    expect(within(sources).getByRole('button', { name: 'Connect Paddle' })).toBeInTheDocument()
+    expect(within(sources).queryByText('Stripe')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect Stripe' })).not.toBeInTheDocument()
+  })
+
+  it('still lets a connected seller disconnect Stripe while it is not set up', async () => {
+    server.use(
+      http.get('*/api/v1/settings', async () => HttpResponse.json({ ...publicSettings, stripeConnect: false })),
+    )
+    open(studioProduct({ sources: [stripe] }))
+    const sources = await openSources()
+    expect(within(sources).getByText('Stripe')).toBeInTheDocument()
+    expect(within(sources).getByRole('button', { name: 'Disconnect' })).toBeInTheDocument()
+  })
+
+  it('lets a business with revenue publish without verifying it', async () => {
+    const items = readiness(['verify_domain', 'accounts', 'listing_copy', 'asking_price', 'handover_terms']).map((i) =>
+      i.key === 'verify_revenue' ? { ...i, optional: true } : i)
+    open(studioProduct({ readiness: items, sources: [] }))
+    expect(await screen.findByText('Verify revenue (optional)')).toBeInTheDocument()
+    expect(screen.getByText('5 / 5 done')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'List for sale' })).toBeEnabled()
   })
 
   it('recommends connecting a revenue source without requiring it', async () => {

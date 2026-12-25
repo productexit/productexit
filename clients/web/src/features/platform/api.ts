@@ -23,6 +23,8 @@ export const publicSettingsSchema = z.object({
   publishRequiresKyc: z.boolean().default(false),
   listingReviewMode: z.enum(['off', 'first_listing', 'all']).default('off'),
   backgroundChecks: z.boolean().default(false),
+  /** Sellers can connect Stripe for verified revenue. */
+  stripeConnect: z.boolean().default(false),
   /** YouTube channels can be listed. */
   channelListingsEnabled: z.boolean().default(false),
 })
@@ -55,6 +57,11 @@ export function useTurnstileSiteKey(): string {
 export function useShowBackgroundChecks(status: BackgroundCheckStatus | undefined): boolean {
   const offered = usePublicSettings().data?.backgroundChecks ?? false
   return offered || (status !== undefined && status !== 'none')
+}
+
+/** Whether sellers can connect Stripe. False until the settings load, so it never flashes up when it's off. */
+export function useStripeConnectOffered(): boolean {
+  return usePublicSettings().data?.stripeConnect ?? false
 }
 
 /** Format basis points as a percentage: 500 → "5%", 250 → "2.5%". */

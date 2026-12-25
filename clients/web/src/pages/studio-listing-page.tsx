@@ -50,7 +50,7 @@ function readinessTitle(key: ReadinessKey, stage: StudioProduct['stage']): strin
     case 'code_scan':
       return 'Run code scan'
     case 'verify_revenue':
-      return stage === 'pre_revenue' ? 'Show traction' : 'Verify revenue'
+      return stage === 'pre_revenue' ? 'Show traction' : 'Verify revenue (optional)'
     case 'connect_revenue_source':
       return 'Connect a revenue source (recommended)'
     case 'verify_domain':

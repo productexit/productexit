@@ -20,9 +20,10 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 	}
 
 	// Pre-revenue used to ask sellers to "Show traction". That step is not on
-	// the checklist. Building and post-revenue still verify revenue.
+	// the checklist. Building and post-revenue show revenue verification as an
+	// optional step: without it the figures are labelled self-reported.
 	var revenueDone bool
-	revenueDetail := "Stripe or Paddle · read-only access"
+	revenueDetail := "Optional: connect your payment provider so buyers see verified revenue. Without it, your figures show as self-reported"
 	switch in.Stage {
 	case models.StagePostRevenue:
 		revenueDone = in.RevenueVerified
@@ -70,7 +71,7 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 		return channelReadiness(in, handoverDetail)
 	}
 	if in.Stage != models.StagePreRevenue {
-		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail})
+		items = append(items, models.ReadinessItem{Key: models.ReadyRevenue, Done: revenueDone, Detail: revenueDetail, Optional: true})
 	}
 	items = append(items,
 		models.ReadinessItem{Key: models.ReadyDomain, Done: in.DomainVerified, Detail: domainDetail, Optional: domainOptional},
@@ -82,7 +83,7 @@ func Readiness(in repos.ReadinessInput) []models.ReadinessItem {
 	// Pre-revenue products aren't asked to verify revenue, but connecting a
 	// source is recommended: it makes the numbers buyers see verified.
 	if in.Stage == models.StagePreRevenue {
-		detail := "Recommended: connect Stripe so buyers see verified revenue"
+		detail := "Recommended: connect your payment provider so buyers see verified revenue"
 		if in.RevenueVerified {
 			detail = sourceName(deref(in.RevenueSource)) + " · read-only access"
 		}

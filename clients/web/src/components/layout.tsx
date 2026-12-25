@@ -202,6 +202,9 @@ export function Layout() {
             <li>
               <Link to="/help" className="hover:text-ink">Help</Link>
             </li>
+            <li>
+              <Link to="/about" className="hover:text-ink">About</Link>
+            </li>
           </ul>
           <SocialAccounts />
         </div>

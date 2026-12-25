@@ -75,6 +75,9 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"social_poster": func(ctx context.Context) {
 			NewSocialService(pool, logger, nil, NewListingService(pool), nil, "").RunPoster(ctx, every)
 		},
+		"indexnow_announcer": func(ctx context.Context) {
+			NewIndexNowService(pool, logger, nil, "http://127.0.0.1:1").RunAnnouncer(ctx, every)
+		},
 		"promotion_scheduler": func(ctx context.Context) { NewPromotionService(pool, logger).RunScheduler(ctx, every) },
 		"boost_scheduler": func(ctx context.Context) {
 			NewBoostService(pool, logger, NewListingService(pool), nil, "", nil).RunScheduler(ctx, every)

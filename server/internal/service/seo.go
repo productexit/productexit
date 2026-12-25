@@ -234,8 +234,17 @@ func (s *SEOService) render(ctx context.Context, rawPath string) (SEOPage, error
 func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string, error) {
 	if page, ok := fixedPages[path]; ok {
 		m := fixedMeta(path, page)
-		if path == "/help" {
+		switch path {
+		case "/help":
 			m.BodyHTML += guideLinks(slices.DeleteFunc(slices.Clone(s.guides.List()), func(g guides.Guide) bool { return !slices.Contains(g.Tags, "help") }))
+		case "/pricing":
+			body, err := s.pricingBody(ctx)
+			if err != nil {
+				return pageMeta{}, "", err
+			}
+			m.BodyHTML += body
+		case "/valuation":
+			m.BodyHTML += valuationBody()
 		}
 		return m, "", nil
 	}
@@ -246,6 +255,9 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 	switch {
 	case path == "/":
 		m, err := s.homeMeta(ctx)
+		return m, "", err
+	case path == "/about":
+		m, err := s.aboutMeta(ctx)
 		return m, "", err
 	case path == "/listings":
 		m, err := s.browseMeta(ctx)
@@ -261,8 +273,8 @@ func (s *SEOService) metaFor(ctx context.Context, path string) (pageMeta, string
 		return m, "", err
 	case path == "/sold":
 		m := soldIndexMeta()
-		links, err := s.soldLinks(ctx)
-		m.BodyHTML += links
+		body, err := s.soldBody(ctx)
+		m.BodyHTML += body
 		return m, "", err
 	case strings.HasPrefix(path, "/sold/stories/"):
 		return s.storyMeta(ctx, strings.TrimPrefix(path, "/sold/stories/"), path)
@@ -738,6 +750,8 @@ func (s *SEOService) Robots() string {
 type sitemapURL struct {
 	Loc     string `xml:"loc"`
 	LastMod string `xml:"lastmod,omitempty"`
+	// version changes whenever the page does, for IndexNow; LastMod is only a day.
+	version string
 }
 
 func renderURLSet(urls []sitemapURL) string {
@@ -839,6 +853,7 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 			urls = append(urls, sitemapURL{
 				Loc:     s.opts.Origin + models.ListingPathFor(r.AssetType, r.ID, r.Name, r.NDA.Hides(models.NDASectionIdentity)),
 				LastMod: r.UpdatedAt.UTC().Format("2006-01-02"),
+				version: r.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			})
 		}
 		return urls, nil
@@ -867,7 +882,7 @@ func (s *SEOService) sitemapURLs(ctx context.Context, name string) ([]sitemapURL
 		}
 		return urls, nil
 	case "static":
-		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/listings"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
+		urls := []sitemapURL{{Loc: s.opts.Origin + "/"}, {Loc: s.opts.Origin + "/listings"}, {Loc: s.opts.Origin + "/about"}, {Loc: s.opts.Origin + "/sold"}, {Loc: s.opts.Origin + "/guides"}}
 		for _, k := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
 			urls = append(urls, sitemapURL{Loc: s.opts.Origin + "/legal/" + k})
 		}

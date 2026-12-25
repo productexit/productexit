@@ -346,7 +346,7 @@ func TestSEOProfileAggregateRating(t *testing.T) {
 // canonical link, and are announced in the sitemap.
 func TestSEOFixedPages(t *testing.T) {
 	ctx := context.Background()
-	seo := newSEO(t, nil)
+	seo := newSEO(t, newTestPool(t)) // /pricing reads the plans
 	static, err := seo.Sitemap(ctx, "static")
 	if err != nil {
 		t.Fatal(err)

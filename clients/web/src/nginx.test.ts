@@ -62,7 +62,7 @@ describe('nginx.conf', () => {
     },
   )
 
-  it.each(['/', '/listings', '/listings/saas-business-1a2b3c4d', '/u/abc', '/c/saas', '/legal/terms', '/sold', '/guides/how-to-sell', '/pricing', '/software-businesses-for-sale', '/software-businesses-for-sale/under-5000'])(
+  it.each(['/', '/listings', '/listings/saas-business-1a2b3c4d', '/u/abc', '/c/saas', '/legal/terms', '/sold', '/guides/how-to-sell', '/pricing', '/about', '/software-businesses-for-sale', '/software-businesses-for-sale/under-5000'])(
     'has the API render %s',
     (path) => {
       expect(block(locationFor(path)!)).toContain('/api/v1/seo/render')

@@ -110,7 +110,7 @@ configured, 404.
 Plus the standard `go_*` and `process_*` metrics. The loops are
 `account_deleter`, `analytics_scheduler`, `auction_closer`, `boost_launcher`, `boost_scheduler`, `boost_syncer`, `data_exporter`,
 `deal_schedules`, `email_sender`, `escrow_syncer`, `exclusivity_reminders`,
-`executed_documents`, `fx_refresher`, `github_syncer`, `newsletter_scheduler`, `offer_expirer`,
+`executed_documents`, `fx_refresher`, `github_syncer`, `indexnow_announcer`, `newsletter_scheduler`, `offer_expirer`,
 `promotion_scheduler`, `proof_of_funds_maintainer`, `push_sender`, `rate_limit_janitor`,
 `referral_approver`, `revenue_importer`, `review_scheduler`, `social_poster`, `traffic_importer` and
 `watch_scheduler`. A new loop needs `metrics.NewLoop` and `loop.Run` (a test

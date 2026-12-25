@@ -13,6 +13,7 @@ import { ForgotPasswordPage } from './pages/forgot-password-page'
 import { GitHubCallbackPage } from './pages/github-callback-page'
 import { GuidePage } from './pages/guide-page'
 import { GuidesPage } from './pages/guides-page'
+import { AboutPage } from './pages/about-page'
 import { HelpPage } from './pages/help-page'
 import { LegalPage } from './pages/legal-page'
 import { ListingPage } from './pages/listing-page'
@@ -146,6 +147,7 @@ export function App() {
             <Route path="guides" element={<GuidesPage />} />
             <Route path="guides/:slug" element={<GuidePage />} />
             <Route path="help" element={<HelpPage />} />
+            <Route path="about" element={<AboutPage />} />
             <Route path="legal/:kind" element={<LegalPage />} />
             <Route path="legal/:kind/v/:version" element={<LegalPage />} />
             <Route path="terms" element={<Redirect to="/legal/terms" />} />

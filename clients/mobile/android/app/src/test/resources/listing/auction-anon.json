@@ -1,0 +1,367 @@
+{
+ "listing": {
+  "id": "20000103-0000-4000-8000-000000000103",
+  "path": "/listings/bioframe-20000103",
+  "status": "published",
+  "plan": "basic",
+  "domainUnverified": false,
+  "name": "Bioframe",
+  "logoUrl": "",
+  "images": [],
+  "video": null,
+  "socials": [
+   {
+    "platform": "github",
+    "url": "https://github.com/bioframe/web"
+   },
+   {
+    "platform": "x",
+    "url": "https://x.com/bioframe"
+   }
+  ],
+  "links": [
+   {
+    "label": "Website",
+    "url": "https://bioframe.page"
+   },
+   {
+    "label": "Docs",
+    "url": "https://bioframe.page/docs"
+   }
+  ],
+  "tagline": "Link-in-bio pages and lightweight portfolio sites for creators.",
+  "description": "Bioframe gives creators a fast link-in-bio page that grows into a small portfolio site, with a custom domain on the paid plan. It has a large free tier, and around 4% of active users convert. Traffic is mostly organic from \"made with Bioframe\" footers.",
+  "saleReason": "It's profitable but I've lost interest in the creator space. Happy to help with the transition.",
+  "category": "media",
+  "billingModel": "subscription",
+  "stage": "post_revenue",
+  "techStack": [
+   "Next.js",
+   "Supabase"
+  ],
+  "listingType": "auction",
+  "askingPriceCents": 5000000,
+  "saleTypesAccepted": [
+   "asset"
+  ],
+  "auction": {
+   "startingBidCents": 5000000,
+   "currentBidCents": 5600000,
+   "bidCount": 3,
+   "endsAt": "2026-12-23T09:24:50.970244-07:00",
+   "reserveMet": false,
+   "open": true,
+   "minNextBidCents": 5712000,
+   "bids": [
+    {
+     "alias": "Bidder 1",
+     "amountCents": 5600000,
+     "createdAt": "2026-12-20T09:24:50.970244-07:00",
+     "isViewer": false
+    },
+    {
+     "alias": "Bidder 2",
+     "amountCents": 5200000,
+     "createdAt": "2026-12-18T09:24:50.970244-07:00",
+     "isViewer": false
+    },
+    {
+     "alias": "Bidder 1",
+     "amountCents": 5000000,
+     "createdAt": "2026-12-17T09:24:50.970244-07:00",
+     "isViewer": false
+    }
+   ],
+   "viewerStatus": "none"
+  },
+  "currency": "USD",
+  "displayPriceCents": null,
+  "publishedAt": "2026-12-16T09:24:50.970244-07:00",
+  "ageMonths": 20,
+  "metrics": {
+   "mrrCents": 312000,
+   "trailingRevenueCents": 3151436,
+   "payingCustomers": 1480,
+   "churnBps": 650,
+   "nrrBps": 9300,
+   "monthlyCostsCents": 5500,
+   "revenueSource": "paddle",
+   "revenueSyncedAt": "2026-12-21T03:24:50.970244-07:00",
+   "revenueVerifiedUntil": null
+  },
+  "mrrHistory": [
+   {
+    "period": "2026-01-01",
+    "mrrCents": 218299,
+    "verified": true,
+    "revenueCents": 218299,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-02-01",
+    "mrrCents": 225503,
+    "verified": true,
+    "revenueCents": 225503,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-03-01",
+    "mrrCents": 232944,
+    "verified": true,
+    "revenueCents": 232944,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-04-01",
+    "mrrCents": 240631,
+    "verified": true,
+    "revenueCents": 240631,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-05-01",
+    "mrrCents": 248572,
+    "verified": true,
+    "revenueCents": 248572,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-06-01",
+    "mrrCents": 256775,
+    "verified": true,
+    "revenueCents": 256775,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-07-01",
+    "mrrCents": 265249,
+    "verified": true,
+    "revenueCents": 265249,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-08-01",
+    "mrrCents": 274002,
+    "verified": true,
+    "revenueCents": 274002,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-09-01",
+    "mrrCents": 283044,
+    "verified": true,
+    "revenueCents": 283044,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-10-01",
+    "mrrCents": 292384,
+    "verified": true,
+    "revenueCents": 292384,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-11-01",
+    "mrrCents": 302033,
+    "verified": true,
+    "revenueCents": 302033,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-12-01",
+    "mrrCents": 312000,
+    "verified": true,
+    "revenueCents": 312000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   }
+  ],
+  "earlyAccessUntil": null,
+  "proViewer": false,
+  "saasMetrics": [
+   {
+    "key": "growth_3m",
+    "unit": "bps",
+    "value": 330,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "growth_6m",
+    "unit": "bps",
+    "value": 330,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "gross_churn",
+    "unit": "bps",
+    "value": 650,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "nrr",
+    "unit": "bps",
+    "value": 9300,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "arpu",
+    "unit": "cents",
+    "value": 211,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "annual_profit",
+    "unit": "cents",
+    "value": 3085436,
+    "source": "partial",
+    "na": false
+   },
+   {
+    "key": "profit_margin",
+    "unit": "bps",
+    "value": 9791,
+    "source": "partial",
+    "na": false
+   }
+  ],
+  "mrrCaveats": [
+   {
+    "source": "paddle",
+    "codes": [
+     "discounts_not_subtracted"
+    ],
+    "note": ""
+   }
+  ],
+  "traction": [],
+  "traffic": null,
+  "verifications": [
+   {
+    "kind": "revenue",
+    "status": "passed",
+    "detail": "Read-only Paddle connection",
+    "verifiedAt": "2026-12-21T03:24:50.970244-07:00"
+   }
+  ],
+  "inclusions": [
+   "Full source code (GitHub repo + history)",
+   "bioframe.page domain",
+   "Paddle account with 1,480 subscribers",
+   "Vercel and Supabase projects",
+   "Template library and brand assets"
+  ],
+  "tech": {
+   "commitCount": 1520,
+   "testCoverageBps": 4100,
+   "codeScanPassed": false,
+   "languages": [
+    {
+     "name": "TypeScript",
+     "shareBps": 8600
+    },
+    {
+     "name": "CSS",
+     "shareBps": 1000
+    },
+    {
+     "name": "SQL",
+     "shareBps": 400
+    }
+   ],
+   "services": [
+    {
+     "layer": "App",
+     "service": "Next.js on Vercel",
+     "transfersAs": "Project transfer",
+     "monthlyCostCents": 2000,
+     "costNote": ""
+    },
+    {
+     "layer": "Database",
+     "service": "Supabase",
+     "transfersAs": "Org ownership change",
+     "monthlyCostCents": 2500,
+     "costNote": ""
+    },
+    {
+     "layer": "Payments",
+     "service": "Paddle",
+     "transfersAs": "Vendor account transfer",
+     "monthlyCostCents": null,
+     "costNote": "% of volume"
+    },
+    {
+     "layer": "Domains",
+     "service": "Cloudflare for SaaS",
+     "transfersAs": "Zone transfer",
+     "monthlyCostCents": 1000,
+     "costNote": ""
+    }
+   ],
+   "code": null
+  },
+  "seller": {
+   "id": "00000000-0000-4000-8000-00000000d3e2",
+   "displayName": "Sam K.",
+   "headline": "Serial builder",
+   "memberSince": "2026-12-21T09:24:50.970244-07:00",
+   "productsSold": 2,
+   "identityVerified": false,
+   "backgroundClear": false,
+   "avatarUrl": "",
+   "ratingAverage": 4.5,
+   "ratingCount": 2
+  },
+  "supportDays": 14,
+  "nonCompeteMonths": 12,
+  "inspectionDays": 7,
+  "viewer": null,
+  "nda": null,
+  "buyerRequirements": {
+   "requireIdentity": false,
+   "requireProofOfFunds": false,
+   "proofTier": ""
+  },
+  "underLoi": false
+ }
+}

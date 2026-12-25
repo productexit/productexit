@@ -1,0 +1,365 @@
+{
+ "listing": {
+  "id": "20000102-0000-4000-8000-000000000102",
+  "path": "/listings/tallymatch-20000102",
+  "status": "published",
+  "plan": "basic",
+  "domainUnverified": false,
+  "name": "Tallymatch",
+  "logoUrl": "",
+  "images": [],
+  "video": null,
+  "socials": [
+   {
+    "platform": "github",
+    "url": "https://github.com/tallymatch/core"
+   },
+   {
+    "platform": "x",
+    "url": "https://x.com/tallymatch"
+   }
+  ],
+  "links": [
+   {
+    "label": "Website",
+    "url": "https://tallymatch.io"
+   },
+   {
+    "label": "Docs",
+    "url": "https://tallymatch.io/docs"
+   }
+  ],
+  "tagline": "Automated bank reconciliation for bookkeepers on Xero and QuickBooks.",
+  "description": "Tallymatch pulls bank feeds and ledger entries, then matches them with rules plus a learned model so bookkeepers only review the exceptions. Customers are small bookkeeping firms paying per connected client file. Net revenue retention is above 110% because firms add clients over time.",
+  "saleReason": "My co-founder and I are moving on to a larger accounting product and want Tallymatch in good hands.",
+  "category": "finance",
+  "billingModel": "subscription",
+  "stage": "post_revenue",
+  "techStack": [
+   "Django",
+   "Postgres",
+   "Celery"
+  ],
+  "listingType": "fixed_price",
+  "askingPriceCents": 39500000,
+  "saleTypesAccepted": [
+   "asset"
+  ],
+  "auction": null,
+  "currency": "USD",
+  "displayPriceCents": null,
+  "publishedAt": "2026-12-17T09:24:50.970244-07:00",
+  "ageMonths": 38,
+  "metrics": {
+   "mrrCents": 1140000,
+   "trailingRevenueCents": 12233805,
+   "payingCustomers": 96,
+   "churnBps": 190,
+   "nrrBps": 11200,
+   "monthlyCostsCents": 33900,
+   "revenueSource": "stripe",
+   "revenueSyncedAt": "2026-12-21T04:24:50.970244-07:00",
+   "revenueVerifiedUntil": null
+  },
+  "mrrHistory": [
+   {
+    "period": "2026-01-01",
+    "mrrCents": 907030,
+    "verified": true,
+    "revenueCents": 907030,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-02-01",
+    "mrrCents": 926078,
+    "verified": true,
+    "revenueCents": 926078,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-03-01",
+    "mrrCents": 945525,
+    "verified": true,
+    "revenueCents": 945525,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-04-01",
+    "mrrCents": 965381,
+    "verified": true,
+    "revenueCents": 965381,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-05-01",
+    "mrrCents": 985654,
+    "verified": true,
+    "revenueCents": 985654,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-06-01",
+    "mrrCents": 1006353,
+    "verified": true,
+    "revenueCents": 1006353,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-07-01",
+    "mrrCents": 1027487,
+    "verified": true,
+    "revenueCents": 1027487,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-08-01",
+    "mrrCents": 1049064,
+    "verified": true,
+    "revenueCents": 1049064,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-09-01",
+    "mrrCents": 1071094,
+    "verified": true,
+    "revenueCents": 1071094,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-10-01",
+    "mrrCents": 1093587,
+    "verified": true,
+    "revenueCents": 1093587,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-11-01",
+    "mrrCents": 1116552,
+    "verified": true,
+    "revenueCents": 1116552,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-12-01",
+    "mrrCents": 1140000,
+    "verified": true,
+    "revenueCents": 1140000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   }
+  ],
+  "earlyAccessUntil": "2026-12-23T09:29:40.52664-07:00",
+  "proViewer": true,
+  "saasMetrics": [
+   {
+    "key": "growth_3m",
+    "unit": "bps",
+    "value": 210,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "growth_6m",
+    "unit": "bps",
+    "value": 210,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "gross_churn",
+    "unit": "bps",
+    "value": 190,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "nrr",
+    "unit": "bps",
+    "value": 11200,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "arpu",
+    "unit": "cents",
+    "value": 11875,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "annual_profit",
+    "unit": "cents",
+    "value": 11827005,
+    "source": "partial",
+    "na": false
+   },
+   {
+    "key": "profit_margin",
+    "unit": "bps",
+    "value": 9667,
+    "source": "partial",
+    "na": false
+   }
+  ],
+  "mrrCaveats": [
+   {
+    "source": "stripe",
+    "codes": [
+     "rebuilt_from_current_subscriptions"
+    ],
+    "note": ""
+   }
+  ],
+  "traction": [],
+  "traffic": null,
+  "verifications": [
+   {
+    "kind": "revenue",
+    "status": "passed",
+    "detail": "Read-only Stripe connection",
+    "verifiedAt": "2026-12-21T04:24:50.970244-07:00"
+   },
+   {
+    "kind": "code_scan",
+    "status": "passed",
+    "detail": "No secrets in history, licenses OK",
+    "verifiedAt": "2026-12-21T04:24:50.970244-07:00"
+   },
+   {
+    "kind": "domain",
+    "status": "passed",
+    "detail": "DNS TXT record",
+    "verifiedAt": "2026-12-21T04:24:50.970244-07:00"
+   }
+  ],
+  "inclusions": [
+   "Full source code (GitHub repo + history)",
+   "Xero and QuickBooks marketplace apps",
+   "Stripe account with 96 firms",
+   "AWS account (ECS, RDS, ElastiCache)",
+   "Matching model weights and training data",
+   "60 days of seller support after close"
+  ],
+  "tech": {
+   "commitCount": 6840,
+   "testCoverageBps": 7400,
+   "codeScanPassed": true,
+   "languages": [
+    {
+     "name": "Python",
+     "shareBps": 7800
+    },
+    {
+     "name": "TypeScript",
+     "shareBps": 1400
+    },
+    {
+     "name": "HTML",
+     "shareBps": 800
+    }
+   ],
+   "services": [
+    {
+     "layer": "App",
+     "service": "Django on AWS ECS",
+     "transfersAs": "AWS account transfer",
+     "monthlyCostCents": 21000,
+     "costNote": ""
+    },
+    {
+     "layer": "Database",
+     "service": "Amazon RDS Postgres",
+     "transfersAs": "AWS account transfer",
+     "monthlyCostCents": 9800,
+     "costNote": ""
+    },
+    {
+     "layer": "Queue",
+     "service": "Redis on ElastiCache",
+     "transfersAs": "AWS account transfer",
+     "monthlyCostCents": 3100,
+     "costNote": ""
+    },
+    {
+     "layer": "Payments",
+     "service": "Stripe Billing",
+     "transfersAs": "Account ownership transfer",
+     "monthlyCostCents": null,
+     "costNote": "% of volume"
+    },
+    {
+     "layer": "Integrations",
+     "service": "Xero and QuickBooks apps",
+     "transfersAs": "Developer app ownership change",
+     "monthlyCostCents": 0,
+     "costNote": ""
+    }
+   ],
+   "code": null
+  },
+  "seller": {
+   "id": "00000000-0000-4000-8000-00000000d3e4",
+   "displayName": "Lena W.",
+   "headline": "Bootstrapped founder",
+   "memberSince": "2026-12-21T09:24:50.970244-07:00",
+   "productsSold": 0,
+   "identityVerified": true,
+   "backgroundClear": false,
+   "avatarUrl": "",
+   "ratingAverage": null,
+   "ratingCount": 0
+  },
+  "supportDays": 60,
+  "nonCompeteMonths": 24,
+  "inspectionDays": 7,
+  "viewer": {
+   "isSeller": false,
+   "pendingOffer": null,
+   "dealId": null,
+   "productId": null,
+   "watching": false
+  },
+  "nda": null,
+  "buyerRequirements": {
+   "requireIdentity": false,
+   "requireProofOfFunds": false,
+   "proofTier": ""
+  },
+  "underLoi": false
+ }
+}

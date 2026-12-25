@@ -1,0 +1,364 @@
+{
+ "listing": {
+  "id": "20000001-0000-4000-8000-000000000001",
+  "path": "/listings/shiplog-20000001",
+  "status": "under_offer",
+  "plan": "basic",
+  "domainUnverified": false,
+  "name": "ShipLog",
+  "logoUrl": "",
+  "images": [],
+  "video": null,
+  "socials": [
+   {
+    "platform": "github",
+    "url": "https://github.com/shiplog/app"
+   },
+   {
+    "platform": "x",
+    "url": "https://x.com/shiplog"
+   }
+  ],
+  "links": [
+   {
+    "label": "Website",
+    "url": "https://shiplog.app"
+   },
+   {
+    "label": "Docs",
+    "url": "https://shiplog.app/docs"
+   },
+   {
+    "label": "Changelog",
+    "url": "https://shiplog.app/changelog"
+   }
+  ],
+  "tagline": "Embeddable changelog and release-notes widget for SaaS teams.",
+  "description": "ShipLog lets product teams publish release notes once and show them everywhere: an in-app widget, a hosted changelog page and an email digest. Customers install a single script tag. Most signups come from the free plan's \"Powered by ShipLog\" link, with no paid acquisition to date.",
+  "saleReason": "I built ShipLog as a side project and it's outgrown the evenings I can give it. I'd like it to go to someone who will build the integrations customers keep asking for.",
+  "category": "developer_tools",
+  "billingModel": "subscription",
+  "stage": "post_revenue",
+  "techStack": [
+   "Next.js",
+   "Postgres"
+  ],
+  "listingType": "fixed_price",
+  "askingPriceCents": 6400000,
+  "saleTypesAccepted": [
+   "asset"
+  ],
+  "auction": null,
+  "currency": "USD",
+  "displayPriceCents": null,
+  "publishedAt": "2026-12-15T09:24:50.970244-07:00",
+  "ageMonths": 14,
+  "metrics": {
+   "mrrCents": 214000,
+   "trailingRevenueCents": 1534000,
+   "payingCustomers": 186,
+   "churnBps": 310,
+   "nrrBps": 10400,
+   "monthlyCostsCents": 5900,
+   "revenueSource": "stripe",
+   "revenueSyncedAt": "2026-12-21T07:24:50.970244-07:00",
+   "revenueVerifiedUntil": null
+  },
+  "mrrHistory": [
+   {
+    "period": "2026-01-01",
+    "mrrCents": 62000,
+    "verified": true,
+    "revenueCents": 62000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-02-01",
+    "mrrCents": 71000,
+    "verified": true,
+    "revenueCents": 71000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-03-01",
+    "mrrCents": 79000,
+    "verified": true,
+    "revenueCents": 79000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-04-01",
+    "mrrCents": 88000,
+    "verified": true,
+    "revenueCents": 88000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-05-01",
+    "mrrCents": 100000,
+    "verified": true,
+    "revenueCents": 100000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-06-01",
+    "mrrCents": 110000,
+    "verified": true,
+    "revenueCents": 110000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-07-01",
+    "mrrCents": 130000,
+    "verified": true,
+    "revenueCents": 130000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-08-01",
+    "mrrCents": 140000,
+    "verified": true,
+    "revenueCents": 140000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-09-01",
+    "mrrCents": 160000,
+    "verified": true,
+    "revenueCents": 160000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-10-01",
+    "mrrCents": 180000,
+    "verified": true,
+    "revenueCents": 180000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-11-01",
+    "mrrCents": 200000,
+    "verified": true,
+    "revenueCents": 200000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   },
+   {
+    "period": "2026-12-01",
+    "mrrCents": 214000,
+    "verified": true,
+    "revenueCents": 214000,
+    "newMrrCents": null,
+    "expansionMrrCents": null,
+    "contractionMrrCents": null,
+    "churnedMrrCents": null
+   }
+  ],
+  "earlyAccessUntil": null,
+  "proViewer": false,
+  "saasMetrics": [
+   {
+    "key": "growth_3m",
+    "unit": "bps",
+    "value": 1018,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "growth_6m",
+    "unit": "bps",
+    "value": 1173,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "gross_churn",
+    "unit": "bps",
+    "value": 310,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "nrr",
+    "unit": "bps",
+    "value": 10400,
+    "source": "self_reported",
+    "na": false
+   },
+   {
+    "key": "arpu",
+    "unit": "cents",
+    "value": 1151,
+    "source": "verified",
+    "na": false
+   },
+   {
+    "key": "annual_profit",
+    "unit": "cents",
+    "value": 1463200,
+    "source": "partial",
+    "na": false
+   },
+   {
+    "key": "profit_margin",
+    "unit": "bps",
+    "value": 9538,
+    "source": "partial",
+    "na": false
+   }
+  ],
+  "mrrCaveats": [
+   {
+    "source": "stripe",
+    "codes": [
+     "rebuilt_from_current_subscriptions"
+    ],
+    "note": ""
+   }
+  ],
+  "traction": [],
+  "traffic": null,
+  "verifications": [
+   {
+    "kind": "revenue",
+    "status": "passed",
+    "detail": "Read-only Stripe connection",
+    "verifiedAt": "2026-12-21T07:24:50.970244-07:00"
+   },
+   {
+    "kind": "code_scan",
+    "status": "passed",
+    "detail": "No secrets in history, licenses OK",
+    "verifiedAt": "2026-12-16T09:24:50.970244-07:00"
+   },
+   {
+    "kind": "domain",
+    "status": "passed",
+    "detail": "DNS TXT record",
+    "verifiedAt": "2026-12-15T09:24:50.970244-07:00"
+   }
+  ],
+  "inclusions": [
+   "Full source code (GitHub repo + history)",
+   "shiplog.app domain and DNS",
+   "Stripe account with 186 active subscriptions",
+   "Vercel and Neon projects",
+   "Customer list and email audience (2,300 contacts)",
+   "Brand assets, Figma files and docs",
+   "Runbook for deploys, billing and support",
+   "30 days of seller support after close"
+  ],
+  "tech": {
+   "commitCount": 1940,
+   "testCoverageBps": 7100,
+   "codeScanPassed": true,
+   "languages": [
+    {
+     "name": "TypeScript",
+     "shareBps": 8200
+    },
+    {
+     "name": "CSS",
+     "shareBps": 1100
+    },
+    {
+     "name": "SQL",
+     "shareBps": 700
+    }
+   ],
+   "services": [
+    {
+     "layer": "App",
+     "service": "Next.js 14 on Vercel",
+     "transfersAs": "Project transfer",
+     "monthlyCostCents": 2000,
+     "costNote": ""
+    },
+    {
+     "layer": "Database",
+     "service": "Neon Postgres",
+     "transfersAs": "Org ownership change",
+     "monthlyCostCents": 1900,
+     "costNote": ""
+    },
+    {
+     "layer": "Email",
+     "service": "Resend",
+     "transfersAs": "New API key, domain re-verify",
+     "monthlyCostCents": 2000,
+     "costNote": ""
+    },
+    {
+     "layer": "Payments",
+     "service": "Stripe Billing",
+     "transfersAs": "Account ownership transfer",
+     "monthlyCostCents": null,
+     "costNote": "% of volume"
+    },
+    {
+     "layer": "Errors",
+     "service": "Sentry",
+     "transfersAs": "Org transfer",
+     "monthlyCostCents": 0,
+     "costNote": ""
+    }
+   ],
+   "code": null
+  },
+  "seller": {
+   "id": "00000000-0000-4000-8000-00000000d3e0",
+   "displayName": "Priya N.",
+   "headline": "Full-stack engineer",
+   "memberSince": "2026-12-21T09:24:50.970244-07:00",
+   "productsSold": 2,
+   "identityVerified": true,
+   "backgroundClear": true,
+   "avatarUrl": "",
+   "ratingAverage": 4.5,
+   "ratingCount": 2
+  },
+  "supportDays": 30,
+  "nonCompeteMonths": 12,
+  "inspectionDays": 7,
+  "viewer": null,
+  "nda": null,
+  "buyerRequirements": {
+   "requireIdentity": false,
+   "requireProofOfFunds": false,
+   "proofTier": ""
+  },
+  "underLoi": false
+ }
+}

@@ -170,6 +170,9 @@ data class DateWords(val locale: Locale = Locale.getDefault(), val zone: ZoneId 
     /** "December 23, 2026". */
     fun long(date: Instant): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(date.atZone(zone))
 
+    /** "Dec 21, 2026". */
+    fun medium(date: Instant): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date.atZone(zone))
+
     /** "December 23, 2026 at 9:24 AM". */
     fun dateTime(date: Instant): String = "${long(date)} at ${time(date)}"
 

@@ -82,18 +82,23 @@ class Loader<T>(private val act: (suspend CoroutineScope.() -> Unit) -> Job, pri
     val state: StateFlow<Loadable<T>> = _state.asStateFlow()
     val value: T? get() = (_state.value as? Loadable.Loaded)?.value
     private var running: Job? = null
+    private var latest = 0
 
     fun reset() {
         running?.cancel()
+        latest++
         _state.value = Loadable.Loading
     }
 
     /** @param pulled the person asked for it, so a spinner shows over what is there */
     fun load(pulled: Boolean = false) {
         running?.cancel()
-        _state.update { if (it is Loadable.Loaded) it.copy(refreshing = pulled) else Loadable.Loading }
+        if (pulled || _state.value !is Loadable.Loaded) refreshing()
         running = act { readAndShow() }
     }
+
+    /** Shows the spinner over what is there. */
+    fun refreshing() = _state.update { if (it is Loadable.Loaded) it.copy(refreshing = true) else Loadable.Loading }
 
     /** Reads it for somebody who must know that it is fresh. Null when that failed, though the screen keeps what it had. */
     suspend fun readNow(): T? {
@@ -101,20 +106,27 @@ class Loader<T>(private val act: (suspend CoroutineScope.() -> Unit) -> Job, pri
         return readAndShow()
     }
 
+    /** What an action answered with. An older read must not replace it. */
     fun set(value: T) {
         running?.cancel()
+        latest++
         _state.value = Loadable.Loaded(value)
     }
 
-    private suspend fun readAndShow(): T? = try {
-        read().also { _state.value = Loadable.Loaded(it) }
-    } catch (e: ApiException) {
-        _state.update {
-            // Gone while it was open, too: nothing it showed can be done any more.
-            if (it is Loadable.Loaded && !e.isGone) it.copy(refreshing = false, refreshError = e.userMessage())
-            else Loadable.Failed(e.userMessage(), e.isGone)
+    private suspend fun readAndShow(): T? {
+        val mine = ++latest
+        return try {
+            read().also { if (mine == latest) _state.value = Loadable.Loaded(it) }
+        } catch (e: ApiException) {
+            if (mine == latest) {
+                _state.update {
+                    // Gone while it was open, too: nothing it showed can be done any more.
+                    if (it is Loadable.Loaded && !e.isGone) it.copy(refreshing = false, refreshError = e.userMessage())
+                    else Loadable.Failed(e.userMessage(), e.isGone)
+                }
+            }
+            null
         }
-        null
     }
 }
 

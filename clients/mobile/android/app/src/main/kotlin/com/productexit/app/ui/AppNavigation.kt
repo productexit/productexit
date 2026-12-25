@@ -37,6 +37,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.productexit.app.AppContainer
+import com.productexit.app.feature.account.KeepSettingsCurrent
 import com.productexit.app.feature.account.accountGraph
 import com.productexit.app.feature.auth.AuthNotices
 import com.productexit.app.feature.auth.ConfirmEmailBanner
@@ -102,6 +103,7 @@ fun AppNavigation(container: AppContainer, links: MutableStateFlow<AppLink?>) {
             }
         }
         AuthNotices(container.auth)
+        KeepSettingsCurrent(container.account)
         WebsiteNotice(navigator)
         StepUpHost(core.api)
     }

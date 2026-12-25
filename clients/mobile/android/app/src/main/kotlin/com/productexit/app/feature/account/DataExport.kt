@@ -142,6 +142,11 @@ class DataExportViewModel(
         }
     }
 
+    /** This phone has no app to choose a folder with. */
+    fun cannotChoosePlace() {
+        notice = "No app on this phone can save files. Use the link we email you."
+    }
+
     /** Fetches it once more. */
     fun fetchAgain() {
         if (step != ExportStep.Stored && step != ExportStep.Unstored) return

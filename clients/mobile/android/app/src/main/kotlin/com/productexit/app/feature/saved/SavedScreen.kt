@@ -290,8 +290,8 @@ private fun InvitationList(module: SavedModule) {
                     )
                 } else {
                     DeclineMenu(listing.name, busy = invitation.id in work.declining) { invitations.decline(invitation.id, it) }
+                    ErrorText(work.problems[invitation.id])
                 }
-                ErrorText(work.problems[invitation.id])
             }
         }
     }

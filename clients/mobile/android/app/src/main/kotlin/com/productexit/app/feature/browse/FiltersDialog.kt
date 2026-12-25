@@ -1,6 +1,5 @@
 package com.productexit.app.feature.browse
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,8 +74,7 @@ fun FiltersDialog(
     var choosing by rememberSaveable { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf(false) }
     val leave = { if (choosing) choosing = false else if (state.hasChanges) asking = true else onClose() }
-    Dialog(leave, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BackHandler(onBack = leave)
+    Dialog(leave, DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.imePadding()) {
             if (choosing) {
                 CategoryChooser(categories, draft.filter.categories, onReloadCategories, onBack = { choosing = false }) { chosen ->

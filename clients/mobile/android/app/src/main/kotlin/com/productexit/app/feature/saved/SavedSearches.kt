@@ -150,6 +150,10 @@ class SavedSearches(
             } catch (e: ApiException) {
                 // Not found: already gone, from another device.
                 if (e.status != 404) problem = e.userMessage()
+                if (isStill(owner) && e.mayHaveWorked) {
+                    list.changed()
+                    list.load()
+                }
             }
             if (!isStill(owner)) return@launch
             _work.update { it.copy(deleting = it.deleting - id, problems = if (problem == null) it.problems else it.problems + (id to problem)) }

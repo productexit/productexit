@@ -129,7 +129,7 @@ class Watchlist(
     override suspend fun set(listingId: String, watching: Boolean) = scope.async { change(listingId, watching) }.await()
 
     private suspend fun change(listingId: String, watching: Boolean) {
-        reset()
+        personChanged() // A tap that signed them in can come before the news of it.
         val owner = list.owner ?: throw ApiException.SignedOut()
         if (listingId in asked) return
         asked[listingId] = watching

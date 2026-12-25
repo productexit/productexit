@@ -71,7 +71,7 @@ class BrowseViewModel(
     source: ListingSource,
     person: Flow<String?>,
     currency: Flow<String?>,
-    private val saved: SavedStateHandle = SavedStateHandle(),
+    private val saved: SavedStateHandle,
 ) : ViewModel() {
     private val search = ListingSearch(viewModelScope, source)
     private val categories = Loader(viewModelScope) { source.categories() }

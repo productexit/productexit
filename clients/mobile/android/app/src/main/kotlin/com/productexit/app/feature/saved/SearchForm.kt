@@ -70,7 +70,7 @@ class SearchFormViewModel(
     private val firstFrequency: AlertFrequency,
     private val filter: ListingFilter?,
     private val editing: SavedSearch?,
-    private val saved: SavedStateHandle = SavedStateHandle(),
+    private val saved: SavedStateHandle,
 ) : ViewModel() {
     val isNew = editing == null
 

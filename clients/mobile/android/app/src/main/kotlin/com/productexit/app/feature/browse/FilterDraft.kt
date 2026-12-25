@@ -1,5 +1,6 @@
 package com.productexit.app.feature.browse
 
+import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.serialization.Serializable
@@ -79,7 +80,7 @@ data class FilterDraft private constructor(
         /** @param currency what the person's prices are shown in, as the search last sent it. */
         fun of(applied: ListingFilter, currency: String? = null, locale: Locale = Locale.getDefault()): FilterDraft {
             fun shown(value: Double?) = value?.let {
-                ListingFilter.percentText(it).replace('.', java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+                ListingFilter.percentText(it).replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
             }.orEmpty()
             return FilterDraft(
                 filter = applied,

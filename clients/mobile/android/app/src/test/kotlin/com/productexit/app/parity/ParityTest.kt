@@ -67,6 +67,7 @@ class ParityTest {
         "/api/v1/auth/login/mfa" to listOf("\"/api/v1/auth/{}\"", "signIn(\"login/mfa\""),
         "/api/v1/auth/signup" to listOf("\"/api/v1/auth/{}\"", "signIn(\"signup\""),
         "/api/v1/auth/refresh" to listOf("\"/api/v1/auth/{}\"", "call(\"refresh\""),
+        "/api/v1/legal/{kind}/versions/{version}" to listOf("\"/api/v1/legal/{}\"", "\"/versions/{}\""),
     ) + listOf(
         "bids", "report", "metrics.csv", "nda", "nda/document", "nda/sign", "data-room", "data-room/questions",
         "data-room/questions/{questionId}/close", "conversations",

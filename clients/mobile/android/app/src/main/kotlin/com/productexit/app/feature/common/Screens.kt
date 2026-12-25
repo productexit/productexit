@@ -170,7 +170,3 @@ fun <T> LoadableContent(
     )
     is Loadable.Loaded -> content(state.value)
 }
-
-/** Stands in for a screen another branch is building. Gone before the release: `ParityTest` fails while it is used. */
-@Composable
-fun Stub(name: String) = SubPage(name) { Message(name, name, it) }

@@ -55,7 +55,7 @@ class AppContainer(context: Context) {
     val saved = SavedModule(core)
     val inbox = InboxModule(core, blocks.blocks)
     val auth = AuthModule(core)
-    val account = AccountModule(core)
+    val account = AccountModule(core, auth)
     val browse = BrowseModule(core, saved)
     val offers = OffersModule(core)
     val listing = ListingModule(core, saved.watches, blocks.blocks)

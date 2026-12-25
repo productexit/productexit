@@ -52,7 +52,7 @@ class SettingsRepository(private val api: ApiClient, private val clock: () -> Lo
     }
 }
 
-/** The currency the person wants to see prices in, or null for each listing's own. The account area writes it. */
+/** The currency the person wants to see prices in, or null when they haven't chosen: Browse then asks for the phone's own. The account area writes it. */
 class DisplayCurrency {
     private val _code = MutableStateFlow<String?>(null)
     val code: StateFlow<String?> = _code.asStateFlow()

@@ -1,73 +1,152 @@
 package com.productexit.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.productexit.app.R
 import com.productexit.app.feature.common.Action
-import com.productexit.app.feature.common.ListingCard
-import com.productexit.app.feature.common.Loading
+import com.productexit.app.feature.common.InlineError
+import com.productexit.app.feature.common.LocalCore
 import com.productexit.app.feature.common.Message
-import com.productexit.app.feature.common.TitledScreen
-import com.productexit.app.model.ListingSummary
-import java.time.Instant
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
+import com.productexit.app.feature.common.SectionTitle
+import com.productexit.app.feature.common.SubPage
+import com.productexit.app.feature.common.TabScreen
+import com.productexit.app.feature.common.Loadable
+import com.productexit.app.feature.saved.SavedModule
+import com.productexit.app.feature.saved.rememberCardActions
+import com.productexit.app.feature.saved.saveSearch
+import com.productexit.app.model.Stage
+import com.productexit.app.ui.CategoryRoute
+import com.productexit.app.ui.GuidesRoute
+import com.productexit.app.ui.LocalNavigator
+import com.productexit.app.ui.NewsletterRoute
+import com.productexit.app.ui.SoldRoute
+import com.productexit.app.ui.ValuationRoute
+import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
+/** The marketplace. Works signed out; whoever signs in gets their own results. */
 @Composable
-fun BrowseScreen(viewModel: BrowseViewModel, onOpen: (ListingSummary) -> Unit) {
+fun BrowseScreen(viewModel: BrowseViewModel, saved: SavedModule) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val sheet by viewModel.filters.state.collectAsStateWithLifecycle()
+    val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    TitledScreen("Browse") { modifier ->
+    val navigator = LocalNavigator.current
+    val core = LocalCore.current
+    val cards = rememberCardActions(saved.watchlist)
+    fun toTop() = scope.launch { grid.scrollToItem(0) }
+
+    LaunchedEffect(Unit) { saved.takeSearch()?.let(viewModel::open) }
+
+    TabScreen("Browse", actions = { PublicMenu() }) { modifier ->
         Column(modifier) {
-            SearchField(state.query, onChange = {
+            SearchField(filter.text) {
                 viewModel.setQuery(it)
-                scope.launch { listState.scrollToItem(0) }
-            })
-            Results(state, listState, viewModel, onOpen)
+                toTop()
+            }
+            SearchResults(
+                state.search,
+                grid,
+                cards,
+                empty = {
+                    if (filter.isFiltered) {
+                        Message(
+                            "No listings match these filters", "Widen the filters, or clear them to see every listing.", Modifier.fillMaxWidth(),
+                            Action("Clear all filters") { viewModel.set(ListingFilter(sort = filter.sort)) },
+                        )
+                    } else {
+                        Message(
+                            "No listings yet",
+                            "Nothing is for sale right now. Get listing alerts, above, and we'll email you when one is listed. Pull down to check again.",
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                onRefresh = {
+                    viewModel.refresh()
+                    saved.watchlist.load()
+                },
+                onRetry = viewModel::retry,
+                onMore = viewModel::loadMore,
+            ) {
+                wide("filters") {
+                    FilterBar(
+                        filter,
+                        label = { filter.label(it, state::categoryName, state.search.currency) },
+                        onOpen = viewModel::openFilters,
+                        onRemove = { viewModel.set(filter.removing(it)) },
+                    )
+                }
+                state.copy(filter = filter).saveOffer?.let { offer ->
+                    wide("save") { SaveSearchButton(offer) { navigator.saveSearch(core, filter, filter.searchName(state::categoryName)) } }
+                }
+                if (!filter.isFiltered) {
+                    if (state.featured.isNotEmpty()) wide("featured") { FeaturedStrip(state.featured, cards) }
+                    // Nothing while they load or if they can't: the filters offer categories too.
+                    val categories = state.categories.valueOrNull.orEmpty().filter { it.listings > 0 }
+                    if (categories.isNotEmpty()) wide("categories") { CategoryRow(categories) { navigator.go(CategoryRoute(it.category)) } }
+                }
+                wide("heading") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle(if (filter.isFiltered) "Results" else "SaaS for sale")
+                        StageChoice(filter.stage) { viewModel.set(filter.copy(stage = it)) }
+                    }
+                }
+            }
         }
+    }
+    if (sheet.draft != null) {
+        FiltersDialog(
+            sheet,
+            state.categories,
+            priceCurrency = state.search.currency,
+            change = viewModel.filters::change,
+            onReloadCategories = viewModel::loadCategories,
+            onApply = { viewModel.applyFilters().also { if (it) toTop() } },
+            onClose = viewModel.filters::close,
+        )
     }
 }
 
@@ -76,8 +155,9 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = query,
-        onValueChange = { onChange(it.take(MAX_QUERY)) },
+        onValueChange = { onChange(it.take(ListingSearch.MAX_TEXT)) },
         label = { Text("Search listings") },
+        placeholder = { Text("Niche, stack or keyword") },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
@@ -86,98 +166,146 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         },
         singleLine = true,
         shape = CircleShape,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
         // Results follow the typing, so Search only has to get the keyboard out of the way.
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The Filters button, then each choice in force as a chip that takes it off. */
 @Composable
-private fun Results(
-    state: BrowseUiState,
-    listState: LazyListState,
-    viewModel: BrowseViewModel,
-    onOpen: (ListingSummary) -> Unit,
-) {
-    val nearEnd by remember {
-        derivedStateOf {
-            val layout = listState.layoutInfo
-            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            layout.totalItemsCount > 0 && last >= layout.totalItemsCount - LOAD_AHEAD
+private fun FilterBar(filter: ListingFilter, label: (ListingFilter.Chip) -> String, onOpen: () -> Unit, onRemove: (ListingFilter.Chip) -> Unit) {
+    val chips = filter.chips
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val spoken = if (chips.isEmpty()) "Filters and sorting" else "Filters and sorting, ${chips.size} chosen"
+        AssistChip(
+            onOpen,
+            label = { Text(if (chips.isEmpty()) "Filters" else "Filters · ${chips.size}", Modifier.semantics { contentDescription = spoken }) },
+            leadingIcon = { Icon(Icons.Rounded.FilterList, contentDescription = null) },
+        )
+        chips.forEach { chip ->
+            InputChip(
+                selected = true,
+                onClick = { onRemove(chip) },
+                label = { Text(label(chip)) },
+                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                modifier = Modifier.semantics { onClick("Remove this filter", null) },
+            )
         }
     }
-    // After a failure only "Try again" loads more, or scrolling would hammer the server.
-    LaunchedEffect(nearEnd, state.nextOffset, state.loading, state.moreError) {
-        if (nearEnd && state.moreError == null) viewModel.loadMore()
-    }
-    val now by produceState(Instant.now()) {
-        while (true) {
-            delay(30.seconds)
-            value = Instant.now()
-        }
-    }
+}
 
-    PullToRefreshBox(state.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
-        val listings = state.listings
-        if (state.loading && !state.refreshing) {
-            if (listings.isNullOrEmpty()) {
-                Loading(Modifier.fillMaxSize())
-            } else {
-                LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
+@Composable
+private fun StageChoice(stage: Stage?, onChoose: (Stage?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        stageChoices.forEach { (choice, label) -> FilterChip(choice == stage, { onChoose(choice) }, { Text(label) }) }
+    }
+}
+
+internal val stageChoices = listOf(null to "All stages", Stage.PostRevenue to "Post-revenue", Stage.PreRevenue to "Pre-revenue")
+
+internal fun listingCount(count: Int): String =
+    "${NumberFormat.getIntegerInstance().format(count)} ${if (count == 1) "listing" else "listings"}"
+
+@Composable
+private fun CategoryRow(categories: List<CategoryPage>, onOpen: (CategoryPage) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Categories")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(categories, key = { it.category }) { category ->
+                AssistChip(
+                    { onOpen(category) },
+                    label = {
+                        Text(
+                            "${category.label} ${NumberFormat.getIntegerInstance().format(category.listings)}",
+                            Modifier.semantics { contentDescription = "${category.label}, ${listingCount(category.listings)}" },
+                        )
+                    },
+                )
             }
         }
-        // Always a list, even when it holds only a message, so that pulling works.
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = listState,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    }
+}
+
+/** Saves a search. Signed out, they sign in first. */
+@Composable
+private fun SaveSearchButton(label: String, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.heightIn(min = 48.dp)) {
+        Icon(Icons.Rounded.BookmarkBorder, contentDescription = null)
+        Text(label, Modifier.padding(start = 8.dp))
+    }
+}
+
+/** Public pages that aren't in a tab. */
+@Composable
+private fun PublicMenu() {
+    val navigator = LocalNavigator.current
+    var open by remember { mutableStateOf(false) }
+    IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More from Product Exit") }
+    DropdownMenu(open, { open = false }) {
+        listOf(
+            "Recently sold" to SoldRoute,
+            "Guides" to GuidesRoute,
+            "What is my SaaS worth?" to ValuationRoute,
+            "The weekly digest" to NewsletterRoute,
+        ).forEach { (label, route) ->
+            DropdownMenuItem({ Text(label) }, {
+                open = false
+                navigator.go(route)
+            })
+        }
+    }
+}
+
+/** A category's own page, as the website's `/c/<category>`. */
+@Composable
+fun CategoryScreen(viewModel: CategoryViewModel, saved: SavedModule) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val navigator = LocalNavigator.current
+    val core = LocalCore.current
+    val cards = rememberCardActions(saved.watchlist)
+    val grid = rememberLazyGridState()
+    val slug = viewModel.slug
+    val page = state.page.valueOrNull ?: CategoryPage(slug, nameFromSlug(slug))
+    val failure = state.page as? Loadable.Failed
+
+    SubPage(page.label) { modifier ->
+        if (failure?.gone == true) {
+            Message("Not found", "There is no such category.", modifier)
+            return@SubPage
+        }
+        val name = CategoryViewModel.nameInText(slug, page.label)
+        SearchResults(
+            state.search,
+            grid,
+            cards,
+            empty = {
+                Message(
+                    "Nothing in $name yet",
+                    "Nothing in $name is for sale right now. Tap “Alert me”, above, and we'll email you when one is listed.",
+                    Modifier.fillMaxWidth(),
+                )
+            },
+            onRefresh = {
+                viewModel.refresh()
+                saved.watchlist.load()
+            },
+            onRetry = viewModel::retry,
+            onMore = viewModel::loadMore,
+            modifier = modifier,
         ) {
-            if (state.error != null) {
-                item(key = "error") {
-                    val retry = Action("Try again", viewModel::retry)
-                    if (listings.isNullOrEmpty()) {
-                        Message("Listings didn't load", state.error, Modifier.fillParentMaxSize(), retry)
-                    } else {
-                        InlineError(state.error, viewModel::retry)
+            wide("intro") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionTitle(page.heading)
+                    page.paragraphs.forEach { Text(it) }
+                    if (failure != null) InlineError(failure.message, viewModel::loadPage)
+                    SaveSearchButton(CategoryViewModel.saveOffer(slug, page.label, state.search.listings?.isEmpty() == true)) {
+                        navigator.saveSearch(core, viewModel.filter, page.label)
                     }
                 }
-            } else if (listings != null && listings.isEmpty() && !state.loading) {
-                item(key = "empty") {
-                    val searching = state.query.isNotBlank()
-                    Message(
-                        title = if (searching) "No matches" else "No listings yet",
-                        text = if (searching) "Try a different search." else "Pull down to check again.",
-                        modifier = Modifier.fillParentMaxSize(),
-                        primary = if (searching) Action("Clear search") { viewModel.setQuery("") } else null,
-                    )
-                }
             }
-            items(listings.orEmpty(), key = { it.id }) { ListingCard(it, onClick = { onOpen(it) }, now = now) }
-            if (state.loadingMore) {
-                item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading more" })
-                    }
-                }
-            } else if (state.moreError != null) {
-                item(key = "more-error") { InlineError(state.moreError, viewModel::loadMore) }
-            }
+            if (state.featured.isNotEmpty()) wide("featured") { FeaturedStrip(state.featured, cards) }
         }
     }
 }
-
-@Composable
-private fun InlineError(text: String, onRetry: () -> Unit) {
-    Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onRetry, Modifier.heightIn(min = 48.dp)) { Text("Try again") }
-    }
-}
-
-private const val MAX_QUERY = 100
-private const val LOAD_AHEAD = 4

@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BusinessCenter
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,10 +64,14 @@ import com.productexit.app.model.User
 import com.productexit.app.ui.BlockedPeopleRoute
 import com.productexit.app.ui.BuyerProfileRoute
 import com.productexit.app.ui.EditProfileRoute
+import com.productexit.app.ui.GuidesRoute
 import com.productexit.app.ui.HelpRoute
 import com.productexit.app.ui.IdentityRoute
 import com.productexit.app.ui.LocalNavigator
+import com.productexit.app.ui.NewsletterRoute
 import com.productexit.app.ui.NotificationSettingsRoute
+import com.productexit.app.ui.SoldRoute
+import com.productexit.app.ui.ValuationRoute
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -134,7 +142,7 @@ private fun SignedOutAccount(module: AccountModule, state: SessionState, modifie
         }
         PeButton("Sign in", navigator::signIn, kind = if (state == SessionState.Offline) ButtonKind.Outline else ButtonKind.Primary)
         PeButton("Create an account", navigator::signUp, kind = ButtonKind.Outline)
-        RowGroup { NavRow("Help and legal", { navigator.go(HelpRoute) }, icon = Icons.AutoMirrored.Rounded.HelpOutline) }
+        More()
         Muted("Version ${BuildConfig.VERSION_NAME}")
     }
 }
@@ -186,7 +194,7 @@ private fun SignedInAccount(module: AccountModule, user: User, modifier: Modifie
                 NavRow("Download your data", { navigator.go(DataExportRoute) }, icon = Icons.Rounded.Download)
                 NavRow("Delete account", { navigator.go(DeleteAccountRoute) }, icon = Icons.Rounded.Delete, danger = true)
             }
-            RowGroup { NavRow("Help and legal", { navigator.go(HelpRoute) }, icon = Icons.AutoMirrored.Rounded.HelpOutline) }
+            More()
             PeButton("Sign out", { asksToSignOut = true }, kind = ButtonKind.Outline)
             Muted("Version ${BuildConfig.VERSION_NAME}")
         }
@@ -200,6 +208,19 @@ private fun SignedInAccount(module: AccountModule, user: User, modifier: Modifie
             },
             onDismiss = { asksToSignOut = false },
         )
+    }
+}
+
+/** What needs no account. */
+@Composable
+private fun More() {
+    val navigator = LocalNavigator.current
+    RowGroup("More from Product Exit") {
+        NavRow("Recently sold", { navigator.go(SoldRoute) }, icon = Icons.Rounded.Verified)
+        NavRow("Guides", { navigator.go(GuidesRoute) }, icon = Icons.AutoMirrored.Rounded.MenuBook)
+        NavRow("What is my SaaS worth?", { navigator.go(ValuationRoute) }, icon = Icons.Rounded.Calculate)
+        NavRow("The weekly digest", { navigator.go(NewsletterRoute) }, icon = Icons.Rounded.Newspaper)
+        NavRow("Help and legal", { navigator.go(HelpRoute) }, icon = Icons.AutoMirrored.Rounded.HelpOutline)
     }
 }
 

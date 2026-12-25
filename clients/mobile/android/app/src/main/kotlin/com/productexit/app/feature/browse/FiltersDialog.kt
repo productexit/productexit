@@ -42,11 +42,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.productexit.app.feature.browse.FilterDraft.Field
 import com.productexit.app.feature.common.BackButton
 import com.productexit.app.feature.common.ConfirmDialog
+import com.productexit.app.feature.common.FullScreenDialog
 import com.productexit.app.feature.common.FormColumn
 import com.productexit.app.feature.common.Loadable
 import com.productexit.app.feature.common.LoadableContent
@@ -74,7 +73,7 @@ fun FiltersDialog(
     var choosing by rememberSaveable { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf(false) }
     val leave = { if (choosing) choosing = false else if (state.hasChanges) asking = true else onClose() }
-    Dialog(leave, DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(leave) {
         Box(Modifier.imePadding()) {
             if (choosing) {
                 CategoryChooser(categories, draft.filter.categories, onReloadCategories, onBack = { choosing = false }) { chosen ->

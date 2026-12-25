@@ -130,7 +130,7 @@ fun BrowseScreen(viewModel: BrowseViewModel, saved: SavedModule) {
                 }
                 wide("heading") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionTitle(if (filter.isFiltered) "Results" else "SaaS for sale")
+                        SectionTitle(if (filter.isFiltered) "Results" else "Software for sale")
                         StageChoice(filter.stage) { viewModel.set(filter.copy(stage = it)) }
                     }
                 }

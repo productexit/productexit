@@ -26,8 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -125,10 +127,19 @@ private fun TabBar(nav: NavHostController, current: Tab, unread: Int) {
                         Icon(tab.icon, contentDescription = null)
                     }
                 },
-                label = { Text(tab.label, maxLines = 1) },
+                label = { TabLabel(tab.label) },
                 modifier = if (badge > 0) Modifier.semantics { contentDescription = "${tab.label}, $badge unread" } else Modifier,
             )
         }
+    }
+}
+
+/** Four labels side by side don't fit a small phone at the largest text sizes, so they stop growing at 130%. */
+@Composable
+private fun TabLabel(text: String) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        Text(text, maxLines = 1)
     }
 }
 

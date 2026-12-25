@@ -1,5 +1,6 @@
 import com.android.build.api.variant.BuildConfigField
 import java.net.URI
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -24,8 +25,22 @@ android {
         versionName = "1.0.0"
     }
 
+    // The upload key stays outside the repository: README.md, "Release".
+    val signing = providers.gradleProperty("productexit.signing").orNull?.let { path ->
+        Properties().apply { file(path).inputStream().use(::load) }
+    }
+    if (signing != null) {
+        signingConfigs.create("upload") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("upload")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -67,7 +67,13 @@ class ParityTest {
         "/api/v1/auth/login/mfa" to listOf("\"/api/v1/auth/{}\"", "signIn(\"login/mfa\""),
         "/api/v1/auth/signup" to listOf("\"/api/v1/auth/{}\"", "signIn(\"signup\""),
         "/api/v1/auth/refresh" to listOf("\"/api/v1/auth/{}\"", "call(\"refresh\""),
-    )
+    ) + listOf(
+        "bids", "report", "metrics.csv", "nda", "nda/document", "nda/sign", "data-room", "data-room/questions",
+        "data-room/questions/{questionId}/close", "conversations",
+    ).associate {
+        // ListingApi.path(listing) + the rest.
+        "/api/v1/listings/{listingId}/$it" to listOf("\"/api/v1/listings/{}\"", "\"{}/${it.replace("{questionId}", "{}")}\"")
+    }
 
     /** Not for buyers before a deal: the admin portal, other services' webhooks, Studio and deal rooms. */
     private fun outOfScope(path: String) = listOf("/api/v1/admin", "/api/v1/webhooks", "/api/v1/studio", "/api/v1/deals")

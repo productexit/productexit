@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,15 +46,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.productexit.app.feature.common.FullScreenDialog
 import com.productexit.app.feature.common.Loading
+import com.productexit.app.feature.common.LocalCore
 import com.productexit.app.feature.common.Message
 import com.productexit.app.feature.common.RemoteImage
+import com.productexit.app.feature.common.SubPage
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +74,42 @@ fun FileContent(ready: ReadyFile, name: String, modifier: Modifier = Modifier) =
     ready.contentType.startsWith("text/") || ready.contentType == "application/json" -> PlainText(ready.file, modifier)
     else -> CannotShow(modifier)
 }
+
+/** Opens a file that is [ready], once: in the phone's own app for its type, or here when there is none. */
+@Composable
+fun OpenFile(ready: ReadyFile?, onOpened: (worked: Boolean) -> Unit) {
+    val files = LocalCore.current.files
+    val context = LocalContext.current
+    var here by remember { mutableStateOf<ReadyFile?>(null) }
+    LaunchedEffect(ready) {
+        if (ready == null) return@LaunchedEffect
+        val worked = files.view(context, ready.file, ready.contentType) || when {
+            ready.showsHere -> true.also { here = ready }
+            // A spreadsheet with nothing to read it: they can still save it or send it on.
+            else -> files.share(context, ready.file, ready.contentType)
+        }
+        onOpened(worked)
+    }
+    here?.let { file -> FileDialog(file) { here = null } }
+}
+
+@Composable
+private fun FileDialog(ready: ReadyFile, onClose: () -> Unit) {
+    val files = LocalCore.current.files
+    val context = LocalContext.current
+    FullScreenDialog(onClose) {
+        SubPage(
+            ready.file.name, onBack = onClose,
+            actions = {
+                IconButton({ files.share(context, ready.file, ready.contentType) }) { Icon(Icons.Rounded.Share, "Share") }
+            },
+        ) { FileContent(ready, ready.file.name, it) }
+    }
+}
+
+private val ReadyFile.showsHere: Boolean
+    get() = contentType == "application/pdf" || contentType == "application/json" ||
+        contentType.startsWith("image/") || contentType.startsWith("text/")
 
 @Composable
 private fun CannotShow(modifier: Modifier) =

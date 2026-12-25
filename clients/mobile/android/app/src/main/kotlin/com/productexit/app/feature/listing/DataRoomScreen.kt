@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,7 +32,6 @@ import com.productexit.app.feature.common.ErrorText
 import com.productexit.app.feature.common.FormColumn
 import com.productexit.app.feature.common.Loadable
 import com.productexit.app.feature.common.LoadableContent
-import com.productexit.app.feature.common.LocalCore
 import com.productexit.app.feature.common.NavRow
 import com.productexit.app.feature.common.PeButton
 import com.productexit.app.feature.common.PeCard
@@ -51,10 +49,8 @@ fun DataRoomScreen(viewModel: DataRoomViewModel, listing: String) {
     val page by viewModel.page.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigator = LocalNavigator.current
-    val core = LocalCore.current
-    val context = LocalContext.current
     var discarding by remember { mutableStateOf(false) }
-    ShowFile(state.ready, { core.files.view(context, it.file, it.contentType) }) { if (it) viewModel.shown() else viewModel.cannotShow() }
+    OpenFile(state.ready) { if (it) viewModel.shown() else viewModel.cannotShow() }
 
     val viewing = state.viewing
     val leave = {

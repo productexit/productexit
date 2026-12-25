@@ -240,7 +240,7 @@ func TestDodoLegalDraftsMigration(t *testing.T) {
 }
 
 // TestLegalCompleteTextMigration checks migration 095, the first complete
-// Terms, Privacy Policy and Acceptable Use text (098, 100 and 102 build on it): nothing but the draft note may stop
+// Terms, Privacy Policy and Acceptable Use text (098, 100 and 103 build on it): nothing but the draft note may stop
 // an admin from publishing it, and it describes the product as it runs.
 func TestLegalCompleteTextMigration(t *testing.T) {
 	raw, err := migrations.FS.ReadFile("095_legal_complete_text.sql")
@@ -318,7 +318,7 @@ func TestPrivacyIPhoneAppMigration(t *testing.T) {
 	}
 }
 
-// TestPrivacyAndroidAppMigration checks migration 102, the newest Privacy
+// TestPrivacyAndroidAppMigration checks migration 103, the newest Privacy
 // Policy: the text of 100 with the Android app added, and only the draft note
 // in the way of publishing it.
 func TestPrivacyAndroidAppMigration(t *testing.T) {
@@ -329,7 +329,7 @@ func TestPrivacyAndroidAppMigration(t *testing.T) {
 		}
 		return strings.Split(b[1], "\n")
 	}
-	old, now := privacy("100_channel_legal_drafts.sql"), privacy("102_privacy_android_app.sql")
+	old, now := privacy("100_channel_legal_drafts.sql"), privacy("103_privacy_android_app.sql")
 	if err := legalPublishCheck(strings.Join(now, "\n")); err == nil || len(err.Missing) != 1 || err.Missing[0] != "the DRAFT FOR LEGAL REVIEW note" {
 		t.Errorf("only the draft note may block publishing: %v", err)
 	}
@@ -350,7 +350,7 @@ func TestPrivacyAndroidAppMigration(t *testing.T) {
 }
 
 // TestChannelLegalDraftsMigration checks migration 100, the newest Terms and
-// Acceptable Use Policy, and a Privacy Policy that 102 builds on: the text of 095 and 098 with only
+// Acceptable Use Policy, and a Privacy Policy that 103 builds on: the text of 095 and 098 with only
 // the lines below changed or added, and only the draft note in the way of
 // publishing it.
 func TestChannelLegalDraftsMigration(t *testing.T) {

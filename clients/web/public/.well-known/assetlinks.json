@@ -1,0 +1,14 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.productexit.app",
+      "sha256_cert_fingerprints": [
+        "11:62:B1:57:C2:BC:22:4E:54:98:6C:28:DD:EE:7A:C4:B8:AE:49:C8:67:1D:FD:92:F8:7E:AB:52:43:64:6F:09",
+        "7E:14:D7:9D:B7:8E:5A:67:03:AA:2F:A6:60:8F:3A:62:E6:35:F8:A4:1B:27:44:61:C5:B2:EA:AF:7A:BE:D5:67",
+        "EB:92:EF:D9:0B:C4:F2:5A:49:BF:A7:A9:73:84:64:B0:ED:50:8F:0F:AD:81:A0:AA:2D:EC:3D:4A:D8:9A:C1:B1"
+      ]
+    }
+  }
+]

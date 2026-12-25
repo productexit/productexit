@@ -48,7 +48,9 @@ lost upload key can be replaced by asking Google, in Play Console under App sign
 
 Links to `productexit.com` open the app only while
 `clients/web/public/.well-known/assetlinks.json` names the package and the SHA-256 of
-**Google's** signing key (Play Console > App signing), not the upload key's.
+**Google's** signing keys (Play Console > App signing), not the upload key's. There are
+three: current, post-quantum and previous. List all of them, because which one a phone
+sees depends on its Android version, and the snippet on that page holds only one.
 
 The store graphics are in `store/`.
 

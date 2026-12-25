@@ -6,14 +6,14 @@ const files = import.meta.glob<string>(['../nginx.conf', '../security-headers.co
   eager: true,
 })
 // Its folder starts with a dot, which a glob skips unless told otherwise.
-const association = Object.values(
-  import.meta.glob<string>('../public/.well-known/*', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-    exhaustive: true,
-  }),
-)[0]!
+const wellKnown = import.meta.glob<string>('../public/.well-known/*', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+  exhaustive: true,
+})
+const association = wellKnown['../public/.well-known/apple-app-site-association']!
+const assetLinks = wellKnown['../public/.well-known/assetlinks.json']!
 const nginx = files['../nginx.conf']!
 const securityHeaders = files['../security-headers.conf']!
 const app = files['./app.tsx']!
@@ -126,5 +126,38 @@ describe('content security policy', () => {
   it('lets the app send error reports to Sentry', () => {
     const connect = /; connect-src ([^;]+);/.exec(securityHeaders)![1]!
     expect(connect.split(' ')).toContain('https://*.ingest.us.sentry.io')
+  })
+})
+
+describe('the Android app\'s links', () => {
+  const path = '/.well-known/assetlinks.json'
+
+  it('serves the asset links file as JSON, from the file, with no redirect', () => {
+    expect(locationFor(path)).toBe(`= ${path}`)
+    const directives = block(`= ${path}`)
+    expect(directives).toContain('default_type application/json;')
+    expect(directives).toContain('try_files $uri =404;')
+    expect(directives).toContain('include /etc/nginx/snippets/security-headers.conf;')
+    expect(directives).not.toMatch(/return|rewrite|error_page|proxy_pass/)
+  })
+
+  // Google Play signs the app people install, so these are Google's certificates, not the upload key's. It has three
+  // (first, current and post-quantum), and which one a phone sees depends on its Android version. The snippet on
+  // Play Console's App signing page lists only the first.
+  it('trusts every key Google Play signs the app with, and no other', () => {
+    expect(JSON.parse(assetLinks)).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.productexit.app',
+          sha256_cert_fingerprints: [
+            '11:62:B1:57:C2:BC:22:4E:54:98:6C:28:DD:EE:7A:C4:B8:AE:49:C8:67:1D:FD:92:F8:7E:AB:52:43:64:6F:09',
+            '7E:14:D7:9D:B7:8E:5A:67:03:AA:2F:A6:60:8F:3A:62:E6:35:F8:A4:1B:27:44:61:C5:B2:EA:AF:7A:BE:D5:67',
+            'EB:92:EF:D9:0B:C4:F2:5A:49:BF:A7:A9:73:84:64:B0:ED:50:8F:0F:AD:81:A0:AA:2D:EC:3D:4A:D8:9A:C1:B1',
+          ],
+        },
+      },
+    ])
   })
 })

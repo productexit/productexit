@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,8 +157,11 @@ fun FeaturedStrip(listings: List<ListingSummary>, cards: CardActions) {
             // Too tall to page through sideways.
             listings.forEach { card(it, Modifier) }
         } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(listings, key = { it.id }) { card(it, Modifier.widthIn(max = 420.dp).fillParentMaxWidth(if (listings.size == 1) 1f else 0.88f)) }
+            // The server rotates them. A new order starts from its first card, not from wherever the old first one went.
+            key(listings.map { it.id }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(listings, key = { it.id }) { card(it, Modifier.widthIn(max = 420.dp).fillParentMaxWidth(if (listings.size == 1) 1f else 0.88f)) }
+                }
             }
         }
     }

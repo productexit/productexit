@@ -75,19 +75,23 @@ class HttpTransport(
             .header("Accept", "application/json")
     }
 
-    /** [onHeaders] runs before the body is read, so it happens even if the connection drops there. */
+    /**
+     * [onHeaders] runs before the body is read, so it happens even if the connection drops there.
+     *
+     * All of it is off the caller's thread. A request cancelled as its answer arrives has that answer closed on the
+     * thread it was waiting on, closing can read what is left of it, and Android ends an app that does so on the main one.
+     */
     suspend fun exchange(
         request: Request,
         timeout: Duration = TIMEOUT,
         onHeaders: suspend (Response) -> Unit = {},
-    ): HttpReply {
+    ): HttpReply = withContext(Dispatchers.IO) {
         val call = client.newCall(request)
         call.timeout().timeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
-        return try {
+        try {
             call.executeAsync().use { response ->
                 onHeaders(response)
-                val bytes = withContext(Dispatchers.IO) { response.body.bytes() }
-                HttpReply(response.code, bytes, response.header("Retry-After"), response.header("Content-Type")?.substringBefore(';')?.trim())
+                HttpReply(response.code, response.body.bytes(), response.header("Retry-After"), response.header("Content-Type")?.substringBefore(';')?.trim())
             }
         } catch (e: IOException) {
             throw ApiException.Network(e)

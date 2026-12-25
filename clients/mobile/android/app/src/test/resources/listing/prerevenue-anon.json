@@ -1,0 +1,175 @@
+{
+ "listing": {
+  "id": "20000000-0000-4000-8000-000000000003",
+  "path": "/listings/queuebird-20000000",
+  "status": "published",
+  "plan": "basic",
+  "domainUnverified": false,
+  "name": "Queuebird",
+  "logoUrl": "",
+  "images": [],
+  "video": null,
+  "socials": [
+   {
+    "platform": "github",
+    "url": "https://github.com/queuebird/queuebird"
+   },
+   {
+    "platform": "x",
+    "url": "https://x.com/queuebird"
+   }
+  ],
+  "links": [
+   {
+    "label": "Website",
+    "url": "https://queuebird.dev"
+   },
+   {
+    "label": "Docs",
+    "url": "https://queuebird.dev/docs"
+   },
+   {
+    "label": "Waitlist",
+    "url": "https://queuebird.dev/waitlist"
+   }
+  ],
+  "tagline": "A clean dashboard for Node background jobs and retries.",
+  "description": "Queuebird is a hosted dashboard for Node background jobs. A team points it at a BullMQ queue and gets a timeline of failures, one-click retries, and a dead-letter inbox, instead of tailing logs. The repo has been public for six months. There is no paid plan yet: the waitlist is 1,200 people and the GitHub repo has 840 stars, mostly from posts on the BullMQ discussion board.",
+  "saleReason": "I am starting a full-time role and will not be able to ship the hosted version. The code, the queuebird.dev domain, and the waitlist are ready for someone who wants a developer tool that already has an audience.",
+  "category": "developer_tools",
+  "billingModel": "usage_based",
+  "stage": "pre_revenue",
+  "techStack": [
+   "TypeScript",
+   "Redis"
+  ],
+  "listingType": "fixed_price",
+  "askingPriceCents": 1250000,
+  "saleTypesAccepted": [
+   "asset"
+  ],
+  "auction": null,
+  "currency": "USD",
+  "displayPriceCents": null,
+  "publishedAt": "2026-12-11T09:24:50.970244-07:00",
+  "ageMonths": 6,
+  "metrics": {
+   "mrrCents": null,
+   "trailingRevenueCents": null,
+   "payingCustomers": null,
+   "churnBps": null,
+   "nrrBps": null,
+   "monthlyCostsCents": 1500,
+   "revenueSource": "",
+   "revenueSyncedAt": null,
+   "revenueVerifiedUntil": null
+  },
+  "mrrHistory": [],
+  "earlyAccessUntil": null,
+  "proViewer": false,
+  "saasMetrics": [],
+  "mrrCaveats": [],
+  "traction": [
+   {
+    "label": "Waitlist",
+    "value": 1200
+   },
+   {
+    "label": "Stars",
+    "value": 840
+   }
+  ],
+  "traffic": null,
+  "verifications": [
+   {
+    "kind": "code_scan",
+    "status": "passed",
+    "detail": "No secrets in history, licenses OK",
+    "verifiedAt": "2026-12-12T09:24:50.970244-07:00"
+   },
+   {
+    "kind": "domain",
+    "status": "passed",
+    "detail": "DNS TXT record",
+    "verifiedAt": "2026-12-12T09:24:50.970244-07:00"
+   }
+  ],
+  "inclusions": [
+   "Full source code (GitHub repo + history)",
+   "queuebird.dev domain and DNS",
+   "Waitlist of 1,200 emails",
+   "Fly.io app and Upstash Redis",
+   "Brand assets and docs",
+   "30 days of seller support after close"
+  ],
+  "tech": {
+   "commitCount": 640,
+   "testCoverageBps": 6200,
+   "codeScanPassed": true,
+   "languages": [
+    {
+     "name": "TypeScript",
+     "shareBps": 9100
+    },
+    {
+     "name": "JavaScript",
+     "shareBps": 900
+    }
+   ],
+   "services": [
+    {
+     "layer": "App",
+     "service": "Node.js on Fly.io",
+     "transfersAs": "Org transfer",
+     "monthlyCostCents": 500,
+     "costNote": ""
+    },
+    {
+     "layer": "Queue",
+     "service": "Upstash Redis",
+     "transfersAs": "Account transfer",
+     "monthlyCostCents": 1000,
+     "costNote": ""
+    },
+    {
+     "layer": "DNS",
+     "service": "Cloudflare",
+     "transfersAs": "Zone transfer",
+     "monthlyCostCents": 0,
+     "costNote": ""
+    },
+    {
+     "layer": "Email",
+     "service": "Loops",
+     "transfersAs": "New API key",
+     "monthlyCostCents": 0,
+     "costNote": ""
+    }
+   ],
+   "code": null
+  },
+  "seller": {
+   "id": "00000000-0000-4000-8000-00000000d3e2",
+   "displayName": "Sam K.",
+   "headline": "Serial builder",
+   "memberSince": "2026-12-21T09:24:50.970244-07:00",
+   "productsSold": 2,
+   "identityVerified": false,
+   "backgroundClear": false,
+   "avatarUrl": "",
+   "ratingAverage": 4.5,
+   "ratingCount": 2
+  },
+  "supportDays": 30,
+  "nonCompeteMonths": 12,
+  "inspectionDays": 7,
+  "viewer": null,
+  "nda": null,
+  "buyerRequirements": {
+   "requireIdentity": false,
+   "requireProofOfFunds": false,
+   "proofTier": ""
+  },
+  "underLoi": false
+ }
+}

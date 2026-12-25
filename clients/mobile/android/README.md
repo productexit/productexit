@@ -1,8 +1,8 @@
 # Product Exit for Android
 
-The buyer and seller app: Kotlin and Jetpack Compose, one `app` module. It is a
-starting point: sign-in, two-factor and Browse are real, the other tabs are
-placeholders.
+The marketplace app for buyers: Kotlin and Jetpack Compose, one `app` module. It
+does what the iPhone app (`clients/mobile/ios`) does, except push notifications.
+Selling and deal rooms are on the website.
 
 The rules the app must follow are in
 [`docs/superpowers/specs/2026-12-10-mobile-apps-design.md`](../../../docs/superpowers/specs/2026-12-10-mobile-apps-design.md).
@@ -27,7 +27,32 @@ Gradle comes from `./gradlew`. Versions are in `gradle/libs.versions.toml`.
 | Release APK, unsigned | `./gradlew assembleRelease -Pproductexit.apiBaseUrl=https://…` |
 
 A release build fails without `productexit.apiBaseUrl`, and when it isn't an https
-origin. Nothing sets up signing or an app store upload yet.
+origin.
+
+## Release
+
+1. Raise `versionCode` (every upload to Google Play needs a new one) and `versionName`
+   in `app/build.gradle.kts`.
+2. Build the signed bundle:
+
+   ```bash
+   ./gradlew bundleRelease -Pproductexit.apiBaseUrl=https://productexit.com -Pproductexit.signing=/path/to/upload.properties
+   ```
+
+   It is written to `app/build/outputs/bundle/release/`.
+3. Upload it in Play Console, under Product Exit > Production.
+
+`upload.properties` and the upload key it names are kept **outside the repository**:
+never commit either. Google Play holds the key that signs what people install, so a
+lost upload key can be replaced by asking Google, in Play Console under App signing.
+
+Links to `productexit.com` open the app only while
+`clients/web/public/.well-known/assetlinks.json` names the package and the SHA-256 of
+**Google's** signing keys (Play Console > App signing), not the upload key's. There are
+three: current, post-quantum and previous. List all of them, because which one a phone
+sees depends on its Android version, and the snippet on that page holds only one.
+
+The store graphics are in `store/`.
 
 ## Running against the dev API
 
@@ -40,9 +65,6 @@ Run `make dev` at the repo root. Sign in as `priya@productexit.invalid` with
   `./gradlew installDebug -Pproductexit.debugApiBaseUrl=http://localhost:8080`.
 
 Debug builds allow plain http to `10.0.2.2`, `localhost` and `127.0.0.1` only.
-
-Production refuses app sign-ins for now: it wants a Cloudflare Turnstile token, which
-a native app can't make.
 
 ## Where things are
 

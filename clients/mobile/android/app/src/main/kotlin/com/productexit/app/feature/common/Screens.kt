@@ -3,15 +3,20 @@ package com.productexit.app.feature.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -24,9 +29,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.productexit.app.core.session.SessionState
 import com.productexit.app.model.User
+import com.productexit.app.ui.LocalNavigator
 
 /** A button under a [Message]. */
 class Action(val label: String, val onClick: () -> Unit)
@@ -37,13 +44,17 @@ class Action(val label: String, val onClick: () -> Unit)
 fun TitledScreen(
     title: String,
     navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
-                title = { Text(title, Modifier.semantics { heading() }) },
+                title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = navigationIcon,
+                actions = actions,
             )
         },
     ) { padding -> content(Modifier.fillMaxSize().padding(padding)) }
@@ -117,16 +128,45 @@ fun SignInRequired(
     }
 }
 
-/** A tab whose real screen isn't built. Replace the call in AppNavigation with the screen. */
+/** A page opened from another: a title and a Back button. */
 @Composable
-fun PlaceholderTab(title: String, why: String, state: SessionState, onSignIn: () -> Unit, onRetry: () -> Unit) {
-    TitledScreen(title) { modifier ->
-        SignInRequired(state, why, onSignIn, onRetry, modifier) {
-            Message(
-                title = "Not built yet",
-                text = "$title isn't in the app yet. Use the Product Exit website for now.",
-                modifier = modifier.verticalScroll(rememberScrollState()),
-            )
-        }
-    }
+fun SubPage(
+    title: String,
+    onBack: () -> Unit = LocalNavigator.current::back,
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    content: @Composable (Modifier) -> Unit,
+) = TitledScreen(title, { BackButton(onBack) }, actions, bottomBar, content)
+
+@Composable
+fun BackButton(onBack: () -> Unit) {
+    IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+}
+
+/** What a screen that loads one thing shows. */
+sealed interface Loadable<out T> {
+    data object Loading : Loadable<Nothing>
+    data class Failed(val message: String, val gone: Boolean = false) : Loadable<Nothing>
+
+    /** @param refreshError a later load failed: what was there stays, with this beside it. */
+    data class Loaded<T>(val value: T, val refreshing: Boolean = false, val refreshError: String? = null) : Loadable<T>
+}
+
+/** Loading, an error with Try again, or the content. */
+@Composable
+fun <T> LoadableContent(
+    state: Loadable<T>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    errorTitle: String = "This didn't load",
+    content: @Composable (T) -> Unit,
+) = when (state) {
+    Loadable.Loading -> Loading(modifier.fillMaxSize())
+    is Loadable.Failed -> Message(
+        title = if (state.gone) "Not found" else errorTitle,
+        text = state.message,
+        primary = if (state.gone) null else Action("Try again", onRetry),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+    )
+    is Loadable.Loaded -> content(state.value)
 }

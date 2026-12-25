@@ -8,7 +8,7 @@ import com.productexit.app.core.session.SignOutReason
 fun ApiException.userMessage(): String = when {
     this is ApiException.Http && code == ErrorCode.RATE_LIMITED && retryAfterSeconds != null ->
         "Too many tries. Wait ${waitText(retryAfterSeconds)} and try again."
-    this is ApiException.StepUpRequired -> "This needs a fresh two-factor code, which the app can't ask for yet. Use the website."
+    this is ApiException.StepUpRequired -> "This needs a fresh two-factor code. Try again and enter one."
     else -> message.orEmpty()
 }
 

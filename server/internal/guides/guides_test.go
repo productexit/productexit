@@ -65,6 +65,8 @@ func TestShippedGuides(t *testing.T) {
 		"how-escrow-works": false, "transferring-stripe-domains-and-github": false, "writing-a-listing-that-sells": false,
 		// Help articles linked from /help and the deal room (F-3); tagged "help".
 		"deal-room": false, "escrow-steps": false, "disputes": false, "contacting-support": false,
+		// The address given to Google Play for deleting an account.
+		"deleting-your-account": false,
 	}
 	for _, g := range out {
 		if _, ok := want[g.Slug]; ok {

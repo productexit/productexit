@@ -52,6 +52,11 @@ class ActiveSession internal constructor(
     internal val accessToken: String,
     private val refreshAt: Long?,
 ) {
+    internal fun with(user: User) = ActiveSession(user, accessToken, refreshAt)
+
+    /** The same sign-in, perhaps with a newer copy of the person. */
+    internal fun isSame(other: ActiveSession?) = other != null && other.accessToken == accessToken && other.user.id == user.id
+
     /** The token is about to expire. Unknown counts as fresh: a 401 will tell. */
     internal fun isStale(now: Long) = refreshAt != null && now >= refreshAt
 }
@@ -113,8 +118,56 @@ class SessionRepository(
         }
     }
 
-    suspend fun signIn(email: String, password: String): SignInResult =
-        signIn { onToken -> auth.login(email, password, onToken) }
+    /** @param turnstileToken from the bot check, when the server has one. It works once. */
+    suspend fun signIn(email: String, password: String, turnstileToken: String? = null): SignInResult =
+        signIn { onToken -> auth.login(email, password, turnstileToken, onToken) }
+
+    /**
+     * Creates an account and signs in to it. The account may exist all the same after an error that
+     * `mayHaveWorked`: trying again then says the email is taken, and signing in works.
+     */
+    suspend fun signUp(signup: Signup): SignInResult = signIn { onToken -> auth.signUp(signup, onToken) }
+
+    /**
+     * Changes the password of [userId]. This session stays signed in; the server ends all the others.
+     * Use `ApiClient.changePassword`, which also asks for a two-factor code.
+     */
+    internal suspend fun changePassword(userId: String, current: String, new: String) {
+        if (active?.user?.id != userId) throw ApiException.SessionChanged()
+        // Finishes even if the screen goes away: the answer decides whether the session is kept.
+        scope.async { cookieCalls.withLock { changePasswordLocked(userId, current, new) } }.await()
+    }
+
+    private suspend fun changePasswordLocked(userId: String, current: String, new: String) {
+        // Always refresh first. If an earlier refresh's answer was lost, the saved token has been replaced on the
+        // server; sent as it is, it would keep no session, and the next refresh would sign the person out.
+        when (val refreshed = refreshLocked()) {
+            Refresh.Done -> Unit
+            Refresh.SignedOut, Refresh.Superseded -> throw ApiException.SessionChanged()
+            is Refresh.Unavailable -> throw refreshed.error
+        }
+        val (sender, token) = local.withLock { active to (store.read() as? StoredToken.Present)?.value }
+        if (sender == null || token == null || sender.user.id != userId) throw ApiException.SessionChanged()
+        val reply = try {
+            auth.changePassword(sender.accessToken, token, current, new)
+        } catch (_: ApiException) {
+            throw ApiException.PasswordChangeUnconfirmed()
+        }
+        if (reply.isSuccessful) return
+        // Only a 4xx is a refusal. A proxy can answer 502 after the server has acted.
+        if (reply.status !in 400..499) throw ApiException.PasswordChangeUnconfirmed()
+        val error = reply.toException()
+        if (error.code == ErrorCode.ACCOUNT_SUSPENDED) onSuspended(sender)
+        throw error
+    }
+
+    /** Takes in a newer copy of the signed-in person, such as after they edited their profile. */
+    suspend fun update(user: User) = local.withLock {
+        val now = active ?: return@withLock
+        if (now.user.id != user.id) return@withLock
+        active = now.with(user)
+        _state.value = SessionState.SignedIn(user)
+    }
 
     suspend fun signInWithSecondFactor(mfaToken: String, factor: SecondFactor): SignInResult =
         signIn { onToken -> auth.loginMfa(mfaToken, factor, onToken) }
@@ -131,7 +184,7 @@ class SessionRepository(
 
     /** The server said [sender]'s account is suspended. A late answer about an old token is ignored. */
     suspend fun onSuspended(sender: ActiveSession) = withContext(NonCancellable) {
-        local.withLock { if (active === sender) endLocked(SignOutReason.Suspended) }
+        local.withLock { if (sender.isSame(active)) endLocked(SignOutReason.Suspended) }
     }
 
     /**
@@ -161,7 +214,7 @@ class SessionRepository(
     suspend fun recover(sender: ActiveSession): ActiveSession? {
         repeat(2) {
             val now = active ?: return null
-            if (now !== sender) return now.takeIf { it.user.id == sender.user.id }
+            if (!now.isSame(sender)) return now.takeIf { it.user.id == sender.user.id }
             val result = refresh()
             if (result is Refresh.Unavailable) throw result.error
         }
@@ -178,7 +231,10 @@ class SessionRepository(
         return shared.await()
     }
 
-    private suspend fun refreshOnce(): Refresh = cookieCalls.withLock {
+    private suspend fun refreshOnce(): Refresh = cookieCalls.withLock { refreshLocked() }
+
+    /** Under [cookieCalls]. */
+    private suspend fun refreshLocked(): Refresh {
         val started = local.withLock { epoch }
         var result = attemptRefresh(started)
         if (result is Refresh.Unavailable && result.retry) {
@@ -188,7 +244,7 @@ class SessionRepository(
         if (result is Refresh.Unavailable) {
             local.withLock { if (epoch == started && active == null) _state.value = SessionState.Offline }
         }
-        result
+        return result
     }
 
     private suspend fun attemptRefresh(started: Int): Refresh {

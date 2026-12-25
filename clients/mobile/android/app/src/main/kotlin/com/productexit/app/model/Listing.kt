@@ -40,7 +40,50 @@ data class ListingSummary(
     val ndaRequired: Boolean = false,
     val earlyAccess: Boolean = false,
     val featured: Boolean = false,
+    /** A path on the API host. Empty when there is none, or an NDA hides it. */
+    val logoUrl: String = "",
+    val codeScanPassed: Boolean = false,
+    val assetType: AssetType = AssetType.Unknown,
+    /** Set only for a [AssetType.SocialChannel]. */
+    val channel: ListingChannel? = null,
+    /** `published` in the marketplace; the watchlist also has `under_offer`, `ended`, `sold` and `withdrawn`. */
+    val status: String = "published",
 )
+
+/**
+ * A social channel's facts, as its seller states them. Money is a monthly average in the listing's
+ * currency. A null field is hidden by the NDA, or wasn't stated.
+ */
+@Serializable
+data class ListingChannel(
+    val channelUrl: String? = null,
+    val niche: String = "",
+    val subscribers: Long? = null,
+    val monthlyViews: Long? = null,
+    /** In the YouTube Partner Program. */
+    val monetized: Boolean = false,
+    /** On a Brand Account, which is how a channel changes owner. */
+    val brandAccount: Boolean = false,
+    val activeStrikes: Int = 0,
+    val contentNotes: String? = null,
+    val monthlyRevenueCents: Long? = null,
+    val monthlyProfitCents: Long? = null,
+    /** When staff checked the seller's revenue exports. Never to be called verified revenue. */
+    @Serializable(with = InstantSerializer::class) val revenueReviewedAt: Instant? = null,
+)
+
+/** What a listing sells, separate from its industry category. */
+@Serializable(with = AssetTypeSerializer::class)
+enum class AssetType(override val wire: String, val label: String) : WireEnum {
+    WebApp("web_app", "Web app"),
+    MobileApp("mobile_app", "Mobile app"),
+    BrowserExtension("browser_extension", "Browser extension"),
+    Api("api", "API"),
+    Company("company", "Company"),
+    SocialChannel("social_channel", "YouTube channel"),
+    Other("other", "Other software"),
+    Unknown("", ""),
+}
 
 @Serializable
 data class Auction(
@@ -101,3 +144,4 @@ enum class Category(override val wire: String, val label: String) : WireEnum {
 object StageSerializer : WireEnumSerializer<Stage>("Stage", Stage.entries, Stage.Unknown)
 object ListingTypeSerializer : WireEnumSerializer<ListingType>("ListingType", ListingType.entries, ListingType.Unknown)
 object CategorySerializer : WireEnumSerializer<Category>("Category", Category.entries, Category.Unknown)
+object AssetTypeSerializer : WireEnumSerializer<AssetType>("AssetType", AssetType.entries, AssetType.Unknown)

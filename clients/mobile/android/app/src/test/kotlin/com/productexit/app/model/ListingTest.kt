@@ -2,8 +2,8 @@ package com.productexit.app.model
 
 import com.productexit.app.core.net.InstantSerializer
 import com.productexit.app.core.net.WireJson
-import com.productexit.app.feature.browse.auctionLine
-import com.productexit.app.feature.browse.metrics
+import com.productexit.app.feature.common.ListingFacts
+import com.productexit.app.feature.common.auctionStatus
 import java.time.Instant
 import java.util.Locale
 import kotlinx.serialization.SerializationException
@@ -65,11 +65,11 @@ class ListingTest {
     }
 
     @Test
-    fun `figures hidden by an NDA show as a dash, not zero`() {
+    fun `figures hidden by an NDA are missing, not zero`() {
         assertEquals(listOf("MRR" to "$1,200.50", "Customers" to "1,200", "Age" to "14 mo"), metrics(listing()))
         val masked = listing("mrrCents" to "null", "payingCustomers" to "null", "ageMonths" to "0")
         assertNull(masked.mrrCents)
-        assertEquals(listOf("MRR" to "—", "Customers" to "—", "Age" to "<1 mo"), metrics(masked))
+        assertEquals(listOf("MRR" to null, "Customers" to null, "Age" to "<1 mo"), metrics(masked))
     }
 
     @Test
@@ -79,8 +79,10 @@ class ListingTest {
             "auction" to """{"startingBidCents":100,"currentBidCents":null,"bidCount":1,"endsAt":"2026-12-12T15:30:00.5Z","reserveMet":true}""",
         ).auction!!
         assertNull(auction.currentBidCents)
-        assertEquals("1 bid · 2d 3h left · Reserve met", auctionLine(auction, Instant.parse("2026-12-10T12:00:00Z")))
-        assertEquals("1 bid · 3h 30m left · Reserve met", auctionLine(auction, Instant.parse("2026-12-12T12:00:00Z")))
-        assertEquals("1 bid · Ended · Reserve met", auctionLine(auction, Instant.parse("2026-12-13T12:00:00Z")))
+        assertEquals("1 bid · 2d 3h left · Reserve met", auctionStatus(auction, Instant.parse("2026-12-10T12:00:00Z")))
+        assertEquals("1 bid · 3h 30m left · Reserve met", auctionStatus(auction, Instant.parse("2026-12-12T12:00:00Z")))
+        assertEquals("1 bid · Ended · Reserve met", auctionStatus(auction, Instant.parse("2026-12-13T12:00:00Z")))
     }
+
+    private fun metrics(card: ListingSummary) = ListingFacts(card, java.util.Locale.US).metrics.map { it.label to it.value }
 }

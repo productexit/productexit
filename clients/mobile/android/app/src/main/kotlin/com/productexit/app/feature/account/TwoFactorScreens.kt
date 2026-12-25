@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -317,10 +318,22 @@ internal fun TwoFactorChangeScreen(change: TwoFactorChange) = Personal("Two-fact
 private fun SecureScreen() {
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window) {
+        secured[window] = (secured[window] ?: 0) + 1
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        onDispose {
+            val left = (secured[window] ?: 1) - 1
+            if (left > 0) {
+                secured[window] = left
+            } else {
+                secured.remove(window)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
 }
+
+/** How many secret pages each window shows. One can open before the page it replaces has gone. */
+private val secured = mutableMapOf<Window, Int>()
 
 private fun Context.openAuthenticator(link: String): Boolean = try {
     startActivity(Intent(Intent.ACTION_VIEW, link.toUri()))

@@ -1,5 +1,6 @@
 package com.productexit.app.feature.account
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -143,6 +144,7 @@ class TwoFactorSetupViewModel(private val account: AccountApi) : ViewModel() {
 }
 
 /** What needs a fresh code once two-factor is on. */
+@Keep // a route carries it
 @Serializable
 enum class TwoFactorChange { ReplaceCodes, TurnOff }
 

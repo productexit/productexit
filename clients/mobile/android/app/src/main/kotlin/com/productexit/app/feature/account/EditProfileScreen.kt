@@ -168,17 +168,17 @@ private fun CropPage(viewModel: ProfilePhotoViewModel) {
         FormColumn(modifier) {
             Muted("Drag to move it, and pinch to zoom.")
             val image = remember(photo) { photo.asImageBitmap() }
-            val move = { x: Double, y: Double ->
-                viewModel.adjust { copy(x = this.x + x, y = this.y + y) }
+            val move = { right: Double, down: Double ->
+                viewModel.adjust { copy(x = x + right, y = y + down) }
                 true
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Canvas(
                     Modifier.widthIn(max = 400.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
                         .pointerInput(viewModel) {
-                            detectTransformGestures { _, pan, zoom, _ ->
+                            detectTransformGestures { _, pan, pinch, _ ->
                                 viewModel.adjust {
-                                    copy(zoom = this.zoom * zoom, x = x + pan.x / size.width, y = y + pan.y / size.height)
+                                    copy(zoom = zoom * pinch, x = x + pan.x / size.width, y = y + pan.y / size.height)
                                 }
                             }
                         }
@@ -212,7 +212,7 @@ private fun CropPage(viewModel: ProfilePhotoViewModel) {
                 }
             }
             Slider(
-                state.crop.zoom.toFloat(), { zoom -> viewModel.adjust { copy(zoom = zoom.toDouble()) } },
+                state.crop.zoom.toFloat(), { chosen -> viewModel.adjust { copy(zoom = chosen.toDouble()) } },
                 Modifier.semantics { contentDescription = "Zoom" }, enabled = !state.busy, valueRange = 1f..PhotoCrop.MAX_ZOOM.toFloat(),
             )
             Notice(state.notice)

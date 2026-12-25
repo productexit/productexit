@@ -9,6 +9,7 @@ import com.productexit.app.core.net.ErrorCode
 import com.productexit.app.core.net.code
 import com.productexit.app.core.net.mayHaveWorked
 import com.productexit.app.core.session.SessionRepository
+import com.productexit.app.core.session.SessionState
 import com.productexit.app.feature.common.userMessage
 import java.time.Instant
 import java.time.ZoneId
@@ -106,7 +107,7 @@ class DeleteAccountViewModel(
 
     /** Only when nobody is signed in: it isn't the next person's. */
     private fun sayFarewell(text: String) {
-        if (session.state.value !is com.productexit.app.core.session.SessionState.SignedIn) farewell.value = text
+        if (session.state.value !is SessionState.SignedIn) farewell.value = text
     }
 
     companion object {

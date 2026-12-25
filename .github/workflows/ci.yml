@@ -9,7 +9,68 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request stops the run for the one before it. A run on
+# main is never cancelled: each one that passes builds and deploys its commit.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Caches are saved on main only. Pull requests read main's, and their own copies
+# would push it out of the repository's 10 GB.
 jobs:
+  # internal/service holds most of the Go tests and they run one after another
+  # (they share a database), so its tests are split over several jobs, each with
+  # its own Postgres. To change the number of jobs, edit only this list.
+  service-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: productexit
+          POSTGRES_PASSWORD: productexit
+          POSTGRES_DB: productexit
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U productexit"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://productexit:productexit@localhost:5432/productexit?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Restore the Go cache
+        id: go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-service-${{ runner.os }}-${{ hashFiles('server/go.mod', 'server/go.sum') }}
+          restore-keys: go-service-${{ runner.os }}-
+      - name: Test internal/service
+        run: scripts/ci/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }}
+      - name: Save the Go cache
+        if: github.event_name == 'push' && matrix.shard == 1 && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Everything else in Go: the other packages' tests, lint, vulnerabilities, the
+  # build, and the droplet scripts.
   server:
     runs-on: ubuntu-latest
     defaults:
@@ -35,7 +96,16 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
+          cache: false
+      - name: Restore the Go cache
+        id: go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-checks-${{ runner.os }}-${{ hashFiles('server/go.mod', 'server/go.sum') }}
+          restore-keys: go-checks-${{ runner.os }}-
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@v9
         with:
@@ -44,15 +114,25 @@ jobs:
           # built with Go 1.26: moving go.mod's toolchain to 1.27 needs a newer one.
           version: v2.11.4
           working-directory: server
-      - run: go test -race -coverprofile=coverage.out ./...
+          skip-save-cache: ${{ github.event_name != 'push' }}
+      - name: Test every package but internal/service
+        run: go list ./... | grep -v '/internal/service$' | xargs go test -race
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: go build -o bin/server ./cmd/server
-      - name: Shellcheck the droplet scripts
-        run: shellcheck ../scripts/deploy/*.sh ../scripts/backup/*.sh
+      - name: Shellcheck the scripts
+        run: shellcheck ../scripts/deploy/*.sh ../scripts/backup/*.sh ../scripts/ci/*.sh
       - name: Test the droplet scripts
         run: |
           ../scripts/deploy/test-deploy.sh
           ../scripts/backup/test-backup.sh
+      - name: Save the Go cache
+        if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   web:
     runs-on: ubuntu-latest
@@ -74,6 +154,22 @@ jobs:
           npm run openapi:types
           git diff --exit-code src/lib/generated
       - run: npm test
+
+  # Builds the site and scores it, apart from the unit tests so neither waits.
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: clients/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+      - run: npm ci
       - run: npm run build
       # Public pages must stay crawlable: SEO score of 95 or above. The
       # robots.txt audit is skipped: the API serves that file (tested in Go), and
@@ -107,7 +203,7 @@ jobs:
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Chromium
         id: pw-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
@@ -136,7 +232,7 @@ jobs:
           load: true
           tags: productexit-server:latest
           cache-from: type=gha,scope=ci-server
-          cache-to: type=gha,scope=ci-server,mode=max
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ci-server,mode=max' || '' }}
       - name: Build the web image
         uses: docker/build-push-action@v7
         with:
@@ -145,7 +241,7 @@ jobs:
           load: true
           tags: productexit-web:latest
           cache-from: type=gha,scope=ci-web
-          cache-to: type=gha,scope=ci-web,mode=max
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ci-web,mode=max' || '' }}
       - name: Start the stack (prod images, dev seeds)
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml up --no-build -d
       - name: Wait for Chromium
@@ -154,6 +250,12 @@ jobs:
           until [ -f /tmp/pw-install.status ]; do sleep 2; done
           cat /tmp/pw-install.log
           exit "$(cat /tmp/pw-install.status)"
+      - name: Save Chromium
+        if: github.event_name == 'push' && steps.pw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.pw-cache.outputs.cache-primary-key }}
       - name: Wait for the marketplace API
         id: api
         run: |

@@ -27,6 +27,7 @@ import { PricingPage } from './pages/pricing-page'
 import { ProfilePage } from './pages/profile-page'
 import { PublicProfilePage } from './pages/public-profile-page'
 import { ResetPasswordPage } from './pages/reset-password-page'
+import { SalePage } from './pages/sale-page'
 import { SignupPage } from './pages/signup-page'
 import { SoldPage } from './pages/sold-page'
 import { SoldSalePage } from './pages/sold-sale-page'
@@ -126,6 +127,8 @@ export function App() {
             <Route index element={<HomePage />} />
             <Route path="listings" element={<BrowsePage />} />
             <Route path="listings/:listingId" element={<ListingPage />} />
+            <Route path="software-businesses-for-sale" element={<SalePage />} />
+            <Route path="software-businesses-for-sale/:list" element={<SalePage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="signup" element={<SignupPage />} />
             <Route path="valuation" element={<ValuationPage />} />

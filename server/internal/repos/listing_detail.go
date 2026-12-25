@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/videolink"
@@ -425,6 +426,19 @@ func SearchHiddenListings(ctx context.Context, db DBTX) (map[uuid.UUID]bool, err
 		}
 	}
 	return out, rows.Err()
+}
+
+// StockedCategories are the categories with a listing anyone can see on the
+// marketplace now, leaving out the listings in except.
+func StockedCategories(ctx context.Context, db DBTX, except []uuid.UUID) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT DISTINCT p.category FROM listings l JOIN products p ON p.id = l.product_id
+		WHERE l.status = 'published' AND `+listingPublicSQL+` AND NOT (l.id = ANY(COALESCE($1::uuid[], '{}')))
+		ORDER BY p.category`, except)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // MRRCaveatsFor returns the caveats of every connector that supplied months of

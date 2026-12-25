@@ -1,14 +1,24 @@
 package com.productexit.app.core.net
 
+import java.net.ConnectException
+import java.net.UnknownHostException
+
 /** Error codes the app acts on. The server has more; treat an unlisted one by its message. */
 object ErrorCode {
     const val ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"
+    const val CONFLICT = "CONFLICT"
     const val EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    const val FORBIDDEN = "FORBIDDEN"
+    const val MEMBERSHIP_REQUIRED = "MEMBERSHIP_REQUIRED"
     const val MFA_CHALLENGE_EXPIRED = "MFA_CHALLENGE_EXPIRED"
+    const val MFA_INVALID_CODE = "MFA_INVALID_CODE"
     const val MFA_STEP_UP_REQUIRED = "MFA_STEP_UP_REQUIRED"
+    const val NOT_FOUND = "NOT_FOUND"
     const val RATE_LIMITED = "RATE_LIMITED"
     const val TERMS_REACCEPTANCE_REQUIRED = "TERMS_REACCEPTANCE_REQUIRED"
+    const val TURNSTILE_FAILED = "TURNSTILE_FAILED"
     const val UNKNOWN = "UNKNOWN"
+    const val VALIDATION_FAILED = "VALIDATION_FAILED"
 }
 
 /** Everything an API call can fail with. [message] is fit to show to the person. */
@@ -25,7 +35,7 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
         val retryAfterSeconds: Long? = null,
     ) : ApiException(message)
 
-    /** `403 MFA_STEP_UP_REQUIRED`: the action needs a fresh two-factor code. The prompt isn't built yet. */
+    /** `403 MFA_STEP_UP_REQUIRED`: the action needs a fresh two-factor code, and nobody gave one. */
     class StepUpRequired(message: String) : Http(403, ErrorCode.MFA_STEP_UP_REQUIRED, message)
 
     /** No answer: offline, a timeout, or a dropped connection. */
@@ -45,4 +55,31 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
 
     /** The sign-in could not be saved on, or read from, this device. */
     class Storage : ApiException("Your sign-in couldn't be saved on this device. Try again.")
+
+    /**
+     * The new password was sent, and nothing says whether the server took it. The person is still signed in.
+     * Any other error from a password change means it didn't change.
+     */
+    class PasswordChangeUnconfirmed : ApiException(
+        "We couldn't confirm the change, so your password may or may not be the new one. " +
+            "Try again. If your current password is refused, the new one is already in use.",
+    )
 }
+
+/** The server may have done what was asked, and only its answer was lost. Any other error means it didn't. */
+val ApiException.mayHaveWorked: Boolean
+    get() = when (this) {
+        is ApiException.Http -> status >= 500
+        // With these it was never sent.
+        is ApiException.Network -> cause !is UnknownHostException && cause !is ConnectException
+        is ApiException.BadResponse, is ApiException.Storage, is ApiException.SessionChanged,
+        is ApiException.PasswordChangeUnconfirmed,
+        -> true
+        is ApiException.SignedOut -> false
+    }
+
+val ApiException.code: String? get() = (this as? ApiException.Http)?.code
+val ApiException.status: Int? get() = (this as? ApiException.Http)?.status
+
+/** The page is gone, or was never this person's to see. */
+val ApiException.isGone: Boolean get() = status == 403 || status == 404

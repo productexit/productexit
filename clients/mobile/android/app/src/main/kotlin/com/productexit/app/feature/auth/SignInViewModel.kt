@@ -1,4 +1,4 @@
-package com.productexit.app.feature.signin
+package com.productexit.app.feature.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope

@@ -37,8 +37,25 @@ internal sealed interface LoginReply {
  */
 class AuthApi(private val transport: HttpTransport) {
 
-    internal suspend fun login(email: String, password: String, onRefreshToken: suspend (String) -> Unit): LoginReply =
-        signIn("login", WireJson.encodeToString(LoginRequest.serializer(), LoginRequest(email, password)), onRefreshToken)
+    internal suspend fun login(email: String, password: String, turnstileToken: String?, onRefreshToken: suspend (String) -> Unit): LoginReply =
+        signIn("login", WireJson.encodeToString(LoginRequest.serializer(), LoginRequest(email, password, turnstileToken)), onRefreshToken)
+
+    /** Creates an account and signs in to it. */
+    internal suspend fun signUp(signup: Signup, onRefreshToken: suspend (String) -> Unit): LoginReply =
+        signIn("signup", WireJson.encodeToString(Signup.serializer(), signup), onRefreshToken)
+
+    /**
+     * The one call outside `/auth` that takes the refresh token, so that the server knows which session to keep.
+     * Its answer has no body and doesn't replace the token.
+     */
+    internal suspend fun changePassword(accessToken: String, refreshToken: String, current: String, new: String): HttpReply =
+        transport.exchange(
+            transport.request("/api/v1/me/password")
+                .header("Authorization", "Bearer $accessToken")
+                .header("Cookie", "$REFRESH_COOKIE=$refreshToken")
+                .post(WireJson.encodeToString(PasswordRequest.serializer(), PasswordRequest(current, new)).toRequestBody(JSON_MEDIA))
+                .build(),
+        )
 
     internal suspend fun loginMfa(mfaToken: String, factor: SecondFactor, onRefreshToken: suspend (String) -> Unit): LoginReply {
         val body = when (factor) {
@@ -115,7 +132,28 @@ class AuthApi(private val transport: HttpTransport) {
 }
 
 @Serializable
-private class LoginRequest(val email: String, val password: String)
+private class LoginRequest(val email: String, val password: String, val turnstileToken: String? = null)
+
+@Serializable
+private class PasswordRequest(val currentPassword: String, val newPassword: String)
+
+/** A new account. Not a data class: it holds a password. */
+@Serializable
+class Signup(
+    val displayName: String,
+    val email: String,
+    val password: String,
+    /** The versions the person agreed to. Anything but the current ones is refused with `TERMS_NOT_ACCEPTED`. */
+    val acceptedTermsVersion: Int,
+    val acceptedPrivacyVersion: Int,
+    /** Where they live, as a two-letter ISO 3166 code. */
+    val country: String,
+    /** They confirm they are 18 or older and eligible to use Product Exit. Must be true. */
+    val eligibilityAttested: Boolean,
+    /** From the bot check, when the server has one. It works once. */
+    val turnstileToken: String? = null,
+    val referralCode: String? = null,
+)
 
 @Serializable
 private class MfaRequest(val mfaToken: String, val code: String? = null, val recoveryCode: String? = null)

@@ -1,4 +1,4 @@
-package com.productexit.app.feature.signin
+package com.productexit.app.feature.auth
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column

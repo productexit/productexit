@@ -5,8 +5,8 @@ import com.productexit.app.core.net.ApiException
 import com.productexit.app.eventually
 import com.productexit.app.feature.browse.BrowseViewModel
 import com.productexit.app.feature.browse.ListingSource
-import com.productexit.app.feature.signin.SignInStep
-import com.productexit.app.feature.signin.SignInViewModel
+import com.productexit.app.feature.auth.SignInStep
+import com.productexit.app.feature.auth.SignInViewModel
 import com.productexit.app.model.Category
 import com.productexit.app.model.ListingPage
 import com.productexit.app.model.ListingSummary

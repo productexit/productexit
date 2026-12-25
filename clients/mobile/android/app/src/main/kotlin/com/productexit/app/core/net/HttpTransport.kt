@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.serializer
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,10 +18,23 @@ import okhttp3.Response
 import okhttp3.coroutines.executeAsync
 
 internal val JSON_MEDIA = "application/json".toMediaType()
+internal val TIMEOUT = 30.seconds
+
+/** Files take longer on a phone's connection. */
+internal val UPLOAD_TIMEOUT = 180.seconds
 
 /** A complete answer. Not a data class, so a body holding tokens can't end up in a log line. */
-class HttpReply(val status: Int, val body: String, private val retryAfter: String?) {
+class HttpReply(
+    val status: Int,
+    val bytes: ByteArray,
+    private val retryAfter: String? = null,
+    /** Without parameters, such as `application/pdf`. */
+    val contentType: String? = null,
+) {
+    val body: String get() = bytes.decodeToString()
     val isSuccessful get() = status in 200..299
+
+    inline fun <reified T> decode(): T = decode(serializer<T>())
 
     fun <T> decode(type: DeserializationStrategy<T>): T = try {
         WireJson.decodeFromString(type, body)
@@ -64,7 +78,7 @@ class HttpTransport(
     /** [onHeaders] runs before the body is read, so it happens even if the connection drops there. */
     suspend fun exchange(
         request: Request,
-        timeout: Duration = 30.seconds,
+        timeout: Duration = TIMEOUT,
         onHeaders: suspend (Response) -> Unit = {},
     ): HttpReply {
         val call = client.newCall(request)
@@ -72,8 +86,8 @@ class HttpTransport(
         return try {
             call.executeAsync().use { response ->
                 onHeaders(response)
-                val body = withContext(Dispatchers.IO) { response.body.string() }
-                HttpReply(response.code, body, response.header("Retry-After"))
+                val bytes = withContext(Dispatchers.IO) { response.body.bytes() }
+                HttpReply(response.code, bytes, response.header("Retry-After"), response.header("Content-Type")?.substringBefore(';')?.trim())
             }
         } catch (e: IOException) {
             throw ApiException.Network(e)

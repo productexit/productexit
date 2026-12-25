@@ -1,6 +1,7 @@
 package com.productexit.app.core
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -26,14 +27,26 @@ class OpenedFiles(private val context: Context) {
 
     /** Shows it in whichever app reads its type. False when there is none. Give it an activity. */
     fun view(from: Context, file: File, contentType: String): Boolean {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, contentType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return try {
-            from.startActivity(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        }
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri(file), contentType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return start(from, intent)
+    }
+
+    /** Saves it or sends it, wherever the person picks. False when nothing can. Give it an activity. */
+    fun share(from: Context, file: File, contentType: String): Boolean {
+        val uri = uri(file)
+        val intent = Intent(Intent.ACTION_SEND).setType(contentType).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri(null, uri) // the chooser passes the permission on from here
+        return start(from, Intent.createChooser(intent, null))
+    }
+
+    private fun uri(file: File) = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+
+    private fun start(from: Context, intent: Intent): Boolean = try {
+        from.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     companion object {

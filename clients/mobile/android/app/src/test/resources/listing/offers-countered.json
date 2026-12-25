@@ -1,0 +1,212 @@
+{
+    "offers": [
+        {
+            "id": "9a0bd01b-80e1-4165-8db0-add6c02564a7",
+            "listingId": "20000002-0000-4000-8000-000000000002",
+            "productName": "Formwell",
+            "buyerName": "Marcus R.",
+            "amountCents": 14300000,
+            "currency": "USD",
+            "message": "Final.",
+            "status": "pending",
+            "createdAt": "2026-12-21T10:19:14.329242-07:00",
+            "decidedAt": null,
+            "dealId": null,
+            "pausedAt": null,
+            "threadId": "40000000-0000-4000-8000-000000000002",
+            "proposedBy": "seller",
+            "awaiting": "buyer",
+            "expiresAt": "2026-12-24T10:19:14.325775-07:00",
+            "proposedInspectionDays": null,
+            "proposedSupportDays": null,
+            "termsNote": "",
+            "round": 4,
+            "history": [
+                {
+                    "id": "40000000-0000-4000-8000-000000000002",
+                    "proposedBy": "buyer",
+                    "amountCents": 14000000,
+                    "message": "Interested in Formwell for our clinic network.",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "countered",
+                    "createdAt": "2026-12-19T10:13:01.440578-07:00"
+                },
+                {
+                    "id": "6f8d059c-276f-4051-8df5-91af573da512",
+                    "proposedBy": "seller",
+                    "amountCents": 14500000,
+                    "message": "Meet in the middle?",
+                    "inspectionDays": 14,
+                    "supportDays": 30,
+                    "termsNote": "Includes the domain.",
+                    "status": "countered",
+                    "createdAt": "2026-12-21T10:19:03.139221-07:00"
+                },
+                {
+                    "id": "a1df1b34-1f20-42ec-ad4a-4a0389e9e88a",
+                    "proposedBy": "buyer",
+                    "amountCents": 14200000,
+                    "message": "",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "countered",
+                    "createdAt": "2026-12-21T10:19:14.147946-07:00"
+                },
+                {
+                    "id": "9a0bd01b-80e1-4165-8db0-add6c02564a7",
+                    "proposedBy": "seller",
+                    "amountCents": 14300000,
+                    "message": "Final.",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "pending",
+                    "createdAt": "2026-12-21T10:19:14.329242-07:00"
+                }
+            ]
+        },
+        {
+            "id": "37754a9e-e825-4d07-b313-9ed4bbe2fee2",
+            "listingId": "20000104-0000-4000-8000-000000000104",
+            "productName": "Briefwell",
+            "buyerName": "Marcus R.",
+            "amountCents": 12000000,
+            "currency": "USD",
+            "message": "Keen.",
+            "status": "pending",
+            "createdAt": "2026-12-21T10:19:03.372051-07:00",
+            "decidedAt": null,
+            "dealId": null,
+            "pausedAt": null,
+            "threadId": "37754a9e-e825-4d07-b313-9ed4bbe2fee2",
+            "proposedBy": "buyer",
+            "awaiting": "seller",
+            "expiresAt": "2026-12-28T10:19:03.368595-07:00",
+            "proposedInspectionDays": null,
+            "proposedSupportDays": null,
+            "termsNote": "",
+            "round": 1,
+            "history": [
+                {
+                    "id": "37754a9e-e825-4d07-b313-9ed4bbe2fee2",
+                    "proposedBy": "buyer",
+                    "amountCents": 12000000,
+                    "message": "Keen.",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "pending",
+                    "createdAt": "2026-12-21T10:19:03.372051-07:00"
+                }
+            ]
+        },
+        {
+            "id": "40000000-0000-4000-8000-000000000001",
+            "listingId": "20000001-0000-4000-8000-000000000001",
+            "productName": "ShipLog",
+            "buyerName": "Marcus R.",
+            "amountCents": 6000000,
+            "currency": "USD",
+            "message": "Love the product. Happy to move quickly.",
+            "status": "accepted",
+            "createdAt": "2026-12-09T10:13:01.440578-07:00",
+            "decidedAt": "2026-12-10T10:13:01.440578-07:00",
+            "dealId": "30000000-0000-4000-8000-000000000001",
+            "pausedAt": null,
+            "threadId": "40000000-0000-4000-8000-000000000001",
+            "proposedBy": "buyer",
+            "awaiting": "",
+            "expiresAt": null,
+            "proposedInspectionDays": null,
+            "proposedSupportDays": null,
+            "termsNote": "",
+            "round": 1,
+            "history": [
+                {
+                    "id": "40000000-0000-4000-8000-000000000001",
+                    "proposedBy": "buyer",
+                    "amountCents": 6000000,
+                    "message": "Love the product. Happy to move quickly.",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "accepted",
+                    "createdAt": "2026-12-09T10:13:01.440578-07:00"
+                }
+            ]
+        },
+        {
+            "id": "40000000-0000-4000-8000-000000000023",
+            "listingId": "20000203-0000-4000-8000-000000000203",
+            "productName": "Mailglide",
+            "buyerName": "Marcus R.",
+            "amountCents": 2500000,
+            "currency": "USD",
+            "message": "",
+            "status": "accepted",
+            "createdAt": "2026-10-27T11:13:01.440578-06:00",
+            "decidedAt": "2026-10-28T11:13:01.440578-06:00",
+            "dealId": "30000000-0000-4000-8000-000000000023",
+            "pausedAt": null,
+            "threadId": "40000000-0000-4000-8000-000000000023",
+            "proposedBy": "buyer",
+            "awaiting": "",
+            "expiresAt": null,
+            "proposedInspectionDays": null,
+            "proposedSupportDays": null,
+            "termsNote": "",
+            "round": 1,
+            "history": [
+                {
+                    "id": "40000000-0000-4000-8000-000000000023",
+                    "proposedBy": "buyer",
+                    "amountCents": 2500000,
+                    "message": "",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "accepted",
+                    "createdAt": "2026-10-27T11:13:01.440578-06:00"
+                }
+            ]
+        },
+        {
+            "id": "40000000-0000-4000-8000-000000000021",
+            "listingId": "20000201-0000-4000-8000-000000000201",
+            "productName": "Pingboard",
+            "buyerName": "Marcus R.",
+            "amountCents": 3000000,
+            "currency": "USD",
+            "message": "",
+            "status": "accepted",
+            "createdAt": "2026-10-22T11:13:01.440578-06:00",
+            "decidedAt": "2026-10-23T11:13:01.440578-06:00",
+            "dealId": "30000000-0000-4000-8000-000000000021",
+            "pausedAt": null,
+            "threadId": "40000000-0000-4000-8000-000000000021",
+            "proposedBy": "buyer",
+            "awaiting": "",
+            "expiresAt": null,
+            "proposedInspectionDays": null,
+            "proposedSupportDays": null,
+            "termsNote": "",
+            "round": 1,
+            "history": [
+                {
+                    "id": "40000000-0000-4000-8000-000000000021",
+                    "proposedBy": "buyer",
+                    "amountCents": 3000000,
+                    "message": "",
+                    "inspectionDays": null,
+                    "supportDays": null,
+                    "termsNote": "",
+                    "status": "accepted",
+                    "createdAt": "2026-10-22T11:13:01.440578-06:00"
+                }
+            ]
+        }
+    ]
+}

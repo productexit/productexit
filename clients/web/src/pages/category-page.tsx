@@ -5,7 +5,7 @@ import { introParagraphs } from '../features/marketplace/category-intro'
 import { useBuyerUpdatesAction, useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
 import { emptyFilters } from '../features/marketplace/filters'
 import { categoryLabel } from '../features/marketplace/labels'
-import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
+import { ListingGrid } from '../features/marketplace/listing-grid'
 import { categorySchema } from '../features/marketplace/schemas'
 import { NotFoundPage } from './not-found-page'
 import { FeaturedStrip } from '../features/promotions/featured-strip'
@@ -23,7 +23,6 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
   const page = useCategoryPage(category)
   const filters = { ...emptyFilters, categories: [category] }
   const listings = useListings(filters)
-  const items = listings.data?.pages.flatMap((p) => p.listings) ?? []
   const label = page.data?.label ?? categoryLabel(category)
 
   return (
@@ -43,36 +42,7 @@ function CategoryView({ category }: { category: ReturnType<typeof categorySchema
 
       <FeaturedStrip category={category} className="mt-10" />
 
-      <section className="mt-10" aria-label="Listings">
-        {listings.isPending ? (
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
-            {Array.from({ length: 3 }, (_, i) => <ListingCardSkeleton key={i} />)}
-          </div>
-        ) : listings.isLoadingError ? (
-          <p role="alert" className="text-red-700">{listings.error.message}</p>
-        ) : items.length === 0 ? (
-          <EmptyCategory label={label} filters={filters} />
-        ) : (
-          <>
-            <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((l) => <li key={l.id} className="flex"><ListingCard listing={l} /></li>)}
-            </ul>
-            {listings.isFetchNextPageError && <p role="alert" className="mt-6 text-center text-red-700">{listings.error.message}</p>}
-            {listings.hasNextPage && (
-              <div className="mt-8 text-center">
-                <button
-                  type="button"
-                  onClick={() => void listings.fetchNextPage()}
-                  disabled={listings.isFetchingNextPage}
-                  className="rounded-lg border border-slate-300 px-5 py-2.5 font-semibold hover:bg-slate-50 disabled:opacity-60"
-                >
-                  {listings.isFetchingNextPage ? 'Loading…' : 'Show more'}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+      <ListingGrid listings={listings} className="mt-10" empty={<EmptyCategory label={label} filters={filters} />} />
     </div>
   )
 }

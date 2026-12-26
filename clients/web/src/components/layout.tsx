@@ -18,7 +18,7 @@ import { CookieNotice } from '../features/legal/cookie-notice'
 import { ReacceptanceHost } from '../features/legal/reacceptance'
 import { SALE_PAGES_ROOT } from '../features/marketplace/sale-pages'
 import { RateLimitToastHost } from '../features/platform/toast'
-import { COMPANY_LEGAL_NAME, FOOTER_TAGLINE } from '../lib/positioning'
+import { COMPANY_LEGAL_NAME, FOOTER_TAGLINE, STORE_TRADEMARKS } from '../lib/positioning'
 
 /** Every legal document, linked from the footer of every page. */
 const legalLinks = [
@@ -207,6 +207,7 @@ export function Layout() {
             </li>
           </ul>
           <SocialAccounts />
+          <p className="w-full text-xs">{STORE_TRADEMARKS}</p>
         </div>
       </footer>
     </div>

@@ -4,7 +4,14 @@ import { PhoneIcon } from '../../components/icons'
 const APP_STORE_URL = 'https://apps.apple.com/app/id6850508304'
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.productexit.app'
 
-const button = 'press inline-flex min-h-12 items-center rounded-lg bg-ink px-5 font-semibold text-white hover:bg-ink-soft'
+/**
+ * The stores' own artwork, unmodified (public/badges). Their rules: Apple's badge first, at least 40px high, the Google
+ * one no smaller, a quarter of the height clear all round, and no effects on it. The footer carries the trademark line.
+ */
+const badges = [
+  { label: 'Download on the App Store', url: APP_STORE_URL, src: '/badges/app-store.svg', width: 144 },
+  { label: 'Get it on Google Play', url: GOOGLE_PLAY_URL, src: '/badges/google-play.svg', width: 162 },
+]
 
 /** A short note on the homepage with links to the phone apps. */
 export function AppDownload() {
@@ -20,9 +27,12 @@ export function AppDownload() {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-3">
-          <a href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className={button}>Download on the App Store</a>
-          <a href={GOOGLE_PLAY_URL} target="_blank" rel="noopener noreferrer" className={button}>Get it on Google Play</a>
+        <div className="flex flex-wrap gap-4">
+          {badges.map(({ label, url, src, width }) => (
+            <a key={src} href={url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+              <img src={src} alt={label} width={width} height={48} className="block h-12 w-auto" />
+            </a>
+          ))}
         </div>
       </div>
     </section>

@@ -1,10 +1,12 @@
 package turnstile
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,6 +133,42 @@ func TestVerifyRejectsInvalidTokenBody(t *testing.T) {
 	c := New(staticSettings{SecretKeySetting: "s"}, Options{SiteverifyURL: srv.URL})
 	err := c.Verify(context.Background(), "tok", "", ActionNewsletter)
 	assertAPI(t, err, http.StatusBadRequest, "TURNSTILE_FAILED")
+}
+
+// A refused visitor sees one generic message, so the log must say why.
+func TestVerifyLogsWhyATokenWasRefused(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	reply := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(reply))
+	}))
+	t.Cleanup(srv.Close)
+	c := New(staticSettings{SecretKeySetting: "do-not-log-secret"}, Options{SiteverifyURL: srv.URL})
+
+	for _, tc := range []struct{ name, reply, want string }{
+		{"refused", `{"success":false,"error-codes":["timeout-or-duplicate"]}`, "timeout-or-duplicate"},
+		{"wrong action", `{"success":true,"action":"login"}`, "action-mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			reply = tc.reply
+			err := c.Verify(context.Background(), "do-not-log-token", "203.0.113.5", ActionSignup)
+			assertAPI(t, err, http.StatusBadRequest, "TURNSTILE_FAILED")
+			got := logs.String()
+			if !strings.Contains(got, tc.want) || !strings.Contains(got, "action=signup") {
+				t.Fatalf("log %q, want %q and the action", got, tc.want)
+			}
+			for _, private := range []string{"do-not-log", "203.0.113.5"} {
+				if strings.Contains(got, private) {
+					t.Fatalf("log has %q: %s", private, got)
+				}
+			}
+		})
+	}
 }
 
 func assertAPI(t *testing.T, err error, status int, code string) {

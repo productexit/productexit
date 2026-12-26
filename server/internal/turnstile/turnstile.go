@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -139,12 +140,20 @@ func (c *Client) Verify(ctx context.Context, token, remoteIP, action string) err
 		return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "The bot check could not be completed. Try again shortly.")
 	}
 	if !out.Success {
+		logRefused(ctx, action, out.ErrorCodes)
 		return siteverifyFailed(out.ErrorCodes)
 	}
 	if action != "" && out.Action != action {
+		logRefused(ctx, action, []string{"action-mismatch"})
 		return apierr.New(http.StatusBadRequest, "TURNSTILE_FAILED", "The bot check failed. Try again.")
 	}
 	return nil
+}
+
+// logRefused records why a token was refused: the visitor only sees a generic
+// message. Never add the token, the secret or the visitor's address.
+func logRefused(ctx context.Context, action string, codes []string) {
+	slog.WarnContext(ctx, "turnstile token refused", "action", action, "codes", codes)
 }
 
 // siteverifyFailed maps Cloudflare error codes. A bad secret or an outage is a

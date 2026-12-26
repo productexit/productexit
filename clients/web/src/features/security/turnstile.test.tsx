@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -76,6 +76,47 @@ describe('Turnstile', () => {
     await screen.findByTestId('turnstile')
     await waitFor(() => expect(rendered).toBe(true))
     expect(screen.queryByText(/bot check could not load/)).not.toBeInTheDocument()
+  })
+
+  /** Opens the login page with a stand-in widget and returns the options the page gave it. */
+  async function openWidget() {
+    let options: Parameters<NonNullable<typeof window.turnstile>['render']>[1] | undefined
+    window.turnstile = {
+      render(_el, given) {
+        options = given
+        return 'widget'
+      },
+      remove() {},
+    }
+    server.use(http.get('*/api/v1/settings', () => HttpResponse.json(settings)))
+    renderApp('/login')
+    await waitFor(() => expect(options).toBeDefined())
+    return options!
+  }
+
+  it.each([
+    ['300010', /did not accept this browser/],
+    ['600010', /did not accept this browser/],
+    ['200500', /could not load/],
+    ['200100', /clock/],
+    ['110600', /timed out/],
+    ['110620', /timed out/],
+    ['110200', /problem on our side/],
+    ['400070', /problem on our side/],
+  ])('explains error %s and shows its code', async (code, message) => {
+    const widget = await openWidget()
+    act(() => widget['error-callback'](code))
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(message)
+    expect(alert).toHaveTextContent(`Error code: ${code}`)
+  })
+
+  it('removes the error when an automatic retry succeeds', async () => {
+    const widget = await openWidget()
+    act(() => widget['error-callback']('300010'))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    act(() => widget.callback('tok-retry'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('stays off when the site key is empty', async () => {

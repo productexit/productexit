@@ -1,0 +1,30 @@
+# Managed Postgres overlay (docs/runbooks/managed-postgres.md): the API uses
+# DATABASE_URL and the bundled Postgres container is not started. Use it last:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.droplet.yml:docker-compose.managed-db.yml
+# Required in .env, in double quotes (scripts/backup/cron.sh loads it with bash,
+# where a bare & would cut it short):
+#   DATABASE_URL  the direct port, never a PgBouncer pool: loop leadership
+#                 needs session locks
+# The provider's CA certificate must be on the host at DB_CA_FILE. It has the
+# same path in the container, so one URL works for the API and for the backup
+# script on the host.
+services:
+  postgres:
+    # Only started when asked for: docker compose --profile local-db up -d postgres
+    profiles: ["local-db"]
+
+  server:
+    depends_on: !reset {}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the managed database}
+      # The 1 GB plan allows 22 connections. This leaves room for the loop
+      # leader's own connection, migrations, a dump and an operator.
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-12}
+    volumes:
+      - type: bind
+        source: ${DB_CA_FILE:-/etc/productexit/db-ca.crt}
+        target: ${DB_CA_FILE:-/etc/productexit/db-ca.crt}
+        read_only: true
+        bind:
+          # Fail when the file is missing instead of mounting an empty directory.
+          create_host_path: false

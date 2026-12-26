@@ -8,7 +8,7 @@ Status: tooling exists; **the restore drill has not been run yet and must be run
 - Not in object storage: proof-of-funds and message attachments live in Postgres, so the dump covers them.
 
 ## Run a backup
-On the droplet (`docs/DEPLOYMENT.md`), `scripts/backup/cron.sh` does it all: it loads `/srv/productexit/.env`, dumps the Postgres container through `127.0.0.1:5432`, uploads the dump to `BACKUP_DEST` and mirrors the uploads bucket. It first prunes local dumps older than 3 days, so failed nights can't pile them up, but always keeps the newest. It runs from cron daily:
+On the droplet (`docs/DEPLOYMENT.md`), `scripts/backup/cron.sh` does it all: it loads `/srv/productexit/.env`, dumps the database (`DATABASE_URL` from `.env` when set, else the Postgres container through `127.0.0.1:5432`), uploads the dump to `BACKUP_DEST` and mirrors the uploads bucket. It first prunes local dumps older than 3 days, so failed nights can't pile them up, but always keeps the newest. It runs from cron daily:
 ```
 sudo /srv/productexit/scripts/backup/cron.sh
 ```

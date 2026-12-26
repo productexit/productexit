@@ -192,7 +192,8 @@ the site instead. To turn one on later: `SENTRY_DSN` and `METRICS_TOKEN` go in
 into the web image, so set them there and run Build images again.
 
 `DATABASE_URL` is left unset: the overlay builds it from `POSTGRES_PASSWORD`
-and points it at the `postgres` container. Never set `SEED_DEMO_DATA` or
+and points it at the `postgres` container (a managed database sets it:
+[`runbooks/managed-postgres.md`](runbooks/managed-postgres.md)). Never set `SEED_DEMO_DATA` or
 `SKIP_EMAIL_VERIFICATION`. Stripe, Escrow.com, Checkr, GitHub and the other
 partner credentials are best entered in Admin → Integrations after the first
 admin exists (a stored value wins over the environment).
@@ -549,7 +550,8 @@ In roughly this order, as load or risk grows:
 2. **Managed Postgres** (DigitalOcean Managed Databases): point-in-time
    recovery and standby nodes. Use its direct port, not the PgBouncer pool
    (loop leadership needs session locks), with `sslmode=verify-full`, and set
-   `DATABASE_URL` in `.env`.
+   `DATABASE_URL` in `.env`, with `docker-compose.managed-db.yml` added to
+   `COMPOSE_FILE`. Steps: [`runbooks/managed-postgres.md`](runbooks/managed-postgres.md).
 3. **A second API droplet behind a DigitalOcean Load Balancer.** Uploads are
    already in Spaces and loops already elect one leader per loop, so this needs
    no code change: add the load balancer's address range to `TRUSTED_PROXIES`

@@ -3131,6 +3131,8 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Matches display name, email, or an exact account id }
         - { name: role, in: query, schema: { $ref: "#/components/schemas/PlatformRole" } }
         - { name: status, in: query, schema: { type: string, enum: [active, suspended] } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, email, joined, identity, status] }, description: Column to order by; by name without it }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000, default: 0 } }
       responses:
@@ -3712,10 +3714,12 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Matches product name, seller name or email, or an exact listing id }
         - { name: sellerId, in: query, schema: { type: string, format: uuid } }
         - { name: flagged, in: query, schema: { type: boolean }, description: Only listings with an open flag }
-        - { name: cursor, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, seller, status, price, offers, flags] }, description: "Column to order by; newest first without it. Prices in different currencies are compared at the latest rates, and those without a rate come last." }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor from the page before, with the same sort and order }
       responses:
         "200":
-          description: A page of listings, newest first
+          description: A page of listings, in the order asked for
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminListingPage" }

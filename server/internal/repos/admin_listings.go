@@ -21,6 +21,7 @@ type AdminListingFilter struct {
 	Flagged  bool
 	Cursor   string
 	Limit    int
+	Sort     AdminSort // zero = newest first
 }
 
 func encodeCursor(t time.Time, id uuid.UUID) string {
@@ -58,7 +59,8 @@ func scanAdminListing(row interface{ Scan(...any) error }, l *models.AdminListin
 	return err
 }
 
-// AdminListings pages through every listing in any state, newest first.
+// AdminListings pages through every listing in any state, newest first
+// unless f.Sort names a column.
 func AdminListings(ctx context.Context, db DBTX, f AdminListingFilter) (models.AdminListingPage, error) {
 	if f.Limit <= 0 || f.Limit > 100 {
 		f.Limit = 50
@@ -83,7 +85,10 @@ func AdminListings(ctx context.Context, db DBTX, f AdminListingFilter) (models.A
 	if f.Flagged {
 		conds = append(conds, "EXISTS (SELECT 1 FROM listing_flags f WHERE f.listing_id = l.id AND f.status = 'open')")
 	}
-	if t, id, ok := decodeCursor(f.Cursor); ok {
+	sorted, offset := f.Sort.Column != "", 0
+	if sorted {
+		offset = decodeOffsetCursor(f.Cursor)
+	} else if t, id, ok := decodeCursor(f.Cursor); ok {
 		args = append(args, t, id)
 		conds = append(conds, fmt.Sprintf("(l.created_at, l.id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
@@ -91,8 +96,9 @@ func AdminListings(ctx context.Context, db DBTX, f AdminListingFilter) (models.A
 	if len(conds) > 0 {
 		sql += " WHERE " + strings.Join(conds, " AND ")
 	}
-	args = append(args, f.Limit+1)
-	sql += fmt.Sprintf(" ORDER BY l.created_at DESC, l.id DESC LIMIT $%d", len(args))
+	args = append(args, f.Limit+1, offset)
+	sql += fmt.Sprintf(" ORDER BY %s LIMIT $%d OFFSET $%d",
+		f.Sort.orderBy(adminListingSorts, "l.created_at DESC, l.id DESC"), len(args)-1, len(args))
 	rows, err := db.Query(ctx, sql, args...)
 	if err != nil {
 		return models.AdminListingPage{}, err
@@ -111,8 +117,12 @@ func AdminListings(ctx context.Context, db DBTX, f AdminListingFilter) (models.A
 	}
 	if len(page.Listings) > f.Limit {
 		page.Listings = page.Listings[:f.Limit]
-		last := page.Listings[f.Limit-1]
-		page.NextCursor = encodeCursor(last.CreatedAt, last.ID)
+		if sorted {
+			page.NextCursor = encodeOffsetCursor(offset + f.Limit)
+		} else {
+			last := page.Listings[f.Limit-1]
+			page.NextCursor = encodeCursor(last.CreatedAt, last.ID)
+		}
 	}
 	return page, nil
 }

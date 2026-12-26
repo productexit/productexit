@@ -85,6 +85,38 @@ describe('admin portal', () => {
     expect(screen.getByRole('link', { name: 'Actions by this person' })).toHaveAttribute('href', `/admin/audit?actorId=${buyerId}`)
   })
 
+  it('sorts accounts from the column headings', async () => {
+    const urls: URL[] = []
+    server.use(
+      asAdmin,
+      http.get('*/api/v1/admin/users', ({ request }) => {
+        urls.push(new URL(request.url))
+        return HttpResponse.json({ users: [admin, buyer], total: 2 })
+      }),
+    )
+    renderApp('/admin/users')
+    const user = userEvent.setup()
+    const header = (name: string) => screen.getByRole('columnheader', { name })
+    const asked = () => [urls.at(-1)?.searchParams.get('sort'), urls.at(-1)?.searchParams.get('order')]
+    expect(await screen.findByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending')
+    expect(asked()).toEqual([null, null])
+
+    const joined = screen.getByRole('button', { name: 'Joined' })
+    await user.click(joined)
+    await waitFor(() => expect(asked()).toEqual(['joined', 'desc']))
+    // The table stays while the new order loads, so the heading keeps focus.
+    expect(joined).toHaveFocus()
+    expect(header('Joined')).toHaveAttribute('aria-sort', 'descending')
+    expect(header('Name')).not.toHaveAttribute('aria-sort')
+
+    await user.click(joined)
+    await waitFor(() => expect(asked()).toEqual(['joined', 'asc']))
+    await user.click(joined)
+    expect(header('Name')).toHaveAttribute('aria-sort', 'ascending')
+    await user.click(screen.getByRole('button', { name: 'Name' }))
+    await waitFor(() => expect(asked()).toEqual(['name', 'desc']))
+  })
+
   it('shows whether each person verified their identity', async () => {
     const others = (['pending', 'rejected'] as const).map((kycStatus, i) => ({
       ...buyer, id: `6f1c1d3e-0000-4000-8000-00000000001${i}`, displayName: `Person ${kycStatus}`, kycStatus,

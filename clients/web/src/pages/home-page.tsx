@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode, type SVGProps } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { BrowserIcon, BuildingIcon, CheckIcon, CodeIcon, ExtensionIcon, PhoneIcon, VideoIcon } from '../components/icons'
+import { AppDownload } from '../features/app/app-download'
 import { useDisplayCurrency } from '../features/currency/use-display-currency'
 import { useListingsPage } from '../features/marketplace/api'
 import { BROWSE_PATH, browseUrl } from '../features/marketplace/browse-url'
@@ -43,6 +44,7 @@ export function HomePage() {
       <Sample channelsOn={channelsOn} />
       <Selling channelsOn={channelsOn} />
       <Terms channelsOn={channelsOn} />
+      <AppDownload />
       <Updates />
     </>
   )

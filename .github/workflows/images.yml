@@ -1,14 +1,20 @@
 name: Build images
 
-# Deploy reads the commit from this title: the head_sha GitHub gives a run that
-# another workflow started is the newest commit on main, not the one it built.
-run-name: Build ${{ github.event.workflow_run.head_sha || github.sha }}
+# Deploy reads the commit from this title.
+run-name: Build ${{ github.sha }}
 
 # Builds the API and web images for the droplet (docs/DEPLOYMENT.md) and pushes
 # them to GitHub's container registry. The droplet only pulls: it is too small
-# to build. Runs by itself after CI passes on a push to main (then Deploy,
-# .github/workflows/deploy.yml, ships it), or by hand on main or a tag. There
-# is one environment, production (no staging for now), and the web image has
+# to build. Runs by itself on a push to main (then Deploy,
+# .github/workflows/deploy.yml, ships it), or by hand on main or a tag.
+#
+# A merge isn't tested again: the "tested" job checks that the commit holds
+# exactly the files that passed CI on its pull request. If it doesn't (a direct
+# push, or an admin bypassing the up-to-date rule), CI runs in full here. The
+# images build meanwhile, but Deploy waits for this whole run to succeed. A run
+# started by hand isn't checked.
+#
+# There is one environment, production (no staging for now), and the web image has
 # its VITE_* values built in. Tags:
 #   ghcr.io/<owner>/productexit-server:production-<sha7>
 #   ghcr.io/<owner>/productexit-web:production-<sha7>
@@ -19,9 +25,7 @@ run-name: Build ${{ github.event.workflow_run.head_sha || github.sha }}
 # end up in the browser bundle anyway): VITE_SENTRY_DSN, VITE_PLAUSIBLE_DOMAIN.
 # Launch runs without them (unset turns browser Sentry and Plausible off).
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -37,35 +41,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Did these files pass CI in the pull request?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(scripts/ci/tested-in-pr.sh "$GITHUB_SHA")"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # The two images build side by side.
   build:
-    # Production ships from main or a tag only. After CI, only a passing run
-    # for a push to main (a workflow_run's github.sha is main's latest commit,
-    # not the one CI tested, so the commit comes from the event).
-    if: >-
-      (github.event_name == 'workflow_dispatch' &&
-        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) ||
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main')
+    # Production ships from main or a tag only.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    strategy:
+      matrix:
+        include:
+          - image: server
+            context: server
+            cache: server
+          - image: web
+            context: clients/web
+            cache: web-production
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Names
         id: names
         env:
-          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          COMMIT: ${{ github.sha }}
+          IMAGE: ${{ matrix.image }}
         run: |
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
           tag="$ENVIRONMENT-${COMMIT::7}"
           {
-            echo "server=ghcr.io/$owner/productexit-server:$tag"
-            echo "web=ghcr.io/$owner/productexit-web:$tag"
+            echo "image=ghcr.io/$owner/productexit-$IMAGE:$tag"
             echo "tag=$tag"
             echo "release=${COMMIT::7}"
             echo "commit=$COMMIT"
@@ -78,34 +109,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: API image
+      # Only the web image reads the VITE_* values; the API build ignores them.
+      - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: server
+          context: ${{ matrix.context }}
           target: prod
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.names.outputs.server }}
-          cache-from: type=gha,scope=server
-          cache-to: type=gha,scope=server,mode=max
-
-      - name: Web image
-        uses: docker/build-push-action@v7
-        with:
-          context: clients/web
-          target: prod
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.names.outputs.web }}
+          tags: ${{ steps.names.outputs.image }}
           build-args: |
             VITE_SENTRY_DSN=${{ vars.VITE_SENTRY_DSN }}
             VITE_SENTRY_ENVIRONMENT=${{ env.ENVIRONMENT }}
             VITE_SENTRY_RELEASE=${{ steps.names.outputs.release }}
             VITE_PLAUSIBLE_DOMAIN=${{ vars.VITE_PLAUSIBLE_DOMAIN }}
-          cache-from: type=gha,scope=web-${{ env.ENVIRONMENT }}
-          cache-to: type=gha,scope=web-${{ env.ENVIRONMENT }},mode=max
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,scope=${{ matrix.cache }},mode=max
 
       - name: Summary
+        if: matrix.image == 'server'
         run: |
           {
             echo "### Images for ${{ env.ENVIRONMENT }}"

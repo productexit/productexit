@@ -45,11 +45,21 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return shows ? [.banner, .list, .badge, .sound] : []
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        let tap = PushTap(userInfo: response.notification.request.content.userInfo, deliveredAt: response.notification.date)
-        await MainActor.run {
-            if let registration { registration.tapped(tap) } else { waitingTap = tap }
+    /// Not the `async` form: Swift would call the completion handler off the main thread, and UIKit, which takes the
+    /// app's snapshot in it, ends the app there ("Call must be made on main thread").
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let tap = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            ? PushTap(userInfo: response.notification.request.content.userInfo, deliveredAt: response.notification.date)
+            : nil
+        nonisolated(unsafe) let done = completionHandler // called once, below, and nowhere else
+        Task { @MainActor in
+            if let tap {
+                if let registration { registration.tapped(tap) } else { waitingTap = tap }
+            }
+            done()
         }
     }
 }

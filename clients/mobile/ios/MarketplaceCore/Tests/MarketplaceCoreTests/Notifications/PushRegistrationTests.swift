@@ -336,3 +336,18 @@ struct PushRegistrationTests {
         #expect(clock.now - start < .seconds(1))
     }
 }
+
+/// `PushDelegate` is in the app target, which has no tests of its own, so this reads its source.
+@Suite struct PushDelegateTests {
+    /// The `async` form lets Swift call iOS's completion handler off the main thread, where UIKit ends the app
+    /// ("Call must be made on main thread"): every tap on a notification crashed.
+    @Test func aTapIsAnsweredThroughTheCompletionHandler() throws {
+        let file = repository.appending(path: "clients/mobile/ios/ProductExit/App/PushDelegate.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let start = try #require(source.range(of: "didReceive response: UNNotificationResponse"))
+        let signature = source[start.lowerBound...].prefix { $0 != "{" }
+        // Exactly this type: with any other, iOS doesn't find the method and a tap goes nowhere.
+        #expect(signature.contains("withCompletionHandler completionHandler: @escaping () -> Void"))
+        #expect(!signature.contains("async"))
+    }
+}

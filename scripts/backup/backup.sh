@@ -8,6 +8,7 @@
 #   BACKUP_AWS_ACCESS_KEY_ID / BACKUP_AWS_SECRET_ACCESS_KEY  destination credentials
 #   MIRROR_BUCKETS          space-separated source bucket names to mirror (e.g. "uploads dataroom").
 #                           Defaults to S3_BUCKET (the app uses one bucket for uploads and the data room).
+#   LOCAL_UPLOADS_DIR       directory of uploads to copy (STORAGE_DRIVER=local), to ${BACKUP_DEST}/files
 #   MIRROR_DEST_PREFIX      destination prefix for mirrors (default: ${BACKUP_DEST}/mirror)
 #   S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY  source bucket settings (same as the API)
 #   MIRROR_MIN_FREE_MB      disk space a copy must leave free (default 512)
@@ -159,6 +160,14 @@ dst_aws s3 cp "$file.sha256" "$dest/db/$(basename "$file").sha256"
 if [ "$dump_only" -eq 1 ]; then
   echo "dump uploaded (--dump-only: no bucket mirror)"
   exit 0
+fi
+
+if [ -n "${LOCAL_UPLOADS_DIR:-}" ]; then
+  [ -d "$LOCAL_UPLOADS_DIR" ] || { echo "LOCAL_UPLOADS_DIR $LOCAL_UPLOADS_DIR is not a directory" >&2; exit 1; }
+  # Copy-only like the mirror: no --delete. The link-preview cache is redrawn
+  # when it is missing.
+  echo "copying uploads from $LOCAL_UPLOADS_DIR to $dest/files/ (no deletes)"
+  dst_aws s3 sync "$LOCAL_UPLOADS_DIR" "$dest/files/" --exclude 'avatars/og/*' --only-show-errors
 fi
 
 buckets="${MIRROR_BUCKETS:-${S3_BUCKET:-}}"

@@ -1,5 +1,7 @@
 # Move to managed Postgres
 
+Done on 2026-12-26: 8 seconds of downtime, 18 MB. Kept for going back and for the cleanup at the end.
+
 Moves production from the Postgres container on the droplet to the DigitalOcean cluster `productexit` (Postgres 16, 1 GB, sfo3, the droplet's private network). The site is down from step 3.2 to step 3.5: about the time the rehearsal takes, plus a restart.
 
 What the cluster has: a database `productexit` and an empty `productexit_rehearsal`, both owned by the role `productexit`. Only the droplet may connect. The API uses the **private hostname and port 25060**, never a PgBouncer pool (loop leadership needs session locks).
@@ -52,7 +54,7 @@ At a quiet hour, not near 03:15 UTC (the nightly backup).
    - add `DATABASE_URL="..."`, the value of `MANAGED_URL`, **in double quotes**
    - append `:docker-compose.managed-db.yml` to `COMPOSE_FILE`
    - keep `POSTGRES_PASSWORD`: the prod overlay still requires it, and going back needs it
-5. `docker compose up -d`, then `curl -fsS http://127.0.0.1:3000/health/ready`.
+5. `docker compose up -d && docker compose restart web` (nginx looks up the API's address only when it starts), then `curl -fsS http://127.0.0.1:3000/health/ready`.
 6. `docker stop productexit-postgres-1`. Keep the container and its volume.
 
 ## 4. Check
@@ -65,7 +67,7 @@ At a quiet hour, not near 03:15 UTC (the nightly backup).
 
 ## Going back
 
-Before anyone has written to the new database: `docker start productexit-postgres-1`, put `~/env-before-move` back as `.env`, `docker compose up -d`. After that the old copy is out of date: anything written since the switch would be lost, so copy it back with `move-database.sh` into a new, empty database in the container.
+Before anyone has written to the new database: `docker start productexit-postgres-1`, put `~/env-before-move` back as `.env`, `docker compose up -d && docker compose restart web`. After that the old copy is out of date: anything written since the switch would be lost, so copy it back with `move-database.sh` into a new, empty database in the container.
 
 Don't roll back to a release from before `docker-compose.managed-db.yml` existed: `COMPOSE_FILE` would name a missing file.
 

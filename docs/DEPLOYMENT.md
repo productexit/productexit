@@ -27,7 +27,7 @@ visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SP
 | Compute | One droplet, Ubuntu 24.04 LTS, **Basic 1 GB / 1 vCPU / 25 GB** (about USD 6/month), with 2 GB of swap. **Production only, no staging** for now: before launch the production droplet is the test environment, then it is reset ([Before launch](#before-launch-test-then-reset)). | Running needs roughly 450–550 MB at rest (OS and Docker ~200, Postgres ~100–150, API ~60–100, nginx and Caddy ~40); a login adds ~64 MB while the password is hashed, and PDF stamping more. Swap absorbs the spikes. All background loops run in the one API process. Resize to 2 GB (USD 12) from the control panel if the memory alert fires: a reboot, no rebuild. |
 | Images | Built in GitHub Actions, pushed to `ghcr.io`, pulled by the droplet (`docker-compose.droplet.yml`) | Installing npm packages and the Vite and Go builds need well over 1 GB. The web image has each environment's `VITE_*` values built in, so images are tagged `<environment>-<sha7>`. |
 | TLS | Caddy on the host, automatic Let's Encrypt | One small config file, renews itself. |
-| Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
+| Database | DigitalOcean managed Postgres 16 (1 GB, sfo3) since 2026-12-26, over the private network ([runbook](runbooks/managed-postgres.md)). A new setup starts with `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata`. | Daily backups and 7 days of point-in-time recovery. A direct connection, so loop leadership's session advisory locks work (O-7). |
 | Uploads | One private Spaces bucket through the app's S3 driver (`STORAGE_DRIVER=s3`) | Files survive losing the droplet, and a second droplet can share them later. The API serves every file; the bucket is never public. |
 | Migrations | At API startup (`RUN_MIGRATIONS=true`, the compose default) | One instance, so nothing races. A failed migration keeps the API down: take a dump before every deploy (the deploy script does). |
 | Deploys | A merge to `main` (tested in its pull request) → **Build images** → **Deploy** (`.github/workflows/deploy.yml`) connects over SSH with a key pinned to `scripts/deploy/ssh-entry.sh` | No one has to log in to ship. The key can only ask for a commit on `main` to be deployed, never open a shell. |
@@ -437,8 +437,9 @@ cron job on the droplet:
 ```
 
 `scripts/backup/cron.sh` loads `.env`, deletes local dumps older than 3 days
-(never the newest), runs `backup.sh` against the database on `127.0.0.1:5432`,
-uploads the dump and copies new and changed objects of the uploads bucket, one
+(never the newest), dumps the database (`DATABASE_URL`, or the container on
+`127.0.0.1:5432`), uploads the dump and copies the uploads. With local storage
+that is the uploads volume; with Spaces it copies new and changed objects of the uploads bucket, one
 at a time, so it needs disk space for the largest file rather than the bucket.
 Deploys run it with `--dump-only`. Add the backup bucket's settings to `.env`:
 

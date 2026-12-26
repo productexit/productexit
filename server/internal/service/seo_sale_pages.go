@@ -69,7 +69,7 @@ var saleQuestions = []saleQuestion{
 	},
 	{
 		"Are the revenue figures verified?",
-		"Some are. Sellers can connect a payment provider such as Stripe, so the figure comes from the source. Each listing says whether its revenue is verified or self-reported. Pre-revenue listings have none to check.",
+		"Only where the listing says so. Sellers can connect their payment provider, so the figure comes from the source. Any other revenue figure is self-reported. Pre-revenue listings have none to check.",
 	},
 	{
 		"What does it cost to buy?",

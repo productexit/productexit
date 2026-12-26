@@ -9,6 +9,7 @@ import { usePublicSettings } from '../platform/api'
 import { apiFetch } from '../../lib/api'
 import { productResponseSchema } from './schemas'
 import type { AutofillDraft, ProductStage } from './schemas'
+import { TaglineHint } from './tagline-hint'
 
 const inputClass =
   'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none'
@@ -363,7 +364,9 @@ function DetailsStep({ assetType, initial, filled, onBack, onChangeType, onCreat
       </div>
       <div className="sm:col-span-2">
         <Label htmlFor={ids.tagline} filled={filled.has('tagline')}>Tagline</Label>
-        <input id={ids.tagline} name="tagline" maxLength={160} value={d.tagline} onChange={(e) => set('tagline', e.target.value)} className={inputClass} />
+        <input id={ids.tagline} name="tagline" maxLength={160} aria-describedby={`${ids.tagline}-hint`} value={d.tagline}
+          onChange={(e) => set('tagline', e.target.value)} className={inputClass} />
+        <TaglineHint id={`${ids.tagline}-hint`} channel={channel} />
       </div>
       <div className="sm:col-span-2">
         <Label htmlFor={ids.description} filled={filled.has('description')}>Description</Label>

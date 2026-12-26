@@ -3,7 +3,7 @@
 Launch runs on **one small DigitalOcean droplet** (1 GB RAM, 1 vCPU, about
 USD 6/month) with Docker Compose: images built by GitHub Actions
 (`.github/workflows/images.yml`) and pulled from GitHub's container registry
-(every merge to `main` that passes CI is built and deployed by itself, see
+(every merge to `main` is built and deployed by itself, see
 [Everyday deploys](#everyday-deploys)),
 Caddy on the host for TLS, Postgres in a container on the droplet, and uploads
 in a DigitalOcean Spaces bucket. Scale later (see [Growing past one droplet](#growing-past-one-droplet)).
@@ -30,7 +30,7 @@ visitor ──TLS :443──> Caddy (host) ──> 127.0.0.1:3000 web (nginx: SP
 | Database | `postgres:16-alpine` from `docker-compose.yml`, volume `pgdata` | The cheapest single-box setup. A direct connection, so loop leadership's session advisory locks work (O-7). No point-in-time recovery: the backups below are the recovery plan. |
 | Uploads | One private Spaces bucket through the app's S3 driver (`STORAGE_DRIVER=s3`) | Files survive losing the droplet, and a second droplet can share them later. The API serves every file; the bucket is never public. |
 | Migrations | At API startup (`RUN_MIGRATIONS=true`, the compose default) | One instance, so nothing races. A failed migration keeps the API down: take a dump before every deploy (the deploy script does). |
-| Deploys | CI passes on `main` → **Build images** → **Deploy** (`.github/workflows/deploy.yml`) connects over SSH with a key pinned to `scripts/deploy/ssh-entry.sh` | No one has to log in to ship. The key can only ask for a commit on `main` to be deployed, never open a shell. |
+| Deploys | A merge to `main` (tested in its pull request) → **Build images** → **Deploy** (`.github/workflows/deploy.yml`) connects over SSH with a key pinned to `scripts/deploy/ssh-entry.sh` | No one has to log in to ship. The key can only ask for a commit on `main` to be deployed, never open a shell. |
 | Secrets | `/srv/productexit/.env`, mode 600, plus Admin → Integrations (encrypted in the database) | Never in the repository. |
 
 The prod overlay publishes the web container on **127.0.0.1:3000** and Postgres
@@ -360,12 +360,18 @@ There is no staging, so test a change before it reaches the droplet:
   throwaway droplet from the latest droplet backup or a fresh setup with test
   keys, try it, destroy it.
 
-Then merge to `main`. The rest happens by itself:
+Then open a pull request. **CI** runs on it, and the `main` ruleset lets it
+merge only once CI has passed (the `CI passed` check) and the branch is up to
+date with `main`. If `main` moved on, press **Update branch** and let CI run
+again. After the merge the rest happens by itself:
 
-1. **CI** runs on the push.
-2. When it passes, **Build images** builds that commit and pushes
-   `production-<sha7>`. A failed CI run builds nothing.
-3. When the build succeeds, **Deploy** connects to the droplet and runs
+1. **Build images** builds the API and web images side by side and pushes
+   `production-<sha7>`.
+2. Meanwhile it checks that the commit has exactly the files that passed CI in
+   the pull request (`scripts/ci/tested-in-pr.sh`), so nothing is tested twice.
+   If not (a direct push, or an admin bypassing the ruleset), CI runs in full
+   first, and a failure stops the deploy.
+3. When the whole run succeeds, **Deploy** connects to the droplet and runs
    `deploy <sha>`. `scripts/deploy/ssh-entry.sh` checks that the commit is on
    `origin/main`, checks it out and hands over to that commit's
    `scripts/deploy/deploy.sh`, which:

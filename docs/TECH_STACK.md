@@ -300,7 +300,10 @@ The hosted deployment (staging and production) runs on one DigitalOcean droplet 
 
 ## 8. CI & Quality Gates
 
-`.github/workflows/ci.yml` runs on pushes and PRs to `main`:
+`.github/workflows/ci.yml` runs on PRs to `main`, which must pass it and be up to
+date with `main` to merge. A merge is not tested again, except when the commit
+didn't come from a tested PR (`docs/DEPLOYMENT.md`, "Everyday deploys"). On `main`
+it otherwise runs only to refresh caches (dependency changes, and weekly):
 
 | Job | What it does |
 |-----|--------------|
@@ -309,6 +312,7 @@ The hosted deployment (staging and production) runs on one DigitalOcean droplet 
 | **web** | `npm ci`, ESLint, `tsc -b`, OpenAPI types check, Vitest |
 | **lighthouse** | `vite build`, then Lighthouse (SEO 95 or above) |
 | **csp-smoke** | Playwright CSP smoke (`npm run test:e2e` in `clients/web`). Money flows are `npm run test:e2e:money` and are not in CI. |
+| **CI passed** | Fails unless every job above passed. The one check the `main` ruleset requires; a new job must be added to its `needs`. |
 
 | Task | Command | CWD |
 |------|---------|-----|

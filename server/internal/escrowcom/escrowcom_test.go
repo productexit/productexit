@@ -123,6 +123,23 @@ func TestState(t *testing.T) {
 		!st.Shipped || st.Received || st.AmountCents != 4_500_000 {
 		t.Fatalf("state = %+v", st)
 	}
+	if st.BrokerFeeCents != 225_000 || !st.BrokerFeeFromSeller || st.CurrencyIs("USD") {
+		t.Fatalf("fee or currency = %+v", st)
+	}
+	for from, check := range map[string]func(State) bool{
+		`"payer_customer":"s@example.com","beneficiary_customer":"me"`:            func(s State) bool { return s.BrokerFeeCents == 225_000 && s.BrokerFeeFromSeller },
+		`"payer_customer":"b@example.com","beneficiary_customer":"me"`:            func(s State) bool { return s.BrokerFeeCents == 225_000 && !s.BrokerFeeFromSeller },
+		`"payer_customer":"s@example.com","beneficiary_customer":"B@example.com"`: func(s State) bool { return s.BrokerFeeCents == 0 },
+	} {
+		var other Transaction
+		body := strings.Replace(raw, `"payer_customer":"s@example.com","beneficiary_customer":"me"`, from, 1)
+		if err := json.Unmarshal([]byte(strings.Replace(body, `"id":190202`, `"id":1,"currency":"USD"`, 1)), &other); err != nil {
+			t.Fatal(err)
+		}
+		if s := other.State("b@example.com", "s@example.com"); !check(s) || !s.CurrencyIs("USD") || s.CurrencyIs("EUR") {
+			t.Fatalf("%s: %+v", from, s)
+		}
+	}
 	if tx.State("other@example.com", "s@example.com").PartiesMatch {
 		t.Fatal("a different buyer must not match")
 	}

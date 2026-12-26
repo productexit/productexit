@@ -31,7 +31,7 @@ It runs on a real iPhone; the project offers no simulators. Built with Xcode 27.
 5. **Local network.** Allow it when the app asks. If you refused, turn it on in Settings > Apps > PE Admin.
 
 Sign in as `priya@productexit.invalid` / `productexit-demo`, the dev admin. Turn on two-factor for her on the web first
-(http://localhost:5173, account security): the server refuses admin-only routes without it, with `MFA_REQUIRED`.
+(http://localhost:5173, account security): the server refuses every staff route without it, with `MFA_REQUIRED`.
 
 | Problem | Likely cause |
 |---|---|

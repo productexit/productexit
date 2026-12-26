@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -31,7 +32,8 @@ type AdminService struct {
 	dedicatedKey bool
 	mailer       *mailer.Mailer
 	deals        *DealService
-	documents    storage.Store // executed copies, for disputes
+	documents    storage.Store  // executed copies, for disputes
+	alerts       sync.WaitGroup // security notices being sent (tests wait on it)
 }
 
 // NewAdminService creates an AdminService.
@@ -68,6 +70,7 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 		return models.AdminUser{}, apierr.Validation("Role must be user, support, or admin.")
 	}
 	var out models.AdminUser
+	var from string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		actor, err := repos.LockUser(ctx, tx, actorID)
 		if errors.Is(err, repos.ErrNotFound) {
@@ -115,11 +118,15 @@ func (s *AdminService) SetRole(ctx context.Context, actorID, targetID uuid.UUID,
 		if err != nil {
 			return err
 		}
+		from = target.PlatformRole
 		return repos.AddAudit(ctx, tx, actorID, "user.role_changed", "user", targetID, map[string]any{
 			"from": target.PlatformRole,
 			"to":   role,
 		})
 	})
+	if err == nil && from != "" {
+		s.alertAdminsAsync(ctx, actorID, "changed the role of "+out.Email+" from "+from+" to "+role)
+	}
 	return out, err
 }
 

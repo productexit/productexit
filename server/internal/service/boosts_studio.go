@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -484,9 +483,7 @@ func (s *BoostService) drawCreative(ctx context.Context, b repos.BoostRow) (map[
 	var logo image.Image
 	if b.Creative.Inputs.ShowLogo && b.Creative.LogoKey != "" && s.images != nil {
 		if raw, err := s.images.GetAd(ctx, b.Creative.LogoKey); err == nil {
-			if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
-				logo = img
-			}
+			logo = decodeStored(ctx, raw)
 		}
 	}
 	out := map[string][]byte{}

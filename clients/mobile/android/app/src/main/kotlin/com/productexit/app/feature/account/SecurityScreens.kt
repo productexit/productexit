@@ -113,7 +113,7 @@ internal fun ChangePasswordScreen() = Personal("Password", "Sign in to change yo
             )
             Column {
                 LinkButton("Forgot password?", { navigator.go(ForgotPasswordRoute) }, enabled = !state.busy)
-                Muted("Resetting it signs you out here and turns off two-factor.")
+                Muted("Resetting it signs you out here.")
             }
             PasswordField(
                 "New password", state.new, viewModel::setNew, state.problems[PasswordField.New], "At least 12 characters.",
@@ -167,7 +167,7 @@ internal fun DeleteAccountScreen(module: AccountModule) = Personal("Delete accou
             Column {
                 LinkButton("Forgot password?", { navigator.go(ForgotPasswordRoute) }, enabled = !state.busy)
                 Muted(
-                    "Resetting it signs you out here and turns off two-factor. " +
+                    "Resetting it signs you out here. " +
                         "Sign in with the new one, then come back here to delete your account.",
                 )
             }

@@ -29,10 +29,14 @@ type failingStore struct {
 	puts  int
 	after int // writes that succeed before failing
 	panic bool
+	onPut func()
 }
 
 func (f *failingStore) Put(ctx context.Context, key string, body []byte, contentType string) error {
 	f.puts++
+	if f.onPut != nil {
+		f.onPut()
+	}
 	if f.puts > f.after {
 		if f.panic {
 			panic("storage broke")
@@ -137,6 +141,21 @@ func TestExecutedDealDocuments(t *testing.T) {
 	if _, err := deals.SignLOI(ctx, seller, dealID, shownLOI(t, pool, seller, dealID, signedFrom("Seller Name", "198.51.100.2"))); err != nil {
 		t.Fatal(err)
 	}
+
+	// The attempt is on record before the work starts, so a document that takes
+	// the whole process down waits instead of being tried again at once.
+	recorded := false
+	generate(t, NewExecutedDocumentService(pool, nil, &failingStore{Store: blobs, onPut: func() {
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT attempts = 1 AND next_attempt_at > now() FROM executed_documents WHERE deal_id = $1`, dealID).Scan(&ok); err != nil {
+			t.Error(err)
+		}
+		recorded = ok
+	}}), 0, buyer, seller)
+	if !recorded {
+		t.Fatal("the attempt wasn't committed before the work began")
+	}
+	exec(t, pool, `UPDATE executed_documents SET attempts = 0, next_attempt_at = now() WHERE deal_id = $1`, dealID)
 
 	// A failure, then a panic, leave the document queued with nothing stored.
 	for i, broken := range []*failingStore{{Store: blobs, after: 1}, {Store: blobs, panic: true}} {

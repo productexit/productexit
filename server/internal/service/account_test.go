@@ -234,7 +234,7 @@ func TestDeletionDoesNotEmailOtherParties(t *testing.T) {
 	}
 
 	// The buyer's export shows the seller by id and name, never by email.
-	if _, err := acc.RequestExport(ctx, buyer.User.ID); err != nil {
+	if _, err := acc.RequestExport(ctx, buyer.User.ID, "a-long-password"); err != nil {
 		t.Fatal(err)
 	}
 	acc.ExportPending(ctx)
@@ -261,12 +261,17 @@ func TestExportOncePerDayAndExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := acc.RequestExport(ctx, sess.User.ID)
+	// A stolen session alone gets nothing.
+	_, err = acc.RequestExport(ctx, sess.User.ID, "")
+	wantCode(t, err, "PASSWORD_REQUIRED")
+	_, err = acc.RequestExport(ctx, sess.User.ID, "wrong-password")
+	wantCode(t, err, "VALIDATION_FAILED")
+	id, err := acc.RequestExport(ctx, sess.User.ID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A second request inside 24 hours is refused.
-	_, err = acc.RequestExport(ctx, sess.User.ID)
+	_, err = acc.RequestExport(ctx, sess.User.ID, "a-long-password")
 	var apiErr *apierr.Error
 	if !errors.As(err, &apiErr) || apiErr.Status != 429 {
 		t.Fatalf("second export err = %v, want 429", err)

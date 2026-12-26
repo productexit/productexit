@@ -324,14 +324,14 @@ func GetReferralRewardBps(ctx context.Context, db DBTX, userID uuid.UUID) (*int,
 }
 
 // CreateRewardForDeal earns the referrer's share when a referred seller's
-// deal completes. The seller must be KYC-verified and the referral active.
+// deal completes. The seller must be KYC-verified and the referral active. The
+// share is of the fee Escrow.com collected, never of one still to be paid.
 // It runs inside the transaction that completes the deal.
 func CreateRewardForDeal(ctx context.Context, db DBTX, dealID uuid.UUID, now time.Time) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO referral_rewards (referrer_id, deal_id, amount_cents, currency, available_at)
 		SELECT r.referrer_id, d.id,
-		       ROUND(d.amount_cents::numeric * d.fee_bps * `+ReferralRewardBpsSQL("ref")+`
-		             / 100000000)::bigint,
+		       ROUND((`+collectedFeeSQL+`)::numeric * `+ReferralRewardBpsSQL("ref")+` / 10000)::bigint,
 		       d.currency,
 		       $2::timestamptz + make_interval(days => (SELECT (value)::int FROM platform_settings WHERE key = 'referral_hold_days'))
 		  FROM deals d
@@ -478,13 +478,19 @@ type RewardForAdmin struct {
 	AvailableAt     time.Time  `json:"availableAt"`
 	PaidAt          *time.Time `json:"paidAt"`
 	PayoutReference string     `json:"payoutReference"`
+	// What staff check before paying: the price, the part of it the buyer pays
+	// the seller later, and the success fee Product Exit has received.
+	SalePriceCents    int64 `json:"salePriceCents"`
+	SellerNoteCents   int64 `json:"sellerNoteCents"`
+	CollectedFeeCents int64 `json:"collectedFeeCents"`
 }
 
 // RewardsByStatus lists rewards in a status for the payout queue, oldest first.
 func RewardsByStatus(ctx context.Context, db DBTX, status string, limit int) ([]RewardForAdmin, error) {
 	rows, err := db.Query(ctx, `
 		SELECT rr.id, rr.referrer_id, u.display_name, d.number, rr.amount_cents, rr.currency, rr.status,
-		       rr.available_at, rr.paid_at, rr.payout_reference
+		       rr.available_at, rr.paid_at, rr.payout_reference,
+		       d.amount_cents, d.amount_cents - COALESCE(d.upfront_cents, d.amount_cents), `+collectedFeeSQL+`
 		  FROM referral_rewards rr
 		  JOIN users u ON u.id = rr.referrer_id
 		  JOIN deals d ON d.id = rr.deal_id
@@ -499,7 +505,8 @@ func RewardsByStatus(ctx context.Context, db DBTX, status string, limit int) ([]
 	for rows.Next() {
 		var r RewardForAdmin
 		if err := rows.Scan(&r.ID, &r.ReferrerID, &r.ReferrerName, &r.DealNumber, &r.AmountCents, &r.Currency, &r.Status,
-			&r.AvailableAt, &r.PaidAt, &r.PayoutReference); err != nil {
+			&r.AvailableAt, &r.PaidAt, &r.PayoutReference,
+			&r.SalePriceCents, &r.SellerNoteCents, &r.CollectedFeeCents); err != nil {
 			return nil, err
 		}
 		r.Currency = strings.TrimSpace(r.Currency)

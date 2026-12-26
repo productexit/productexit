@@ -126,8 +126,11 @@ function SellerNoteBlock({ currency, dealId, role, structure }: { currency?: str
           ({note.frequency}) at {(note.rateBps / 100).toFixed(2)}% a year.
         </p>
         <p className="text-slate-600">
-          The success fee is on the full price. The part on the note, {money(note.deferredFeeCents)}, is invoiced to the seller once the deal
-          completes. Product Exit doesn't collect the payments.
+          The success fee is on the full price.{' '}
+          {note.deferredFeeCents > 0
+            ? `The part on the note, ${money(note.deferredFeeCents)}, is invoiced to the seller once the deal completes.`
+            : 'All of it comes out of the part paid at close.'}{' '}
+          Product Exit doesn't collect the payments.
         </p>
         {note.buyerSignedAt ? (
           <p className="text-slate-600">Countersigned by {note.buyerSignedName}. Escrow can open.</p>

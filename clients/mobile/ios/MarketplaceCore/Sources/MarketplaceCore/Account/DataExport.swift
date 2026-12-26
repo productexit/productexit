@@ -20,6 +20,8 @@ public final class DataExport {
     public private(set) var step = Step.none
     public private(set) var isWorking = false
     public private(set) var notice: String?
+    /// Theirs, which asking takes.
+    public var password = ""
 
     @ObservationIgnored private let session: SessionModel
     @ObservationIgnored private let api: AccountAPI
@@ -48,11 +50,13 @@ public final class DataExport {
 
     public func request() async {
         guard !isWorking, step == .none || step == .shared else { return }
+        guard !password.isEmpty else { return notice = "Enter your password." }
         isWorking = true
         defer { isWorking = false }
         notice = nil
         do {
-            exportID = try await api.requestExport()
+            exportID = try await api.requestExport(password: password)
+            password = ""
             step = .building
         } catch is CancellationError {
         } catch where error.code == .rateLimited {

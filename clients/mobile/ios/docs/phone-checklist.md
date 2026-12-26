@@ -189,7 +189,7 @@ account in the app.
     shows above the sheet, then the confirm sheet above Account.
 59. With VoiceOver, focus moves into the confirm sheet and back, nothing beneath can be reached, and the result of
     Resend is spoken.
-60. Reset a password from the emailed link. It opens the website. The app is logged out, and two-factor is off.
+60. Reset a password from the emailed link. It opens the website. The app is logged out. Two-factor stays on.
 
 ## A slow connection
 

@@ -2,6 +2,7 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -100,11 +101,39 @@ func ClaimExecutedJob(ctx context.Context, db DBTX, only []uuid.UUID) (ExecutedJ
 	return j, translate(err)
 }
 
-// RetryExecutedJob records a failed attempt and when to try again.
-func RetryExecutedJob(ctx context.Context, db DBTX, id uuid.UUID, reason string, at time.Time) error {
-	_, err := db.Exec(ctx, `UPDATE executed_documents SET attempts = attempts + 1, last_error = $2, next_attempt_at = $3
-		WHERE id = $1 AND status = 'pending'`, id, reason, at)
+// StartExecutedAttempt counts an attempt and says when the next may start. It is
+// committed before the work begins, so a document that takes the whole process
+// down still waits longer each time instead of being picked up again at once.
+func StartExecutedAttempt(ctx context.Context, db DBTX, id uuid.UUID, next time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE executed_documents
+		SET attempts = attempts + 1, last_error = 'the attempt did not finish', next_attempt_at = $2
+		WHERE id = $1 AND status = 'pending'`, id, next)
 	return err
+}
+
+// FailExecutedAttempt records why the attempt that was started failed.
+func FailExecutedAttempt(ctx context.Context, db DBTX, id uuid.UUID, reason string, next time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE executed_documents SET last_error = $2, next_attempt_at = $3
+		WHERE id = $1 AND status = 'pending'`, id, reason, next)
+	return err
+}
+
+// UndoExecutedAttempt takes back an attempt that a shutdown cut short.
+func UndoExecutedAttempt(ctx context.Context, db DBTX, id uuid.UUID, at time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE executed_documents SET attempts = GREATEST(attempts - 1, 0), last_error = '', next_attempt_at = $2
+		WHERE id = $1 AND status = 'pending'`, id, at)
+	return err
+}
+
+// LockExecutedJob locks a claimed document for its attempt. It reports false
+// when another worker has it or it is done.
+func LockExecutedJob(ctx context.Context, db DBTX, id uuid.UUID) (bool, error) {
+	var found bool
+	err := db.QueryRow(ctx, `SELECT true FROM executed_documents WHERE id = $1 AND status = 'pending' FOR UPDATE SKIP LOCKED`, id).Scan(&found)
+	if err = translate(err); errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return found, err
 }
 
 // DropExecutedJob removes a queued document whose source no longer exists.
@@ -257,4 +286,12 @@ func UserDeleted(ctx context.Context, db DBTX, userID uuid.UUID) (bool, error) {
 	var deleted bool
 	err := db.QueryRow(ctx, `SELECT deleted_at IS NOT NULL FROM users WHERE id = $1`, userID).Scan(&deleted)
 	return deleted, translate(err)
+}
+
+// AllowLongWork lets this transaction stay open without a query while slow work
+// runs, past the pool's usual limit (DB_IDLE_IN_TX_TIMEOUT). The work must have
+// a time limit of its own.
+func AllowLongWork(ctx context.Context, tx DBTX) error {
+	_, err := tx.Exec(ctx, `SET LOCAL idle_in_transaction_session_timeout = '3min'`)
+	return err
 }

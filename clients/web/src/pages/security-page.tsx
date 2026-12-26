@@ -27,7 +27,7 @@ export function SecurityPage() {
     <Shell>
       {s.adminMustEnableMfa && (
         <p role="alert" className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          Admin accounts must turn on two-factor authentication before they can use the admin portal.
+          Staff accounts must turn on two-factor authentication before they can use the admin portal.
         </p>
       )}
       {codes && <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />}
@@ -67,24 +67,32 @@ function EnableTwoFactor({ onCodes }: { onCodes: (codes: string[]) => void }) {
   const emailVerified = auth.status === 'authenticated' && auth.user.emailVerified
   const [setup, setSetup] = useState<MfaSetup | null>(null)
 
-  if (!setup) {
+  function onStart(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const password = String(new FormData(e.currentTarget).get('password'))
+    start.mutate({ password }, { onSuccess: setSetup })
+  }
+
+  if (!emailVerified) {
     return (
       <section className="mt-8 space-y-3">
-        {!emailVerified && (
-          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            Confirm your email before turning on two-factor authentication.
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => start.mutate(undefined, { onSuccess: setSetup })}
-          disabled={start.isPending || !emailVerified}
-          className="rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60"
-        >
-          {start.isPending ? 'Preparing…' : 'Turn on two-factor'}
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Confirm your email before turning on two-factor authentication.
+        </p>
+        <button type="button" disabled className="rounded-lg bg-ink px-4 py-2 font-semibold text-white opacity-60">
+          Turn on two-factor
         </button>
-        <FormError error={start.error} />
       </section>
+    )
+  }
+
+  if (!setup) {
+    return (
+      <form onSubmit={onStart} className="mt-8 max-w-sm space-y-4">
+        <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+        <FormError error={start.error} />
+        <SubmitButton pending={start.isPending}>Turn on two-factor</SubmitButton>
+      </form>
     )
   }
 

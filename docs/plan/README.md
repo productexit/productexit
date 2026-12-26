@@ -42,7 +42,7 @@ Read `AGENTS.md` and `docs/TECH_STACK.md` first. Every story assumes its convent
 | 24 | Referral program (shipped) | P2 | M | 20 |
 | 25 | Two-factor authentication (shipped) | P3 | M | — |
 | 26 | Account deletion and data export (shipped) | P3 | M | — |
-| 27 | Security headers (CSP report-only; enforcement and the video smoke path pending) | P3 | S | — |
+| 27 | Security headers (CSP enforcing) | P3 | S | — |
 | 28 | Deal structures (shipped) | P3 | L | 12 |
 | 29 | Sold listings and content pages (shipped) | P3 | M | 07 |
 | 30 | Multi-currency and tax (shipped) | P3 | L | 20 |

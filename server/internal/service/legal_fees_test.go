@@ -505,7 +505,7 @@ func TestFeesPageFollowsSettingsAndCatalog(t *testing.T) {
 		"stays on for 5 days",
 		"you earn 17.5% of the success fee", "held for 21 days", "would exceed USD 700,",
 		"USD 300,000 or more",
-		"not invoicing it automatically",
+		"at least twice the fee",
 		taxStatementOff,
 	)
 	lacks(body, "USD 777", "Premium unsynced", "Retired boost", "Member unsynced", "marked as already paid")
@@ -524,7 +524,7 @@ func TestFeesPageFollowsSettingsAndCatalog(t *testing.T) {
 	exec(t, pool, `UPDATE billing_products SET stripe_price_id = '' WHERE key = $1`, key("report"))
 	body = page()
 	has(body, noPlansText, "Early access to new listings is not switched on", "If a renewal payment fails, Pro ends.",
-		noRewardsText, "due within 14 days", "marked as already paid", taxStatementOn)
+		noRewardsText, "marked as already paid", taxStatementOn)
 	lacks(body, "Report "+id, "you earn", "EUR 49.50, paid once per listing")
 
 	// Admins preview the same rendering and keep the placeholders in the source.

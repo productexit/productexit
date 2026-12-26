@@ -103,6 +103,13 @@ func DeleteMFA(ctx context.Context, db DBTX, userID uuid.UUID) error {
 	return err
 }
 
+// DeletePendingMFA drops a setup that was never confirmed. Two-factor that is
+// on stays on.
+func DeletePendingMFA(ctx context.Context, db DBTX, userID uuid.UUID) error {
+	_, err := db.Exec(ctx, `DELETE FROM user_mfa WHERE user_id = $1 AND enabled_at IS NULL`, userID)
+	return err
+}
+
 // ReplaceRecoveryCodes drops every recovery code for the user and stores new hashes.
 func ReplaceRecoveryCodes(ctx context.Context, db DBTX, userID uuid.UUID, hashes []string) error {
 	if _, err := db.Exec(ctx, `DELETE FROM mfa_recovery_codes WHERE user_id = $1`, userID); err != nil {

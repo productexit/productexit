@@ -337,6 +337,12 @@ func (s *BillingService) Checkout(ctx context.Context, userID uuid.UUID, in Chec
 		} else if has {
 			return CheckoutResult{}, apierr.Conflict("You already have this. Manage it from your billing page.")
 		}
+		// Winning the dispute gives it back, so a second one would be charged twice.
+		if disputed, err := repos.SubscriptionDisputed(ctx, s.pool, userID, product.Grants(), subject.Type, subject.ID); err != nil {
+			return CheckoutResult{}, err
+		} else if disputed {
+			return CheckoutResult{}, apierr.Conflict("A payment for this is being disputed with your bank. You can subscribe again once that's decided.")
+		}
 	}
 	client, _ := s.stripeConfig()
 	if client == nil {
@@ -589,6 +595,15 @@ func (s *BillingService) HandleWebhook(ctx context.Context, body []byte, signatu
 			return apierr.BadRequest("Invalid Stripe event.")
 		}
 		return s.applyEvent(ctx, ev, func(tx pgx.Tx) error { return s.chargeRefunded(ctx, tx, ch) })
+	case "charge.dispute.created", "charge.dispute.updated", "charge.dispute.funds_withdrawn", "charge.dispute.closed":
+		d, err := ev.Dispute()
+		if err != nil || d.ID == "" {
+			return apierr.BadRequest("Invalid Stripe event.")
+		}
+		if err := s.linkPayment(ctx, client, d.PaymentIntent); err != nil {
+			return err
+		}
+		return s.applyEvent(ctx, ev, func(tx pgx.Tx) error { return s.disputeChanged(ctx, tx, ev.Type, d) })
 	}
 	return nil
 }

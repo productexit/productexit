@@ -277,9 +277,9 @@ export interface paths {
         put?: never;
         /**
          * Set a new password from a reset link
-         * @description Spends the link, stores the new password, signs out every session, and
-         *     turns off two-factor authentication (the TOTP secret and recovery codes
-         *     are deleted). It does not sign the person in. A link that is unknown,
+         * @description Spends the link, stores the new password and signs out every session.
+         *     Two-factor authentication stays on, so the next login still asks for a
+         *     code. It does not sign the person in. A link that is unknown,
          *     expired or already used fails with `RESET_TOKEN_INVALID`. A password
          *     found in a known breach fails with 400 `PASSWORD_BREACHED` (checked with
          *     Pwned Passwords k-anonymity; a lookup outage lets it through).
@@ -1372,7 +1372,7 @@ export interface paths {
         post?: never;
         /**
          * Permanently delete one of your products and its listings
-         * @description Refused with 409 if any offer or bid has ever been made on it. The response to GET carries deleteBlockedReason so clients can disable the action.
+         * @description Refused with 409 if any offer or bid has ever been made on it, if it has messages, signed NDAs or a report, or if staff removed it. The response to GET carries deleteBlockedReason so clients can disable the action.
          */
         delete: {
             parameters: {
@@ -6019,7 +6019,7 @@ export interface paths {
         put?: never;
         /**
          * Stripe webhook
-         * @description identity.verification_session.* events update kycStatus. Billing events (checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid, customer.subscription.updated, customer.subscription.deleted, charge.refunded) grant or revoke entitlements, each event id applied once; other events are acknowledged and ignored. When STRIPE_WEBHOOK_SECRET is set, the Stripe-Signature header must verify against the raw body. The payload is not stored.
+         * @description identity.verification_session.* events update kycStatus. Billing events (checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, invoice.paid, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created, charge.dispute.updated, charge.dispute.funds_withdrawn, charge.dispute.closed) grant or revoke entitlements, each event id applied once; other events are acknowledged and ignored. When STRIPE_WEBHOOK_SECRET is set, the Stripe-Signature header must verify against the raw body. The payload is not stored.
          */
         post: {
             parameters: {
@@ -13287,7 +13287,7 @@ export interface paths {
         put?: never;
         /**
          * Start two-factor setup: returns the secret and otpauth URL
-         * @description Requires a confirmed email address (`403 EMAIL_NOT_VERIFIED` until then).
+         * @description Requires a confirmed email address (`403 EMAIL_NOT_VERIFIED` until then) and the account's password (`400 PASSWORD_REQUIRED` without it).
          */
         post: {
             parameters: {
@@ -13296,7 +13296,13 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        password: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Setup details */
                 200: {
@@ -13307,6 +13313,7 @@ export interface paths {
                         "application/json": Record<string, never>;
                     };
                 };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
@@ -13608,7 +13615,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue a data export (one a day) */
+        /**
+         * Queue a data export (one a day)
+         * @description Needs the account's password (`400 PASSWORD_REQUIRED` without it) and, with two-factor on, a fresh code (`403 MFA_STEP_UP_REQUIRED`). The owner is emailed when somebody asks.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -13616,7 +13626,13 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        password: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Queued */
                 202: {
@@ -13631,7 +13647,9 @@ export interface paths {
                         };
                     };
                 };
+                400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 429: components["responses"]["Error"];
             };
         };
@@ -13973,7 +13991,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Rewards, oldest first */
+                /** @description Rewards, oldest first. Each carries the sale's price, the part of it on a seller note and the success fee received (salePriceCents, sellerNoteCents, collectedFeeCents). */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -17221,7 +17239,7 @@ export interface components {
             } | null;
         };
         /** @enum {string} */
-        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected" | "boost_review";
+        StaffTaskKind: "review_call" | "boost_pause" | "boost_resume" | "boost_stop" | "boost_refund" | "boost_launch_failed" | "boost_meta_rejected" | "boost_review" | "escrow_mismatch" | "payment_dispute";
         BoostApproveRequest: {
             /** @description The creative.version that was reviewed */
             creativeVersion: number;
@@ -19219,7 +19237,10 @@ export interface components {
             status: "proposed" | "accepted";
             /** Format: int64 */
             upfrontCents: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The part of the success fee invoiced to the seller later. 0 for notes agreed since all of it is collected at closing
+             */
             deferredFeeCents: number;
             acceptedName: string;
             /** @description Empty until the seller accepts */

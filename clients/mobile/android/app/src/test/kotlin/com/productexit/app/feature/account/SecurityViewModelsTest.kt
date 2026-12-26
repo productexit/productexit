@@ -307,7 +307,13 @@ class TwoFactorTest {
         t.on("$root/confirm") { TestApi.json("""{"recoveryCodes":["AAAA-BBBB","CCCC-DDDD"]}""") }
     }
 
-    private suspend fun setup(t: TestApi) = TwoFactorSetupViewModel(account(t)).also { until { !it.state.busy } }
+    private suspend fun setup(t: TestApi) = TwoFactorSetupViewModel(account(t)).also { it.begin() }
+
+    private suspend fun TwoFactorSetupViewModel.begin() {
+        setPassword("my password")
+        start()
+        until { !state.busy }
+    }
 
     private suspend fun TwoFactorSetupViewModel.send(code: String = "123456") {
         setCode(code)
@@ -325,6 +331,8 @@ class TwoFactorTest {
         setup.send("123 456")
         assertEquals(listOf("AAAA-BBBB", "CCCC-DDDD"), (setup.state.step as TwoFactorStep.Codes).codes.recoveryCodes)
         assertEquals("", setup.state.code)
+        assertEquals("", setup.state.password)
+        assertEquals(listOf(json("""{"password":"my password"}""")), t.sent("POST", "$root/setup"))
         assertEquals(listOf(json("""{"code":"123456"}""")), t.sent("POST", "$root/confirm"))
     }
 
@@ -352,7 +360,10 @@ class TwoFactorTest {
         val account = account(t)
         t.on("$root/setup") { TestApi.error(403, "EMAIL_NOT_VERIFIED", "Confirm your email first.") }
         val setup = TwoFactorSetupViewModel(account)
-        until { !setup.state.busy }
+        setup.start()
+        assertEquals("Enter your password.", setup.state.notice)
+        assertEquals(0, t.calls("$root/setup").size)
+        setup.begin()
         assertEquals("Confirm your email first.", setup.state.notice)
         assertEquals(TwoFactorStep.Start, setup.state.step)
     }

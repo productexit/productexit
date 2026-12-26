@@ -20,6 +20,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/auth"
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/gate"
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/ratelimit"
@@ -214,6 +215,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 	if displayName == "" || utf8.RuneCountInString(displayName) > maxDisplayNameLen {
 		return Session{}, apierr.Validation(fmt.Sprintf("Display name is required (max %d characters).", maxDisplayNameLen))
 	}
+	if err := requirePlainName(displayName); err != nil {
+		return Session{}, err
+	}
 	if err := requireCleanText(displayName); err != nil {
 		return Session{}, err
 	}
@@ -280,8 +284,18 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 }
 
 func validEmail(email string) error {
-	if _, err := mail.ParseAddress(email); err != nil || !strings.Contains(email, "@") {
+	// The address alone: "Name <a@b.com>" parses too.
+	if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email {
 		return apierr.Validation("Enter a valid email address.")
+	}
+	return nil
+}
+
+// hashForTiming spends the time a real check would. When the server is too busy
+// it fails like a real check, so the answer doesn't say the account is missing.
+func (s *AuthService) hashForTiming(password string) error {
+	if _, err := auth.VerifyPassword(password, s.dummyHash); gate.Busy(err) {
+		return err
 	}
 	return nil
 }
@@ -297,7 +311,9 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 	email = normalizeEmail(email)
 	user, err := repos.GetUserByEmail(ctx, s.pool, email)
 	if errors.Is(err, repos.ErrNotFound) {
-		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		if err := s.hashForTiming(password); err != nil {
+			return Session{}, err
+		}
 		s.recordFailedLogin(ctx, nil, email, meta)
 		return Session{}, errInvalidCredentials
 	}
@@ -311,13 +327,17 @@ func (s *AuthService) LoginFrom(ctx context.Context, email, password string, met
 	if locked, err := s.loginLocked(ctx, email, meta.IP); err != nil {
 		return Session{}, err
 	} else if locked {
-		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		if err := s.hashForTiming(password); err != nil {
+			return Session{}, err
+		}
 		return Session{}, errInvalidCredentials
 	}
 
 	// An anonymised account has no password to check. Refuse it with the same answer as a wrong password.
 	if user.DeletedAt != nil {
-		_, _ = auth.VerifyPassword(password, s.dummyHash)
+		if err := s.hashForTiming(password); err != nil {
+			return Session{}, err
+		}
 		return Session{}, errInvalidCredentials
 	}
 

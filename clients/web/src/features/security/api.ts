@@ -51,7 +51,8 @@ export function useMfaStatus() {
 
 export function useStartMfaSetup() {
   return useMutation({
-    mutationFn: () => apiFetch('/api/v1/me/mfa/setup', mfaSetupSchema, { method: 'POST' }),
+    mutationFn: (input: { password: string }) =>
+      apiFetch('/api/v1/me/mfa/setup', mfaSetupSchema, { method: 'POST', body: input }),
   })
 }
 

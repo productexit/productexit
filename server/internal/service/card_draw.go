@@ -167,8 +167,7 @@ func loadLogoImage(ctx context.Context, images *storage.Images, productID uuid.U
 		if err != nil {
 			continue
 		}
-		img, _, err := image.Decode(bytes.NewReader(body))
-		if err == nil {
+		if img := decodeStored(ctx, body); img != nil {
 			return img
 		}
 	}

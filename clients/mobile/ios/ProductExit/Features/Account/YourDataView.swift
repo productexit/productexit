@@ -62,12 +62,15 @@ struct YourDataView: View {
 
     @ViewBuilder
     private var request: some View {
-        SubmitButton(title: "Request my data", isWorking: export.isWorking) {
-            Task {
-                await export.request()
-                announce(export.notice ?? "Building your copy.")
-            }
-        }
+        PasswordEntry(text: $export.password, submit: ask)
+        SubmitButton(title: "Request my data", isWorking: export.isWorking, action: ask)
         Text("You can ask once a day.").font(.peSmall).foregroundStyle(Color.peTextSecondary)
+    }
+
+    private func ask() {
+        Task {
+            await export.request()
+            announce(export.notice ?? "Building your copy.")
+        }
     }
 }

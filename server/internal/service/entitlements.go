@@ -170,7 +170,7 @@ func (s *EntitlementService) Revoke(ctx context.Context, actorID, entitlementID 
 			return err
 		}
 		// A boost it paid for stops too (Meta through its desired status).
-		if err := boostEntitlementRevoked(ctx, tx, entitlementID, actorID); err != nil {
+		if err := boostEntitlementRevoked(ctx, tx, entitlementID, &actorID); err != nil {
 			return err
 		}
 		return repos.AddAudit(ctx, tx, actorID, "billing.entitlement_revoked", "entitlement", entitlementID, map[string]any{"userId": owner})

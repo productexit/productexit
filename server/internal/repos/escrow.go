@@ -107,6 +107,21 @@ func UpdateEscrow(ctx context.Context, db DBTX, id uuid.UUID, status string, buy
 	return err
 }
 
+// SetEscrowFee records the success fee Escrow.com really collected.
+func SetEscrowFee(ctx context.Context, db DBTX, id uuid.UUID, feeCents int64) error {
+	_, err := db.Exec(ctx, `UPDATE escrow_transactions SET fee_cents = $2 WHERE id = $1`, id, feeCents)
+	return err
+}
+
+// collectedFeeSQL is the success fee Escrow.com collects on deal d: what the
+// transaction carries, else what it would have on the part paid at closing. The
+// row can still say pending while a sale completes: Escrow.com may report the
+// payment and the release in one sync.
+const collectedFeeSQL = `COALESCE(
+	(SELECT ef.fee_cents FROM escrow_transactions ef
+	  WHERE ef.deal_id = d.id AND ef.status <> 'cancelled' ORDER BY ef.created_at DESC LIMIT 1),
+	ROUND(COALESCE(d.upfront_cents, d.amount_cents)::numeric * d.fee_bps / 10000)::bigint)`
+
 // DeferEscrowSync sends a transaction that couldn't be synced to the back of
 // the queue, so failing ones never keep the rest from being read.
 func DeferEscrowSync(ctx context.Context, db DBTX, id uuid.UUID) error {

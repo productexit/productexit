@@ -17,6 +17,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/models"
+	"github.com/productexit/productexit/server/internal/pdfguard"
 	"github.com/productexit/productexit/server/internal/repos"
 )
 
@@ -413,6 +414,8 @@ func (s *StudioService) SetNDA(ctx context.Context, ownerID, productID uuid.UUID
 	return s.Product(ctx, ownerID, productID)
 }
 
+var errPDFTooComplex = apierr.Validation("This PDF is too complex to process. Export it again from your word processor, without embedded images, and upload that.")
+
 // UploadNDADocument stores the seller's own NDA (a PDF). Buyers who already
 // signed keep the version they signed.
 func (s *StudioService) UploadNDADocument(ctx context.Context, ownerID, productID uuid.UUID, filename string, data []byte) (models.StudioProduct, error) {
@@ -434,8 +437,23 @@ func (s *StudioService) UploadNDADocumentConfirmed(ctx context.Context, ownerID,
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	check, blanks := checkNDABlanks(ctx, data)
+	// Before the slow check, so only the seller of an editable product can ask
+	// for it. The transaction below checks again under its lock.
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		_, err := lockOwnedContent(ctx, tx, ownerID, productID)
+		return err
+	})
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	check, blanks, err := checkNDABlanks(ctx, data)
+	if errors.Is(err, pdfguard.ErrTooLarge) {
+		return models.StudioProduct{}, errPDFTooComplex
+	}
+	if err != nil {
+		return models.StudioProduct{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockOwnedContent(ctx, tx, ownerID, productID); err != nil {
 			return err
 		}

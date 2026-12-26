@@ -281,3 +281,47 @@ func TestEmailTemplateEditing(t *testing.T) {
 		t.Fatalf("test email = %+v %q", res, msgs)
 	}
 }
+
+// Whoever takes over the platform changes a credential or a role first, so every
+// admin hears about both, and mail settings can't be used to silence the notice.
+func TestAdminsHearAboutTakeoverChanges(t *testing.T) {
+	f := newPortalFixture(t)
+	ctx := context.Background()
+	if _, err := f.admin.UpdateIntegrations(ctx, f.adminID, map[string]string{"CHECKR_API_KEY": "ck_live_supersecret9876"}); err != nil {
+		t.Fatal(err)
+	}
+	f.admin.alerts.Wait()
+	msg := lastMail(t, f)
+	if !strings.Contains(msg, "CHECKR_API_KEY") || strings.Contains(msg, "supersecret") {
+		t.Fatalf("alert = %s", msg)
+	}
+	if _, err := f.auth.pool.Exec(ctx, `UPDATE users SET email_verified_at = now() WHERE id = $1`, f.userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.admin.SetRole(ctx, f.adminID, f.userID, models.RoleSupport); err != nil {
+		t.Fatal(err)
+	}
+	f.admin.alerts.Wait()
+	if msg := lastMail(t, f); !strings.Contains(msg, "from user to support") {
+		t.Fatalf("alert = %s", msg)
+	}
+	// The notice about new mail settings goes out over the old ones.
+	t.Cleanup(func() {
+		_, _ = f.auth.pool.Exec(context.Background(), `DELETE FROM integration_settings WHERE key LIKE 'SMTP_%'`)
+	})
+	if _, err := f.admin.UpdateIntegrations(ctx, f.adminID, map[string]string{"SMTP_HOST": "mail.attacker.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if msg := lastMail(t, f); !strings.Contains(msg, "SMTP_HOST") {
+		t.Fatalf("alert = %s", msg)
+	}
+}
+
+func lastMail(t *testing.T, f portalFixture) string {
+	t.Helper()
+	all := f.smtp.Messages()
+	if len(all) == 0 {
+		t.Fatal("no email was sent")
+	}
+	return strings.ReplaceAll(all[len(all)-1], "=\r\n", "")
+}

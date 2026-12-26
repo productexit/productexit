@@ -173,8 +173,8 @@ func RefundPurchases(ctx context.Context, db DBTX, paymentIntent string) (int64,
 		return 0, nil
 	}
 	if _, err := db.Exec(ctx, `
-		UPDATE entitlements SET revoked_at = now()
-		WHERE revoked_at IS NULL AND id IN (SELECT entitlement_id FROM billing_purchases
+		UPDATE entitlements SET revoked_at = COALESCE(revoked_at, now()), dispute_id = ''
+		WHERE (revoked_at IS NULL OR dispute_id <> '') AND id IN (SELECT entitlement_id FROM billing_purchases
 			WHERE stripe_payment_intent = $1 AND entitlement_id IS NOT NULL)`, paymentIntent); err != nil {
 		return 0, err
 	}
@@ -287,15 +287,18 @@ func SubscriptionEntitlement(ctx context.Context, db DBTX, subscriptionID string
 }
 
 // SetEntitlementEnd moves the end of an entitlement that has not been revoked.
+// One suspended by a dispute moves too, for when the dispute is won.
 func SetEntitlementEnd(ctx context.Context, db DBTX, id uuid.UUID, endsAt time.Time) error {
-	_, err := db.Exec(ctx, `UPDATE entitlements SET ends_at = $2, grace_until = NULL WHERE id = $1 AND revoked_at IS NULL`, id, endsAt)
+	_, err := db.Exec(ctx, `UPDATE entitlements SET ends_at = $2, grace_until = NULL
+		WHERE id = $1 AND (revoked_at IS NULL OR dispute_id <> '')`, id, endsAt)
 	return err
 }
 
 // RevokeEntitlement ends an entitlement now. It reports false when it was
-// already revoked.
+// already revoked. One only suspended by a dispute is revoked for good.
 func RevokeEntitlement(ctx context.Context, db DBTX, id uuid.UUID) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE entitlements SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
+	tag, err := db.Exec(ctx, `UPDATE entitlements SET revoked_at = COALESCE(revoked_at, now()), dispute_id = ''
+		WHERE id = $1 AND (revoked_at IS NULL OR dispute_id <> '')`, id)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -332,12 +335,13 @@ func GetEntitlement(ctx context.Context, db DBTX, id uuid.UUID) (models.Entitlem
 		FROM entitlements e JOIN billing_products bp ON bp.key = e.product_key WHERE e.id = $1`, id))
 }
 
-// DeletedUsersSubscriptions lists the Stripe subscriptions deleted accounts
-// still hold.
-func DeletedUsersSubscriptions(ctx context.Context, db DBTX) ([]string, error) {
+// SubscriptionsToCancel lists the Stripe subscriptions that nobody should be
+// charged for any more: a deleted account's, and one ended by a lost dispute.
+func SubscriptionsToCancel(ctx context.Context, db DBTX) ([]string, error) {
 	rows, err := db.Query(ctx, `
 		SELECT e.stripe_ref FROM entitlements e JOIN users u ON u.id = e.user_id
-		WHERE u.deleted_at IS NOT NULL AND e.source = 'subscription' AND e.stripe_ref <> '' AND e.revoked_at IS NULL
+		WHERE e.source = 'subscription' AND e.stripe_ref <> ''
+		  AND (e.cancel_subscription OR (u.deleted_at IS NOT NULL AND (e.revoked_at IS NULL OR e.dispute_id <> '')))
 		ORDER BY e.created_at LIMIT 100`)
 	if err != nil {
 		return nil, err
@@ -347,7 +351,7 @@ func DeletedUsersSubscriptions(ctx context.Context, db DBTX) ([]string, error) {
 
 // RevokeSubscriptionEntitlements ends what a subscription paid for.
 func RevokeSubscriptionEntitlements(ctx context.Context, db DBTX, subscriptionID string) error {
-	_, err := db.Exec(ctx, `UPDATE entitlements SET revoked_at = now()
-		WHERE source = 'subscription' AND stripe_ref = $1 AND revoked_at IS NULL`, subscriptionID)
+	_, err := db.Exec(ctx, `UPDATE entitlements SET revoked_at = COALESCE(revoked_at, now()), dispute_id = '', cancel_subscription = false
+		WHERE source = 'subscription' AND stripe_ref = $1`, subscriptionID)
 	return err
 }

@@ -30,7 +30,7 @@ Ticking items in the deal room does not update Escrow.com. Do both: the checklis
 
 ## Who pays which fee
 
-- **Product Exit's success fee** is a percentage of the sale price. The seller pays it. It is shown in the deal room as **Platform fee (seller pays)**, it is added to the Escrow.com transaction as a broker fee, and Escrow.com deducts it from the seller's payout. If there is a seller note, the fee is on the whole price.
+- **Product Exit's success fee** is a percentage of the sale price. The seller pays it. It is shown in the deal room as **Platform fee (seller pays)**, it is added to the Escrow.com transaction as a broker fee, and Escrow.com deducts it from the seller's payout. If there is a seller note, the fee is on the whole price and all of it comes out of the part paid at closing.
 - **Escrow.com's own fee** is set by Escrow.com. Who pays it (the buyer, the seller, or half each) is a Product Exit setting. The [Fees](/legal/fees) page and the fee summary on the **Escrow** card show the current choice before the buyer opens the transaction.
 
 ## The inspection period

@@ -245,7 +245,7 @@ A configuration problem stops the API and lists every issue in the log.
 
 | Service | URL on `https://<domain>` |
 |---|---|
-| Stripe webhook | `/api/v1/webhooks/stripe` |
+| Stripe webhook (events listed in `docs/launch.md`, `charge.dispute.*` included) | `/api/v1/webhooks/stripe` |
 | Stripe Connect webhook / redirect | `/api/v1/webhooks/stripe/connect` / `/api/v1/oauth/stripe/callback` |
 | Escrow.com webhook | `/api/v1/webhooks/escrowcom/<ESCROW_WEBHOOK_TOKEN>` (`ESCROW_WEBHOOK_TOKEN_PREVIOUS` is also accepted while rotating; see `docs/runbooks/webhook-secret-rotation.md`) |
 | Checkr webhook | `/api/v1/webhooks/checkr` |

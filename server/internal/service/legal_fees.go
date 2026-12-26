@@ -169,16 +169,8 @@ func (v *legalValues) taxTreatment() (string, error) {
 }
 
 func (v *legalValues) sellerNoteFee() (string, error) {
-	var on bool
-	if err := v.optional("seller_note_fee_billing", &on); err != nil {
-		return "", err
-	}
-	text := "If part of the price is paid later under a seller note, the success fee is still on the full price. " +
-		"The fee on the part paid at closing goes through Escrow.com. "
-	if on {
-		return text + fmt.Sprintf("The fee on the part covered by the note is invoiced to the seller through Stripe after the deal completes, and is due within %d days.", feeInvoiceDays), nil
-	}
-	return text + "The fee on the part covered by the note is recorded as due from the seller. We are not invoicing it automatically at the moment.", nil
+	return "If part of the price is paid later under a seller note, the success fee is still on the full price. " +
+		"All of it is collected through Escrow.com from the part paid at closing, which has to be at least twice the fee.", nil
 }
 
 // brokerFeeInvoice is a further bullet, or nothing while the invoices are off.

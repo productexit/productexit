@@ -36,7 +36,7 @@ func TestSecondFactorGuessesShareOneLimit(t *testing.T) {
 	clock := time.Now().Truncate(30 * time.Second)
 	mfa.now = func() time.Time { return clock }
 
-	setup, err := mfa.StartSetup(ctx, userID)
+	setup, err := mfa.StartSetup(ctx, userID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}

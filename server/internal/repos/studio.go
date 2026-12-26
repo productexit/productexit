@@ -50,6 +50,7 @@ type StudioRow struct {
 	ListingID *uuid.UUID
 	// Offers and bids ever made on any of the product's listings.
 	OfferTotal, BidTotal int
+	OnRecord             bool // listingOnRecordSQL for any of its listings
 }
 
 // The product's current listing: the live one, else the most recent.
@@ -59,7 +60,8 @@ const currentListingJoin = `
 	    ORDER BY (cl.status IN ('draft', 'pending_review', 'published', 'under_offer', 'ended', 'removed')) DESC, cl.created_at DESC LIMIT 1
 	) l ON true`
 
-const studioSelect = `
+// studioSelect takes the viewer as $1: a former owner gets no figures from after the sale.
+var studioSelect = `
 	SELECT p.id, p.name, p.tagline, p.stage, p.asset_type,
 	       EXISTS (SELECT 1 FROM channel_details cd WHERE cd.product_id = p.id), ` + channelReviewedAtSQL + `,
 	       gh.external_ref, gh.commit_count,
@@ -83,7 +85,8 @@ const studioSelect = `
 	       (SELECT count(*)::int FROM offers o WHERE o.listing_id = l.id AND o.status = 'pending'),
 	       (SELECT d.id FROM deals d WHERE d.listing_id = l.id AND d.status NOT IN ('cancelled', 'refunded') LIMIT 1),
 	       (SELECT count(*)::int FROM offers o JOIN listings al ON al.id = o.listing_id WHERE al.product_id = p.id),
-	       (SELECT count(*)::int FROM bids b JOIN listings al ON al.id = b.listing_id WHERE al.product_id = p.id)
+	       (SELECT count(*)::int FROM bids b JOIN listings al ON al.id = b.listing_id WHERE al.product_id = p.id),
+	       EXISTS (SELECT 1 FROM listings l WHERE l.product_id = p.id AND ` + listingOnRecordSQL + `)
 	FROM products p` + currentListingJoin + `
 	LEFT JOIN product_sources gh ON gh.product_id = p.id AND gh.kind = 'github'
 	LEFT JOIN product_sources pl ON pl.product_id = p.id AND pl.kind = 'plausible'
@@ -93,8 +96,16 @@ const studioSelect = `
 	LEFT JOIN product_verifications dv ON dv.product_id = p.id AND dv.kind = 'domain'
 	LEFT JOIN LATERAL (
 	    SELECT mrr_cents, paying_customers FROM product_metrics pm WHERE pm.product_id = p.id
+	      AND (p.owner_id = $1 OR NOT ` + afterSaleMetricSQL("pm") + `)
 	    ORDER BY period DESC, (source = 'self_reported') LIMIT 1
 	) m ON true`
+
+// CountOwnedProducts counts the products an account owns, drafts included.
+func CountOwnedProducts(ctx context.Context, db DBTX, ownerID uuid.UUID) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `SELECT count(*)::int FROM products WHERE owner_id = $1`, ownerID).Scan(&n)
+	return n, err
+}
 
 // StudioProducts lists an owner's products (or one product when productID is set).
 func StudioProducts(ctx context.Context, db DBTX, ownerID uuid.UUID, productID *uuid.UUID) ([]StudioRow, error) {
@@ -159,7 +170,7 @@ func studioProductRows(ctx context.Context, db DBTX, where string, userID uuid.U
 			&in.HasDescription, &in.HasSaleReason, &in.PriceConfirmed, &in.HasHandoverTerms, &in.HandoverSigned,
 			&c.MRRCents, &c.PayingCustomers, &c.Traction,
 			&r.ListingID, &c.ListingStatus, &c.ListingType, &c.AskingPriceCents, &c.CurrentBidCents, &c.Currency, &c.BidCount, &c.EndsAt,
-			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal); err != nil {
+			&c.PendingOffers, &c.ActiveDealID, &r.OfferTotal, &r.BidTotal, &r.OnRecord); err != nil {
 			return nil, err
 		}
 		in.Stage, in.AssetType = c.Stage, c.AssetType
@@ -521,13 +532,24 @@ func GetUserKYC(ctx context.Context, db DBTX, userID uuid.UUID) (string, error) 
 	return s, translate(err)
 }
 
-// ProductActivity counts the offers and bids ever made on a product's listings.
-func ProductActivity(ctx context.Context, db DBTX, productID uuid.UUID) (offers, bids int, err error) {
+// listingOnRecordSQL is true for a listing l that buyers or staff have a record
+// of which deleting it would erase: messages, NDA signatures, a user's report or
+// a check on the people involved, or its removal by staff.
+const listingOnRecordSQL = `(l.status = 'removed'
+	OR EXISTS (SELECT 1 FROM conversations rc WHERE rc.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM nda_signatures rs WHERE rs.listing_id = l.id)
+	OR EXISTS (SELECT 1 FROM listing_flags rf WHERE rf.listing_id = l.id
+	            AND (rf.source = 'user' OR rf.reason IN ('possible_shill', 'party_suspended'))))`
+
+// ProductActivity counts the offers and bids ever made on a product's listings,
+// and says whether any of them is on record otherwise (listingOnRecordSQL).
+func ProductActivity(ctx context.Context, db DBTX, productID uuid.UUID) (offers, bids int, onRecord bool, err error) {
 	err = db.QueryRow(ctx, `
 		SELECT (SELECT count(*)::int FROM offers o JOIN listings l ON l.id = o.listing_id WHERE l.product_id = $1),
-		       (SELECT count(*)::int FROM bids b JOIN listings l ON l.id = b.listing_id WHERE l.product_id = $1)`,
-		productID).Scan(&offers, &bids)
-	return offers, bids, err
+		       (SELECT count(*)::int FROM bids b JOIN listings l ON l.id = b.listing_id WHERE l.product_id = $1),
+		       EXISTS (SELECT 1 FROM listings l WHERE l.product_id = $1 AND `+listingOnRecordSQL+`)`,
+		productID).Scan(&offers, &bids, &onRecord)
+	return offers, bids, onRecord, err
 }
 
 // DeleteProduct removes a product and its listings. Rows that hang off them

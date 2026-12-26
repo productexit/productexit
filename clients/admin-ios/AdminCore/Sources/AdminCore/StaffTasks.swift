@@ -5,6 +5,7 @@ public enum StaffTaskKind: String, ServerEnum {
     case reviewCall = "review_call"
     case boostPause = "boost_pause", boostResume = "boost_resume", boostStop = "boost_stop", boostRefund = "boost_refund"
     case boostLaunchFailed = "boost_launch_failed", boostMetaRejected = "boost_meta_rejected", boostReview = "boost_review"
+    case escrowMismatch = "escrow_mismatch", paymentDispute = "payment_dispute"
     case unknown
 
     public var label: String {
@@ -17,6 +18,8 @@ public enum StaffTaskKind: String, ServerEnum {
         case .boostLaunchFailed: "Fix the Meta launch"
         case .boostMetaRejected: "Meta rejected the ad"
         case .boostReview: "Review the new ad"
+        case .escrowMismatch: "Check the Escrow.com transaction"
+        case .paymentDispute: "Answer the payment dispute"
         case .unknown: "Staff task"
         }
     }
@@ -30,7 +33,7 @@ public struct StaffTask: Decodable, Equatable, Identifiable, Sendable {
     public let kind: StaffTaskKind
     public let boostId: String?
     public let detail: String
-    /// Nil only for a boost paid for a product deleted before the payment arrived.
+    /// Nil for an Escrow.com or payment problem, and for a boost paid for a product deleted before the payment arrived.
     public let listingId: String?
     public let listingName: String
     public let sellerId: String

@@ -42,7 +42,9 @@ public struct AccountAPI: Sendable {
     public func twoFactor() async throws -> TwoFactorStatus { try await client.get("/api/v1/me/mfa") }
 
     /// A new key each time. It does nothing until `confirmTwoFactor`.
-    func startTwoFactor() async throws -> TwoFactorKey { try await client.post("/api/v1/me/mfa/setup") }
+    func startTwoFactor(password: String) async throws -> TwoFactorKey {
+        try await client.post("/api/v1/me/mfa/setup", body: ["password": password])
+    }
 
     func confirmTwoFactor(code: String) async throws -> RecoveryCodes {
         try await client.post("/api/v1/me/mfa/confirm", body: SecondFactor.code(code).fields)
@@ -76,9 +78,9 @@ public struct AccountAPI: Sendable {
     }
 
     /// Once a day. Returns the id to ask for it with.
-    func requestExport() async throws -> String {
+    func requestExport(password: String) async throws -> String {
         struct Answer: Decodable { let id: String }
-        let answer: Answer = try await client.post("/api/v1/me/export")
+        let answer: Answer = try await client.post("/api/v1/me/export", body: ["password": password])
         return answer.id
     }
 

@@ -147,6 +147,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
 		return models.Deal{}, err
 	}
+	var refused *escrowRefusal
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		d, err := repos.LockDeal(ctx, tx, dealID)
 		if errors.Is(err, repos.ErrNotFound) {
@@ -216,12 +217,16 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		if err != nil {
 			return err
 		}
-		fee := feeCents(d.EscrowCents(), d.FeeBps)
+		fee, err := escrowFeeCents(ctx, tx, d)
+		if err != nil {
+			return err
+		}
 
 		// A transaction with this reference exists if an earlier attempt
 		// reached Escrow.com but failed to commit here. Adopt it.
 		// One that was cancelled there has used its reference up.
 		reference := escrowReference(d.Reference, attempts)
+		adopted := false
 		t, err := client.GetByReference(ctx, reference)
 		for skipped := 0; err == nil && t.IsCancelled && skipped < maxLostEscrows; skipped++ {
 			attempts++
@@ -230,6 +235,7 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		}
 		switch {
 		case err == nil && !t.IsCancelled:
+			adopted = true
 		case err == nil, errors.Is(err, escrowcom.ErrNotFound):
 			t, err = client.Create(ctx, escrowcom.NewTransaction{
 				Reference:       reference,
@@ -252,10 +258,21 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		}
 
 		st := t.State(buyerEmail, sellerEmail)
-		if !st.PartiesMatch || st.AmountCents != d.EscrowCents() {
+		// One found by its reference may not be ours: anybody can open a
+		// transaction that names Product Exit as the broker. So its fee has to
+		// match as well. On one just created, a wrong fee goes to staff (apply).
+		problems := escrowProblems(st, d.EscrowCents(), d.Currency)
+		if adopted {
+			problems = append(problems, escrowFeeProblems(st, fee, d.Currency)...)
+		}
+		if len(problems) > 0 {
+			metrics.EscrowSyncFailed()
 			slog.ErrorContext(ctx, "escrow.com transaction does not match the deal",
-				"deal", dealID, "transaction", t.ID, "partiesMatch", st.PartiesMatch, "amountMatch", st.AmountCents == d.EscrowCents())
-			return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Escrow.com returned a transaction that doesn't match this deal.")
+				"deal", dealID, "transaction", t.ID, "adopted", adopted, "problems", strings.Join(problems, "; "))
+			refused = &escrowRefusal{seller: d.SellerID, detail: fmt.Sprintf(
+				"Escrow for deal %s can't open: Escrow.com transaction %s has its reference but doesn't match: %s. Cancel it on Escrow.com, then the buyer can try again.",
+				d.Reference, t.IDString(), strings.Join(problems, "; "))}
+			return apierr.New(http.StatusBadGateway, "BAD_GATEWAY", "Escrow.com returned a transaction that doesn't match this deal. We've told our support team.")
 		}
 		row := repos.EscrowTx{
 			DealID:       dealID,
@@ -292,10 +309,22 @@ func (s *EscrowService) Start(ctx context.Context, userID, dealID uuid.UUID) (mo
 		}
 		return s.apply(ctx, tx, d, saved, st)
 	})
+	if refused != nil { // the transaction rolled back, so this is saved on its own
+		if err := repos.InsertUserTaskOnce(ctx, s.pool, models.TaskEscrowMismatch, refused.seller, refused.detail); err != nil {
+			metrics.Fail(ctx, err)
+			slog.ErrorContext(ctx, "escrow mismatch task", "deal", dealID, "err", err)
+		}
+	}
 	if err != nil {
 		return models.Deal{}, err
 	}
 	return s.deals.Get(ctx, userID, dealID)
+}
+
+// escrowRefusal is what staff are told when a deal's transaction can't be used.
+type escrowRefusal struct {
+	seller uuid.UUID
+	detail string
 }
 
 // maxLostEscrows bounds how many cancelled, unrecorded transactions Start
@@ -469,13 +498,25 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 	default:
 		return nil // terminal
 	}
-	trusted := st.PartiesMatch && st.AmountCents == e.AmountCents
+	problems := escrowProblems(st, e.AmountCents, e.Currency)
+	trusted := len(problems) == 0
 	if !trusted && (st.Funded || st.Released) {
 		metrics.EscrowSyncFailed()
 		metrics.Fail(ctx, errors.New("escrow.com transaction no longer matches the deal"))
 		slog.ErrorContext(ctx, "escrow.com transaction no longer matches the deal; not moving it",
-			"deal", d.ID, "transaction", e.ProviderRef, "partiesMatch", st.PartiesMatch,
-			"amountMatch", st.AmountCents == e.AmountCents)
+			"deal", d.ID, "transaction", e.ProviderRef, "problems", strings.Join(problems, "; "))
+	}
+	// A wrong fee is between Product Exit and the seller. It never holds up the
+	// buyer, whose money and purchase are real.
+	if all := append(problems, escrowFeeProblems(st, e.FeeCents, e.Currency)...); len(all) > 0 && !st.Cancelled && !st.Refunded {
+		held := ""
+		if !trusted {
+			held = " The deal won't move until it is put right."
+		}
+		if err := repos.InsertUserTaskOnce(ctx, tx, models.TaskEscrowMismatch, d.SellerID, fmt.Sprintf(
+			"Escrow.com transaction %s for deal %s doesn't match the deal: %s.%s", e.ProviderRef, d.Reference, strings.Join(all, "; "), held)); err != nil {
+			return err
+		}
 	}
 
 	status := e.Status
@@ -509,6 +550,14 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 			status = models.EscrowRefunded
 		case st.Released && trusted:
 			status = models.EscrowReleased
+			// Rewards and invoices follow what was really collected. With no fee
+			// shown at all the record stays, and staff have a task to check it.
+			if st.BrokerFeeCents > 0 && st.BrokerFeeCents < e.FeeCents {
+				e.FeeCents = st.BrokerFeeCents
+				if err := repos.SetEscrowFee(ctx, tx, e.ID, e.FeeCents); err != nil {
+					return err
+				}
+			}
 			if err := s.markReleased(ctx, tx, d, e); err != nil {
 				return err
 			}
@@ -520,6 +569,45 @@ func (s *EscrowService) apply(ctx context.Context, tx pgx.Tx, d models.Deal, e r
 		}
 	}
 	return repos.UpdateEscrow(ctx, tx, e.ID, status, st.BuyerAgreed, st.SellerAgreed)
+}
+
+// escrowProblems says how a transaction differs from what the deal needs. Any of
+// these stops the deal from moving.
+func escrowProblems(st escrowcom.State, amountCents int64, currency string) []string {
+	var out []string
+	if !st.PartiesMatch {
+		out = append(out, "the buyer or seller is another account")
+	}
+	if !st.CurrencyIs(currency) {
+		out = append(out, "it is not in "+currency)
+	}
+	if st.AmountCents != amountCents {
+		out = append(out, "the amount is not "+moneyWithCents(amountCents, currency))
+	}
+	return out
+}
+
+// escrowFeeProblems says how the success fee on a transaction is wrong.
+func escrowFeeProblems(st escrowcom.State, feeCents int64, currency string) []string {
+	var out []string
+	if st.BrokerFeeCents != feeCents {
+		out = append(out, "the success fee is "+moneyWithCents(st.BrokerFeeCents, currency)+", not "+moneyWithCents(feeCents, currency))
+	}
+	if st.BrokerFeeCents > 0 && !st.BrokerFeeFromSeller {
+		out = append(out, "the seller doesn't pay the success fee")
+	}
+	return out
+}
+
+// escrowFeeCents is the success fee Escrow.com collects at closing: all of it,
+// also when part of the price is on a seller note. Notes agreed before that
+// rule have the fee on the note recorded as a receivable, and keep that split.
+func escrowFeeCents(ctx context.Context, db repos.DBTX, d models.Deal) (int64, error) {
+	later, err := repos.FeeReceivableCents(ctx, db, d.ID)
+	if err != nil {
+		return 0, err
+	}
+	return feeCents(d.AmountCents, d.FeeBps) - later, nil
 }
 
 // reopenReferredDeal puts a deal staff referred to Escrow.com back where it was

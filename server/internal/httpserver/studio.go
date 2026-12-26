@@ -96,7 +96,7 @@ func (h *handlers) studioRoutes(r chi.Router) {
 	r.Get("/studio/archive", withUser(h.studioArchive))
 	r.Get("/studio/archive/{productId}", withUser(h.studioArchiveProduct))
 	r.Get("/studio/products", withUser(h.studioProducts))
-	r.Post("/studio/products", withUser(h.createProduct))
+	r.With(h.limitUser("create_product_user")).Post("/studio/products", withUser(h.createProduct))
 	r.Get("/studio/products/{productId}/analytics", withUser(h.listingAnalytics))
 	r.With(h.limitUser("autofill_user")).Post("/studio/products/autofill", withUser(h.autofillProduct))
 	r.Post("/studio/products/{productId}/sources/stripe/connect", withUser(h.connectStripe))

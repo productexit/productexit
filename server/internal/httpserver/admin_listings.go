@@ -11,12 +11,19 @@ import (
 )
 
 // requireStaff lets admin and support through; the role is read from the
-// database on every request.
+// database on every request. Support reads whole deal rooms, so it needs
+// two-factor too.
 func (h *handlers) requireStaff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID, err := currentUser(r)
 		if err == nil {
 			_, err = h.deps.Admin.AuthorizeStaff(r.Context(), userID)
+		}
+		if err == nil {
+			err = h.staffTwoFactor(r.Context(), userID)
+		}
+		if err == nil {
+			err = h.staffWriteStepUp(r, userID)
 		}
 		if err != nil {
 			apierr.Write(w, r, err)

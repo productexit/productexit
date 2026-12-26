@@ -105,10 +105,10 @@ New bugs found during QA get the next free number (B-29 onward).
 
 | ID | Item | Status and decision |
 |----|------|---------------------|
-| F-14 | CSP enforcement | Report-only. Switch to enforcing after two clean weeks of `/api/v1/csp-report`; the clock starts at launch. The video smoke path from epic 27 is still pending. |
+| F-14 | CSP enforcement | Enforcing since the December 2026 security review. Reports still go to `/api/v1/csp-report`. |
 | F-18 | Reviews | `aggregateRating` on profiles is done. Pagination beyond 50 reviews and dev-seed reviews are not built. Fine at launch volume. |
 | F-20 | Stripe Tax / VAT | `billing_automatic_tax` is off. Register Stripe Tax where you have nexus first. Finance must decide whether launch prices include tax. |
-| F-21 | Broker-fee invoices and seller-note fee billing | Both are off (`broker_fee_invoicing`, `seller_note_fee_billing`). Decide with finance. |
+| F-21 | Broker-fee invoices and seller-note fee billing | Both are off (`broker_fee_invoicing`, `seller_note_fee_billing`). Decide with finance. New seller notes need no fee billing: the whole fee is collected at closing. |
 | F-22 | Moderation staffing | Queues exist for listings, disputes, message reports, review reports, proof of funds and flags. Name who works them and how fast (SLA). |
 | F-24 | Search quality | `ILIKE` over name, tagline, category and stack: no description, no ranking, no typo tolerance. Fine at launch; move to `tsvector` or `pg_trgm` later. |
 | F-31 | Google Analytics traffic verification | Not built. Plausible is built (F-12). Leave GA out of Studio, as it is now. |
@@ -170,7 +170,7 @@ Check each item on the droplet before launch. Items stored in the database (Admi
 **Integrations (Admin → Integrations)**
 - [ ] Email: provider credentials. `EMAIL_FROM` on a domain with SPF, DKIM and DMARC (`p=quarantine` or stricter). `RESEND_WEBHOOK_SECRET`, with Resend posting to `/api/v1/webhooks/resend`.
 - [ ] Escrow.com: production broker account, `ESCROW_API_EMAIL`, `ESCROW_API_KEY`, `ESCROW_API_BASE` (production, not sandbox), `ESCROW_WEBHOOK_TOKEN`, webhook URL registered.
-- [ ] Stripe live: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`. The endpoint `/api/v1/webhooks/stripe` is subscribed to `identity.*`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `invoice.paid`, `customer.subscription.updated`, `customer.subscription.deleted` and `charge.refunded`.
+- [ ] Stripe live: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`. The endpoint `/api/v1/webhooks/stripe` is subscribed to `identity.*`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `invoice.paid`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded` and `charge.dispute.*` (`created`, `updated`, `funds_withdrawn`, `closed`).
 - [ ] Stripe Identity enabled on the live account.
 - [ ] Stripe Connect OAuth: **not needed, leave unset.** Sellers paste a read-only Stripe key, because Stripe refuses `scope=read_only` to platforms. Only if Stripe support allows it: `STRIPE_CONNECT_CLIENT_ID` (live), redirect URI `<site>/api/v1/oauth/stripe/callback`, `/api/v1/webhooks/stripe/connect` with `account.application.deauthorized`, `STRIPE_CONNECT_WEBHOOK_SECRET`.
 - [ ] Billing catalog synced to live Stripe (a price id on every row): `listing_plan_plus`, `listing_plan_premium`, `featured_7d`, `featured_30d`, `buyer_pro_monthly`, `buyer_pro_annual`, `valuation_report`, `dd_review`, plus `buyer_pro_seat` if selling seats (F-29). Prices match the fees page.

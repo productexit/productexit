@@ -85,4 +85,40 @@ func TestDeleteProduct(t *testing.T) {
 	}
 	wantAPICode(t, studio.DeleteProduct(ctx, seller, bid), "CONFLICT")
 	_, _ = pool.Exec(ctx, `DELETE FROM bids WHERE bidder_id = $1`, buyer)
+
+	// So does what other people or staff have on record.
+	listed := func(status string) (uuid.UUID, uuid.UUID) {
+		t.Helper()
+		id := mk("Recorded")
+		var l uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO listings (product_id, status, asking_price_cents) VALUES ($1, $2, 100000) RETURNING id`, id, status).Scan(&l); err != nil {
+			t.Fatal(err)
+		}
+		return id, l
+	}
+	blocked := func(what string, product uuid.UUID) {
+		t.Helper()
+		if p, err := studio.Product(ctx, seller, product); err != nil || p.DeleteBlockedReason == "" {
+			t.Errorf("%s: no reason shown: %v", what, err)
+		}
+		wantAPICode(t, studio.DeleteProduct(ctx, seller, product), "CONFLICT")
+	}
+	messaged, l := listed("draft")
+	exec(t, pool, `INSERT INTO conversations (listing_id, buyer_id, seller_id) VALUES ($1, $2, $3)`, l, buyer, seller)
+	blocked("messages", messaged)
+	signed, l := listed("draft")
+	signedNDA(t, pool, signed, l, buyer, "approved")
+	blocked("a signed NDA", signed)
+	reported, l := listed("draft")
+	exec(t, pool, `INSERT INTO listing_flags (listing_id, source, reason, created_by) VALUES ($1, 'user', 'scam', $2)`, l, buyer)
+	blocked("a report", reported)
+	removed, _ := listed("removed")
+	blocked("a removal", removed)
+
+	// A routine check by the system isn't somebody else's record.
+	flagged, l := listed("draft")
+	exec(t, pool, `INSERT INTO listing_flags (listing_id, source, reason) VALUES ($1, 'system', 'new_seller')`, l)
+	if err := studio.DeleteProduct(ctx, seller, flagged); err != nil {
+		t.Errorf("a system flag blocked deletion: %v", err)
+	}
 }

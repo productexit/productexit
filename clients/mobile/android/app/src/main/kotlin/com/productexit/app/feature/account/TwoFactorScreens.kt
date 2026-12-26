@@ -52,6 +52,7 @@ import com.productexit.app.feature.auth.Intro
 import com.productexit.app.feature.auth.LinkButton
 import com.productexit.app.feature.auth.Muted
 import com.productexit.app.feature.auth.Notice
+import com.productexit.app.feature.auth.PasswordField
 import com.productexit.app.feature.auth.rememberAnchors
 import com.productexit.app.feature.common.Browser
 import com.productexit.app.feature.common.ButtonKind
@@ -59,7 +60,6 @@ import com.productexit.app.feature.common.ConfirmDialog
 import com.productexit.app.feature.common.FormColumn
 import com.productexit.app.feature.common.Loadable
 import com.productexit.app.feature.common.LoadableContent
-import com.productexit.app.feature.common.Loading
 import com.productexit.app.feature.common.NavRow
 import com.productexit.app.feature.common.PeButton
 import com.productexit.app.feature.common.PeCard
@@ -149,13 +149,11 @@ internal fun TwoFactorSetupScreen() = Personal("Turn on two-factor", "Sign in to
         // Or the recovery codes would come to nobody.
         else -> GuardedPage("Turn on two-factor", busy = state.busy && step is TwoFactorStep.Key) { modifier ->
             when (step) {
-                TwoFactorStep.Start -> if (state.notice == null) {
-                    Loading(modifier)
-                } else {
-                    FormColumn(modifier) {
-                        Notice(state.notice)
-                        PeButton("Try again", setup::start, busy = state.busy)
-                    }
+                TwoFactorStep.Start -> FormColumn(modifier) {
+                    Intro("Turn on two-factor", "Enter your password first.")
+                    PasswordField("Password", state.password, setup::setPassword, onDone = setup::start)
+                    Notice(state.notice)
+                    PeButton("Continue", setup::start, busy = state.busy)
                 }
                 is TwoFactorStep.Key -> FormColumn(modifier) { KeyStep(setup, state, step.key) }
                 TwoFactorStep.CodesLost -> FormColumn(modifier) {

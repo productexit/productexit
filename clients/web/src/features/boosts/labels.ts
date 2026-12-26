@@ -175,6 +175,10 @@ export function taskKindLabel(k: StaffTaskKind): string {
       return 'Meta rejected the ad'
     case 'boost_review':
       return 'Review the new ad'
+    case 'escrow_mismatch':
+      return 'Check the Escrow.com transaction'
+    case 'payment_dispute':
+      return 'Answer the payment dispute'
     default: {
       const exhaustive: never = k
       return exhaustive

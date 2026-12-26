@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -15,8 +17,10 @@ import (
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/integrations"
 	"github.com/productexit/productexit/server/internal/mailer"
+	"github.com/productexit/productexit/server/internal/metrics"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/safego"
 )
 
 const maxSuspensionReasonLen = 1000
@@ -348,6 +352,9 @@ func renderEmail(ctx context.Context, db repos.DBTX, key string, data map[string
 	if !ok {
 		return "", "", fmt.Errorf("unknown email template %q", key)
 	}
+	if key == emailtpl.AdminSecurityAlert {
+		return emailtpl.Render(def.Subject, def.Body, data) // never an edit: see SaveEmailTemplate
+	}
 	stored, err := repos.GetEmailTemplate(ctx, db, key)
 	if err == nil {
 		if subject, body, rerr := emailtpl.Render(stored.Subject, stored.Body, data); rerr == nil {
@@ -401,6 +408,24 @@ func (s *AdminService) UpdateIntegrations(ctx context.Context, actorID uuid.UUID
 	if len(values) == 0 {
 		return models.IntegrationList{}, apierr.Validation("Nothing to save.")
 	}
+	if err := s.store.Check(values); err != nil {
+		return models.IntegrationList{}, err
+	}
+	// A change to the mail settings is announced first, over the settings that
+	// still work, so whoever makes it can't also silence the notice.
+	touched := make([]string, 0, len(values))
+	mailChange := false
+	for k := range values {
+		touched = append(touched, k)
+		mailChange = mailChange || strings.HasPrefix(k, "SMTP_") || k == "EMAIL_FROM"
+	}
+	slices.Sort(touched)
+	alert := "is changing these integration settings: " + strings.Join(touched, ", ")
+	if mailChange {
+		alertCtx, cancel := context.WithTimeout(ctx, adminAlertTimeout)
+		s.alertAdmins(alertCtx, actorID, alert)
+		cancel()
+	}
 	changes, err := s.store.Apply(ctx, actorID, values)
 	if err != nil {
 		return models.IntegrationList{}, err
@@ -419,8 +444,49 @@ func (s *AdminService) UpdateIntegrations(ctx context.Context, actorID uuid.UUID
 			map[string]any{"keys": keys, "cleared": cleared}); err != nil {
 			slog.ErrorContext(ctx, "audit integrations update failed", "err", err)
 		}
+		if !mailChange {
+			s.alertAdminsAsync(ctx, actorID, alert)
+		}
 	}
 	return s.Integrations(ctx, actorID)
+}
+
+const adminAlertTimeout = 15 * time.Second
+
+// alertAdmins emails every admin about a change that could be used to take the
+// platform over. A failure is logged: the change itself is audited anyway.
+func (s *AdminService) alertAdmins(ctx context.Context, actorID uuid.UUID, change string) {
+	if s.mailer == nil || !s.mailer.Configured() {
+		return
+	}
+	actor, err := repos.GetUserByID(ctx, s.pool, actorID)
+	if err != nil {
+		slog.ErrorContext(ctx, "admin alert failed", "err", err)
+		return
+	}
+	admins, err := repos.LiveAdmins(ctx, s.pool)
+	if err != nil {
+		slog.ErrorContext(ctx, "admin alert failed", "err", err)
+		return
+	}
+	err = safego.Each(ctx, "admin alert", admins, func(a models.User) error {
+		return s.sendTemplate(ctx, a.Email, emailtpl.AdminSecurityAlert, map[string]string{
+			"Name": a.DisplayName, "Actor": actor.DisplayName + " (" + actor.Email + ")", "Change": change,
+		})
+	})
+	if err != nil {
+		metrics.Fail(ctx, fmt.Errorf("admin alert: %w", err))
+		slog.ErrorContext(ctx, "admin alert failed", "err", err)
+	}
+}
+
+func (s *AdminService) alertAdminsAsync(ctx context.Context, actorID uuid.UUID, change string) {
+	ctx = context.WithoutCancel(ctx)
+	s.alerts.Add(1)
+	safego.Go(ctx, "admin alert", func() {
+		defer s.alerts.Done()
+		s.alertAdmins(ctx, actorID, change)
+	})
 }
 
 // EmailTemplates lists every email with its current text.
@@ -475,6 +541,9 @@ func (s *AdminService) SaveEmailTemplate(ctx context.Context, actorID uuid.UUID,
 	def, err := s.templateDef(key)
 	if err != nil {
 		return models.EmailTemplateView{}, err
+	}
+	if key == emailtpl.AdminSecurityAlert {
+		return models.EmailTemplateView{}, apierr.Conflict("This email can't be edited, so nobody can hide a security change from the other admins.")
 	}
 	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)+"\n"
 	if err := def.Validate(subject, body); err != nil {

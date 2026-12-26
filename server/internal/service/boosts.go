@@ -599,8 +599,9 @@ func boostsDealEnded(ctx context.Context, tx pgx.Tx, listingID uuid.UUID) error 
 }
 
 // boostEntitlementRevoked cancels the active boost an entitlement paid for,
-// when staff revoke it (no refund is flagged: staff decide that in Stripe).
-func boostEntitlementRevoked(ctx context.Context, tx pgx.Tx, entitlementID uuid.UUID, actor uuid.UUID) error {
+// when staff revoke it or its payment is disputed, with no actor then (no
+// refund is flagged: staff decide that in Stripe).
+func boostEntitlementRevoked(ctx context.Context, tx pgx.Tx, entitlementID uuid.UUID, actor *uuid.UUID) error {
 	id, err := repos.ActiveBoostForEntitlement(ctx, tx, entitlementID)
 	if errors.Is(err, repos.ErrNotFound) {
 		return nil
@@ -608,7 +609,7 @@ func boostEntitlementRevoked(ctx context.Context, tx pgx.Tx, entitlementID uuid.
 	if err != nil {
 		return err
 	}
-	return endBoostTx(ctx, tx, id, boostCauseRevoked, &actor, time.Now())
+	return endBoostTx(ctx, tx, id, boostCauseRevoked, actor, time.Now())
 }
 
 // boostEndedFollowUp asks staff to stop a campaign that exists in Ads Manager

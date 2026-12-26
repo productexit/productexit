@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -301,7 +301,8 @@ describe('your data', () => {
     server.use(signedIn, http.post('*/api/v1/me/delete', () => HttpResponse.json({ scheduledFor: '2027-01-05T10:00:00Z' })))
     renderApp('/account/data')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Password'), 'a-long-password')
+    const form = await screen.findByRole('form', { name: 'Delete my account' })
+    await user.type(within(form).getByLabelText('Password'), 'a-long-password')
     await user.type(screen.getByLabelText('Type DELETE to confirm'), 'DELETE')
     await user.click(screen.getByRole('button', { name: 'Schedule deletion' }))
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()

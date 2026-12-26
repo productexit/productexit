@@ -113,7 +113,7 @@ func TestFeeInvoiceRetryNeverMakesASecondInvoice(t *testing.T) {
 				svc := NewDealStructuresService(pool, quietAuth(t, pool)).WithBilling(NewBillingService(pool, client, BillingOptions{}))
 				bill := func() error {
 					if kind == "broker_fee" {
-						return svc.issueBrokerFee(ctx, client, repos.BrokerFeeRow{DealID: deal, SellerID: user, AmountCents: 100_000, Currency: "USD", FeeBps: 500})
+						return svc.issueBrokerFee(ctx, client, repos.BrokerFeeRow{DealID: deal, SellerID: user, FeeCents: 5_000, Currency: "USD"})
 					}
 					return svc.billFee(ctx, client, repos.FeeReceivableRow{DealID: deal, SellerID: user, AmountCents: 5_000, Currency: "USD"})
 				}

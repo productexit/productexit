@@ -48,8 +48,20 @@ public struct ReferralReward: Decodable, Equatable, Identifiable, Sendable {
     public let availableAt: Date
     public let paidAt: Date?
     public let payoutReference: String
+    let salePriceCents: Int64?
+    let sellerNoteCents: Int64?
+    let collectedFeeCents: Int64?
 
     public var amount: Money { Money(cents: amountCents, currency: currency) }
+
+    /// What to check before paying it. Nil from a server that doesn't say.
+    public var basis: String? {
+        guard let salePriceCents, let collectedFeeCents else { return nil }
+        let money = { Money(cents: $0, currency: currency).formatted() }
+        var text = "Sale price \(money(salePriceCents)). Success fee received \(money(collectedFeeCents))."
+        if let sellerNoteCents, sellerNoteCents > 0 { text += " \(money(sellerNoteCents)) of the price is paid later on a seller note." }
+        return text
+    }
 }
 
 public struct ReferralsPage: Equatable, Sendable {

@@ -161,3 +161,17 @@ describe('the Android app\'s links', () => {
     ])
   })
 })
+
+describe('secrets in addresses', () => {
+  it('logs neither the query of a request nor of its referring page', () => {
+    const format = /log_format no_query ([^;]+);/.exec(nginx)![1]!
+    expect(format).not.toMatch(/\$(request|request_uri|args|query_string|http_referer)\b/)
+    expect([...nginx.matchAll(/^\s*access_log ([^;]+);/gm)].map((m) => m[1])).toEqual(['/var/log/nginx/access.log no_query', 'off'])
+  })
+
+  it('enforces the content security policy without inline scripts', () => {
+    expect(securityHeaders).toMatch(/^add_header Content-Security-Policy "/m)
+    const scripts = /; script-src ([^;]+);/.exec(securityHeaders)![1]!
+    expect(scripts).not.toMatch(/unsafe|\*|data:|blob:/)
+  })
+})

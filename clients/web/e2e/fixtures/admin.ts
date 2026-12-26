@@ -73,7 +73,7 @@ export async function adminPage(browser: Browser, baseURL: string | undefined): 
     prepareA11yAdmin(A11Y_ADMIN_EMAIL)
   }
 
-  const setup = await api(page, token, 'POST', '/api/v1/me/mfa/setup')
+  const setup = await api(page, token, 'POST', '/api/v1/me/mfa/setup', { password: A11Y_ADMIN_PASSWORD })
   requireOk(setup, 'mfa setup')
   const secret = str(record(setup.body, 'mfa setup').secret, 'mfa secret')
   requireOk(await api(page, token, 'POST', '/api/v1/me/mfa/confirm', { code: totp(secret) }), 'mfa confirm')

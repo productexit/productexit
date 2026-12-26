@@ -47,12 +47,13 @@ names on the rota, business hours and time zone, and the response targets
 
 ### Two-factor for support staff (H-7)
 
-Admin routes (`requireAdmin`) refuse anyone without two-factor
-(`403 MFA_REQUIRED`). **Staff read routes (`requireStaff`: listings, disputes,
-reports, queues) do not check it yet**, so a `support` account without
-two-factor can still read deal rooms under dispute. Until that is enforced in
-code, the rota lead checks each support account has two-factor on before
-adding them, and again monthly. The admin portal doesn't show it; an engineer
+Every staff route, reading included, refuses an account without two-factor
+(`403 MFA_REQUIRED`), so a new support person turns it on under **Security**
+before anything opens. Changing something, and opening files with personal
+data, also asks for a fresh code when the last one is over ten minutes old.
+Admins are emailed when a role, a user's two-factor or an integration setting
+changes: a message about a change nobody made is an incident.
+The admin portal doesn't show who has it off; an engineer
 can list staff without it on the production database:
 
 ```sql
@@ -242,3 +243,17 @@ request from the account's own address.)
 - `server/internal/service/deals.go` (`RaiseIssue`, `ResolveDispute`)
 - `server/internal/service/escrow.go` (Escrow.com mirror)
 - `server/internal/httpserver/admin.go` (`requireStaff`, `requireAdmin`)
+
+## Tasks the system opens (Admin -> Billing)
+
+- **Answer the payment dispute** (`payment_dispute`): a cardholder asked their
+  bank for a payment back. What it bought is suspended until the bank decides.
+  Answer it in Stripe before its deadline. Winning gives the purchase back by
+  itself, except a boost, which has ended for good; losing counts as a full
+  refund and cancels the subscription within the hour. Don't refund a disputed payment as well.
+- **Check the Escrow.com transaction** (`escrow_mismatch`): the transaction's
+  parties, currency, amount or success fee differ from the deal. If the task
+  says the deal won't move, it stays where it is, whatever Escrow.com reports,
+  until the transaction matches again. Contact both parties and Escrow.com
+  before anyone pays or hands anything over. A wrong success fee alone doesn't
+  hold up the sale.

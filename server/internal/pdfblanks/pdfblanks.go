@@ -10,6 +10,7 @@ package pdfblanks
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"unicode"
@@ -17,6 +18,9 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+
+	"github.com/productexit/productexit/server/internal/gate"
+	"github.com/productexit/productexit/server/internal/pdfguard"
 )
 
 const (
@@ -38,23 +42,40 @@ type Result struct {
 }
 
 // Find extracts the PDF's text and lists its blanks. A file pdfcpu can't open
-// (encrypted, damaged) is unreadable, not an error.
-func Find(c context.Context, pdf []byte) Result {
-	text, ok := Text(c, pdf)
-	if !ok {
-		return Result{}
+// (encrypted, damaged) is unreadable, not an error. One that needs too much
+// memory is pdfguard.ErrTooLarge and must not be kept.
+func Find(c context.Context, pdf []byte) (Result, error) {
+	text, ok, err := Text(c, pdf)
+	if err != nil || !ok {
+		return Result{}, err
 	}
-	return Result{Readable: true, Blanks: blanksIn(text)}
+	return Result{Readable: true, Blanks: blanksIn(text)}, nil
 }
 
 // Text returns the text a PDF shows, page by page, and whether enough of it was
 // readable to trust.
-func Text(c context.Context, pdf []byte) (string, bool) {
-	conf := model.NewStatelessConfiguration()
+func Text(c context.Context, pdf []byte) (string, bool, error) {
+	var text string
+	err := pdfguard.Run(c, func(c context.Context) error {
+		var err error
+		text, err = extract(c, pdf)
+		return err
+	})
+	if errors.Is(err, pdfguard.ErrTooLarge) || gate.Busy(err) || c.Err() != nil {
+		return "", false, err
+	}
+	if err != nil {
+		return "", false, nil //nolint:nilerr // a file pdfcpu can't open is unreadable, not an error
+	}
+	return text, readable(text), nil
+}
+
+func extract(c context.Context, pdf []byte) (string, error) {
+	conf := pdfguard.Conf()
 	conf.ValidationMode = model.ValidationRelaxed
 	ctx, err := api.ReadAndValidate(c, bytes.NewReader(pdf), conf)
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	var b strings.Builder
 	budget := maxContent
@@ -73,8 +94,7 @@ func Text(c context.Context, pdf []byte) (string, bool) {
 			b.WriteByte('\n')
 		}
 	}
-	text := b.String()
-	return text, readable(text)
+	return b.String(), c.Err()
 }
 
 // formContents decodes the form XObjects in a page's resources (one level).

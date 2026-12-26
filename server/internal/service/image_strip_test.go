@@ -33,7 +33,7 @@ func TestStripJPEGExif(t *testing.T) {
 	if !bytes.Contains(in, []byte("GPSLatitude")) {
 		t.Fatal("fixture broken")
 	}
-	out, err := stripImageMetadata(in, ".jpg")
+	out, err := stripImageMetadata(t.Context(), in, ".jpg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestStripPNGText(t *testing.T) {
 	binary.BigEndian.PutUint32(crc, crc32.ChecksumIEEE(chunk[4:]))
 	chunk = append(chunk, crc...)
 	in := append(append(append([]byte{}, raw[:33]...), chunk...), raw[33:]...)
-	out, err := stripImageMetadata(in, ".png")
+	out, err := stripImageMetadata(t.Context(), in, ".png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,28 @@ func TestStripPNGText(t *testing.T) {
 }
 
 func TestStripRejectsGarbage(t *testing.T) {
-	if _, err := stripImageMetadata([]byte{0xFF, 0xD8, 0xFF, 1, 2, 3}, ".jpg"); err == nil {
+	if _, err := stripImageMetadata(t.Context(), []byte{0xFF, 0xD8, 0xFF, 1, 2, 3}, ".jpg"); err == nil {
 		t.Fatal("expected error")
 	}
-	if _, err := stripImageMetadata([]byte("RIFF\x04\x00\x00\x00WEBP"), ".webp"); err == nil {
+	if _, err := stripImageMetadata(t.Context(), []byte("RIFF\x04\x00\x00\x00WEBP"), ".webp"); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestStripRefusesHugeImages(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 5000, 4000))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stripImageMetadata(t.Context(), b.Bytes(), ".png"); err == nil {
+		t.Fatal("a 20-megapixel image was decoded")
+	}
+	// The size a phone takes by default.
+	b.Reset()
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 4032, 3024)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stripImageMetadata(t.Context(), b.Bytes(), ".jpg"); err != nil {
+		t.Fatalf("a 12-megapixel photo: %v", err)
 	}
 }

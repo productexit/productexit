@@ -200,6 +200,11 @@ func (s *ProfileService) CheckText(ctx context.Context, userID uuid.UUID, first,
 	}
 	first, last, about = strings.TrimSpace(first), strings.TrimSpace(last), strings.TrimSpace(about)
 	display := fullName(first, last)
+	if display != stored.DisplayName { // a name from before the rule never blocks another edit
+		if err := requirePlainName(display); err != nil {
+			return err
+		}
+	}
 	var name []string
 	if stored.FirstName == "" && stored.LastName == "" {
 		// The account has only a display name, which may be saved again in two parts.

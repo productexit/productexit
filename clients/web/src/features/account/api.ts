@@ -51,7 +51,8 @@ export const exportStatusSchema = z.object({ id: z.uuid(), status: z.string() })
 
 export function useRequestExport() {
   return useMutation({
-    mutationFn: () => apiFetch('/api/v1/me/export', exportQueuedSchema, { method: 'POST' }),
+    mutationFn: (input: { password: string }) =>
+      apiFetch('/api/v1/me/export', exportQueuedSchema, { method: 'POST', body: input }),
   })
 }
 
@@ -177,6 +178,10 @@ const adminRewardSchema = z.object({
       availableAt: time,
       paidAt: time.nullable(),
       payoutReference: z.string(),
+      salePriceCents: z.number().int(),
+      /** The part of the price the buyer pays the seller later, 0 for none. */
+      sellerNoteCents: z.number().int(),
+      collectedFeeCents: z.number().int(),
     }),
   ),
 })

@@ -22,6 +22,7 @@ class AccountApi(private val session: SessionRepository, private val api: ApiCli
     @Serializable private class ExportAnswer(val id: String)
     @Serializable private class ExportStatus(val status: String)
     @Serializable private class ProfileAnswer(val profile: BuyerProfile)
+    @Serializable private class PasswordBody(val password: String)
     @Serializable private class DeleteBody(val password: String, val confirm: String)
     @Serializable private class DeleteAnswer(@Serializable(with = InstantSerializer::class) val scheduledFor: Instant)
     @Serializable private class CodeBody(val code: String? = null, val recoveryCode: String? = null)
@@ -70,7 +71,7 @@ class AccountApi(private val session: SessionRepository, private val api: ApiCli
     suspend fun twoFactor(): TwoFactorStatus = mine().get("/api/v1/me/mfa")
 
     /** A new key each time. It does nothing until [confirmTwoFactor]. */
-    suspend fun startTwoFactor(): TwoFactorKey = mine().send("POST", "/api/v1/me/mfa/setup").decode()
+    suspend fun startTwoFactor(password: String): TwoFactorKey = mine().post("/api/v1/me/mfa/setup", PasswordBody(password))
     suspend fun confirmTwoFactor(code: String): RecoveryCodes = mine().post("/api/v1/me/mfa/confirm", CodeBody(code = code))
     suspend fun replaceRecoveryCodes(factor: SecondFactor): RecoveryCodes = mine().post("/api/v1/me/mfa/recovery-codes", body(factor))
     suspend fun turnOffTwoFactor(factor: SecondFactor) = mine().call("POST", "/api/v1/me/mfa/disable", body(factor))
@@ -104,7 +105,8 @@ class AccountApi(private val session: SessionRepository, private val api: ApiCli
     // --- Data ---
 
     /** Once a day. Returns the id to ask for it with. */
-    suspend fun requestExport(): String = mine().send("POST", "/api/v1/me/export").decode<ExportAnswer>().id
+    suspend fun requestExport(password: String): String =
+        mine().post<_, ExportAnswer>("/api/v1/me/export", PasswordBody(password)).id
 
     /** The ZIP, or null while it is being built. */
     suspend fun export(id: String): ByteArray? {

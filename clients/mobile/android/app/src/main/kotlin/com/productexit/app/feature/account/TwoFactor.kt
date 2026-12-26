@@ -60,6 +60,8 @@ sealed interface TwoFactorStep {
 
 class TwoFactorSetupState(
     val step: TwoFactorStep = TwoFactorStep.Start,
+    /** Theirs, which getting a key takes. */
+    val password: String = "",
     val code: String = "",
     /** What is wrong with the code. */
     val problem: String? = null,
@@ -69,18 +71,18 @@ class TwoFactorSetupState(
     val attempt: Int = 0,
 ) {
     fun copy(
-        step: TwoFactorStep = this.step, code: String = this.code, problem: String? = this.problem, notice: String? = this.notice,
-        busy: Boolean = this.busy, attempt: Int = this.attempt,
-    ) = TwoFactorSetupState(step, code, problem, notice, busy, attempt)
+        step: TwoFactorStep = this.step, password: String = this.password, code: String = this.code, problem: String? = this.problem,
+        notice: String? = this.notice, busy: Boolean = this.busy, attempt: Int = this.attempt,
+    ) = TwoFactorSetupState(step, password, code, problem, notice, busy, attempt)
 }
 
-/** Turns two-factor on: a key for the authenticator app, a code from it, then the recovery codes. */
+/** Turns two-factor on: their password, a key for the authenticator app, a code from it, then the recovery codes. */
 class TwoFactorSetupViewModel(private val account: AccountApi) : ViewModel() {
     var state by mutableStateOf(TwoFactorSetupState())
         private set
 
-    init {
-        start()
+    fun setPassword(value: String) {
+        state = state.copy(password = value, notice = null)
     }
 
     fun setCode(value: String) {
@@ -90,13 +92,17 @@ class TwoFactorSetupViewModel(private val account: AccountApi) : ViewModel() {
     /** Gets a key. */
     fun start() {
         if (state.busy || state.step != TwoFactorStep.Start) return
+        if (state.password.isEmpty()) {
+            state = state.copy(notice = "Enter your password.")
+            return
+        }
         state = state.copy(busy = true, notice = null)
         viewModelScope.launch {
             state = try {
-                state.copy(step = TwoFactorStep.Key(account.startTwoFactor()), busy = false)
+                state.copy(step = TwoFactorStep.Key(account.startTwoFactor(state.password)), password = "", busy = false)
             } catch (e: ApiException) {
                 // On since an earlier try. If its codes were seen, new ones do no harm.
-                if (e.code == ALREADY_ON) state.copy(step = TwoFactorStep.CodesLost, busy = false)
+                if (e.code == ALREADY_ON) state.copy(step = TwoFactorStep.CodesLost, password = "", busy = false)
                 else state.copy(notice = e.userMessage(), busy = false)
             }
         }

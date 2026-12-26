@@ -83,7 +83,7 @@ func GetPublicListing(ctx context.Context, db DBTX, id uuid.UUID) (models.Listin
 	if d.MRRCaveats, err = MRRCaveatsFor(ctx, db, productID); err != nil {
 		return d, d.Seller.ID, err
 	}
-	if d.Metrics, err = listingMetrics(ctx, db, productID); err != nil {
+	if d.Metrics, err = listingMetrics(ctx, db, productID, false); err != nil {
 		return d, d.Seller.ID, err
 	}
 	if d.Traction, err = TractionSignals(ctx, db, productID); err != nil {
@@ -162,13 +162,14 @@ func MRRHistory(ctx context.Context, db DBTX, productID uuid.UUID, limit int) ([
 	return out, rows.Err()
 }
 
-func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID) (models.ListingMetrics, error) {
+// listingMetrics leaves out what came after a sale when it is for the former owner.
+func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID, formerOwner bool) (models.ListingMetrics, error) {
 	var m models.ListingMetrics
 	var source *string
 	err := db.QueryRow(ctx, `
 		WITH monthly AS (
 		    SELECT DISTINCT ON (period) period, mrr_cents, revenue_cents, trailing_revenue_cents, paying_customers, churn_bps, nrr_bps, source
-		    FROM product_metrics WHERE product_id = $1
+		    FROM product_metrics WHERE product_id = $1 AND NOT ($2 AND `+afterSaleMetricSQL("product_metrics")+`)
 		    ORDER BY period DESC, (source = 'self_reported'), id DESC
 		), latest AS (SELECT * FROM monthly ORDER BY period DESC LIMIT 1)
 		SELECT (SELECT mrr_cents FROM latest),
@@ -182,7 +183,7 @@ func listingMetrics(ctx context.Context, db DBTX, productID uuid.UUID) (models.L
 		         LEFT JOIN product_sources s ON s.product_id = v.product_id AND s.kind = v.detail
 		         WHERE v.product_id = $1 AND v.kind = 'revenue' AND v.status = 'passed'),
 		       (SELECT max(source_disconnected_at) FROM product_metrics
-		         WHERE product_id = $1 AND source <> 'self_reported')`, productID).Scan(
+		         WHERE product_id = $1 AND source <> 'self_reported')`, productID, formerOwner).Scan(
 		&m.MRRCents, &m.TrailingRevenueCents, &m.PayingCustomers, &m.ChurnBps, &m.NRRBps, &source, &m.RevenueSyncedAt,
 		&m.RevenueVerifiedUntil)
 	if source != nil {

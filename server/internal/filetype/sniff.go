@@ -57,16 +57,27 @@ func IsImage(mime string) bool {
 	}
 }
 
+const maxZipEntries = 50_000
+
 func zipKind(b []byte) (string, bool) {
+	// Every entry costs memory, and a zip can list a million in a few megabytes.
+	if bytes.Count(b, []byte("PK\x01\x02")) > maxZipEntries {
+		return "", false
+	}
 	r, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return "", false
 	}
-	xlsx, docx := false, false
+	xlsx, docx, typed := false, false, false
 	for _, f := range r.File {
 		name := f.Name
 		switch {
 		case name == "[Content_Types].xml":
+			// An Office file has one. Reading each of thousands would take minutes.
+			if typed {
+				continue
+			}
+			typed = true
 			body, err := readZip(f, 1<<20)
 			if err != nil {
 				return "", false

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
+import { keepWhileSorting, type Sort } from './sort'
 import { platformRoleSchema, type PlatformRole } from '../../lib/schemas'
 
 const dateTime = z.iso.datetime({ offset: true })
@@ -69,15 +70,23 @@ const adminUserKey = (id: string) => ['admin', 'user', id] as const
 
 export type UserFilters = { query: string; role: PlatformRole | ''; status: 'active' | 'suspended' | '' }
 
+export const userSortColumns = ['name', 'email', 'joined', 'identity', 'status'] as const
+export type UserSort = Sort<(typeof userSortColumns)[number]>
+
 const usersPerPage = 50
 
-export function useAdminUsers(filters: UserFilters) {
+export function useAdminUsers(filters: UserFilters, sort: UserSort | null = null) {
   const params = new URLSearchParams({ limit: String(usersPerPage) })
   if (filters.query) params.set('q', filters.query)
   if (filters.role) params.set('role', filters.role)
   if (filters.status) params.set('status', filters.status)
+  if (sort) {
+    params.set('sort', sort.column)
+    params.set('order', sort.order)
+  }
   return useInfiniteQuery({
-    queryKey: [...adminUsersKey, filters],
+    queryKey: [...adminUsersKey, filters, sort],
+    placeholderData: keepWhileSorting(filters),
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => apiFetch(`/api/v1/admin/users?${params}&offset=${pageParam}`, adminUserListSchema, { signal }),
     getNextPageParam: (last, pages) => {

@@ -7320,6 +7320,9 @@ export interface paths {
                     q?: string;
                     role?: components["schemas"]["PlatformRole"];
                     status?: "active" | "suspended";
+                    /** @description Column to order by; by name without it */
+                    sort?: "name" | "email" | "joined" | "identity" | "status";
+                    order?: "asc" | "desc";
                     limit?: number;
                     offset?: number;
                 };
@@ -8566,6 +8569,10 @@ export interface paths {
                     sellerId?: string;
                     /** @description Only listings with an open flag */
                     flagged?: boolean;
+                    /** @description Column to order by; newest first without it. Prices in different currencies are compared at the latest rates, and those without a rate come last. */
+                    sort?: "name" | "seller" | "status" | "price" | "offers" | "flags";
+                    order?: "asc" | "desc";
+                    /** @description nextCursor from the page before */
                     cursor?: string;
                 };
                 header?: never;
@@ -8574,7 +8581,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description A page of listings, newest first */
+                /** @description A page of listings, in the order asked for */
                 200: {
                     headers: {
                         [name: string]: unknown;

@@ -36,6 +36,7 @@ type AdminUserFilter struct {
 	Role  string // empty = any
 	// Status is "", "active" or "suspended".
 	Status string
+	Sort   AdminSort // zero = by name
 }
 
 const adminUserWhere = `
@@ -56,7 +57,7 @@ func ListAdminUsers(ctx context.Context, db DBTX, f AdminUserFilter, limit, offs
 		SELECT `+adminUserColumns+`
 		FROM users
 		WHERE `+adminUserWhere+`
-		ORDER BY lower(display_name), email
+		ORDER BY `+f.Sort.orderBy(adminUserSorts, "lower(display_name), email")+`
 		LIMIT $5 OFFSET $6`, f.Query, pattern, f.Role, f.Status, limit, offset)
 	if err != nil {
 		return models.AdminUserList{}, translate(err)

@@ -75,6 +75,28 @@ describe('listing moderation', () => {
     expect(await screen.findByLabelText('1 waiting')).toBeInTheDocument()
   })
 
+  it('sorts listings from the column headings and carries the order to the next page', async () => {
+    const urls: URL[] = []
+    server.use(asRole('admin'), queues, http.get('*/api/v1/admin/listings', ({ request }) => {
+      const url = new URL(request.url)
+      urls.push(url)
+      return HttpResponse.json({ listings: [row], nextCursor: url.searchParams.has('cursor') ? '' : 'page-2' })
+    }))
+    renderApp('/admin/listings?status=pending_review')
+    const user = userEvent.setup()
+    const price = await screen.findByRole('button', { name: 'Price' })
+    await user.click(price)
+    await waitFor(() => expect(urls.at(-1)?.search).toBe('?status=pending_review&sort=price&order=desc'))
+    expect(price).toHaveFocus()
+    expect(screen.getByRole('columnheader', { name: 'Price' })).toHaveAttribute('aria-sort', 'descending')
+
+    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(urls.at(-1)?.search).toBe('?status=pending_review&sort=price&order=desc&cursor=page-2'))
+    // The same listing came back on the second page: it is shown once.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Load/ })).not.toBeInTheDocument())
+    expect(screen.getAllByRole('link', { name: 'Invoicely' })).toHaveLength(1)
+  })
+
   it('shows support a read-only detail', async () => {
     server.use(asRole('support'), queues, http.get('*/api/v1/admin/listings/:id', () => HttpResponse.json({ listing: detail(false) })))
     renderApp(`/admin/listings/${listingId}`)

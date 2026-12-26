@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from '../../lib/zod-config'
 import { apiFetch } from '../../lib/api'
+import { keepWhileSorting, type Sort } from './sort'
 import { listingStatusSchema } from '../studio/schemas'
 
 const time = z.iso.datetime({ offset: true })
@@ -103,15 +104,23 @@ export type StaffQueues = z.infer<typeof staffQueuesSchema>
 
 export type AdminListingFilters = { status: string; query: string; flagged: boolean }
 
-export function useAdminListings(filters: AdminListingFilters) {
+export const listingSortColumns = ['name', 'seller', 'status', 'price', 'offers', 'flags'] as const
+export type ListingSort = Sort<(typeof listingSortColumns)[number]>
+
+export function useAdminListings(filters: AdminListingFilters, sort: ListingSort | null = null) {
   return useInfiniteQuery({
-    queryKey: ['admin', 'listings', filters],
+    queryKey: ['admin', 'listings', filters, sort],
+    placeholderData: keepWhileSorting(filters),
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams()
       if (filters.status) params.set('status', filters.status)
       if (filters.query) params.set('q', filters.query)
       if (filters.flagged) params.set('flagged', 'true')
+      if (sort) {
+        params.set('sort', sort.column)
+        params.set('order', sort.order)
+      }
       if (pageParam) params.set('cursor', pageParam)
       return apiFetch(`/api/v1/admin/listings?${params}`, adminListingPageSchema, { signal })
     },

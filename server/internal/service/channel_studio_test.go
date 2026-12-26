@@ -259,7 +259,7 @@ func TestChannelRefusesSoftwareEndpoints(t *testing.T) {
 	cleanupUsers(t, pool, seller, other)
 	p, _ := newChannel(t, pool, seller)
 	kind := models.NoDomainOther
-	rev := NewRevenueService(pool, mapSettings{}, nil, nil, RevenueOptions{StateKey: "k"})
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{StateKey: "k"})
 	traffic := NewTrafficService(pool, nil, nil, nil)
 
 	for name, call := range map[string]func(uuid.UUID) error{

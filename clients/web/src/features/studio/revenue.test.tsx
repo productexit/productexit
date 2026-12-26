@@ -82,18 +82,44 @@ describe('Stripe connection in Studio', () => {
   it('opens the sources row when returning from Stripe', async () => {
     open(studioProduct({ sources: [stripe] }), '?stripe=connected')
     const sources = await screen.findByRole('region', { name: 'Connected sources' })
-    expect(within(sources).getByRole('status')).toHaveTextContent('Stripe is connected')
+    expect(await within(sources).findByRole('status')).toHaveTextContent('Stripe is connected')
   })
 
-  it('hides Stripe until it is set up on the site, keeping the other providers', async () => {
+  it('takes a pasted read-only key when Stripe’s consent page is not set up', async () => {
+    let sent: unknown
     server.use(
       http.get('*/api/v1/settings', async () => HttpResponse.json({ ...publicSettings, stripeConnect: false })),
+      http.post('*/api/v1/studio/products/:id/sources/stripe/api-key', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ product: studioProduct({ sources: [stripe] }) })
+      }),
     )
     open(studioProduct({ readiness: readiness([]), sources: [] }))
     const sources = await openSources()
-    expect(within(sources).getByRole('button', { name: 'Connect Paddle' })).toBeInTheDocument()
-    expect(within(sources).queryByText('Stripe')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Connect Stripe' })).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(await within(sources).findByRole('button', { name: 'Connect Stripe' }))
+    const link = new URL(within(sources).getByRole('link', { name: 'Create a read-only key in Stripe' }).getAttribute('href') ?? '')
+    expect(link.origin + link.pathname).toBe('https://dashboard.stripe.com/apikeys/create')
+    // Only reads: this link must never ask a seller for write access.
+    expect(link.searchParams.getAll('permissions[]')).toEqual(['rak_subscription_read', 'rak_invoice_read', 'rak_charge_read'])
+    await user.type(within(sources).getByLabelText('Stripe API key'), 'rk_live_secret')
+    await user.click(within(sources).getByRole('button', { name: 'Save key' }))
+    await waitFor(() => expect(sent).toEqual({ apiKey: 'rk_live_secret' }))
+    expect(await within(sources).findByText(/Read-only API key · Last synced/)).toBeInTheDocument()
+  })
+
+  it('opens every provider from the optional checklist step', async () => {
+    server.use(
+      http.get('*/api/v1/settings', async () => HttpResponse.json({ ...publicSettings, stripeConnect: false })),
+    )
+    const items = readiness(['verify_domain', 'accounts', 'listing_copy', 'asking_price', 'handover_terms']).map((i) =>
+      i.key === 'verify_revenue' ? { ...i, optional: true } : i)
+    open(studioProduct({ readiness: items, sources: [] }))
+    expect(await screen.findByRole('button', { name: 'List for sale' })).toBeEnabled()
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect', description: /Verify revenue \(optional\)/ }))
+    for (const name of ['Stripe', 'Paddle', 'Lemon Squeezy', 'Dodo Payments']) {
+      expect(screen.getByRole('button', { name: `Connect ${name}` })).toBeInTheDocument()
+    }
   })
 
   it('still lets a connected seller disconnect Stripe while it is not set up', async () => {

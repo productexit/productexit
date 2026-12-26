@@ -23,7 +23,7 @@ export const publicSettingsSchema = z.object({
   publishRequiresKyc: z.boolean().default(false),
   listingReviewMode: z.enum(['off', 'first_listing', 'all']).default('off'),
   backgroundChecks: z.boolean().default(false),
-  /** Sellers can connect Stripe for verified revenue. */
+  /** Sellers can approve access on Stripe's page (Connect OAuth). When false they paste a read-only key. */
   stripeConnect: z.boolean().default(false),
   /** YouTube channels can be listed. */
   channelListingsEnabled: z.boolean().default(false),
@@ -59,7 +59,7 @@ export function useShowBackgroundChecks(status: BackgroundCheckStatus | undefine
   return offered || (status !== undefined && status !== 'none')
 }
 
-/** Whether sellers can connect Stripe. False until the settings load, so it never flashes up when it's off. */
+/** Whether sellers connect Stripe on Stripe's own page. When false (also until the settings load) they paste a read-only key instead. */
 export function useStripeConnectOffered(): boolean {
   return usePublicSettings().data?.stripeConnect ?? false
 }

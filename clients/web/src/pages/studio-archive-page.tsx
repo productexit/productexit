@@ -34,7 +34,7 @@ function sourceLabel(kind: SourceKind): string {
   }
 }
 
-function isRevenueKind(kind: SourceKind): kind is ApiKeySourceKind | 'stripe' {
+function isRevenueKind(kind: SourceKind): kind is ApiKeySourceKind {
   switch (kind) {
     case 'stripe':
     case 'paddle':
@@ -151,7 +151,7 @@ function DisconnectRevenue({ product, source }: { product: StudioProduct; source
       <p role="note" className="mt-2 rounded-lg bg-slate-50 p-2.5 text-sm text-slate-700">
         Disconnected automatically on {longDate(source.retiredAt)}: no earnout needs it any more, and we deleted the access we held.{' '}
         {source.kind === 'stripe'
-          ? 'To be sure, remove Product Exit under Settings > Connected apps in Stripe.'
+          ? 'Also delete the API key you gave us in Stripe (Developers > API keys).'
           : `Also delete the API key you gave us in ${sourceLabel(source.kind)}.`}
       </p>
     )

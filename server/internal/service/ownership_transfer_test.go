@@ -189,7 +189,7 @@ func TestOwnershipTransfersOnRelease(t *testing.T) {
 		wantSoldProduct(t, err)
 	}
 
-	rev := NewRevenueService(pool, mapSettings{}, nil, nil, RevenueOptions{})
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{})
 	if err := rev.DisconnectStripe(ctx, buyer, productID); err == nil {
 		t.Fatal("buyer disconnected the seller's Stripe token")
 	} else {

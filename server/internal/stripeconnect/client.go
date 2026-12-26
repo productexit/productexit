@@ -1,5 +1,6 @@
-// Package stripeconnect links a seller's own Stripe account read-only (Stripe
-// Connect OAuth, scope read_only) and maps its records into revenue.Snapshot.
+// Package stripeconnect links a seller's own Stripe account read-only (a
+// restricted API key, or Stripe Connect OAuth with scope read_only) and maps
+// its records into revenue.Snapshot.
 // It never writes to the seller's account.
 package stripeconnect
 
@@ -57,6 +58,8 @@ var ErrRevoked = errors.New("stripe access was revoked")
 type APIError struct {
 	Status int
 	Code   string
+	// Account is the acct_ id named in the message, if any. Never part of Error().
+	Account string
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("stripe status %d %s", e.Status, e.Code) }
@@ -172,7 +175,7 @@ func (c *Client) do(ctx context.Context, method, rawURL, bearer string, form url
 		if resp.StatusCode == http.StatusUnauthorized || code == "account_invalid" {
 			return fmt.Errorf("%w: %w", ErrRevoked, &APIError{Status: resp.StatusCode, Code: code})
 		}
-		return &APIError{Status: resp.StatusCode, Code: code}
+		return &APIError{Status: resp.StatusCode, Code: code, Account: accountID.FindString(string(raw))}
 	}
 	if dst == nil {
 		return nil
@@ -192,6 +195,11 @@ func (c *Client) list(ctx context.Context, token, path string, q url.Values, eac
 			HasMore bool              `json:"has_more"`
 		}
 		if err := c.do(ctx, http.MethodGet, base+path+"?"+q.Encode(), token, nil, &out); err != nil {
+			// The seller took a permission away: the link can't work until they reconnect.
+			var apiErr *APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden {
+				return fmt.Errorf("%w: %w", ErrRevoked, err)
+			}
 			return err
 		}
 		var lastID string

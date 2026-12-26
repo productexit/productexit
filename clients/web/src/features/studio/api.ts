@@ -406,7 +406,7 @@ export function useEndedAuctionActions(productId: string) {
   return { acceptHighBid, relist }
 }
 
-/** Where Stripe's read-only consent page for this product lives. */
+/** Where Stripe's read-only consent page for this product lives. Only when Connect OAuth is set up (`stripeConnect` in the settings). */
 export function useConnectStripe(productId: string) {
   return useMutation({
     mutationFn: async () =>
@@ -423,10 +423,10 @@ export function useDisconnectStripe(productId: string) {
   )
 }
 
-export type ApiKeySourceKind = 'paddle' | 'lemon_squeezy' | 'dodo_payments'
+export type ApiKeySourceKind = 'stripe' | 'paddle' | 'lemon_squeezy' | 'dodo_payments'
 
 /**
- * Link Paddle, Lemon Squeezy or Dodo Payments with a read-only API key. The key goes to the
+ * Link Stripe, Paddle, Lemon Squeezy or Dodo Payments with a read-only API key. The key goes to the
  * server once, is checked against the provider and stored encrypted; it is never
  * sent back, so there is nothing to cache or show afterwards.
  */

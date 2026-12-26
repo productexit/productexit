@@ -47,7 +47,8 @@ func (s *RevenueService) RetireSellerSources(ctx context.Context) int {
 }
 
 func (s *RevenueService) retireSellerSource(ctx context.Context, src repos.RetirableSource) (bool, error) {
-	if src.Kind == "stripe" && src.ExternalRef != "" {
+	keyLink := src.Kind == "stripe" && s.stripeKeyLink(src.SourceRow)
+	if src.Kind == "stripe" && !keyLink && src.ExternalRef != "" {
 		// Revoke our platform's access on Stripe too. A failure is logged and
 		// the token is wiped locally either way, as with a manual disconnect.
 		if err := s.client.Deauthorize(ctx, src.ExternalRef); err != nil {
@@ -72,7 +73,7 @@ func (s *RevenueService) retireSellerSource(ctx context.Context, src repos.Retir
 			path:  "/studio/archive/" + src.ProductID.String(),
 			title: provider + " disconnected from " + src.ProductName,
 			body:  "No earnout needs it any more. Revoke Product Exit's access in " + provider + " too.",
-			data:  map[string]string{"Product": src.ProductName, "Provider": provider, "RevokeHint": revokeHint(src.Kind)},
+			data:  map[string]string{"Product": src.ProductName, "Provider": provider, "RevokeHint": revokeHint(src.Kind, keyLink)},
 		}); err != nil {
 			return err
 		}
@@ -91,8 +92,12 @@ func (s *RevenueService) retireSellerSource(ctx context.Context, src repos.Retir
 	return retired, err
 }
 
-// revokeHint tells the seller where to remove Product Exit's access.
-func revokeHint(kind string) string {
+// revokeHint tells the seller where to remove Product Exit's access. stripeKey
+// means a Stripe link made with a pasted key rather than OAuth.
+func revokeHint(kind string, stripeKey bool) string {
+	if kind == "stripe" && stripeKey {
+		return "We can't delete a Stripe API key for you: in Stripe, open Developers > API keys and delete the key you gave us."
+	}
 	switch kind {
 	case "paddle":
 		return "We can't delete a Paddle API key for you: in Paddle, open Developer tools > Authentication and revoke the key you gave us."

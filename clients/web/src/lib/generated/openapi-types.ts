@@ -6825,7 +6825,7 @@ export interface paths {
         post?: never;
         /**
          * Disconnect Stripe
-         * @description Revokes the access token on Stripe and wipes it here. Past metric months stay, marked with the date the feed stopped; the partial current month is dropped and revenue is no longer verified. The buyer is never given the seller's token.
+         * @description Wipes the stored key or token. An OAuth token is also revoked on Stripe; a pasted key is not, so the seller should delete it there. Past metric months stay, marked with the date the feed stopped; the partial current month is dropped and revenue is no longer verified. The buyer is never given the seller's token.
          */
         delete: {
             parameters: {
@@ -6939,8 +6939,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Connect Paddle, Lemon Squeezy or Dodo Payments with a read-only API key
-         * @description kind is paddle, lemon_squeezy or dodo_payments. The key is checked against the provider, sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one). Rate limited (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a Paddle sandbox or Dodo Payments test-mode key), 409 SOURCE_ALREADY_LINKED when that account backs another product, 503 when the provider can't be reached.
+         * Connect Stripe, Paddle, Lemon Squeezy or Dodo Payments with a read-only API key
+         * @description kind is stripe, paddle, lemon_squeezy or dodo_payments. The key is checked against the provider, sealed (AES-GCM) before it is stored, and never returned or logged. The first import runs within a minute, then daily (24 months plus the current one). Rate limited (revenue_connect_user). 400 INVALID_API_KEY when the provider rejects the key (or it is a Paddle sandbox, Stripe test-mode or Dodo Payments test-mode key). A Stripe key must be a live restricted key (rk_live_) with Read on Subscriptions, Invoices, and Charges and Refunds; a full-access key (sk_live_) is refused without being sent to Stripe. 409 SOURCE_ALREADY_LINKED when that account backs another product, 503 when the provider can't be reached.
          */
         post: {
             parameters: {
@@ -6948,7 +6948,7 @@ export interface paths {
                 header?: never;
                 path: {
                     productId: components["parameters"]["ProductId"];
-                    kind: "paddle" | "lemon_squeezy" | "dodo_payments";
+                    kind: "stripe" | "paddle" | "lemon_squeezy" | "dodo_payments";
                 };
                 cookie?: never;
             };
@@ -17090,7 +17090,7 @@ export interface components {
             turnstileSiteKey: string;
             /** @description Background checks can be started: Checkr is configured and the check is on sale (or free). False hides them in the SPA. */
             backgroundChecks: boolean;
-            /** @description Sellers can connect Stripe for verified revenue: the Connect client id and secret key are set. False hides it in Studio. */
+            /** @description Sellers can approve read-only access on Stripe's page (Connect OAuth): the Connect client id and secret key are set. When false Studio asks for a read-only Stripe key instead. */
             stripeConnect: boolean;
             /** @description Currencies a listing can be priced in (what Escrow.com settles) */
             supportedCurrencies: string[];

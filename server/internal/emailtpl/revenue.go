@@ -19,7 +19,7 @@ func init() {
 				{"Name", "The recipient's display name", "Alex Rivera"},
 				{"Product", "The product's name", "Acme Analytics"},
 				{"Provider", "The payment provider", "Stripe"},
-				{"RevokeHint", "Where to revoke the access at the provider", "In Stripe, open Settings > Connected apps and remove Product Exit."},
+				{"RevokeHint", "Where to revoke the access at the provider", "In Stripe, open Developers > API keys and delete the key you gave us."},
 				{"URL", "Link to the sold product in the seller's archive", "https://productexit.example/studio/archive/123"},
 			},
 			Subject: "{{.Provider}} disconnected from {{.Product}}",

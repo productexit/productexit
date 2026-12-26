@@ -180,6 +180,8 @@ data class ListingDetail(
     data class Seller(
         val id: String,
         val displayName: String,
+        /** The NDA hides who they are: [id] is then the listing's and opens no profile. */
+        val nameHidden: Boolean = false,
         val headline: String = "",
         @Serializable(with = InstantSerializer::class) val memberSince: Instant,
         val productsSold: Int = 0,
@@ -253,6 +255,7 @@ enum class NdaStatus(override val wire: String) : WireEnum {
 @Serializable(with = NdaSectionSerializer::class)
 enum class NdaSection(override val wire: String) : WireEnum {
     Identity("identity"),
+    Seller("seller"),
     Description("description"),
     Financials("financials"),
     Traction("traction"),

@@ -390,6 +390,16 @@ function OfferPanel({ listing }: { listing: ListingDetail }) {
   )
 }
 
+function SellerName({ seller }: { seller: ListingDetail['seller'] }) {
+  return (
+    <>
+      {seller.displayName}
+      {seller.identityVerified && <IdentityBadge className="size-4" />}
+      {seller.backgroundClear && <VerifiedBadge className="size-4" />}
+    </>
+  )
+}
+
 function ListingView({ listing }: { listing: ListingDetail }) {
   const m = listing.metrics
   const source = revenueSourceLabel(m.revenueSource)
@@ -581,7 +591,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               </>
             )}
             {!listing.viewer?.isSeller && (
-              <AskSeller listingId={listing.id} listingName={listing.name} sellerName={listing.seller.displayName} />
+              <AskSeller listingId={listing.id} listingName={listing.name} sellerName={listing.seller.nameHidden ? 'the seller' : listing.seller.displayName} />
             )}
             <p className="mt-5 rounded-xl bg-slate-50 p-4 text-[15px] leading-relaxed text-slate-700">
               Your payment is held in escrow. It's released to the seller only after every handover item is confirmed
@@ -651,18 +661,26 @@ function ListingView({ listing }: { listing: ListingDetail }) {
               )}
               <div>
                 <p className="font-semibold">
-                  <Link to={`/u/${listing.seller.id}`} className="inline-flex items-center gap-1.5 hover:text-brand-800">
-                    {listing.seller.displayName}
-                    {listing.seller.identityVerified && <IdentityBadge className="size-4" />}
-                    {listing.seller.backgroundClear && <VerifiedBadge className="size-4" />}
-                  </Link>
+                  {listing.seller.nameHidden ? (
+                    <span className="inline-flex items-center gap-1.5"><SellerName seller={listing.seller} /></span>
+                  ) : (
+                    <Link to={`/u/${listing.seller.id}`} className="inline-flex items-center gap-1.5 hover:text-brand-800">
+                      <SellerName seller={listing.seller} />
+                    </Link>
+                  )}
                 </p>
                 <p className="text-sm text-slate-500">
                   {[listing.seller.headline, `member since ${new Date(listing.seller.memberSince).getFullYear()}`]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
-                <p className="text-sm"><RatingSummary average={listing.seller.ratingAverage} count={listing.seller.ratingCount} /></p>
+                <p className="text-sm">
+                  {listing.seller.nameHidden ? (
+                    <span className="text-slate-600">Name and reviews are shared once the seller approves your NDA.</span>
+                  ) : (
+                    <RatingSummary average={listing.seller.ratingAverage} count={listing.seller.ratingCount} />
+                  )}
+                </p>
               </div>
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-4">

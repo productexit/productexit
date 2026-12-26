@@ -99,6 +99,22 @@ extension ListingSections {
         #expect(!nda.unlocked && !nda.isSeller)
     }
 
+    @Test func anNDACanHideWhoTheSellerIs() throws {
+        let hidden = try sections("nda-anon") { listing in
+            var seller = listing["seller"] as! [String: Any]
+            seller["displayName"] = "Confidential seller"
+            seller["nameHidden"] = true
+            listing["seller"] = seller
+            var nda = listing["nda"] as! [String: Any]
+            nda["hidden"] = ["seller"]
+            listing["nda"] = nda
+        }
+        #expect(hidden.actions?.nda?.hidden == ["Seller's name and profile"])
+        #expect(hidden.seller?.opensProfile == false)
+        #expect(hidden.seller?.rating == "Name and reviews are shared once the seller approves your NDA.")
+        #expect(try sections("nda-anon").seller?.opensProfile == true) // servers without the field
+    }
+
     @Test func theSellerSeesEverythingAndTheirOwnStudio() throws {
         let page = try sections("nda-seller")
         #expect(page.title == "Formwell")

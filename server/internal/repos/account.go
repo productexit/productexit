@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/productexit/productexit/server/internal/models"
 )
 
 // userSecretColumns are left out of the profile export: credentials and the
@@ -215,12 +217,14 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 		// A message staff removed reads as it does in the app, for its sender too:
 		// what was removed may be unlawful or someone else's personal data.
 		"conversations.json": `SELECT to_jsonb(c) - 'buyer_last_read_at' - 'seller_last_read_at' || jsonb_build_object(
+		                         'seller_id', CASE WHEN ` + otherHiddenSQL("$1") + ` THEN c.listing_id ELSE c.seller_id END,
 		                         'my_last_read_at', CASE WHEN c.buyer_id = $1 THEN c.buyer_last_read_at ELSE c.seller_last_read_at END,
 		                         'messages', COALESCE((
-		                         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'senderId', m.sender_id, 'body', ` + chatBodySQL("m") + `,
+		                         SELECT jsonb_agg(jsonb_build_object('id', m.id, 'senderId', ` + senderIDSQL("$1") + `, 'body', ` + chatBodySQL("m") + `,
 		                                  'removed', m.removed_at IS NOT NULL, 'createdAt', m.created_at) ORDER BY m.created_at)
 		                           FROM conversation_messages m WHERE m.conversation_id = c.id), '[]'::jsonb)) AS doc
-		                       FROM conversations c WHERE c.buyer_id = $1 OR c.seller_id = $1 ORDER BY c.created_at`,
+		                       FROM conversations c JOIN listings l ON l.id = c.listing_id JOIN products p ON p.id = l.product_id
+		                       WHERE c.buyer_id = $1 OR c.seller_id = $1 ORDER BY c.created_at`,
 		"nda_signatures.json": `SELECT to_jsonb(n) AS doc FROM nda_signatures n WHERE n.signer_id = $1 ORDER BY n.signed_at`,
 		// Only the owner's own signatures, so never another person's IP address.
 		// Addresses someone typed into a signed document are taken out.
@@ -241,8 +245,9 @@ func ExportSections(ctx context.Context, db DBTX, userID uuid.UUID) (map[string]
 		                      WHERE s.email = (SELECT lower(email) FROM users WHERE id = $1)`,
 		"invitations.json": `SELECT to_jsonb(i) AS doc FROM listing_invitations i WHERE i.buyer_id = $1 ORDER BY i.created_at`,
 		// Who the owner blocked. Never who blocked them: the app doesn't say.
-		"blocked_people.json": `SELECT jsonb_build_object('userId', u.id, 'displayName', u.display_name, 'createdAt', b.created_at) AS doc
-		                          FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = $1 ORDER BY b.created_at`,
+		"blocked_people.json": `SELECT jsonb_build_object('userId', CASE WHEN ` + blockedHiddenSQL("$1") + ` THEN b.listing_id ELSE u.id END,
+		                            'displayName', CASE WHEN ` + blockedHiddenSQL("$1") + ` THEN '` + models.ConfidentialSeller + `' ELSE u.display_name END,
+		                            'createdAt', b.created_at) AS doc` + blockedFromSQL + ` WHERE b.blocker_id = $1 ORDER BY b.created_at`,
 		"notifications.json": `SELECT to_jsonb(n) AS doc FROM notifications n WHERE n.user_id = $1 ORDER BY n.created_at`,
 		"entitlements.json":  `SELECT to_jsonb(e) AS doc FROM entitlements e WHERE e.user_id = $1 ORDER BY e.created_at`,
 	}

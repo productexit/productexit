@@ -94,6 +94,33 @@ describe('NDA-gated listing', () => {
     expect(await screen.findByText(/Priya N\. is reviewing your request/)).toBeInTheDocument()
   })
 
+  it('names no seller and links to no profile while the NDA hides them', async () => {
+    const base = gatedListing('pending')
+    server.use(
+      signedIn,
+      http.get('*/api/v1/listings/:id', () =>
+        HttpResponse.json({
+          listing: {
+            ...base,
+            nda: { kind: 'builtin', hidden: ['seller'], unlocked: false, status: 'pending' },
+            seller: {
+              ...base.seller, id: listingId, displayName: 'Confidential seller', nameHidden: true, headline: '', avatarUrl: '',
+              ratingAverage: null, ratingCount: 0,
+            },
+          },
+        }),
+      ),
+    )
+    renderApp(`/listings/${listingId}`)
+    expect(await screen.findByText('Confidential seller')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Confidential seller/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/No reviews/)).not.toBeInTheDocument()
+    expect(screen.getByText('Seller’s name and profile')).toBeInTheDocument()
+    expect(screen.getByText(/The seller is reviewing your request/)).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: /Message the seller/ }))
+    expect(await screen.findByText(/Your message goes to the seller\./)).toBeInTheDocument()
+  })
+
   it('tells an approved buyer the details are confidential', async () => {
     server.use(
       signedIn,
@@ -127,6 +154,26 @@ describe('Studio NDAs', () => {
     await user.click(screen.getByRole('checkbox', { name: /Tech stack and infrastructure/ }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(body).toEqual({ mode: 'builtin', hidden: ['identity', 'financials', 'tech'] }))
+  })
+
+  it('leaves the seller’s name showing unless they choose to hide it', async () => {
+    let body: unknown = null
+    server.use(
+      signedIn,
+      http.put('*/api/v1/studio/products/:id/nda', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json({ product: studioProduct({ nda: { mode: 'builtin', hidden: ['identity', 'seller', 'financials'], documentName: '', pendingCount: 0, documentCheck: '', documentBlanks: [], documentBlanksConfirmed: false } }) })
+      }),
+    )
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit nda' }))
+    await user.click(screen.getByLabelText(/Require an NDA/))
+    const hideName = screen.getByRole('checkbox', { name: /Seller’s name and profile/ })
+    expect(hideName).not.toBeChecked()
+    await user.click(hideName)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(body).toEqual({ mode: 'builtin', hidden: ['identity', 'seller', 'financials'] }))
   })
 
   it('needs a PDF before saving a custom NDA', async () => {

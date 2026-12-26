@@ -20,6 +20,7 @@ var NDAModes = []string{NDANone, NDABuiltin, NDACustom}
 // Sections a seller can keep confidential until a buyer's NDA is approved.
 const (
 	NDASectionIdentity    = "identity"    // name, logo, socials, links, domain
+	NDASectionSeller      = "seller"      // who the seller is: name, photo, profile
 	NDASectionDescription = "description" // description and reason for selling
 	NDASectionFinancials  = "financials"  // revenue, MRR history, costs, churn, NRR
 	NDASectionTraction    = "traction"    // pre-revenue traction numbers
@@ -29,7 +30,7 @@ const (
 
 // NDASections lists every section, in the order shown to sellers.
 var NDASections = []string{
-	NDASectionIdentity, NDASectionDescription, NDASectionFinancials,
+	NDASectionIdentity, NDASectionSeller, NDASectionDescription, NDASectionFinancials,
 	NDASectionTraction, NDASectionMedia, NDASectionTech,
 }
 
@@ -43,6 +44,9 @@ const (
 
 // ConfidentialName replaces a product's name while its identity is hidden.
 const ConfidentialName = "Confidential listing"
+
+// ConfidentialSeller replaces the seller's name while the NDA hides who they are.
+const ConfidentialSeller = "Confidential seller"
 
 // MaxNDADocumentBytes caps an uploaded custom NDA.
 const MaxNDADocumentBytes = 10 << 20
@@ -158,6 +162,20 @@ func (s NDASettings) maskChannel(c *ListingChannel) *ListingChannel {
 	return &m
 }
 
+// masked is the seller as buyers see them while the NDA hides who they are. The
+// account id opens their profile, so the listing's own id takes its place. What
+// could be matched to a public profile goes too: headline, photo, rating and
+// the exact time they joined. The checks they passed stay.
+func (p PublicSeller) masked(listingID uuid.UUID) PublicSeller {
+	joined := p.MemberSince.UTC()
+	return PublicSeller{
+		ID: listingID, DisplayName: ConfidentialSeller, NameHidden: true,
+		// Noon, so the month and year read the same in every time zone.
+		MemberSince:  time.Date(joined.Year(), joined.Month(), 1, 12, 0, 0, 0, time.UTC),
+		ProductsSold: p.ProductsSold, IdentityVerified: p.IdentityVerified, BackgroundClear: p.BackgroundClear,
+	}
+}
+
 // MaskDetail strips every section s hides from a listing page.
 func (s NDASettings) MaskDetail(d *ListingDetail) {
 	d.Channel = s.maskChannel(d.Channel)
@@ -171,6 +189,9 @@ func (s NDASettings) MaskDetail(d *ListingDetail) {
 				d.Verifications[i].Detail = "" // names the domain
 			}
 		}
+	}
+	if s.Hides(NDASectionSeller) {
+		d.Seller = d.Seller.masked(d.ID)
 	}
 	if s.Hides(NDASectionDescription) {
 		d.Description = ""

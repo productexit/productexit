@@ -403,7 +403,7 @@ fun ChecksSection(page: ListingContent) = PeCard {
 }
 
 @Composable
-fun SellerSection(seller: ListingContent.SellerCard, onOpen: () -> Unit) = PeCard(onClick = onOpen) {
+fun SellerSection(seller: ListingContent.SellerCard, onOpen: () -> Unit) = PeCard(onClick = onOpen.takeIf { seller.opensProfile }) {
     Gap {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Avatar(seller.name, LocalCore.current.imageUrl(seller.avatarUrl), 48.dp)

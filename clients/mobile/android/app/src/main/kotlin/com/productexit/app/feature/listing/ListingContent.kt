@@ -195,6 +195,7 @@ class ListingContent(
         val hidden: List<String> = nda.hidden.mapNotNull {
             when (it) {
                 NdaSection.Identity -> "Product name, logo and links"
+                NdaSection.Seller -> "Seller's name and profile"
                 NdaSection.Description -> "Description and reason for selling"
                 NdaSection.Financials -> "Revenue and costs"
                 NdaSection.Traction -> "Traction numbers"
@@ -517,13 +518,16 @@ class ListingContent(
         private val s = d.seller
         val id = s.id
         val name = s.displayName
+
+        /** False while the NDA hides who they are: there is no profile to open. */
+        val opensProfile = !s.nameHidden
         val avatarUrl = s.avatarUrl
 
         /** "Backend engineer · member since 2026". */
         val subtitle: String = listOf(s.headline, "member since ${s.memberSince.atZone(say.dates.zone).year}").filter { it.isNotEmpty() }.joinToString(" · ")
 
         /** "4.5 (3 reviews)". Rounded as the website's `toFixed(1)`: 4.25 is 4.3. */
-        val rating: String = if (s.ratingAverage == null || s.ratingCount <= 0) "No reviews yet" else
+        val rating: String = if (s.nameHidden) "Name and reviews are shared once the seller approves your NDA." else if (s.ratingAverage == null || s.ratingCount <= 0) "No reviews yet" else
             "${say.decimal(BigDecimal(s.ratingAverage), 1, 1)} (${say.count(s.ratingCount)} ${if (s.ratingCount == 1) "review" else "reviews"})"
         val identityVerified = s.identityVerified
         val backgroundClear = s.backgroundClear

@@ -337,6 +337,7 @@ describe('profile', () => {
             seller: {
               id: '00000000-0000-4000-8000-00000000d3e0',
               displayName: 'Priya N.',
+              nameHidden: false,
               headline: 'Full-stack engineer',
               memberSince: '2025-03-01T00:00:00Z',
               productsSold: 2,

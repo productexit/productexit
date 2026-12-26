@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Nightly backup on the single-droplet deployment (docs/DEPLOYMENT.md).
 # Loads /srv/productexit/.env (or PE_ROOT/.env), prunes old local dumps, dumps
-# the database, uploads the dump and mirrors the uploads bucket with backup.sh.
+# the database, uploads the dump and copies the uploads (the bucket, or the local
+# volume unless STORAGE_DRIVER=s3) with backup.sh.
 # The database is DATABASE_URL from .env (a managed one), or else the Postgres
 # container through its loopback port.
 #
@@ -15,6 +16,8 @@
 # (any heartbeat monitor) fetched only after a full backup (dump, upload and
 # mirror) succeeded, so a missing ping means it failed or didn't run.
 set -euo pipefail
+# Dumps hold user data: only root may read them.
+umask 077
 
 mode="${1:-}"
 case "$mode" in "" | --dump-only) ;; *) echo "usage: cron.sh [--dump-only]" >&2; exit 2 ;; esac
@@ -35,6 +38,9 @@ if [ -z "${DATABASE_URL:-}" ]; then
   export DATABASE_URL="postgres://productexit:${POSTGRES_PASSWORD}@127.0.0.1:5432/productexit?sslmode=disable"
 fi
 export BACKUP_DIR="${BACKUP_DIR:-/var/backups/pe}"
+if [ "${STORAGE_DRIVER:-local}" != s3 ]; then
+  export LOCAL_UPLOADS_DIR="${LOCAL_UPLOADS_DIR:-/var/lib/docker/volumes/productexit_uploads/_data}"
+fi
 
 # Prune first, so it happens however the backup ends and frees space for the new
 # dump. The newest dump always stays, even when dumps have been failing for days.
@@ -48,7 +54,7 @@ find "$BACKUP_DIR" -maxdepth 1 -name 'productexit-*' -mtime +"${BACKUP_KEEP_DAYS
 if [ "$mode" = --dump-only ] || [ -z "${BACKUP_PING_URL:-}" ]; then
   exit 0
 fi
-if [ -z "${BACKUP_DEST:-}" ] || [ -z "${MIRROR_BUCKETS:-${S3_BUCKET:-}}" ]; then
+if [ -z "${BACKUP_DEST:-}" ] || [ -z "${LOCAL_UPLOADS_DIR:-}${MIRROR_BUCKETS:-${S3_BUCKET:-}}" ]; then
   echo "no ping: without BACKUP_DEST and S3_BUCKET (or MIRROR_BUCKETS) this was not a full backup" >&2
   exit 0
 fi

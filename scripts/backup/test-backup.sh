@@ -31,6 +31,8 @@ case "$1 $2" in
     from="$(path "$3")" to="$(path "$4")"
     [ -f "$from" ] || { echo "fatal error: An error occurred (404) when calling the HeadObject operation" >&2; exit 1; }
     mkdir -p "$(dirname "$to")"; cp "$from" "$to" ;;
+  "s3 sync")
+    to="$(path "$4")"; mkdir -p "$to"; cp -R "$3/." "$to" ;;
   "s3api list-objects-v2")
     bucket="$4" prefix=""
     [ "$5" = --prefix ] && prefix="$6"
@@ -53,6 +55,7 @@ reset() {
   printf 'file' >"$s3/up/dataroom/1"
   cat >"$tmp/root/.env" <<ENV
 POSTGRES_PASSWORD=x
+STORAGE_DRIVER=s3
 BACKUP_DEST=s3://bak/prod
 BACKUP_S3_ENDPOINT=https://backup.invalid
 BACKUP_AWS_ACCESS_KEY_ID=backup-key
@@ -150,6 +153,24 @@ reset
 run "a database from the caller's environment is ignored" 0 DATABASE_URL=postgres://other.invalid/x
 has "$log" "pg_dump postgres://productexit:x@127.0.0.1:5432/"
 
+ok test -z "$(find "$dumps" -type f -perm +044 2>/dev/null || find "$dumps" -type f -perm /044)"
+
+reset
+sed -e 's/^STORAGE_DRIVER=.*/STORAGE_DRIVER=local/' -e '/^S3_/d' "$tmp/root/.env" >"$tmp/env" && cp "$tmp/env" "$tmp/root/.env"
+mkdir -p "$tmp/uploads/dataroom/executed" && echo signed >"$tmp/uploads/dataroom/executed/a.pdf"
+run "local uploads: copied without deletes, then ping" 0 LOCAL_UPLOADS_DIR="$tmp/uploads"
+ok cmp "$tmp/uploads/dataroom/executed/a.pdf" "$s3/bak/prod/files/dataroom/executed/a.pdf"
+has "$log" "backup-key --endpoint-url https://backup.invalid s3 sync $tmp/uploads s3://bak/prod/files/"
+hasnt "$log" --delete
+has "$log" ping
+run "local uploads: a failed copy fails, no ping" 1 LOCAL_UPLOADS_DIR="$tmp/uploads" FAILS='s3 sync *'
+hasnt "$log" ping
+run "local uploads: a missing directory fails, no ping" 1 LOCAL_UPLOADS_DIR="$tmp/none"
+hasnt "$log" ping
+run "local uploads: --dump-only leaves them alone" 0 LOCAL_UPLOADS_DIR="$tmp/uploads" -- --dump-only
+hasnt "$log" "s3 sync"
+
+reset
 managed='postgres://u:p@db.invalid:25060/productexit?sslmode=verify-full&sslrootcert=/etc/productexit/db-ca.crt'
 sed '/^POSTGRES_PASSWORD=/d' "$tmp/root/.env" >"$tmp/env" && cp "$tmp/env" "$tmp/root/.env"
 printf 'DATABASE_URL="%s"\n' "$managed" >>"$tmp/root/.env"

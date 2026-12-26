@@ -5,6 +5,7 @@ Status: tooling exists; **the restore drill has not been run yet and must be run
 ## What is backed up
 - Postgres: `pg_dump -Fc` of the whole database, with a `.sha256` file (`scripts/backup/backup.sh`).
 - Object storage: the app uses one bucket (`S3_BUCKET`) for images, OG cache, data room and exports. List more names in `MIRROR_BUCKETS` if that changes.
+- With `STORAGE_DRIVER=local` (what production uses) the uploads volume is copied to `BACKUP_DEST/files` instead, without deletes: avatars, logos, gallery images, the data room, exports and signed documents. The link-preview cache is left out. To restore, stop the API and `aws s3 sync` it back into the volume, owned by 65532:65532.
 - Not in object storage: proof-of-funds and message attachments live in Postgres, so the dump covers them.
 
 ## Run a backup

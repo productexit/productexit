@@ -12,6 +12,7 @@ s3="$tmp/s3" dumps="$tmp/dumps" log="$tmp/log" out="$tmp/out"
 
 stub() { { echo '#!/usr/bin/env bash'; cat; } >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
 stub pg_dump <<'S'
+echo "pg_dump ${*: -1}" >>"$LOG"
 while [ "$1" != -f ]; do shift; done
 echo dump >"$2"
 [ "$DUMP_FAILS" = 0 ]
@@ -91,6 +92,7 @@ ok cmp "$s3/up/logos/a b.png" "$mirror/logos/a b.png"
 ok cmp "$s3/up/dataroom/1" "$mirror/dataroom/1"
 ok test -n "$(ls "$s3/bak/prod/db/"*.sha256)"
 has "$log" ping
+has "$log" "pg_dump postgres://productexit:x@127.0.0.1:5432/productexit?sslmode=disable"
 has "$log" "uploads-key --endpoint-url https://uploads.invalid s3 cp s3://up/"
 has "$log" "backup-key --endpoint-url https://backup.invalid s3 cp"
 
@@ -143,6 +145,17 @@ run "unknown option" 2 -- --dump
 grep -v BACKUP_DEST "$tmp/root/.env" >"$tmp/env" && cp "$tmp/env" "$tmp/root/.env"
 run "no BACKUP_DEST: local dump, no ping" 0
 hasnt "$log" ping
+
+reset
+run "a database from the caller's environment is ignored" 0 DATABASE_URL=postgres://other.invalid/x
+has "$log" "pg_dump postgres://productexit:x@127.0.0.1:5432/"
+
+managed='postgres://u:p@db.invalid:25060/productexit?sslmode=verify-full&sslrootcert=/etc/productexit/db-ca.crt'
+sed '/^POSTGRES_PASSWORD=/d' "$tmp/root/.env" >"$tmp/env" && cp "$tmp/env" "$tmp/root/.env"
+printf 'DATABASE_URL="%s"\n' "$managed" >>"$tmp/root/.env"
+run "DATABASE_URL in .env: dumps the managed database" 0
+has "$log" "pg_dump $managed"
+hasnt "$log" 127.0.0.1
 
 reset
 for f in productexit-20250101T000000Z.dump productexit-20250102T000000Z.dump; do

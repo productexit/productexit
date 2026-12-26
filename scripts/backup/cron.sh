@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Nightly backup on the single-droplet deployment (docs/DEPLOYMENT.md).
 # Loads /srv/productexit/.env (or PE_ROOT/.env), prunes old local dumps, dumps
-# the Postgres container through its loopback port, uploads the dump and mirrors
-# the uploads bucket with backup.sh.
+# the database, uploads the dump and mirrors the uploads bucket with backup.sh.
+# The database is DATABASE_URL from .env (a managed one), or else the Postgres
+# container through its loopback port.
 #
 #   cron.sh               the nightly backup
 #   cron.sh --dump-only   dump and upload only: what scripts/deploy/deploy.sh
@@ -22,13 +23,17 @@ case "$mode" in "" | --dump-only) ;; *) echo "usage: cron.sh [--dump-only]" >&2;
 export PATH="$PATH:/usr/local/bin:/snap/bin"
 
 root="${PE_ROOT:-/srv/productexit}"
+# Only .env chooses the database, as it does for the API.
+unset DATABASE_URL
 set -a
 # shellcheck disable=SC1091
 . "$root/.env"
 set +a
 
-: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing from .env}"
-export DATABASE_URL="postgres://productexit:${POSTGRES_PASSWORD}@127.0.0.1:5432/productexit?sslmode=disable"
+if [ -z "${DATABASE_URL:-}" ]; then
+  : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing from .env}"
+  export DATABASE_URL="postgres://productexit:${POSTGRES_PASSWORD}@127.0.0.1:5432/productexit?sslmode=disable"
+fi
 export BACKUP_DIR="${BACKUP_DIR:-/var/backups/pe}"
 
 # Prune first, so it happens however the backup ends and frees space for the new

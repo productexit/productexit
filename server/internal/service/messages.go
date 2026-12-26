@@ -138,7 +138,8 @@ func (s *MessageService) UnreadCount(ctx context.Context, userID uuid.UUID) (int
 
 // Conversation loads a thread. Non-parties get a 404 so IDs reveal nothing.
 func (s *MessageService) Conversation(ctx context.Context, userID, id uuid.UUID) (models.Conversation, error) {
-	if _, err := partyConversation(ctx, s.pool, id, userID); err != nil {
+	row, err := partyConversation(ctx, s.pool, id, userID)
+	if err != nil {
 		return models.Conversation{}, err
 	}
 	sum, err := repos.ConversationSummaryFor(ctx, s.pool, id, userID)
@@ -149,7 +150,11 @@ func (s *MessageService) Conversation(ctx context.Context, userID, id uuid.UUID)
 	if err != nil {
 		return models.Conversation{}, err
 	}
-	blockedByMe, err := repos.HasBlocked(ctx, s.pool, userID, sum.Other.ID)
+	other := row.SellerID // sum.Other.ID isn't the account's while the NDA hides the seller
+	if userID == row.SellerID {
+		other = row.BuyerID
+	}
+	blockedByMe, err := repos.HasBlocked(ctx, s.pool, userID, other)
 	if err != nil {
 		return models.Conversation{}, err
 	}
@@ -306,7 +311,8 @@ func notifyMessage(ctx context.Context, tx repos.DBTX, conv repos.ConversationRo
 	if senderID == conv.SellerID {
 		recipient = conv.BuyerID
 	}
-	sender, err := repos.GetUserByID(ctx, tx, senderID)
+	// The thread as the recipient sees it, so a seller their NDA hides isn't named.
+	thread, err := repos.ConversationSummaryFor(ctx, tx, conv.ID, recipient)
 	if err != nil {
 		return err
 	}
@@ -320,7 +326,7 @@ func notifyMessage(ctx context.Context, tx repos.DBTX, conv repos.ConversationRo
 	}
 	return enqueue(ctx, tx, notice{
 		userID: recipient, key: emailtpl.NewMessage, dedupe: conv.ID.String() + ":" + recipient.String() + ":" + mark,
-		path: "/messages/" + conv.ID.String(), title: "New message from " + sender.DisplayName, body: preview,
+		path: "/messages/" + conv.ID.String(), title: "New message from " + thread.Other.DisplayName, body: preview,
 		data:      map[string]string{"ConversationID": conv.ID.String()},
 		sendAfter: time.Now().Add(messageEmailDelay),
 	})

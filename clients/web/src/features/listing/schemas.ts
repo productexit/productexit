@@ -166,6 +166,8 @@ export const listingDetailSchema = z.object({
   seller: z.object({
     id: z.uuid(),
     displayName: z.string(),
+    /** The NDA hides who they are: `id` is then the listing's and opens no profile. */
+    nameHidden: z.boolean(),
     headline: z.string(),
     memberSince: time,
     productsSold: z.number().int(),

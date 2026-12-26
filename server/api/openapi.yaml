@@ -2068,7 +2068,9 @@ paths:
         403 USER_BLOCKED, and neither is invited to the other's listings. Open
         and completed deals go on; in a cancelled or refunded deal, messages and
         answers are refused too. Pending offers can still be accepted, declined
-        or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+        or withdrawn. The id can also be a listing the caller has a
+        conversation about, for a seller its NDA hides. 400 for the caller's
+        own id, 404 for an unknown or deleted account.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/UserId" }]
       responses:
@@ -7119,14 +7121,14 @@ components:
       type: object
       required: [id, displayName, avatarUrl]
       properties:
-        id: { type: string, format: uuid }
+        id: { type: string, format: uuid, description: "Their account, or the listing's id while its NDA hides who the seller is. Blocking takes either" }
         displayName: { type: string }
         avatarUrl: { type: string }
     BlockedPerson:
       type: object
       required: [userId, displayName, avatarUrl, createdAt]
       properties:
-        userId: { type: string, format: uuid }
+        userId: { type: string, format: uuid, description: "Their account, or the id of the listing whose NDA still hides them from the caller" }
         displayName: { type: string }
         avatarUrl: { type: string, description: Empty when there is no photo }
         createdAt: { type: string, format: date-time, description: When the caller blocked them }
@@ -8569,10 +8571,11 @@ components:
             - $ref: "#/components/schemas/ListingCode"
     PublicSeller:
       type: object
-      required: [id, displayName, headline, memberSince, productsSold, identityVerified, backgroundClear, avatarUrl, ratingAverage, ratingCount]
+      required: [id, displayName, nameHidden, headline, memberSince, productsSold, identityVerified, backgroundClear, avatarUrl, ratingAverage, ratingCount]
       properties:
-        id: { type: string, format: uuid }
+        id: { type: string, format: uuid, description: "The seller's account, or the listing's id while nameHidden (it opens no profile)" }
         displayName: { type: string }
+        nameHidden: { type: boolean, description: "The NDA hides who the seller is from this visitor: displayName is \"Confidential seller\", headline, photo and rating are left out, and memberSince is only the month" }
         headline: { type: string }
         memberSince: { type: string, format: date-time }
         productsSold: { type: integer }
@@ -8703,10 +8706,11 @@ components:
     NDASection:
       type: string
       description: >
-        identity = name, logo, socials, links and the verified domain; description = description and reason for selling;
+        identity = name, logo, socials, links and the verified domain; seller = who the seller is (name, photo, profile link, headline and rating), also in
+        messages; description = description and reason for selling;
         financials = revenue, MRR history and costs; traction = pre-revenue traction; media = photos and video;
         tech = tech stack, languages, services and repository stats.
-      enum: [identity, description, financials, traction, media, tech]
+      enum: [identity, seller, description, financials, traction, media, tech]
     NDAStatus:
       type: string
       enum: [none, pending, approved, declined]

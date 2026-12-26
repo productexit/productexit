@@ -4,7 +4,7 @@ import { buyerSummarySchema } from '../buyers/schemas'
 
 const time = z.iso.datetime({ offset: true })
 
-export const NDA_SECTIONS = ['identity', 'description', 'financials', 'traction', 'media', 'tech'] as const
+export const NDA_SECTIONS = ['identity', 'seller', 'description', 'financials', 'traction', 'media', 'tech'] as const
 export const ndaSectionSchema = z.enum(NDA_SECTIONS)
 export type NDASection = z.infer<typeof ndaSectionSchema>
 

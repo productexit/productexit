@@ -36,6 +36,13 @@ func listingNameSQL(viewer string) string {
 		` THEN '` + models.ConfidentialName + `' ELSE p.name END)`
 }
 
+// sellerHiddenSQL is true while product p's NDA hides who its seller is from
+// the user in placeholder viewer. They are then ConfidentialSeller, with the
+// listing's id in place of their account's. Only for a viewer on the buyer's side.
+func sellerHiddenSQL(viewer string) string {
+	return `(` + ndaHidesSQL(models.NDASectionSeller) + ` AND NOT ` + ndaUnlockedSQL(viewer) + `)`
+}
+
 // GetNDASettings returns a product's NDA mode, hidden sections and document.
 func GetNDASettings(ctx context.Context, db DBTX, productID uuid.UUID) (models.NDASettings, error) {
 	var s models.NDASettings

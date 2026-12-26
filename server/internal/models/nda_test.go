@@ -2,6 +2,7 @@ package models
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -105,5 +106,33 @@ func TestMRRCaveatCodes(t *testing.T) {
 	}
 	if got := MRRCaveatCodes("self_reported"); got == nil || len(got) != 0 {
 		t.Fatalf("self-reported must have no caveats, got %v", got)
+	}
+}
+
+func TestMaskDetailHidesTheSeller(t *testing.T) {
+	rating, sellerID := 4.7, uuid.New()
+	seller := PublicSeller{
+		ID: sellerID, DisplayName: "Priya Shah", Headline: "Founder of Acme", MemberSince: time.Date(2025, 3, 17, 9, 41, 7, 0, time.UTC),
+		ProductsSold: 2, IdentityVerified: true, BackgroundClear: true, AvatarURL: "/api/v1/avatars/" + sellerID.String(), RatingAverage: &rating, RatingCount: 3,
+	}
+	d := sampleDetail()
+	d.ID, d.Seller = uuid.New(), seller
+	NDASettings{Mode: NDABuiltin, Hidden: []string{NDASectionSeller}}.MaskDetail(&d)
+	want := PublicSeller{
+		ID: d.ID, DisplayName: ConfidentialSeller, NameHidden: true, MemberSince: time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC),
+		ProductsSold: 2, IdentityVerified: true, BackgroundClear: true,
+	}
+	if d.Seller != want {
+		t.Fatalf("seller = %+v, want %+v", d.Seller, want)
+	}
+	if d.Name != "Acme" {
+		t.Fatal("hiding the seller hid the product's name")
+	}
+
+	// Existing listings hide the product only, so their seller still shows.
+	d.Seller = seller
+	NDASettings{Mode: NDABuiltin, Hidden: []string{NDASectionIdentity}}.MaskDetail(&d)
+	if d.Seller != seller {
+		t.Fatalf("seller = %+v, want it unchanged", d.Seller)
 	}
 }

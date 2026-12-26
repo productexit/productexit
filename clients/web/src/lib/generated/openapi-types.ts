@@ -4796,7 +4796,7 @@ export interface paths {
         get?: never;
         /**
          * Block someone
-         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open and completed deals go on; in a cancelled or refunded deal, messages and answers are refused too. Pending offers can still be accepted, declined or withdrawn. 400 for the caller's own id, 404 for an unknown or deleted account.
+         * @description Idempotent, and the other person isn't told. While either person has blocked the other, messages, offers, counter-offers, bids, NDA signatures and questions on a listing between them are refused with 403 USER_BLOCKED, and neither is invited to the other's listings. Open and completed deals go on; in a cancelled or refunded deal, messages and answers are refused too. Pending offers can still be accepted, declined or withdrawn. The id can also be a listing the caller has a conversation about, for a seller its NDA hides. 400 for the caller's own id, 404 for an unknown or deleted account.
          */
         put: {
             parameters: {
@@ -16455,13 +16455,19 @@ export interface components {
             attachments: components["schemas"]["Attachment"][];
         };
         ConversationParty: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Their account, or the listing's id while its NDA hides who the seller is. Blocking takes either
+             */
             id: string;
             displayName: string;
             avatarUrl: string;
         };
         BlockedPerson: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Their account, or the id of the listing whose NDA still hides them from the caller
+             */
             userId: string;
             displayName: string;
             /** @description Empty when there is no photo */
@@ -17972,9 +17978,14 @@ export interface components {
             code: null | components["schemas"]["ListingCode"];
         };
         PublicSeller: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description The seller's account, or the listing's id while nameHidden (it opens no profile)
+             */
             id: string;
             displayName: string;
+            /** @description The NDA hides who the seller is from this visitor: displayName is "Confidential seller", headline, photo and rating are left out, and memberSince is only the month */
+            nameHidden: boolean;
             headline: string;
             /** Format: date-time */
             memberSince: string;
@@ -18137,10 +18148,10 @@ export interface components {
         /** @enum {string} */
         NDAMode: "none" | "builtin" | "custom";
         /**
-         * @description identity = name, logo, socials, links and the verified domain; description = description and reason for selling; financials = revenue, MRR history and costs; traction = pre-revenue traction; media = photos and video; tech = tech stack, languages, services and repository stats.
+         * @description identity = name, logo, socials, links and the verified domain; seller = who the seller is (name, photo, profile link, headline and rating), also in messages; description = description and reason for selling; financials = revenue, MRR history and costs; traction = pre-revenue traction; media = photos and video; tech = tech stack, languages, services and repository stats.
          * @enum {string}
          */
-        NDASection: "identity" | "description" | "financials" | "traction" | "media" | "tech";
+        NDASection: "identity" | "seller" | "description" | "financials" | "traction" | "media" | "tech";
         /** @enum {string} */
         NDAStatus: "none" | "pending" | "approved" | "declined";
         ListingNDA: {

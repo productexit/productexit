@@ -214,6 +214,8 @@ public struct ListingDetail: Decodable, Hashable, Sendable, Identifiable {
     public struct Seller: Decodable, Hashable, Sendable {
         public let id: String
         public let displayName: String
+        /// The NDA hides who they are: `id` is then the listing's and opens no profile.
+        public let nameHidden: Bool?
         public let headline: String
         public let memberSince: Date
         public let productsSold: Int
@@ -280,7 +282,7 @@ public enum SocialPlatform: String, ServerEnum { case github, x, instagram, face
 
 public enum OfferSide: String, ServerEnum { case buyer, seller, unknown }
 
-public enum NDASection: String, ServerEnum { case identity, description, financials, traction, media, tech, unknown }
+public enum NDASection: String, ServerEnum { case identity, seller, description, financials, traction, media, tech, unknown }
 
 public enum SaaSMetricKey: String, ServerEnum {
     case growth3m = "growth_3m", growth6m = "growth_6m", growth12m = "growth_12m", grossChurn = "gross_churn", nrr

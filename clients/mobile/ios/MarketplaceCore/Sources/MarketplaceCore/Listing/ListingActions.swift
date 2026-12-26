@@ -135,6 +135,7 @@ extension ListingSections {
         static func label(_ section: NDASection) -> String? {
             switch section {
             case .identity: "Product name, logo and links"
+            case .seller: "Seller's name and profile"
             case .description: "Description and reason for selling"
             case .financials: "Revenue and costs"
             case .traction: "Traction numbers"

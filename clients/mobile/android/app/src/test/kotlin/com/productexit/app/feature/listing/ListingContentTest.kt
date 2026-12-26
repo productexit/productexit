@@ -66,6 +66,18 @@ class ListingContentTest {
     }
 
     @Test
+    fun `an NDA can hide who the seller is`() {
+        val hidden = page("nda-anon") {
+            edit("seller") { put("displayName", "Confidential seller"); put("nameHidden", true) }
+            edit("nda") { json("hidden", """["seller"]""") }
+        }
+        assertEquals(listOf("Seller's name and profile"), hidden.actions.nda?.hidden)
+        assertFalse(hidden.seller.opensProfile)
+        assertEquals("Name and reviews are shared once the seller approves your NDA.", hidden.seller.rating)
+        assertTrue(page("nda-anon").seller.opensProfile) // servers without the field
+    }
+
+    @Test
     fun `the seller sees their own listing`() {
         val page = page("nda-seller")
         assertEquals("Formwell", page.title)

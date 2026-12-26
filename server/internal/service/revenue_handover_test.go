@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +15,14 @@ import (
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/revenue"
+	"github.com/productexit/productexit/server/internal/stripeconnect"
 )
+
+// plainSealer stores tokens as they are.
+type plainSealer struct{}
+
+func (plainSealer) Seal(s string) (string, error) { return s, nil }
+func (plainSealer) Open(s string) (string, error) { return s, nil }
 
 // soldWithSellerStripe completes a sale (ownership moves) of a product whose
 // seller linked Stripe a day earlier and imported last month.
@@ -88,7 +98,7 @@ func TestSellerRevenueRetiredAfterSale(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	productID, _, seller, buyer := soldWithSellerStripe(t, pool, false)
-	rev := NewRevenueService(pool, mapSettings{}, nil, nil, RevenueOptions{})
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{})
 	studio := NewStudioService(pool)
 
 	owned, err := studio.Product(ctx, buyer, productID)
@@ -152,7 +162,7 @@ func TestSellerRevenueHeldForEarnout(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	productID, dealID, seller, buyer := soldWithSellerStripe(t, pool, true)
-	rev := NewRevenueService(pool, mapSettings{}, nil, nil, RevenueOptions{})
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{})
 	studio := NewStudioService(pool)
 
 	if sellerRetirable(t, pool, productID) {
@@ -294,7 +304,7 @@ func TestBuyerReconnectsSameAccountAfterRetire(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	productID, _, seller, buyer := soldWithSellerStripe(t, pool, false)
-	rev := NewRevenueService(pool, mapSettings{}, nil, nil, RevenueOptions{})
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{})
 	studio := NewStudioService(pool)
 	var account string
 	if err := pool.QueryRow(ctx, `SELECT external_ref FROM product_sources WHERE product_id = $1 AND kind = 'stripe'`, productID).Scan(&account); err != nil {
@@ -356,5 +366,31 @@ func TestBuyerReconnectsSameAccountAfterRetire(t *testing.T) {
 	}
 	if sellerRetirable(t, pool, productID) {
 		t.Fatal("the buyer's own link is treated as the seller's")
+	}
+}
+
+// A pasted Stripe key is wiped after the sale without calling Stripe, and the
+// seller is told to delete it there, since only they can.
+func TestSellerStripeKeyRetiredAfterSale(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	productID, _, seller, _ := soldWithSellerStripe(t, pool, false)
+	exec(t, pool, `UPDATE product_sources SET access_token_enc = 'rk_live_seller' WHERE product_id = $1 AND kind = 'stripe'`, productID)
+	stripe := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { t.Errorf("called Stripe: %s", r.URL.Path) }))
+	defer stripe.Close()
+	rev := NewRevenueService(pool, mapSettings{}, plainSealer{}, nil, RevenueOptions{}).WithClient(stripeconnect.New(func() stripeconnect.Config {
+		return stripeconnect.Config{ClientID: "ca_test", SecretKey: "sk_test", APIBase: stripe.URL, ConnectBase: stripe.URL}
+	}))
+
+	rev.RetireSellerSources(ctx)
+	if token, disconnected, retired := sourceState(t, pool, productID, "stripe"); token != nil || !disconnected || !retired {
+		t.Fatalf("after retire token=%v disconnected=%v retired=%v", token != nil, disconnected, retired)
+	}
+	var hint string
+	if err := pool.QueryRow(ctx, `SELECT data->>'RevokeHint' FROM email_outbox WHERE user_id = $1 AND template_key = 'revenue_source_retired'`, seller).Scan(&hint); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(hint, "delete the key") {
+		t.Fatalf("hint = %q", hint)
 	}
 }

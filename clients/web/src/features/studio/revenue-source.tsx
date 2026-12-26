@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { longDate, money, timeAgo } from '../../lib/format'
 import { useStripeConnectOffered } from '../platform/api'
 import { useConnectApiKeySource, useConnectStripe, useDisconnectApiKeySource, useDisconnectStripe, type ApiKeySourceKind } from './api'
 import { activeSource, activeStripe } from './stripe-source'
-import type { Source, StudioProduct } from './schemas'
+import type { Source, SourceKind, StudioProduct } from './schemas'
 
 const buttonClass =
   'press inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-brand-700 hover:border-brand-300 hover:bg-brand-50 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400'
@@ -25,7 +25,7 @@ function syncText(s: Source): string {
   }
 }
 
-/** Connect button for the checklist: Stripe read-only access, nothing is ever written. Hidden until Stripe is set up on the site. */
+/** Connect button for the checklist: approve read-only access on Stripe's page. Only while Connect OAuth is set up on the site. */
 export function ConnectStripeButton({ product, label = 'Connect' }: { product: StudioProduct; label?: string }) {
   const connect = useConnectStripe(product.id)
   const offered = useStripeConnectOffered()
@@ -76,17 +76,41 @@ function ConnectOutcome({ productId }: { productId: string }) {
   )
 }
 
-/** Stripe's row in "Connected sources": connect, sync state, disconnect, and the MRR warning. */
+/** Shown when the seller's own MRR is far from what their provider reports. */
+function MrrDiscrepancy({ product, name }: { product: StudioProduct; name: string }) {
+  const { discrepancy } = product.stats
+  const currency = product.listing?.currency ?? 'USD'
+  if (!discrepancy) return null
+  return (
+    <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">
+      The MRR you entered ({money(discrepancy.selfReportedMrrCents, currency)}) differs from {name}’s ({money(discrepancy.connectorMrrCents, currency)}) by{' '}
+      {Math.round(discrepancy.diffBps / 100)}%. Buyers see {name}’s figure, and a large gap can trigger a review.
+    </p>
+  )
+}
+
+/** Stripe's row: a pasted read-only key, or Stripe's own consent page while Connect OAuth is set up on the site. */
 export function StripeSourceRow({ product }: { product: StudioProduct }) {
+  return useStripeConnectOffered() ? <StripeOAuthRow product={product} /> : <ApiKeySourceRow product={product} kind="stripe" />
+}
+
+/** Every payment provider a seller can link, except the kinds in `without`. */
+export function RevenueSourceRows({ product, without }: { product: StudioProduct; without?: ReadonlySet<SourceKind> }) {
+  return (
+    <>
+      {!without?.has('stripe') && <StripeSourceRow product={product} />}
+      {!without?.has('paddle') && <ApiKeySourceRow product={product} kind="paddle" />}
+      {!without?.has('lemon_squeezy') && <ApiKeySourceRow product={product} kind="lemon_squeezy" />}
+      {!without?.has('dodo_payments') && <ApiKeySourceRow product={product} kind="dodo_payments" />}
+    </>
+  )
+}
+
+function StripeOAuthRow({ product }: { product: StudioProduct }) {
   const disconnect = useDisconnectStripe(product.id)
   const connect = useConnectStripe(product.id)
-  const offered = useStripeConnectOffered()
   const live = activeStripe(product)
   const past = product.sources.find((s) => s.kind === 'stripe' && s.disconnectedAt !== null)
-  const stats = product.stats
-  const currency = product.listing?.currency ?? 'USD'
-  // Not set up on the site: only a seller who already connected needs the row.
-  if (!offered && !live && !past) return null
 
   return (
     <li>
@@ -111,11 +135,11 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
           >
             {disconnect.isPending ? 'Disconnecting…' : 'Disconnect'}
           </button>
-        ) : offered ? (
+        ) : (
           <button type="button" className={buttonClass} disabled={connect.isPending} onClick={() => connect.mutate()}>
             {connect.isPending ? 'Opening…' : past ? 'Reconnect' : 'Connect'}
           </button>
-        ) : null}
+        )}
       </div>
       {live?.syncStatus === 'error' && live.syncNote && (
         <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">
@@ -128,12 +152,7 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
           This product sold. Disconnect Stripe when the handover is done: the buyer never receives your access, and the connection stays until you remove it.
         </p>
       )}
-      {stats.discrepancy && (
-        <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">
-          The MRR you entered ({money(stats.discrepancy.selfReportedMrrCents, currency)}) differs from Stripe’s ({money(stats.discrepancy.connectorMrrCents, currency)}) by{' '}
-          {Math.round(stats.discrepancy.diffBps / 100)}%. Buyers see Stripe’s figure, and a large gap can trigger a review.
-        </p>
-      )}
+      <MrrDiscrepancy product={product} name="Stripe" />
       {(connect.error ?? disconnect.error) && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {(connect.error ?? disconnect.error)?.message}
@@ -144,7 +163,27 @@ export function StripeSourceRow({ product }: { product: StudioProduct }) {
   )
 }
 
-const apiKeyProviders: Record<ApiKeySourceKind, { name: string; code: string; hint: string }> = {
+// Stripe's own "create key" form, filled in with only the reads an import needs.
+const stripeKeyUrl = `https://dashboard.stripe.com/apikeys/create?${new URLSearchParams([
+  ['name', 'Product Exit (read only)'],
+  ['permissions[]', 'rak_subscription_read'],
+  ['permissions[]', 'rak_invoice_read'],
+  ['permissions[]', 'rak_charge_read'],
+]).toString()}`
+
+const apiKeyProviders: Record<ApiKeySourceKind, { name: string; code: string; hint: ReactNode }> = {
+  stripe: {
+    name: 'Stripe',
+    code: 'S',
+    hint: (
+      <>
+        <a href={stripeKeyUrl} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">
+          Create a read-only key in Stripe
+        </a>
+        : the name and permissions are filled in (Read on Subscriptions, Invoices, and Charges and Refunds). Click Create key, then paste it here. It starts with rk_live_.
+      </>
+    ),
+  },
   paddle: { name: 'Paddle', code: 'PD', hint: 'Paddle > Developer tools > Authentication: create a key with read access only (subscriptions, transactions, adjustments).' },
   lemon_squeezy: { name: 'Lemon Squeezy', code: 'LS', hint: 'Lemon Squeezy > Settings > API: create a key. It is read-only for what we use; we never write.' },
   dodo_payments: {
@@ -154,7 +193,7 @@ const apiKeyProviders: Record<ApiKeySourceKind, { name: string; code: string; hi
   },
 }
 
-/** Paddle's, Lemon Squeezy's or Dodo Payments' row in "Connected sources": paste a read-only API key, sync state, disconnect. */
+/** Stripe's, Paddle's, Lemon Squeezy's or Dodo Payments' row in "Connected sources": paste a read-only API key, sync state, disconnect. */
 export function ApiKeySourceRow({ product, kind }: { product: StudioProduct; kind: ApiKeySourceKind }) {
   const { name, code, hint } = apiKeyProviders[kind]
   const connect = useConnectApiKeySource(product.id, kind)
@@ -163,7 +202,7 @@ export function ApiKeySourceRow({ product, kind }: { product: StudioProduct; kin
   const [key, setKey] = useState('')
   const live = activeSource(product, kind)
   const past = product.sources.find((s) => s.kind === kind && s.disconnectedAt !== null)
-  const inputId = `${kind}-api-key`
+  const inputId = useId() // the checklist and Connected sources can both be open
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -236,6 +275,7 @@ export function ApiKeySourceRow({ product, kind }: { product: StudioProduct; kin
           This product sold. Disconnect {name} when the handover is done: the buyer never receives your key.
         </p>
       )}
+      {live && <MrrDiscrepancy product={product} name={name} />}
       {(connect.error ?? disconnect.error) && (
         <p role="alert" className="mt-2 text-sm text-red-700">
           {(connect.error ?? disconnect.error)?.message}

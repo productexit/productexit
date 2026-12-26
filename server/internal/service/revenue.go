@@ -129,10 +129,10 @@ func providerName(kind string) string {
 
 // apiKeyKind reports whether a revenue source links with a pasted API key.
 func apiKeyKind(kind string) bool {
-	return kind == "paddle" || kind == "lemon_squeezy" || kind == dodopayments.Kind
+	return kind == "stripe" || kind == "paddle" || kind == "lemon_squeezy" || kind == dodopayments.Kind
 }
 
-// ConnectAPIKey links a Paddle, Lemon Squeezy or Dodo Payments account with the seller's
+// ConnectAPIKey links a Stripe, Paddle, Lemon Squeezy or Dodo Payments account with the seller's
 // read-only API key. The key is checked against the provider first, sealed
 // before it is stored, and never returned or logged.
 func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID uuid.UUID, kind, apiKey string) error {
@@ -153,6 +153,8 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	var ref string
 	var err error
 	switch kind {
+	case "stripe":
+		ref, err = s.client.ValidateKey(ctx, apiKey)
 	case "paddle":
 		ref, err = s.paddle.Validate(ctx, apiKey)
 	case "lemon_squeezy":
@@ -160,7 +162,14 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	default:
 		ref, err = s.dodo.Validate(ctx, apiKey)
 	}
+	var missing *stripeconnect.MissingPermissionError
 	switch {
+	case errors.Is(err, stripeconnect.ErrTestKey):
+		return apierr.New(400, "INVALID_API_KEY", "That is a Stripe test-mode key. Create a live key that starts with rk_live_.")
+	case errors.Is(err, stripeconnect.ErrFullAccessKey):
+		return apierr.New(400, "INVALID_API_KEY", "That Stripe key has full access to your account, so we didn't use or save it. Create a read-only key that starts with rk_live_.")
+	case errors.As(err, &missing):
+		return apierr.New(400, "INVALID_API_KEY", "That Stripe key can't read "+missing.Permission+". It needs Read access to Subscriptions, Invoices, and Charges and Refunds.")
 	case errors.Is(err, paddle.ErrSandboxKey):
 		return apierr.New(400, "INVALID_API_KEY", "That is a Paddle sandbox key. Create a live read-only key.")
 	case errors.Is(err, dodopayments.ErrTestKey):
@@ -186,11 +195,14 @@ func (s *RevenueService) ConnectAPIKey(ctx context.Context, ownerID, productID u
 	})
 }
 
-// DisconnectAPIKey ends a Paddle, Lemon Squeezy or Dodo Payments link and wipes the key.
+// DisconnectAPIKey ends a Stripe, Paddle, Lemon Squeezy or Dodo Payments link and wipes the key.
 // Nothing is revoked on the provider's side: the seller deletes the key there.
 func (s *RevenueService) DisconnectAPIKey(ctx context.Context, ownerID, productID uuid.UUID, kind string) error {
 	if !apiKeyKind(kind) {
 		return apierr.NotFound("That source can't be disconnected here.")
+	}
+	if kind == "stripe" {
+		return s.DisconnectStripe(ctx, ownerID, productID)
 	}
 	if err := sourceDisconnectAllowed(ctx, s.pool, ownerID, productID, kind); err != nil {
 		return err
@@ -293,8 +305,9 @@ func (s *RevenueService) verifyState(state string, at time.Time) (productID, use
 	return productID, userID, nil
 }
 
-// StripeConnectOffered reports whether sellers can connect Stripe: the Connect
-// client id and the platform's secret key are both set.
+// StripeConnectOffered reports whether sellers can connect Stripe by OAuth: the
+// Connect client id and the platform's secret key are both set. Without it they
+// paste a read-only key.
 func (s *RevenueService) StripeConnectOffered() bool {
 	return s.client.Configured()
 }
@@ -352,7 +365,8 @@ func (s *RevenueService) StripeCallback(ctx context.Context, code, state string)
 	return productID, err
 }
 
-// DisconnectStripe revokes the token and ends the link. Past months stay,
+// DisconnectStripe ends the link. An OAuth token is revoked at Stripe too; a
+// pasted key can only be deleted there by the seller. Past months stay,
 // marked with the date the feed stopped. A failure to revoke on Stripe's side
 // is logged but doesn't keep the token: it is wiped locally either way.
 func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productID uuid.UUID) error {
@@ -366,8 +380,10 @@ func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productI
 	if err != nil {
 		return err
 	}
-	if err := s.client.Deauthorize(ctx, src.ExternalRef); err != nil {
-		s.logger.WarnContext(ctx, "stripe connect: revoke failed; disconnecting locally", "err", err)
+	if !s.stripeKeyLink(src) {
+		if err := s.client.Deauthorize(ctx, src.ExternalRef); err != nil {
+			s.logger.WarnContext(ctx, "stripe connect: revoke failed; disconnecting locally", "err", err)
+		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := repos.DisconnectRevenueSource(ctx, tx, productID, "stripe"); err != nil {
@@ -378,6 +394,14 @@ func (s *RevenueService) DisconnectStripe(ctx context.Context, ownerID, productI
 		}
 		return repos.AddAudit(ctx, tx, ownerID, "product.revenue_disconnected", "product", productID, map[string]any{"source": "stripe"})
 	})
+}
+
+// stripeKeyLink reports whether a Stripe link uses a key the seller pasted
+// rather than OAuth. A token that can't be read counts as OAuth, so a possible
+// grant is still revoked.
+func (s *RevenueService) stripeKeyLink(src repos.SourceRow) bool {
+	token, err := s.sealer.Open(src.TokenEnc)
+	return err == nil && stripeconnect.IsAPIKey(token)
 }
 
 // HandleConnectWebhook applies a Connect event. Only the seller revoking
@@ -408,6 +432,9 @@ func (s *RevenueService) HandleConnectWebhook(ctx context.Context, body []byte, 
 	}
 	if err != nil {
 		return err
+	}
+	if s.stripeKeyLink(src) {
+		return nil // the OAuth grant ended, not the key this link reads with
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := repos.DisconnectRevenueSource(ctx, tx, src.ProductID, "stripe"); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/repos"
+	"github.com/productexit/productexit/server/internal/stripeconnect"
 )
 
 // fakeKeyProvider answers like Paddle (/subscriptions, /transactions,
@@ -126,14 +127,61 @@ func newFakeDodo(t *testing.T) *fakeKeyProvider {
 	return f
 }
 
+// newFakeStripeKey answers like Stripe to a restricted key: the lists work, and
+// /account is refused with a message that names the account.
+func newFakeStripeKey(t *testing.T) *fakeKeyProvider {
+	t.Helper()
+	f := &fakeKeyProvider{goodKey: "rk_live_" + strings.ReplaceAll(uuid.NewString(), "-", "")}
+	account := "acct_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	now := time.Now().UTC()
+	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	started, billed := first.AddDate(0, -4, 3).Unix(), first.AddDate(0, -1, 3).Unix()
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/oauth/") {
+			t.Errorf("a key link called %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer "+f.goodKey {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid API Key provided","type":"invalid_request_error"}}`))
+			return
+		}
+		f.bearer.Store(r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/subscriptions":
+			f.calls.Add(1)
+			_, _ = fmt.Fprintf(w, `{"has_more":false,"data":[{"id":"sub_1","customer":"cus_1","status":"active","currency":"usd","start_date":%d,
+			  "items":{"data":[{"quantity":1,"price":{"unit_amount":10000,"recurring":{"interval":"month","interval_count":1}}}]}}]}`, started)
+		case "/invoices":
+			_, _ = fmt.Fprintf(w, `{"has_more":false,"data":[{"id":"in_1","status":"paid","amount_paid":10000,"currency":"usd","created":%d}]}`, billed)
+		case "/account":
+			w.WriteHeader(403)
+			_, _ = fmt.Fprintf(w, `{"error":{"message":"The provided key does not have the required permissions for this endpoint on account '%s'."}}`, account)
+		default:
+			_, _ = w.Write([]byte(`{"has_more":false,"data":[]}`))
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+// stripeKeyClient reads from the fake, with Connect OAuth not configured, as in production.
+func stripeKeyClient(f *fakeKeyProvider) *stripeconnect.Client {
+	return stripeconnect.New(func() stripeconnect.Config {
+		return stripeconnect.Config{APIBase: f.srv.URL, ConnectBase: f.srv.URL}
+	})
+}
+
 func TestAPIKeyConnectorsImportAndDisconnect(t *testing.T) {
-	for _, kind := range []string{"paddle", "lemon_squeezy", "dodo_payments"} {
+	for _, kind := range []string{"stripe", "paddle", "lemon_squeezy", "dodo_payments"} {
 		t.Run(kind, func(t *testing.T) {
 			pool := newTestPool(t)
 			ctx := context.Background()
 			var fake *fakeKeyProvider
 			svc := newRevenueTest(t, pool, newFakeConnect(t))
 			switch kind {
+			case "stripe":
+				fake = newFakeStripeKey(t)
+				svc.WithClient(stripeKeyClient(fake))
 			case "paddle":
 				fake = newFakePaddle(t)
 				svc.WithAPIKeyProviders(fake.srv.URL, "", "")
@@ -163,8 +211,8 @@ func TestAPIKeyConnectorsImportAndDisconnect(t *testing.T) {
 					t.Fatal("error echoes the key")
 				}
 			}
-			if err := svc.ConnectAPIKey(ctx, seller, product, "stripe", fake.goodKey); err == nil {
-				t.Fatal("stripe accepted an API key")
+			if err := svc.ConnectAPIKey(ctx, seller, product, "plausible", fake.goodKey); err == nil {
+				t.Fatal("plausible accepted a revenue key")
 			}
 			if src, err := repos.RevenueSource(ctx, pool, product, kind); err == nil && src.TokenEnc != "" {
 				t.Fatalf("a rejected key was stored: %+v", src)
@@ -313,5 +361,66 @@ func TestDodoRevokedOnSyncDisconnects(t *testing.T) {
 	src, _ := repos.RevenueSource(ctx, pool, product, "dodo_payments")
 	if src.DisconnectedAt == nil || src.TokenEnc != "" {
 		t.Fatalf("revoked key kept: %+v", src)
+	}
+}
+
+// An OAuth deauthorization for the same account must not end a link that reads
+// with a pasted key; Stripe refusing the key does.
+func TestStripeKeyLinkIgnoresDeauthorizeWebhook(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	fake := newFakeStripeKey(t)
+	svc := newRevenueTest(t, pool, newFakeConnect(t)).WithClient(stripeKeyClient(fake))
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+	product := newPostRevenueProduct(t, pool, NewStudioService(pool), seller, "Stripe key")
+	if err := svc.ConnectAPIKey(ctx, seller, product, "stripe", fake.goodKey); err != nil {
+		t.Fatal(err)
+	}
+	src, err := repos.RevenueSource(ctx, pool, product, "stripe")
+	if err != nil || !strings.HasPrefix(src.ExternalRef, "acct_") {
+		t.Fatalf("source = %+v err = %v, want the account id", src, err)
+	}
+	body := fmt.Sprintf(`{"type":"account.application.deauthorized","account":%q}`, src.ExternalRef)
+	if err := svc.HandleConnectWebhook(ctx, []byte(body), ""); err != nil {
+		t.Fatal(err)
+	}
+	if src, _ = repos.RevenueSource(ctx, pool, product, "stripe"); src.DisconnectedAt != nil || src.TokenEnc == "" {
+		t.Fatalf("webhook ended a key link: %+v", src)
+	}
+	fake.goodKey = "rk_live_deleted" // the seller deleted the key in Stripe
+	svc.SyncDue(ctx)
+	if src, _ = repos.RevenueSource(ctx, pool, product, "stripe"); src.DisconnectedAt == nil || src.TokenEnc != "" {
+		t.Fatalf("revoked key kept: %+v", src)
+	}
+}
+
+func TestStripeKeyRefusals(t *testing.T) {
+	pool := newTestPool(t)
+	fake := newFakeStripeKey(t)
+	svc := newRevenueTest(t, pool, newFakeConnect(t)).WithClient(stripeKeyClient(fake))
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+	product := newPostRevenueProduct(t, pool, NewStudioService(pool), seller, "Refused keys")
+	for key, want := range map[string]string{
+		"sk_live_abc": "full access", "rk_test_abc": "test-mode", "sk_test_abc": "test-mode", "pk_live_abc": "didn't accept",
+	} {
+		err := svc.ConnectAPIKey(context.Background(), seller, product, "stripe", key)
+		if err == nil {
+			t.Fatalf("%s accepted", key)
+		}
+		wantCode(t, err, "INVALID_API_KEY")
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", key, err, want)
+		}
+	}
+}
+
+func TestStripeRevokeHint(t *testing.T) {
+	if h := revokeHint("stripe", true); !strings.Contains(h, "delete the key") {
+		t.Fatalf("key hint = %q", h)
+	}
+	if h := revokeHint("stripe", false); !strings.Contains(h, "Connected apps") {
+		t.Fatalf("OAuth hint = %q", h)
 	}
 }

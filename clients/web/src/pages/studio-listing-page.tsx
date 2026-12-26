@@ -17,7 +17,7 @@ import { DomainVerify } from '../features/studio/domain-verify'
 import { NoDomainControl } from '../features/studio/no-domain'
 import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
 import { handoverContract } from '../features/deals/contract'
-import { usePublicSettings } from '../features/platform/api'
+import { usePublicSettings, useStripeConnectOffered } from '../features/platform/api'
 import { FeeSummary } from '../features/deals/fee-summary'
 import { SignatureFields } from '../features/deals/signature-field'
 import { useSigning } from '../features/deals/signing'
@@ -39,7 +39,7 @@ import { ListingBoostCard } from '../features/boosts/boost-card'
 import { MatchesCard } from '../features/matching/matches-card'
 import { PlanStep } from '../features/promotions/plan-step'
 import { SocialPostsCard } from '../features/promotions/social-opt-out'
-import { ConnectStripeButton } from '../features/studio/revenue-source'
+import { ConnectStripeButton, RevenueSourceRows } from '../features/studio/revenue-source'
 import { RevenueHandoverCard } from '../features/studio/revenue-handover'
 import type { ReadinessKey, SourceKind, StudioProduct } from '../features/studio/schemas'
 
@@ -91,13 +91,14 @@ function checklistItems(product: StudioProduct) {
   })
 }
 
-type EditorKey = 'runbook' | 'accounts' | 'listing_copy' | 'handover_terms' | 'domain' | 'channel_details' | 'channel_revenue_review'
+type EditorKey = 'verify_revenue' | 'connect_revenue_source' | 'runbook' | 'accounts' | 'listing_copy' | 'handover_terms' | 'domain' | 'channel_details' | 'channel_revenue_review'
 
 function ReadinessChecklist({ product }: { product: StudioProduct }) {
   const [editing, setEditing] = useState<EditorKey | null>(null)
   const [keepDomainResult, setKeepDomainResult] = useState(false)
   const [domainRevision, setDomainRevision] = useState(0)
   const confirm = useConfirmPrice(product.id)
+  const stripeOAuth = useStripeConnectOffered()
   const items = checklistItems(product)
   const reviewNote = channelReviewNote(product.channelReview)
   // Recommended steps show on the list but never count towards publishing.
@@ -141,7 +142,8 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
       }
       case 'verify_revenue':
       case 'connect_revenue_source':
-        return isDone ? null : <ConnectStripeButton product={product} label="Connect Stripe" />
+        if (isDone) return null
+        return stripeOAuth ? <ConnectStripeButton product={product} label="Connect Stripe" /> : edit(key, 'Connect')
       case 'runbook':
         return edit('runbook', 'Add')
       case 'accounts':
@@ -194,6 +196,13 @@ function ReadinessChecklist({ product }: { product: StudioProduct }) {
     }
     if (editing !== key) return null
     switch (key) {
+      case 'verify_revenue':
+      case 'connect_revenue_source':
+        return (
+          <ul className="mt-4 space-y-4">
+            <RevenueSourceRows product={product} />
+          </ul>
+        )
       case 'runbook':
         return <RunbookEditor product={product} onDone={close} />
       case 'accounts':

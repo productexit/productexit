@@ -1,5 +1,5 @@
 import { longDate } from '../../lib/format'
-import { ApiKeySourceRow, StripeSourceRow } from './revenue-source'
+import { RevenueSourceRows } from './revenue-source'
 import type { SourceKind, StudioProduct } from './schemas'
 
 function providerName(kind: SourceKind): string {
@@ -61,10 +61,7 @@ export function RevenueHandoverCard({ product }: { product: StudioProduct }) {
         Your account’s figures start in {monthYear(h.importFrom)}. Earlier months keep the seller’s history.
       </p>
       <ul className="mt-4 space-y-4">
-        {!held.has('stripe') && <StripeSourceRow product={product} />}
-        {!held.has('paddle') && <ApiKeySourceRow product={product} kind="paddle" />}
-        {!held.has('lemon_squeezy') && <ApiKeySourceRow product={product} kind="lemon_squeezy" />}
-        {!held.has('dodo_payments') && <ApiKeySourceRow product={product} kind="dodo_payments" />}
+        <RevenueSourceRows product={product} without={held} />
       </ul>
     </section>
   )

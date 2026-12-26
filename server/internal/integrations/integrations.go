@@ -61,7 +61,7 @@ var Defs = []Def{
 	{Key: "STRIPE_SECRET_KEY", Group: "stripe", Label: "Secret key", Help: "sk_live_… or sk_test_…", Secret: true},
 	{Key: "STRIPE_WEBHOOK_SECRET", Group: "stripe", Label: "Webhook signing secret", Help: "whsec_… for /api/v1/webhooks/stripe", Secret: true},
 	{Key: "STRIPE_API_BASE", Group: "stripe", Label: "API base URL", Help: "Leave empty for https://api.stripe.com/v1", URL: true},
-	{Key: "STRIPE_CONNECT_CLIENT_ID", Group: "stripe", Label: "Connect client ID", Help: "ca_… from Stripe Connect settings. Sellers link their own Stripe account read-only; the OAuth redirect URI is <site>/api/v1/oauth/stripe/callback"},
+	{Key: "STRIPE_CONNECT_CLIENT_ID", Group: "stripe", Label: "Connect client ID", Help: "Leave empty unless Stripe support has allowed read-only OAuth for this account: Stripe refuses it to platforms by default, and sellers then paste a read-only key instead. ca_… from Stripe Connect settings; the OAuth redirect URI is <site>/api/v1/oauth/stripe/callback"},
 	{Key: "STRIPE_CONNECT_WEBHOOK_SECRET", Group: "stripe", Label: "Connect webhook signing secret", Help: "whsec_… for the Connect endpoint /api/v1/webhooks/stripe/connect (event account.application.deauthorized)", Secret: true},
 
 	{Key: "CHECKR_API_KEY", Group: "checkr", Label: "API key", Secret: true},

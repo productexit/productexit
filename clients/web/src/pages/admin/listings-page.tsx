@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useAdminListings, type AdminListingFilters, type AdminListingRow } from '../../features/admin/listings-api'
+import { listingSortColumns, useAdminListings, type AdminListingFilters, type AdminListingRow, type ListingSort } from '../../features/admin/listings-api'
+import { SortHeader } from '../../features/admin/sort-header'
 import { listingStatusLabel, listingStatusTone } from '../../features/studio/labels'
 import { listingStatusSchema } from '../../features/studio/schemas'
 import { money, shortDate } from '../../lib/format'
@@ -17,9 +18,10 @@ export function AdminListingsPage() {
     query: params.get('q') ?? '',
     flagged: params.get('flagged') === 'true',
   }
-  const listings = useAdminListings(filters)
+  const sort = sortFrom(params)
+  const listings = useAdminListings(filters, sort)
 
-  function update(next: Partial<Record<'status' | 'q' | 'flagged', string>>) {
+  function update(next: Partial<Record<'status' | 'q' | 'flagged' | 'sort' | 'order', string>>) {
     const merged = new URLSearchParams(params)
     for (const [k, v] of Object.entries(next)) {
       if (v) merged.set(k, v)
@@ -33,7 +35,9 @@ export function AdminListingsPage() {
     update({ q: draft.trim() })
   }
 
-  const rows = listings.data?.pages.flatMap((p) => p.listings) ?? []
+  // A listing that moves while you page through a sorted table can come back: show it once.
+  const rows = [...new Map(listings.data?.pages.flatMap((p) => p.listings).map((l) => [l.id, l])).values()]
+  const sorting = { sort, onSort: (next: ListingSort | null) => update({ sort: next?.column ?? '', order: next?.order ?? '' }) }
 
   return (
     <div>
@@ -85,18 +89,18 @@ export function AdminListingsPage() {
         ) : rows.length === 0 ? (
           <p className="p-6 text-slate-600">No listings match.</p>
         ) : (
-          <table className="w-full text-left text-[15px]">
+          <table className="w-full text-left text-[15px]" aria-busy={listings.isPlaceholderData}>
             <thead className="border-b border-slate-200 text-sm text-slate-500">
               <tr>
-                <th className="px-4 py-3 font-medium">Listing</th>
-                <th className="px-4 py-3 font-medium">Seller</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Price</th>
-                <th className="px-4 py-3 font-medium">Offers</th>
-                <th className="px-4 py-3 font-medium">Flags</th>
+                <SortHeader column="name" label="Listing" className="px-4 py-3" {...sorting} />
+                <SortHeader column="seller" label="Seller" className="px-4 py-3" {...sorting} />
+                <SortHeader column="status" label="Status" className="px-4 py-3" {...sorting} />
+                <SortHeader column="price" label="Price" first="desc" className="px-4 py-3" {...sorting} />
+                <SortHeader column="offers" label="Offers" first="desc" className="px-4 py-3" {...sorting} />
+                <SortHeader column="flags" label="Flags" first="desc" className="px-4 py-3" {...sorting} />
               </tr>
             </thead>
-            <tbody>
+            <tbody className={listings.isPlaceholderData ? 'opacity-60' : ''}>
               {rows.map((l) => (
                 <Row key={l.id} l={l} />
               ))}
@@ -119,6 +123,12 @@ export function AdminListingsPage() {
       </section>
     </div>
   )
+}
+
+/** The order in the address, or null (newest first) when there is none we know. */
+function sortFrom(params: URLSearchParams): ListingSort | null {
+  const column = listingSortColumns.find((c) => c === params.get('sort'))
+  return column ? { column, order: params.get('order') === 'desc' ? 'desc' : 'asc' } : null
 }
 
 function Row({ l }: { l: AdminListingRow }) {

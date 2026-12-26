@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -75,6 +76,15 @@ func (h *handlers) listAuditLog(w http.ResponseWriter, r *http.Request, userID u
 	return nil
 }
 
+// adminSortParam reads a staff table's ?sort=&order=. The service checks the column.
+func adminSortParam(q url.Values) (repos.AdminSort, error) {
+	order := q.Get("order")
+	if order != "" && order != "asc" && order != "desc" {
+		return repos.AdminSort{}, apierr.Validation("order must be asc or desc.")
+	}
+	return repos.AdminSort{Column: q.Get("sort"), Desc: order == "desc"}, nil
+}
+
 func (h *handlers) listAdminUsers(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	q := r.URL.Query()
 	limit, err := int64Param(q, "limit")
@@ -85,10 +95,15 @@ func (h *handlers) listAdminUsers(w http.ResponseWriter, r *http.Request, userID
 	if err != nil {
 		return err
 	}
+	sort, err := adminSortParam(q)
+	if err != nil {
+		return err
+	}
 	page, err := h.deps.Admin.SearchUsers(r.Context(), userID, repos.AdminUserFilter{
 		Query:  q.Get("q"),
 		Role:   q.Get("role"),
 		Status: q.Get("status"),
+		Sort:   sort,
 	}, int(limit), int(offset))
 	if err != nil {
 		return err

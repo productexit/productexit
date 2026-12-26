@@ -28,8 +28,12 @@ func (h *handlers) requireStaff(next http.Handler) http.Handler {
 
 func (h *handlers) adminListings(w http.ResponseWriter, r *http.Request, actor uuid.UUID) error {
 	q := r.URL.Query()
+	sort, err := adminSortParam(q)
+	if err != nil {
+		return err
+	}
 	query := service.AdminListingQuery{
-		Status: q.Get("status"), Query: q.Get("q"), Flagged: q.Get("flagged") == "true", Cursor: q.Get("cursor"),
+		Status: q.Get("status"), Query: q.Get("q"), Flagged: q.Get("flagged") == "true", Cursor: q.Get("cursor"), Sort: sort,
 	}
 	if s := q.Get("sellerId"); s != "" {
 		id, err := uuid.Parse(s)

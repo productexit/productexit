@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useAdminUsers, type AdminUser, type AdminUserList, type UserFilters } from '../../features/admin/api'
+import { useAdminUsers, type AdminUser, type AdminUserList, type UserFilters, type UserSort } from '../../features/admin/api'
+import { SortHeader } from '../../features/admin/sort-header'
 import { formatCount, shortDate } from '../../lib/format'
 import { platformRoleSchema } from '../../lib/schemas'
 import { identityLabel, roleLabel } from '../../features/admin/labels'
@@ -14,7 +15,8 @@ export function AdminUsersPage() {
   const initial = params.get('q')?.trim() ?? ''
   const [draft, setDraft] = useState(initial)
   const [filters, setFilters] = useState<UserFilters>({ query: initial, role: '', status: '' })
-  const people = useAdminUsers(filters)
+  const [sort, setSort] = useState<UserSort | null>(null)
+  const people = useAdminUsers(filters, sort)
 
   function onSearch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -73,7 +75,8 @@ export function AdminUsersPage() {
           <p role="alert" className="text-red-700">{people.error.message}</p>
         ) : (
           <>
-            <Results people={uniquePeople(people.data.pages)} total={people.data.pages.at(-1)?.total ?? 0} filtered={Boolean(filters.query || filters.role || filters.status)} query={filters.query} />
+            <Results people={uniquePeople(people.data.pages)} total={people.data.pages.at(-1)?.total ?? 0} filtered={Boolean(filters.query || filters.role || filters.status)} query={filters.query}
+              sort={sort} onSort={setSort} loading={people.isPlaceholderData} />
             {people.isFetchNextPageError && <p role="alert" className="mt-3 text-sm text-red-700">{people.error.message}</p>}
             {people.hasNextPage && (
               <button type="button" aria-disabled={people.isFetchingNextPage} onClick={() => { if (!people.isFetchingNextPage) void people.fetchNextPage() }}
@@ -88,12 +91,24 @@ export function AdminUsersPage() {
   )
 }
 
+/** The order the server uses when none is asked for. */
+const byName: UserSort = { column: 'name', order: 'asc' }
+
 /** Someone who joins while you page shifts everyone down by one: show each account once. */
 function uniquePeople(pages: AdminUserList[]): AdminUser[] {
   return [...new Map(pages.flatMap((p) => p.users).map((u) => [u.id, u])).values()]
 }
 
-function Results({ people, total, filtered, query }: { people: AdminUser[]; total: number; filtered: boolean; query: string }) {
+function Results({ people, total, filtered, query, sort, onSort, loading }: {
+  people: AdminUser[]
+  total: number
+  filtered: boolean
+  query: string
+  sort: UserSort | null
+  onSort: (next: UserSort | null) => void
+  loading: boolean
+}) {
+  const sorting = { sort: sort ?? byName, onSort }
   const summary = filtered
     ? `${formatCount(total)} ${total === 1 ? 'match' : 'matches'}${query ? ` for "${query}"` : ''}`
     : `${formatCount(total)} ${total === 1 ? 'account' : 'accounts'}`
@@ -104,17 +119,17 @@ function Results({ people, total, filtered, query }: { people: AdminUser[]; tota
         <p className="mt-4 text-slate-600">No accounts match that search.</p>
       ) : (
         <div className="relative mt-3 overflow-x-auto">
-          <table className="w-full min-w-[42rem] text-left">
+          <table className="w-full min-w-[42rem] text-left" aria-busy={loading}>
             <thead>
               <tr className="border-b border-slate-200 text-sm text-slate-500">
-                <th scope="col" className="py-2 pr-4 font-medium">Name</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Email</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Joined</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Identity</th>
-                <th scope="col" className="py-2 font-medium">Status</th>
+                <SortHeader column="name" label="Name" className="py-2 pr-4" {...sorting} />
+                <SortHeader column="email" label="Email" className="py-2 pr-4" {...sorting} />
+                <SortHeader column="joined" label="Joined" first="desc" className="py-2 pr-4" {...sorting} />
+                <SortHeader column="identity" label="Identity" className="py-2 pr-4" {...sorting} />
+                <SortHeader column="status" label="Status" className="py-2" {...sorting} />
               </tr>
             </thead>
-            <tbody>
+            <tbody className={loading ? 'opacity-60' : ''}>
               {people.map((p) => (
                 <tr key={p.id} className="border-b border-slate-100 last:border-0">
                   <td className="py-3 pr-4 font-medium whitespace-nowrap">

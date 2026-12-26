@@ -41,6 +41,7 @@ type AdminListingQuery struct {
 	SellerID *uuid.UUID
 	Flagged  bool
 	Cursor   string
+	Sort     repos.AdminSort
 }
 
 var listingStatuses = []string{
@@ -56,8 +57,11 @@ func (s *AdminService) Listings(ctx context.Context, actorID uuid.UUID, q AdminL
 	if q.Status != "" && !slices.Contains(listingStatuses, q.Status) {
 		return models.AdminListingPage{}, apierr.Validation("Unknown listing status.")
 	}
+	if q.Sort.Column != "" && !repos.ValidAdminListingSort(q.Sort.Column) {
+		return models.AdminListingPage{}, apierr.Validation("Listings can't be sorted by that column.")
+	}
 	return repos.AdminListings(ctx, s.pool, repos.AdminListingFilter{
-		Status: q.Status, Query: strings.TrimSpace(q.Query), SellerID: q.SellerID, Flagged: q.Flagged, Cursor: q.Cursor,
+		Status: q.Status, Query: strings.TrimSpace(q.Query), SellerID: q.SellerID, Flagged: q.Flagged, Cursor: q.Cursor, Sort: q.Sort,
 	})
 }
 

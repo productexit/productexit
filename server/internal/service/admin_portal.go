@@ -51,6 +51,9 @@ func (s *AdminService) SearchUsers(ctx context.Context, actorID uuid.UUID, f rep
 	if f.Status != "" && f.Status != "active" && f.Status != "suspended" {
 		return models.AdminUserList{}, apierr.Validation("Status must be active or suspended.")
 	}
+	if f.Sort.Column != "" && !repos.ValidAdminUserSort(f.Sort.Column) {
+		return models.AdminUserList{}, apierr.Validation("Accounts can't be sorted by that column.")
+	}
 	if limit <= 0 {
 		limit = adminPageSize
 	}

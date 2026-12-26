@@ -59,6 +59,8 @@ extension ListingSections {
     public struct SellerCard: Hashable, Sendable {
         public let id: String
         public let name: String
+        /// False while the NDA hides who they are: there is no profile to open.
+        public let opensProfile: Bool
         /// "Backend engineer · member since 2026".
         public let subtitle: String
         /// "4.5 (3 reviews)", or "No reviews yet".
@@ -72,9 +74,11 @@ extension ListingSections {
             let s = d.seller
             id = s.id
             name = s.displayName
+            opensProfile = s.nameHidden != true
             let year = Calendar(identifier: .gregorian).component(.year, from: s.memberSince)
             subtitle = [s.headline, "member since \(year)"].filter { !$0.isEmpty }.joined(separator: " · ")
-            rating = RatingText.summary(average: s.ratingAverage, count: s.ratingCount, locale: format.locale)
+            rating = s.nameHidden == true ? "Name and reviews are shared once the seller approves your NDA."
+                : RatingText.summary(average: s.ratingAverage, count: s.ratingCount, locale: format.locale)
             identityVerified = s.identityVerified
             backgroundClear = s.backgroundClear
             avatarPath = s.avatarUrl

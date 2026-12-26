@@ -135,8 +135,11 @@ type ListingTech struct {
 
 // PublicSeller is what buyers see about a seller. Never includes contact details.
 type PublicSeller struct {
-	ID               uuid.UUID `json:"id"`
-	DisplayName      string    `json:"displayName"`
+	// ID is the seller's account, or the listing's id while NameHidden.
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"displayName"`
+	// NameHidden is true while the NDA hides who the seller is from the visitor.
+	NameHidden       bool      `json:"nameHidden"`
 	Headline         string    `json:"headline"`
 	MemberSince      time.Time `json:"memberSince"`
 	ProductsSold     int       `json:"productsSold"`

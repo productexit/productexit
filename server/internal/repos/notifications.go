@@ -279,7 +279,7 @@ func DeleteOldNotifications(ctx context.Context, db DBTX, cutoff time.Time) (int
 type UnreadMessages struct {
 	Count      int
 	FirstBody  string
-	SenderName string
+	SenderName string // masked too, while the NDA hides the seller
 	ListingID  uuid.UUID
 	Listing    string // as the recipient may see it: masked while the NDA hides it
 }
@@ -297,7 +297,7 @@ func UnreadMessagesFor(ctx context.Context, db DBTX, conversationID, userID uuid
 		         WHERE m.conversation_id = c.id AND m.sender_id <> $2
 		           AND m.created_at > CASE WHEN c.buyer_id = $2 THEN c.buyer_last_read_at ELSE c.seller_last_read_at END
 		         ORDER BY m.created_at LIMIT 1), ''),
-		       o.display_name
+		       `+otherNameSQL("$2")+`
 		FROM conversations c
 		JOIN listings l ON l.id = c.listing_id
 		JOIN products p ON p.id = l.product_id

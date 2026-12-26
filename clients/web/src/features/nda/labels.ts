@@ -5,6 +5,8 @@ export function ndaSectionLabel(section: NDASection): string {
   switch (section) {
     case 'identity':
       return 'Product name, logo and links'
+    case 'seller':
+      return 'Seller’s name and profile'
     case 'description':
       return 'Description and reason for selling'
     case 'financials':
@@ -27,6 +29,8 @@ export function ndaSectionHelp(section: NDASection): string {
   switch (section) {
     case 'identity':
       return 'Buyers see “Confidential listing”. Your tagline and category still show, so keep them generic.'
+    case 'seller':
+      return 'Buyers see “Confidential seller” on the listing and in messages. They still see your full name when they open the NDA to sign it. Don’t mention your name in the description.'
     case 'description':
       return 'The About section and why you’re selling.'
     case 'financials':
@@ -55,6 +59,7 @@ export function ndaChannelSectionHelp(section: NDASection): string {
       return 'Monthly revenue and profit, and the date staff reviewed them.'
     case 'traction':
       return 'Subscribers and monthly views.'
+    case 'seller':
     case 'media':
     case 'tech':
       return ndaSectionHelp(section)

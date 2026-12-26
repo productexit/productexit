@@ -169,7 +169,7 @@ export function NdaPanel({ listing }: { listing: ListingDetail }) {
     case 'pending':
       action = (
         <p role="status" className="rounded-xl bg-white p-3 text-[15px] text-slate-700 ring-1 ring-slate-200">
-          You signed the NDA and we emailed you a copy. {listing.seller.displayName} is reviewing your request.
+          You signed the NDA and we emailed you a copy. {listing.seller.nameHidden ? 'The seller' : listing.seller.displayName} is reviewing your request.
         </p>
       )
       break

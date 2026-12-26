@@ -116,11 +116,30 @@ func readConversationNotifications(ctx context.Context, db DBTX, conversationID,
 	return err
 }
 
+// otherHiddenSQL is true when the other side of conversation c is a seller whose
+// NDA still hides who they are from the user in placeholder viewer.
+func otherHiddenSQL(viewer string) string {
+	return `(c.buyer_id = ` + viewer + ` AND ` + sellerHiddenSQL(viewer) + `)`
+}
+
+// otherNameSQL is the name of o, the other side of conversation c, as the user
+// in placeholder viewer may see it.
+func otherNameSQL(viewer string) string {
+	return `(CASE WHEN ` + otherHiddenSQL(viewer) + ` THEN '` + models.ConfidentialSeller + `' ELSE o.display_name END)`
+}
+
+// senderIDSQL is who sent message m of conversation c, for the user in
+// placeholder viewer: the listing's id stands in for a hidden seller's.
+func senderIDSQL(viewer string) string {
+	return `(CASE WHEN m.sender_id = c.seller_id AND ` + otherHiddenSQL(viewer) + ` THEN c.listing_id ELSE m.sender_id END)`
+}
+
 // $1 is the viewer. The listing's name stays confidential until its NDA lets them see it.
 var summarySelect = `
 	SELECT c.id, c.listing_id, ` + listingNameSQL("$1") + `,
 	       CASE WHEN c.buyer_id = $1 THEN 'buyer' ELSE 'seller' END,
-	       o.id, o.display_name, o.avatar_file, o.updated_at,
+	       CASE WHEN ` + otherHiddenSQL("$1") + ` THEN c.listing_id ELSE o.id END, ` + otherNameSQL("$1") + `,
+	       CASE WHEN ` + otherHiddenSQL("$1") + ` THEN '' ELSE o.avatar_file END, o.updated_at,
 	       COALESCE((SELECT ` + chatBodySQL("m") + ` FROM conversation_messages m WHERE m.conversation_id = c.id
 	                 ORDER BY m.created_at DESC LIMIT 1), ''),
 	       c.last_message_at,
@@ -188,12 +207,16 @@ func UnreadConversationCount(ctx context.Context, db DBTX, userID uuid.UUID) (in
 func ChatMessages(ctx context.Context, db DBTX, conversationID, viewerID uuid.UUID, limit int) ([]models.ChatMessage, error) {
 	rows, err := db.Query(ctx, `
 		SELECT * FROM (
-		  SELECT m.id, m.sender_id, `+chatBodySQL("m")+`, m.created_at,
-		         (SELECT count(*) FROM message_likes l WHERE l.message_id = m.id),
-		         EXISTS (SELECT 1 FROM message_likes l WHERE l.message_id = m.id AND l.user_id = $2),
+		  SELECT m.id, `+senderIDSQL("$2")+`, `+chatBodySQL("m")+`, m.created_at,
+		         (SELECT count(*) FROM message_likes ml WHERE ml.message_id = m.id),
+		         EXISTS (SELECT 1 FROM message_likes ml WHERE ml.message_id = m.id AND ml.user_id = $2),
 		         EXISTS (SELECT 1 FROM message_reports r WHERE r.message_id = m.id AND r.reporter_id = $2),
 		         m.removed_at IS NOT NULL
-		  FROM conversation_messages m WHERE m.conversation_id = $1
+		  FROM conversation_messages m
+		  JOIN conversations c ON c.id = m.conversation_id
+		  JOIN listings l ON l.id = c.listing_id
+		  JOIN products p ON p.id = l.product_id
+		  WHERE m.conversation_id = $1
 		  ORDER BY m.created_at DESC LIMIT $3) t
 		ORDER BY created_at`, conversationID, viewerID, limit)
 	if err != nil {

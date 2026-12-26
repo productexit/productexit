@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/apierr"
@@ -81,15 +80,25 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email, ip string
 }
 
 // ConfirmPasswordReset sets a new password from a reset link, revokes every
-// session, turns off two-factor, and spends the link. It does not sign the
-// person in. Clearing MFA matters when someone else enrolled it: the reset
-// link proves control of the inbox, and the old authenticator must not lock
-// the owner out.
+// session, and spends the link. It does not sign the person in. Two-factor
+// stays on: the link proves control of the inbox only, and a second factor
+// that the inbox can remove is no second factor. Someone who has lost their
+// device uses a recovery code or the identity reset (MFAService.ResetForUser).
+// A setup that was never confirmed is dropped.
 func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, password string) error {
 	if n := utf8.RuneCountInString(password); n < minPasswordLen || n > maxPasswordLen {
 		return apierr.Validation(fmt.Sprintf("Password must be between %d and %d characters.", minPasswordLen, maxPasswordLen))
 	}
 	if rawToken == "" {
+		return errResetTokenInvalid
+	}
+	// Before the slow work below, so a made-up token costs one lookup and never
+	// a password hash. The transaction checks it again under lock.
+	usable, err := repos.PasswordResetUsable(ctx, s.pool, auth.HashRefreshToken(rawToken))
+	if err != nil {
+		return err
+	}
+	if !usable {
 		return errResetTokenInvalid
 	}
 	if err := s.checkPasswordBreach(ctx, password); err != nil {
@@ -132,40 +141,16 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, rawToken, passwo
 		if err := repos.DeleteUserPushDevices(ctx, tx, user.ID); err != nil {
 			return err
 		}
-		cleared, err := clearMFA(ctx, tx, user.ID)
-		if err != nil {
+		if err := repos.DeletePendingMFA(ctx, tx, user.ID); err != nil {
 			return err
 		}
-		if err := repos.AddAudit(ctx, tx, user.ID, "password_reset", "user", user.ID, nil); err != nil {
-			return err
-		}
-		if !cleared {
-			return nil
-		}
-		return repos.AddAudit(ctx, tx, user.ID, "mfa.cleared_on_password_reset", "user", user.ID, nil)
+		return repos.AddAudit(ctx, tx, user.ID, "password_reset", "user", user.ID, nil)
 	})
 	if err != nil {
 		return err
 	}
 	s.sendAsync(ctx, user, emailtpl.PasswordChanged, nil)
 	return nil
-}
-
-// clearMFA deletes a pending or enabled authenticator and its recovery codes.
-// It reports whether anything was stored. Call it inside the reset transaction,
-// after the user row is locked.
-func clearMFA(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (bool, error) {
-	_, err := repos.LockMFA(ctx, tx, userID)
-	if errors.Is(err, repos.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := repos.DeleteMFA(ctx, tx, userID); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // sendAsync emails a user in the background, after the state change has

@@ -17,6 +17,7 @@ struct TwoFactorTests {
     init() async {
         client = await server.signedIn().client
         setup = TwoFactorSetup(client: client)
+        setup.password = "my password"
         server["\(root)/setup"] = key
         server["\(root)/confirm"] = codes
         server[root] = Self.status(false)
@@ -35,6 +36,13 @@ struct TwoFactorTests {
         guard case .codes(let shown) = setup.step else { Issue.record("no codes"); return }
         #expect(shown.codes == ["AAAA-BBBB", "CCCC-DDDD"] && setup.code.isEmpty)
         #expect(server.bodies(to: "\(root)/confirm") as NSArray == [["code": "123456"]])
+        #expect(server.bodies(to: "\(root)/setup") as NSArray == [["password": "my password"]] && setup.password.isEmpty)
+    }
+
+    @Test func startingNeedsThePassword() async {
+        setup.password = ""
+        await setup.start()
+        #expect(setup.step == .start && setup.notice != nil && server.requests(to: "\(root)/setup").isEmpty)
     }
 
     @Test func aWrongCodeSitsOnItsField() async {

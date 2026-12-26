@@ -5,8 +5,10 @@ package emailtpl
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"strings"
 	"text/template"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/productexit/productexit/server/internal/apierr"
@@ -34,6 +36,8 @@ const (
 	MFAResetRequested        = "mfa_reset_requested"
 	AccountDeletionScheduled = "account_deletion_scheduled"
 	AccountDeleted           = "account_deleted"
+	DataExportRequested      = "data_export_requested"
+	AdminSecurityAlert       = "admin_security_alert"
 	DataExportReady          = "data_export_ready"
 	DDReviewDelivered        = "dd_review_delivered"
 	DealInstallmentDue       = "deal_installment_due"
@@ -305,6 +309,43 @@ The Product Exit team
 `,
 	},
 	{
+		Key:         AdminSecurityAlert,
+		Name:        "Admin security alert",
+		Description: "Sent to every admin when integration settings or a staff role change.",
+		Variables: []Variable{
+			{"Name", "The admin's display name", "Alex Rivera"},
+			{"Actor", "Who made the change", "Sam Lee (sam@example.com)"},
+			{"Change", "What they did", "changed the role of kim@example.com from user to admin"},
+		},
+		Subject: "Admin change on Product Exit",
+		Body: `Hi {{.Name}},
+
+{{.Actor}} {{.Change}}.
+
+If you don't recognise this, act now: sign in, check the audit log, remove that person's admin role, and replace the affected credentials.
+
+The Product Exit team
+`,
+	},
+	{
+		Key:         DataExportRequested,
+		Name:        "Data export requested",
+		Description: "Sent as soon as someone asks for a copy of their data, so the owner notices if it wasn't them.",
+		Variables: []Variable{
+			{"Name", "The person's display name", "Alex Rivera"},
+			{"Email", "The account's email address", "alex@example.com"},
+		},
+		Subject: "A copy of your Product Exit data was requested",
+		Body: `Hi {{.Name}},
+
+Someone signed in to your Product Exit account ({{.Email}}) asked for a copy of all its data. We'll email you when it's ready.
+
+If this wasn't you, change your password right away, which signs out every other device, and contact support.
+
+The Product Exit team
+`,
+	},
+	{
 		Key:         DataExportReady,
 		Name:        "Data export ready",
 		Description: "Sent when a requested copy of someone's data is ready to download. The link expires after seven days.",
@@ -567,6 +608,7 @@ func parse(name, text string) (*template.Template, error) {
 
 // Render fills subject and body with data. The subject is flattened to one line.
 func Render(subject, body string, data map[string]string) (string, string, error) {
+	data = plainNames(data)
 	s, err := execute("subject", subject, data)
 	if err != nil {
 		return "", "", err
@@ -577,6 +619,23 @@ func Render(subject, body string, data map[string]string) (string, string, error
 	}
 	s = strings.Join(strings.Fields(s), " ")
 	return s, b, nil
+}
+
+// personKeys are the values that hold a person's name, which they typed themselves.
+var personKeys = []string{"Name", "Buyer", "Seller", "Other", "Signer", "SignedName", "Owner", "Member"}
+
+// plainNames keeps names on one line and free of links. New names are checked
+// when they are saved; this covers the ones saved before that.
+func plainNames(data map[string]string) map[string]string {
+	out := maps.Clone(data)
+	for _, k := range personKeys {
+		if v, ok := out[k]; ok {
+			out[k] = strings.ReplaceAll(strings.Join(strings.FieldsFunc(v, func(r rune) bool {
+				return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+			}), " "), "://", " ")
+		}
+	}
+	return out
 }
 
 func execute(name, text string, data map[string]string) (string, error) {

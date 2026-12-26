@@ -455,11 +455,13 @@ func ConfirmSupportSession(ctx context.Context, db DBTX, id, dealID uuid.UUID) (
 	return tag.RowsAffected() == 1, nil
 }
 
-// RecordFeeReceivable records the fee on a seller note, due from the seller.
-func RecordFeeReceivable(ctx context.Context, db DBTX, dealID, sellerID uuid.UUID, amountCents int64, currency string) error {
-	_, err := db.Exec(ctx, `INSERT INTO deal_fee_receivables (deal_id, seller_id, amount_cents, currency)
-		VALUES ($1, $2, $3, $4) ON CONFLICT (deal_id) DO NOTHING`, dealID, sellerID, amountCents, currency)
-	return err
+// FeeReceivableCents is the part of a deal's success fee invoiced to the seller
+// after closing, 0 for none. Only seller notes agreed before Escrow.com
+// collected the whole fee have one.
+func FeeReceivableCents(ctx context.Context, db DBTX, dealID uuid.UUID) (int64, error) {
+	var cents int64
+	err := db.QueryRow(ctx, `SELECT COALESCE(sum(amount_cents), 0)::bigint FROM deal_fee_receivables WHERE deal_id = $1`, dealID).Scan(&cents)
+	return cents, err
 }
 
 // FeeReceivableRow is a fee on a seller note that is still to be invoiced.

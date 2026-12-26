@@ -252,6 +252,21 @@ func (c *Client) CancelSubscription(ctx context.Context, id string) error {
 	return err
 }
 
+// InvoiceOfPayment returns the id of the invoice a payment settled, or "" when
+// it settled none.
+func (c *Client) InvoiceOfPayment(ctx context.Context, paymentIntent string) (string, error) {
+	query := url.Values{"payment[type]": {"payment_intent"}, "payment[payment_intent]": {paymentIntent}, "limit": {"1"}}
+	var page struct {
+		Data []struct {
+			Invoice string `json:"invoice"`
+		} `json:"data"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/invoice_payments?"+query.Encode(), nil, "", &page); err != nil || len(page.Data) == 0 {
+		return "", err
+	}
+	return page.Data[0].Invoice, nil
+}
+
 // ExistingInvoice is what a retry needs to know about an invoice that already exists.
 type ExistingInvoice struct {
 	ID       string

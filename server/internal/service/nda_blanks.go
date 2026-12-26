@@ -28,15 +28,18 @@ func ndaBlanksError(blanks []string) *apierr.Error {
 }
 
 // checkNDABlanks runs the upload check on a custom NDA.
-func checkNDABlanks(ctx context.Context, pdf []byte) (string, []string) {
-	r := pdfblanks.Find(ctx, pdf)
+func checkNDABlanks(ctx context.Context, pdf []byte) (string, []string, error) {
+	r, err := pdfblanks.Find(ctx, pdf)
+	if err != nil {
+		return "", nil, err
+	}
 	switch {
 	case !r.Readable:
-		return models.NDACheckUnreadable, []string{}
+		return models.NDACheckUnreadable, []string{}, nil
 	case len(r.Blanks) > 0:
-		return models.NDACheckBlanks, r.Blanks
+		return models.NDACheckBlanks, r.Blanks, nil
 	default:
-		return models.NDACheckClear, []string{}
+		return models.NDACheckClear, []string{}, nil
 	}
 }
 

@@ -84,6 +84,9 @@ func TransferProductOwnership(ctx context.Context, db DBTX, d models.Deal) error
 	if err := RefreshGitHubSource(ctx, db, productID); err != nil {
 		return err
 	}
+	if err := KeepUnsharedFiles(ctx, db, productID, d.BuyerID); err != nil {
+		return err
+	}
 	// A waiting channel review has nothing left to decide, and it is not the buyer's.
 	if _, err := WithdrawChannelReview(ctx, db, productID); err != nil {
 		return err

@@ -19,6 +19,9 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+
+	"github.com/productexit/productexit/server/internal/gate"
+	"github.com/productexit/productexit/server/internal/pdfguard"
 )
 
 // How a signer's SHA-256 was taken.
@@ -127,6 +130,9 @@ func renderOverFile(c context.Context, d Document) ([]byte, error) {
 	}
 	embed := len(d.Original) <= maxEmbeddedOriginal
 	pages, countErr := pageCount(c, d.Original)
+	if notItsFault(c, countErr) {
+		return nil, countErr
+	}
 	if countErr == nil {
 		note := []string{fmt.Sprintf("The first %d page(s) of this PDF are the file as the seller uploaded it. "+
 			"Only the pages after page %d were written by Product Exit, whatever the earlier pages look like.", pages, pages)}
@@ -141,10 +147,12 @@ func renderOverFile(c context.Context, d Document) ([]byte, error) {
 		if embed {
 			attached = append(attached[:len(attached):len(attached)], originalFile(d))
 		}
-		if out, err := merge(c, d.Original, cert); err == nil {
-			if withFiles, err := attach(c, out, attached, d.GeneratedAt); err == nil {
-				return withFiles, nil
-			}
+		out, err := merge(c, d.Original, cert)
+		if err == nil {
+			out, err = attach(c, out, attached, d.GeneratedAt)
+		}
+		if err == nil || notItsFault(c, err) {
+			return out, err
 		}
 	}
 	// The fallback never reads the seller's file, and always carries it.
@@ -157,15 +165,24 @@ func renderOverFile(c context.Context, d Document) ([]byte, error) {
 	return attach(c, cert, append(files, originalFile(d)), d.GeneratedAt)
 }
 
+// notItsFault reports an error that says nothing about the file: the server was
+// busy or stopping. The document is tried again instead of settling for the
+// fallback, because a finished copy never changes.
+func notItsFault(c context.Context, err error) bool {
+	return err != nil && (gate.Busy(err) || c.Err() != nil)
+}
+
 func originalFile(d Document) file {
 	return file{"signed-nda.pdf", "The signed file as uploaded. SHA-256 " + d.OriginalSHA256, d.Original}
 }
 
-// pageCount and merge read a user's file, so a panic in the PDF library is an
-// error here.
+// pageCount and merge read a user's file, so they run under pdfguard's limits,
+// and a panic in the PDF library is an error here.
 func pageCount(c context.Context, pdf []byte) (n int, err error) {
-	defer recoverAs(&err)
-	n, err = api.PageCount(c, bytes.NewReader(pdf), conf())
+	err = pdfguard.Run(c, func(c context.Context) error {
+		n, err = api.PageCount(c, bytes.NewReader(pdf), conf())
+		return err
+	})
 	if err == nil && n < 1 {
 		err = errors.New("execdoc: the file has no pages")
 	}
@@ -173,9 +190,11 @@ func pageCount(c context.Context, pdf []byte) (n int, err error) {
 }
 
 func merge(c context.Context, first, second []byte) (out []byte, err error) {
-	defer recoverAs(&err)
 	var buf bytes.Buffer
-	if err := api.MergeRaw(c, []io.ReadSeeker{bytes.NewReader(first), bytes.NewReader(second)}, &buf, false, conf()); err != nil {
+	err = pdfguard.Run(c, func(c context.Context) error {
+		return api.MergeRaw(c, []io.ReadSeeker{bytes.NewReader(first), bytes.NewReader(second)}, &buf, false, conf())
+	})
+	if err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -185,7 +204,14 @@ func attach(c context.Context, pdf []byte, files []file, when time.Time) (out []
 	if len(files) == 0 {
 		return pdf, nil
 	}
-	defer recoverAs(&err)
+	err = pdfguard.Run(c, func(c context.Context) error {
+		out, err = attachTo(c, pdf, files, when)
+		return err
+	})
+	return out, err
+}
+
+func attachTo(c context.Context, pdf []byte, files []file, when time.Time) ([]byte, error) {
 	ctx, err := api.ReadValidateAndOptimize(c, bytes.NewReader(pdf), conf(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("execdoc: read the PDF: %w", err)
@@ -203,10 +229,4 @@ func attach(c context.Context, pdf []byte, files []file, when time.Time) (out []
 	return buf.Bytes(), nil
 }
 
-func conf() *model.Configuration { return model.NewStatelessConfiguration() }
-
-func recoverAs(err *error) {
-	if v := recover(); v != nil {
-		*err = fmt.Errorf("execdoc: the PDF could not be processed: %v", v)
-	}
-}
+func conf() *model.Configuration { return pdfguard.Conf() }

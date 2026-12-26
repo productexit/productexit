@@ -16,7 +16,8 @@ import (
 )
 
 // The buyer countersigns an accepted seller note before escrow opens (epic 28.2),
-// and the fee on the note is invoiced to the seller once the deal completes.
+// and the fee on an older note, recorded before Escrow.com collected the whole
+// fee, is invoiced to the seller once the deal completes.
 func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	acc, authSvc := newTestAccount(t)
 	pool := acc.pool
@@ -69,6 +70,11 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if n := countIn(t, pool, `SELECT count(*) FROM deal_fee_receivables WHERE deal_id = $1`, dealID); n != 0 {
+		t.Fatal("a new note left part of the fee to be invoiced")
+	}
+	exec(t, pool, `INSERT INTO deal_fee_receivables (deal_id, seller_id, amount_cents, currency) VALUES ($1, $2, 20000, 'USD')`, dealID, seller)
+
 	// Only the buyer countersigns, once.
 	if err := svc.CountersignSellerNote(ctx, seller, dealID, shownNote(t, pool, seller, dealID, esigned("Seller Name"))); err == nil {
 		t.Fatal("the seller countersigned the note")
@@ -89,6 +95,9 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	sum, err := svc.Structures(ctx, buyer, dealID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if sum.SellerNote.DeferredFeeCents != 20_000 {
+		t.Fatalf("deferred fee = %d, want the recorded 20000", sum.SellerNote.DeferredFeeCents)
 	}
 	if sum.SellerNote == nil || sum.SellerNote.BuyerSignedName != "Buyer Name" || sum.SellerNote.BuyerSignedAt == "" {
 		t.Fatalf("countersignature not shown: %+v", sum.SellerNote)

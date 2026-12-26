@@ -216,6 +216,8 @@ export const staffTaskKindSchema = z.enum([
   'boost_launch_failed',
   'boost_meta_rejected',
   'boost_review',
+  'escrow_mismatch',
+  'payment_dispute',
 ])
 export type StaffTaskKind = z.infer<typeof staffTaskKindSchema>
 

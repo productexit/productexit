@@ -26,7 +26,11 @@ func (h *handlers) deleteAccount(w http.ResponseWriter, r *http.Request, userID 
 
 // requestExport queues a data export (epic 26.1). The ZIP is built in the background.
 func (h *handlers) requestExport(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
-	id, err := h.deps.Account.RequestExport(r.Context(), userID)
+	password, err := optionalPassword(w, r)
+	if err != nil {
+		return err
+	}
+	id, err := h.deps.Account.RequestExport(r.Context(), userID, password)
 	if err != nil {
 		return err
 	}

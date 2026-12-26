@@ -82,6 +82,18 @@ type State struct {
 	// PartiesMatch is false when the buyer or seller on Escrow.com is not the
 	// account the deal expects (Escrow.com lets parties be modified).
 	PartiesMatch bool
+	// Currency is Escrow.com's code for it, in lower case.
+	Currency string
+	// BrokerFeeCents is Product Exit's success fee as it stands on Escrow.com,
+	// and BrokerFeeFromSeller is false when anyone but the seller pays it.
+	BrokerFeeCents      int64
+	BrokerFeeFromSeller bool
+}
+
+// CurrencyIs reports whether the transaction is in an ISO currency.
+func (s State) CurrencyIs(iso string) bool {
+	want, ok := Currency(iso)
+	return ok && s.Currency == want
 }
 
 // fee item types are not the asset being sold.
@@ -103,7 +115,7 @@ func normalizeAddress(a string) string { return strings.ToLower(strings.TrimSpac
 
 // State reads the transaction for the expected buyer and seller.
 func (t Transaction) State(buyerEmail, sellerEmail string) State {
-	s := State{Cancelled: t.IsCancelled}
+	s := State{Cancelled: t.IsCancelled, Currency: strings.ToLower(strings.TrimSpace(t.Currency)), BrokerFeeFromSeller: true}
 	var buyerOK, sellerOK bool
 	for _, p := range t.Parties {
 		switch p.Role {
@@ -121,6 +133,18 @@ func (t Transaction) State(buyerEmail, sellerEmail string) State {
 	assets := 0
 	s.Shipped, s.Received = true, true
 	for _, it := range t.Items {
+		if it.Type == "broker_fee" {
+			for _, sc := range it.Schedule {
+				// A "broker fee" paid to one of the parties is not ours.
+				if sameAddress(sc.BeneficiaryCustomer, buyerEmail) || sameAddress(sc.BeneficiaryCustomer, sellerEmail) {
+					continue
+				}
+				s.BrokerFeeCents += int64(sc.Amount)
+				if sc.PayerCustomer != "" && !sameAddress(sc.PayerCustomer, sellerEmail) {
+					s.BrokerFeeFromSeller = false
+				}
+			}
+		}
 		if feeItem(it.Type) {
 			continue
 		}

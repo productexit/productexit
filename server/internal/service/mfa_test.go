@@ -79,7 +79,7 @@ func TestMFAEnrolLoginAndReplay(t *testing.T) {
 	clock := base
 	mfa.now = func() time.Time { return clock }
 
-	setup, err := mfa.StartSetup(ctx, userID)
+	setup, err := mfa.StartSetup(ctx, userID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestMFAEnrolLoginAndReplay(t *testing.T) {
 	}
 
 	// Setup can't be restarted once two-factor is on.
-	if _, err := mfa.StartSetup(ctx, userID); err == nil {
+	if _, err := mfa.StartSetup(ctx, userID, "a-long-password"); err == nil {
 		t.Fatal("StartSetup succeeded on an enabled account")
 	}
 
@@ -195,7 +195,7 @@ func TestMFAStepUpAndThreshold(t *testing.T) {
 	wantCode(t, requireStepUp(ctx, mfa.pool, userID, moneyIn(100_000, "USD")), CodeMFARequired)
 
 	// With two-factor on, a stale check fails and a fresh one passes.
-	setup, err := mfa.StartSetup(ctx, userID)
+	setup, err := mfa.StartSetup(ctx, userID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,14 +285,14 @@ func TestMFASetupRequiresVerifiedEmail(t *testing.T) {
 	userID := sess.User.ID
 	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
 
-	_, err = mfa.StartSetup(ctx, userID)
+	_, err = mfa.StartSetup(ctx, userID, "a-long-password")
 	wantCode(t, err, CodeEmailNotVerified)
 	_, err = mfa.ConfirmSetup(ctx, userID, "123456")
 	wantCode(t, err, CodeEmailNotVerified)
 
 	// A secret stored before the address is confirmed still cannot be turned on.
 	markEmailVerified(t, mfa, userID)
-	setup, err := mfa.StartSetup(ctx, userID)
+	setup, err := mfa.StartSetup(ctx, userID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestMFAResetNeedsFreshVerification(t *testing.T) {
 	userID := user.User.ID
 	t.Cleanup(func() { cleanupMFAUser(t, mfa, userID) })
 	markEmailVerified(t, mfa, userID)
-	setup, err := mfa.StartSetup(ctx, userID)
+	setup, err := mfa.StartSetup(ctx, userID, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}

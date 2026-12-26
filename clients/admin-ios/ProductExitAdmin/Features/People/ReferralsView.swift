@@ -35,6 +35,7 @@ struct ReferralsView: View {
     private func reward(_ reward: ReferralReward) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(reward.amount.formatted()).headingStyle(22).foregroundStyle(Color.peInk)
+            if let basis = reward.basis { Text(basis).font(.peSmall).foregroundStyle(Color.peTextSecondary) }
             FactList([Fact("To", reward.referrerName, route: .user(reward.referrerId)), Fact("For", "SLB-\(reward.dealNumber)"), Fact("Available since", reward.availableAt.day)])
             DocumentButton(title: "View W-9", filename: "W-9") { try await ReferralsAPI.taxForm(env.client, referrerID: reward.referrerId) }
             Button("Mark paid…") {

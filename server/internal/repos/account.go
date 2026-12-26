@@ -113,8 +113,10 @@ func ClearPersonalRecords(ctx context.Context, db DBTX, userID uuid.UUID) error 
 
 // draftOnRecordSQL is true for a draft listing l that is part of someone
 // else's record and stays: a boost is a payment, and a listing restored after a
-// removal can have buyers' offers, bids and cancelled deals.
-const draftOnRecordSQL = `(EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)
+// removal, or taken off the market, can have buyers' offers, bids, cancelled
+// deals, messages and NDA signatures.
+const draftOnRecordSQL = `(` + listingOnRecordSQL + `
+	OR EXISTS (SELECT 1 FROM boost_campaigns b WHERE b.listing_id = l.id)
 	OR EXISTS (SELECT 1 FROM offers o WHERE o.listing_id = l.id)
 	OR EXISTS (SELECT 1 FROM bids b WHERE b.listing_id = l.id)
 	OR EXISTS (SELECT 1 FROM deals d WHERE d.listing_id = l.id))`
@@ -439,7 +441,7 @@ func OwnedDataRoomFiles(ctx context.Context, db DBTX, userID uuid.UUID) ([]DataR
 	rows, err := db.Query(ctx, `
 		SELECT p.name, f.name, f.storage_key FROM data_room_files f
 		  JOIN products p ON p.id = f.product_id
-		 WHERE p.owner_id = $1 AND f.replaced_by IS NULL
+		 WHERE p.owner_id = $1 AND f.replaced_by IS NULL AND NOT f.former_owner_only
 		 ORDER BY p.name, f.created_at`, userID)
 	if err != nil {
 		return nil, err

@@ -19,6 +19,7 @@ import (
 	"github.com/productexit/productexit/server/internal/apierr"
 	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/filetype"
+	"github.com/productexit/productexit/server/internal/gate"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/pdfstamp"
 	"github.com/productexit/productexit/server/internal/repos"
@@ -58,6 +59,12 @@ type access struct {
 
 // shows reports whether something added to the room at t is part of what this viewer may see.
 func (a access) shows(t time.Time) bool { return a.until == nil || !t.After(*a.until) }
+
+// showsFile is shows for a file. What the seller never shared before a sale is
+// for them alone, not for the new owner or anyone they let in.
+func (a access) showsFile(f repos.DataRoomFileRow) bool {
+	return a.shows(f.CreatedAt) && (a.until != nil || !f.FormerOwnerOnly)
+}
 
 func (a access) sees(folderID uuid.UUID, level string) bool {
 	if a.studio && a.userID == a.ownerID {
@@ -234,7 +241,7 @@ func (s *DataRoomService) assemble(ctx context.Context, productID uuid.UUID, a a
 	versions := versionChains(files)
 	byFolder := map[uuid.UUID][]repos.DataRoomFileRow{}
 	for _, f := range files {
-		if f.ReplacedBy != nil || !a.shows(f.CreatedAt) {
+		if f.ReplacedBy != nil || !a.showsFile(f) {
 			continue
 		}
 		byFolder[f.FolderID] = append(byFolder[f.FolderID], f)
@@ -263,6 +270,9 @@ func (s *DataRoomService) assemble(ctx context.Context, productID uuid.UUID, a a
 			item := toFile(file, hadVisit && file.CreatedAt.After(seen))
 			if a.studio {
 				for _, old := range versions[file.ID] {
+					if !a.showsFile(old) {
+						continue
+					}
 					item.Versions = append(item.Versions, toFile(old, false))
 				}
 			}
@@ -496,6 +506,11 @@ func (s *DataRoomService) DeleteFolder(ctx context.Context, ownerID, productID, 
 		if _, err := folderOwned(ctx, tx, productID, folderID); err != nil {
 			return err
 		}
+		if kept, err := repos.FolderHasFormerOwnerFiles(ctx, tx, folderID); err != nil {
+			return err
+		} else if kept {
+			return apierr.Conflict("The seller has their own files in this folder from before the sale, so it can't be deleted.")
+		}
 		var err error
 		keys, err = repos.FolderStorageKeys(ctx, tx, folderID)
 		if err != nil {
@@ -549,6 +564,10 @@ func (s *DataRoomService) UploadFile(ctx context.Context, ownerID, productID, fo
 // the platform files for the owner (fileLegal). ownerID must come from the
 // deal or product, never from a request.
 func (s *DataRoomService) storeFile(ctx context.Context, ownerID, productID, folderID uuid.UUID, filename string, data []byte) error {
+	// Before reading or storing anything. The transaction checks again.
+	if err := s.owns(ctx, ownerID, productID); err != nil {
+		return err
+	}
 	mime, err := sniffed(data)
 	if err != nil {
 		return err
@@ -580,9 +599,20 @@ func (s *DataRoomService) storeFile(ctx context.Context, ownerID, productID, fol
 	return err
 }
 
+// owns refuses anyone but the product's seller, holding no lock afterwards.
+func (s *DataRoomService) owns(ctx context.Context, ownerID, productID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		_, err := s.lockOwner(ctx, tx, ownerID, productID)
+		return err
+	})
+}
+
 // ReplaceFile uploads a new version and keeps the old one for the seller.
 func (s *DataRoomService) ReplaceFile(ctx context.Context, ownerID, productID, fileID uuid.UUID, filename string, data []byte) (models.DataRoom, error) {
 	if err := s.mutate(ctx, ownerID); err != nil {
+		return models.DataRoom{}, err
+	}
+	if err := s.owns(ctx, ownerID, productID); err != nil {
 		return models.DataRoom{}, err
 	}
 	mime, err := sniffed(data)
@@ -599,7 +629,7 @@ func (s *DataRoomService) ReplaceFile(ctx context.Context, ownerID, productID, f
 			return err
 		}
 		old, err := repos.DataRoomFileByID(ctx, tx, fileID)
-		if errors.Is(err, repos.ErrNotFound) {
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && old.FormerOwnerOnly) {
 			return errFileNotFound
 		}
 		if err != nil {
@@ -634,7 +664,7 @@ func (s *DataRoomService) DeleteFile(ctx context.Context, ownerID, productID, fi
 			return err
 		}
 		f, err := repos.DataRoomFileByID(ctx, tx, fileID)
-		if errors.Is(err, repos.ErrNotFound) {
+		if errors.Is(err, repos.ErrNotFound) || (err == nil && f.FormerOwnerOnly) {
 			return errFileNotFound
 		}
 		if err != nil {
@@ -726,7 +756,7 @@ func (s *DataRoomService) OpenFile(ctx context.Context, userID, fileID uuid.UUID
 	// The current owner and the seller they bought from both open files as the
 	// disclosing party: no watermark, and the open is not logged as a buyer's.
 	ownerView := a.userID == a.ownerID
-	if !a.shows(f.CreatedAt) {
+	if !a.showsFile(f) {
 		return nil, "", "", errFileNotFound
 	}
 	if !ownerView {
@@ -766,6 +796,9 @@ func (s *DataRoomService) OpenFile(ctx context.Context, userID, fileID uuid.UUID
 		}
 		line := "Confidential · " + buyer + " · " + time.Now().UTC().Format("2 Jan 2006")
 		stamped, err := pdfstamp.Confidential(ctx, body, line)
+		if gate.Busy(err) {
+			return nil, "", "", err
+		}
 		if err != nil {
 			return nil, "", "", apierr.New(http.StatusUnprocessableEntity, "UNREADABLE_PDF", "This PDF couldn't be prepared. Ask the seller to upload it again.")
 		}
@@ -939,7 +972,7 @@ func (s *DataRoomService) Answer(ctx context.Context, ownerID, questionID uuid.U
 			}
 			have := map[uuid.UUID]bool{}
 			for _, f := range files {
-				have[f.ID] = true
+				have[f.ID] = !f.FormerOwnerOnly
 			}
 			for _, id := range fileIDs {
 				if !have[id] {

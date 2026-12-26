@@ -18,7 +18,8 @@ struct AccountAPITests {
     @Test func exportIsBuildingOrAFile() async throws {
         let path = "/api/v1/me/export"
         server[path] = .json(#"{"id":"e1","status":"queued"}"#, status: 202)
-        #expect(try await api.requestExport() == "e1")
+        #expect(try await api.requestExport(password: "my password") == "e1")
+        #expect(server.bodies(to: path) as NSArray == [["password": "my password"]])
         server["\(path)/e1"] = .json(#"{"id":"e1","status":"running"}"#, status: 202)
         #expect(try await api.export("e1") == .building)
         server["\(path)/e1"] = HTTPResponse(status: 200, body: Data("PK\u{3}\u{4}zip".utf8))

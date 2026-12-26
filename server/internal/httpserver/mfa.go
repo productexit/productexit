@@ -16,6 +16,19 @@ type mfaCodes struct {
 	RecoveryCode string `json:"recoveryCode"`
 }
 
+// optionalPassword reads {"password": "..."}. Older apps send no body at all;
+// the service then answers PASSWORD_REQUIRED, which says what to do.
+func optionalPassword(w http.ResponseWriter, r *http.Request) (string, error) {
+	if r.ContentLength == 0 {
+		return "", nil
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	err := decodeJSON(w, r, &req)
+	return req.Password, err
+}
+
 func (h *handlers) mfaStatus(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
 	status, err := h.deps.MFA.Status(r.Context(), userID)
 	if err != nil {
@@ -26,7 +39,11 @@ func (h *handlers) mfaStatus(w http.ResponseWriter, r *http.Request, userID uuid
 }
 
 func (h *handlers) mfaStartSetup(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
-	setup, err := h.deps.MFA.StartSetup(r.Context(), userID)
+	password, err := optionalPassword(w, r)
+	if err != nil {
+		return err
+	}
+	setup, err := h.deps.MFA.StartSetup(r.Context(), userID, password)
 	if err != nil {
 		return err
 	}

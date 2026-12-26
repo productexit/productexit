@@ -12,9 +12,9 @@ import (
 
 // ProductStats returns the numbers in a product's stats boxes as buyers see
 // them: connector data first, then the seller's own entries.
-func ProductStats(ctx context.Context, db DBTX, productID uuid.UUID) (models.ProductStats, error) {
+func ProductStats(ctx context.Context, db DBTX, productID uuid.UUID, formerOwner bool) (models.ProductStats, error) {
 	var st models.ProductStats
-	m, err := listingMetrics(ctx, db, productID)
+	m, err := listingMetrics(ctx, db, productID, formerOwner)
 	if err != nil {
 		return st, err
 	}
@@ -39,6 +39,9 @@ func ProductStats(ctx context.Context, db DBTX, productID uuid.UUID) (models.Pro
 	st.MonthlyCostsCents = costs
 	if st.Traction, err = TractionSignals(ctx, db, productID); err != nil {
 		return st, err
+	}
+	if formerOwner {
+		return st, nil // the rest is about the current month
 	}
 	return st, loadSelfReportedExtras(ctx, db, productID, &st)
 }

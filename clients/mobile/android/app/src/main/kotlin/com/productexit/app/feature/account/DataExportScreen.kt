@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.productexit.app.feature.auth.Intro
 import com.productexit.app.feature.auth.Muted
 import com.productexit.app.feature.auth.Notice
+import com.productexit.app.feature.auth.PasswordField
 import com.productexit.app.feature.auth.Success
 import com.productexit.app.feature.common.ButtonKind
 import com.productexit.app.feature.common.FormColumn
@@ -73,6 +74,7 @@ internal fun DataExportScreen() = Personal("Your data", "Sign in to download you
 
 @Composable
 private fun Request(export: DataExportViewModel) {
+    PasswordField("Password", export.password, { export.password = it }, onDone = export::request)
     PeButton("Request my data", export::request, busy = export.busy)
     Muted("You can ask once a day.")
 }

@@ -38,6 +38,13 @@ type Def struct {
 	URL bool
 	// Port marks a TCP port number.
 	Port bool
+	// Hosts are the only hosts a URL may name in production (a leading dot allows
+	// subdomains). Our credentials are sent there, so any other host, such as a
+	// self-hosted one, has to come from the server's environment.
+	Hosts []string
+	// With names the secret sent to this host. Changing the host needs it typed
+	// again, so nobody can point a stored secret somewhere else.
+	With string
 }
 
 // Groups in display order.
@@ -60,7 +67,7 @@ var Groups = []struct{ ID, Label, Help string }{
 var Defs = []Def{
 	{Key: "STRIPE_SECRET_KEY", Group: "stripe", Label: "Secret key", Help: "sk_live_… or sk_test_…", Secret: true},
 	{Key: "STRIPE_WEBHOOK_SECRET", Group: "stripe", Label: "Webhook signing secret", Help: "whsec_… for /api/v1/webhooks/stripe", Secret: true},
-	{Key: "STRIPE_API_BASE", Group: "stripe", Label: "API base URL", Help: "Leave empty for https://api.stripe.com/v1", URL: true},
+	{Key: "STRIPE_API_BASE", Group: "stripe", Label: "API base URL", Help: "Leave empty for https://api.stripe.com/v1", URL: true, Hosts: []string{"api.stripe.com"}, With: "STRIPE_SECRET_KEY"},
 	{Key: "STRIPE_CONNECT_CLIENT_ID", Group: "stripe", Label: "Connect client ID", Help: "Leave empty unless Stripe support has allowed read-only OAuth for this account: Stripe refuses it to platforms by default, and sellers then paste a read-only key instead. ca_… from Stripe Connect settings; the OAuth redirect URI is <site>/api/v1/oauth/stripe/callback"},
 	{Key: "STRIPE_CONNECT_WEBHOOK_SECRET", Group: "stripe", Label: "Connect webhook signing secret", Help: "whsec_… for the Connect endpoint /api/v1/webhooks/stripe/connect (event account.application.deauthorized)", Secret: true},
 
@@ -68,7 +75,7 @@ var Defs = []Def{
 	{Key: "CHECKR_WEBHOOK_SECRET", Group: "checkr", Label: "Webhook secret", Help: "Partner app client secret, used to verify X-Checkr-Signature", Secret: true},
 	{Key: "CHECKR_PACKAGE", Group: "checkr", Label: "Package slug", Help: "From the Checkr dashboard. Defaults to tasker_standard"},
 	{Key: "CHECKR_NODE", Group: "checkr", Label: "Node", Help: "Optional Checkr node for the invitation"},
-	{Key: "CHECKR_API_BASE", Group: "checkr", Label: "API base URL", Help: "Leave empty for https://api.checkr.com/v1", URL: true},
+	{Key: "CHECKR_API_BASE", Group: "checkr", Label: "API base URL", Help: "Leave empty for https://api.checkr.com/v1", URL: true, Hosts: []string{"api.checkr.com", "api.checkr-staging.com"}, With: "CHECKR_API_KEY"},
 
 	{Key: "GITHUB_APP_ID", Group: "github", Label: "App ID"},
 	{Key: "GITHUB_APP_SLUG", Group: "github", Label: "App slug", Help: "The name in github.com/apps/<slug>"},
@@ -76,16 +83,16 @@ var Defs = []Def{
 	{Key: "GITHUB_CLIENT_ID", Group: "github", Label: "Client ID", Help: "Proves which GitHub account a user owns"},
 	{Key: "GITHUB_CLIENT_SECRET", Group: "github", Label: "Client secret", Secret: true},
 	{Key: "GITHUB_WEBHOOK_SECRET", Group: "github", Label: "Webhook secret", Help: "Verifies X-Hub-Signature-256 on /api/v1/webhooks/github", Secret: true},
-	{Key: "GITHUB_API_BASE", Group: "github", Label: "API base URL", Help: "Leave empty for https://api.github.com", URL: true},
-	{Key: "GITHUB_WEB_BASE", Group: "github", Label: "Web base URL", Help: "Leave empty for https://github.com", URL: true},
+	{Key: "GITHUB_API_BASE", Group: "github", Label: "API base URL", Help: "Leave empty for https://api.github.com", URL: true, Hosts: []string{"api.github.com"}, With: "GITHUB_APP_PRIVATE_KEY"},
+	{Key: "GITHUB_WEB_BASE", Group: "github", Label: "Web base URL", Help: "Leave empty for https://github.com", URL: true, Hosts: []string{"github.com"}, With: "GITHUB_CLIENT_SECRET"},
 
 	{Key: "ESCROW_API_EMAIL", Group: "escrow", Label: "Account email", Help: "The email of your Escrow.com API account"},
 	{Key: "ESCROW_API_KEY", Group: "escrow", Label: "API key", Secret: true},
-	{Key: "ESCROW_API_BASE", Group: "escrow", Label: "API base URL", Help: "Leave empty for the sandbox (https://api.escrow-sandbox.com/2017-09-01), or production in production", URL: true},
+	{Key: "ESCROW_API_BASE", Group: "escrow", Label: "API base URL", Help: "Leave empty for the sandbox (https://api.escrow-sandbox.com/2017-09-01), or production in production", URL: true, Hosts: []string{"api.escrow.com", "api.escrow-sandbox.com"}, With: "ESCROW_API_KEY"},
 	{Key: "ESCROW_WEBHOOK_TOKEN", Group: "escrow", Label: "Webhook token", Help: "A long random string; the last part of the webhook URL. Required in production", Secret: true},
 	{Key: "ESCROW_WEBHOOK_TOKEN_PREVIOUS", Group: "escrow", Label: "Previous webhook token", Help: "Only while rotating: the old token, still accepted until Escrow.com calls the new URL. Clear it afterwards", Secret: true},
 
-	{Key: "SMTP_HOST", Group: "email", Label: "SMTP host"},
+	{Key: "SMTP_HOST", Group: "email", Label: "SMTP host", With: "SMTP_PASSWORD"},
 	{Key: "SMTP_PORT", Group: "email", Label: "SMTP port", Help: "587 (STARTTLS) or 465 (TLS). Defaults to 587", Port: true},
 	{Key: "SMTP_REQUIRE_TLS", Group: "email", Label: "Require TLS", Help: "true or false. When true, mail is refused unless the server offers STARTTLS (or port 465). Defaults to true when APP_ENV=production"},
 	{Key: "SMTP_USERNAME", Group: "email", Label: "Username"},
@@ -114,8 +121,8 @@ var Defs = []Def{
 	{Key: "APNS_TOPIC", Group: "apns", Label: "Topic", Help: "The app's bundle ID. Defaults to com.productexit.app"},
 
 	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local. s3 stores images, data-room files and exports in one bucket (avatars/, logos/, product-images/, og/). Switching does not copy objects"},
-	{Key: "PLAUSIBLE_API_BASE", Group: "plausible", Label: "API base URL", Help: "Defaults to https://plausible.io. Set it for a self-hosted Plausible instance; the Stats API v2 query endpoint is <base>/api/v2/query", URL: true},
-	{Key: "S3_ENDPOINT", Group: "storage", Label: "S3 endpoint", Help: "Leave empty for AWS. Set a full URL for MinIO or another S3-compatible service", URL: true},
+	{Key: "PLAUSIBLE_API_BASE", Group: "plausible", Label: "API base URL", Help: "Defaults to https://plausible.io. Set it for a self-hosted Plausible instance; the Stats API v2 query endpoint is <base>/api/v2/query", URL: true, Hosts: []string{"plausible.io"}},
+	{Key: "S3_ENDPOINT", Group: "storage", Label: "S3 endpoint", Help: "Leave empty for AWS. Set a full URL for MinIO or another S3-compatible service", URL: true, Hosts: []string{".digitaloceanspaces.com", ".amazonaws.com", ".r2.cloudflarestorage.com", ".backblazeb2.com"}, With: "S3_SECRET_ACCESS_KEY"},
 	{Key: "S3_REGION", Group: "storage", Label: "Region", Help: "Defaults to us-east-1"},
 	{Key: "S3_BUCKET", Group: "storage", Label: "Bucket"},
 	{Key: "S3_ACCESS_KEY_ID", Group: "storage", Label: "Access key", Secret: true},
@@ -362,6 +369,71 @@ func (s *Store) Validate(key, value string) error {
 		if u.User != nil {
 			return apierr.Validation(fmt.Sprintf("%s can't contain credentials.", d.Label))
 		}
+		if s.production && !d.allowsHost(u) {
+			return apierr.Validation(fmt.Sprintf("%s must point at %s. To use another server, set %s in the server's environment.",
+				d.Label, strings.Join(d.Hosts, " or "), d.Key))
+		}
+	}
+	return nil
+}
+
+func (d Def) allowsHost(u *url.URL) bool {
+	if len(d.Hosts) == 0 {
+		return true
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, h := range d.Hosts {
+		if host == h || (strings.HasPrefix(h, ".") && strings.HasSuffix(host, h)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Check validates a set of edits without saving them. A value that is already
+// in force passes, and a new host needs its secret in the same save.
+func (s *Store) Check(updates map[string]string) error {
+	for k, v := range updates {
+		v = strings.TrimSpace(v)
+		d, known := Lookup(k)
+		if known && v != "" && !d.Secret && v == s.Get(k) {
+			continue
+		}
+		if err := s.Validate(k, v); err != nil {
+			return err
+		}
+		if known && d.Secret && v == "" {
+			if err := s.checkClear(d, updates); err != nil {
+				return err
+			}
+		}
+		if d.With == "" || v == "" || s.Get(d.With) == "" || strings.TrimSpace(updates[d.With]) != "" {
+			continue
+		}
+		secret, _ := Lookup(d.With)
+		return apierr.Validation(fmt.Sprintf("Enter the %s again to change %s.", strings.ToLower(secret.Label), d.Label))
+	}
+	return nil
+}
+
+// checkClear refuses to go back to the environment's secret while the host it is
+// sent to was changed here: that would hand it to whoever chose the host.
+func (s *Store) checkClear(secret Def, updates map[string]string) error {
+	if strings.TrimSpace(s.env(secret.Key)) == "" {
+		return nil
+	}
+	for _, d := range Defs {
+		if d.With != secret.Key {
+			continue
+		}
+		next, changed := updates[d.Key]
+		if _, overridden := s.stored(d.Key); overridden && (!changed || strings.TrimSpace(next) != "") {
+			return apierr.Validation(fmt.Sprintf("Clear %s as well, so the server's own %s only goes to the server's own host.",
+				d.Label, strings.ToLower(secret.Label)))
+		}
 	}
 	return nil
 }
@@ -375,10 +447,8 @@ type Change struct {
 // Apply stores new values in one transaction. An empty value removes the
 // override so the environment variable applies again. It returns what changed.
 func (s *Store) Apply(ctx context.Context, actor uuid.UUID, updates map[string]string) ([]Change, error) {
-	for k, v := range updates {
-		if err := s.Validate(k, strings.TrimSpace(v)); err != nil {
-			return nil, err
-		}
+	if err := s.Check(updates); err != nil {
+		return nil, err
 	}
 	var changes []Change
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

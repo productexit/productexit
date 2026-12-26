@@ -21,6 +21,8 @@ type fakeBillingStripe struct {
 	sessionStatus string // "open" or "complete"
 	periodEnd     int64
 	sessions      int
+	invoices      map[string]string // payment intent to the invoice it settled
+	cancelled     []string
 }
 
 func (f *fakeBillingStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +52,15 @@ func (f *fakeBillingStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			strings.TrimPrefix(r.URL.Path, "/subscriptions/"), f.periodEnd)
 	case r.Method == http.MethodPost && r.URL.Path == "/billing_portal/sessions":
 		_, _ = fmt.Fprint(w, `{"url":"https://billing.stripe.com/p/session/x"}`)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/subscriptions/"):
+		f.cancelled = append(f.cancelled, strings.TrimPrefix(r.URL.Path, "/subscriptions/"))
+		_, _ = fmt.Fprint(w, `{}`)
+	case r.Method == http.MethodGet && r.URL.Path == "/invoice_payments":
+		if in := f.invoices[r.URL.Query().Get("payment[payment_intent]")]; in != "" {
+			_, _ = fmt.Fprintf(w, `{"data":[{"invoice":%q}]}`, in)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"data":[]}`)
 	default:
 		http.NotFound(w, r)
 	}

@@ -59,15 +59,19 @@ function ExportSection() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl)
   }, [downloadUrl])
 
-  function ask() {
+  function ask(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
     setError(null)
-    request.mutate(undefined, {
-      onSuccess: (res) => {
-        setExportId(res.id)
-        setStatus(res.status)
+    request.mutate(
+      { password: String(new FormData(e.currentTarget).get('password')) },
+      {
+        onSuccess: (res) => {
+          setExportId(res.id)
+          setStatus(res.status)
+        },
+        onError: setError,
       },
-      onError: setError,
-    })
+    )
   }
 
   const limited = error instanceof ApiError && error.code === 'RATE_LIMITED'
@@ -78,12 +82,13 @@ function ExportSection() {
       <p className="text-sm text-slate-600">
         A ZIP of JSON files: your profile and settings, your products and listings, offers, bids, deals on your side, your
         conversations, NDA signatures, reviews, notifications and purchases, plus the files you uploaded. Other people's email
-        addresses are never included. You can ask once a day.
+        addresses are never included. You can ask once a day, and we email you when somebody does.
       </p>
       {!exportId && (
-        <button type="button" onClick={ask} disabled={request.isPending} className="rounded-lg bg-ink px-4 py-2 font-semibold text-white hover:bg-ink-soft disabled:opacity-60">
-          {request.isPending ? 'Asking…' : 'Request my data'}
-        </button>
+        <form onSubmit={ask} aria-labelledby="export-heading" className="max-w-sm space-y-4">
+          <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+          <SubmitButton pending={request.isPending}>Request my data</SubmitButton>
+        </form>
       )}
       {exportId && status !== 'ready' && (
         <p role="status" className="text-sm text-slate-700">
@@ -144,7 +149,7 @@ function DeleteSection() {
         agreements and payment records are kept for seven years, as the law requires, with your personal details removed where
         the law allows.
       </p>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} aria-labelledby="delete-heading" className="space-y-4">
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         <Field label='Type DELETE to confirm' name="confirm" autoComplete="off" required />
         {blocked && (

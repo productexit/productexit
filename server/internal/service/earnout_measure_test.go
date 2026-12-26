@@ -151,7 +151,7 @@ func TestBrokerFeeInvoiceIsWhatEscrowCollected(t *testing.T) {
 		}
 		for _, r := range rows {
 			if r.DealID == deal {
-				return feeCents(r.AmountCents, r.FeeBps), true
+				return r.FeeCents, true
 			}
 		}
 		return 0, false
@@ -164,6 +164,12 @@ func TestBrokerFeeInvoiceIsWhatEscrowCollected(t *testing.T) {
 	if got, due := fee(); !due || got != 30_000 {
 		t.Errorf("fee with a seller note = %d, %v; want 30000", got, due)
 	}
+	exec(t, pool, `INSERT INTO escrow_transactions (deal_id, provider, provider_ref, reference, status, amount_cents, fee_cents, currency, created_by)
+		SELECT id, 'escrow_com', 'fee-' || id, 'fee-ref', 'released', 600000, 50000, currency, buyer_id FROM deals WHERE id = $1`, deal)
+	if got, due := fee(); !due || got != 50_000 {
+		t.Errorf("fee on the transaction = %d, %v; want 50000", got, due)
+	}
+	exec(t, pool, `DELETE FROM escrow_transactions WHERE deal_id = $1`, deal)
 	exec(t, pool, `UPDATE deals SET upfront_cents = NULL, amount_cents = 100, fee_bps = 1 WHERE id = $1`, deal)
 	if got, due := fee(); due {
 		t.Errorf("a fee of %d cents is due for an invoice", got)

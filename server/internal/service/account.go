@@ -213,8 +213,8 @@ func (s *AccountService) purgeDue(ctx context.Context) {
 	}
 }
 
-// cancelDeadSubscriptions ends at Stripe what deleted accounts still pay for:
-// nobody could sign in to stop it. It runs after the deletions have committed,
+// cancelDeadSubscriptions ends at Stripe what deleted accounts still pay for
+// (nobody could sign in to stop it) and what a lost dispute has ended. It runs after the deletions have committed,
 // and one that fails is tried again on the next pass.
 func (s *AccountService) cancelDeadSubscriptions(ctx context.Context) {
 	if s.billing == nil {
@@ -224,10 +224,10 @@ func (s *AccountService) cancelDeadSubscriptions(ctx context.Context) {
 	if client == nil {
 		return
 	}
-	refs, err := repos.DeletedUsersSubscriptions(ctx, s.pool)
+	refs, err := repos.SubscriptionsToCancel(ctx, s.pool)
 	if err != nil {
 		metrics.Fail(ctx, err)
-		slog.ErrorContext(ctx, "subscriptions of deleted accounts", "err", err)
+		slog.ErrorContext(ctx, "subscriptions to cancel", "err", err)
 		return
 	}
 	for _, ref := range refs {
@@ -239,7 +239,7 @@ func (s *AccountService) cancelDeadSubscriptions(ctx context.Context) {
 		})
 		if err != nil {
 			metrics.Fail(ctx, err)
-			slog.ErrorContext(ctx, "could not cancel a deleted account's subscription", "err", err)
+			slog.ErrorContext(ctx, "could not cancel a subscription", "err", err)
 		}
 	}
 }
@@ -324,13 +324,34 @@ func (s *AccountService) purgeOne(ctx context.Context, skip []uuid.UUID, claimed
 	return nil
 }
 
-// RequestExport queues a data export. One is allowed per 24 hours.
-func (s *AccountService) RequestExport(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+// errPasswordNeeded answers a request without the password. Installed apps from
+// before it was needed show this text, so it says what to do.
+var errPasswordNeeded = apierr.New(http.StatusBadRequest, "PASSWORD_REQUIRED",
+	"Enter your password to do this. If the app doesn't ask for it, update the app or use the website.")
+
+// RequestExport queues a data export. One is allowed per 24 hours. The ZIP holds
+// everything the account can see, so it needs the password and, with two-factor
+// on, a fresh code; the owner is emailed at once.
+func (s *AccountService) RequestExport(ctx context.Context, userID uuid.UUID, password string) (uuid.UUID, error) {
+	user, err := repos.GetUserByID(ctx, s.pool, userID)
+	if err != nil {
+		return uuid.Nil, apierr.Unauthorized("Account not found.")
+	}
+	if err := requireStepUp(ctx, s.pool, userID, noAmount); err != nil {
+		return uuid.Nil, err
+	}
+	if password == "" {
+		return uuid.Nil, errPasswordNeeded
+	}
+	if err := s.auth.checkCurrentPassword(ctx, userID, password, user.PasswordHash, "Password is incorrect."); err != nil {
+		return uuid.Nil, err
+	}
 	id, ok, err := repos.RequestExport(ctx, s.pool, userID)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	if ok {
+		s.auth.sendAsync(ctx, user, emailtpl.DataExportRequested, nil)
 		return id, nil
 	}
 	last, _, err := repos.LastExportRequest(ctx, s.pool, userID)

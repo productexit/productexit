@@ -21,7 +21,16 @@ struct DataExportTests {
     }
 
     private func export() throws -> DataExport {
-        DataExport(session: session, user: try #require(session.user), defaults: defaults, folder: folder)
+        let export = DataExport(session: session, user: try #require(session.user), defaults: defaults, folder: folder)
+        export.password = "my password"
+        return export
+    }
+
+    @Test func needsThePassword() async throws {
+        let export = try export()
+        export.password = ""
+        await export.request()
+        #expect(export.step == .none && export.notice == "Enter your password." && server.requests(to: path).isEmpty)
     }
 
     private let zip = HTTPResponse(status: 200, body: Data("PK\u{3}\u{4}zip".utf8))
@@ -87,6 +96,7 @@ struct DataExportTests {
         try Data().write(to: blocked)
         defer { try? FileManager.default.removeItem(at: blocked) }
         let export = DataExport(session: session, user: try #require(session.user), defaults: defaults, folder: blocked.appending(path: "x"))
+        export.password = "my password"
         await export.request()
         server["\(path)/e1"] = zip
         await export.watch { _ in Issue.record("it asked again") }

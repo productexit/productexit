@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 )
@@ -202,6 +203,20 @@ func CountOtherAdmins(ctx context.Context, tx DBTX, except uuid.UUID) (int, erro
 	err := tx.QueryRow(ctx, `SELECT count(*)::int FROM users WHERE platform_role = 'admin' AND id <> $1
 		AND deleted_at IS NULL AND suspended_at IS NULL AND deletion_scheduled_for IS NULL`, except).Scan(&n)
 	return n, err
+}
+
+// LiveAdmins returns the admins who can sign in.
+func LiveAdmins(ctx context.Context, db DBTX) ([]models.User, error) {
+	rows, err := db.Query(ctx, `SELECT id, email, display_name FROM users WHERE platform_role = 'admin'
+		AND deleted_at IS NULL AND suspended_at IS NULL ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (models.User, error) {
+		var u models.User
+		err := row.Scan(&u.ID, &u.Email, &u.DisplayName)
+		return u, err
+	})
 }
 
 // SetPlatformRole stores a new platform role. ErrNotFound if the account is gone.

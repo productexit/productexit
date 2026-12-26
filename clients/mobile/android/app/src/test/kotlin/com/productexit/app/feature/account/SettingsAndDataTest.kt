@@ -306,6 +306,7 @@ class DataExportTest {
     }
 
     private suspend fun DataExportViewModel.ask() {
+        password = "my password"
         request()
         until { !busy }
     }
@@ -315,7 +316,11 @@ class DataExportTest {
     @Test
     fun `waits for it, then holds a file only until it is saved`() = accountTest { t ->
         val export = export(t)
+        export.request()
+        assertEquals("Enter your password.", export.notice)
         export.ask()
+        assertEquals(listOf(json("""{"password":"my password"}""")), t.sent("POST", path))
+        assertEquals("", export.password)
         assertEquals(ExportStep.Building, export.step)
         var waits = 0
         export.watch { if (++waits == 2) t.finish() }

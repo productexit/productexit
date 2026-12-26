@@ -76,7 +76,7 @@ func (h *handlers) ndaRoutes(r chi.Router) {
 		}
 		return h.deps.Studio.SetNDA(r.Context(), u, p, in.Mode, in.Hidden)
 	}))
-	r.Post("/studio/products/{productId}/nda/document", h.productAction(h.uploadNDADocument))
+	r.With(h.limitUser("upload_user")).Post("/studio/products/{productId}/nda/document", h.productAction(h.uploadNDADocument))
 	r.Post("/studio/products/{productId}/nda/document/confirm-blanks", h.productAction(func(r *http.Request, _ http.ResponseWriter, u, p uuid.UUID) (models.StudioProduct, error) {
 		return h.deps.Studio.ConfirmNDABlanks(r.Context(), u, p)
 	}))

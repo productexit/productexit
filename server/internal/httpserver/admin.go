@@ -1,8 +1,10 @@
 package httpserver
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -29,6 +31,64 @@ func (h *handlers) requireActive(next http.Handler) http.Handler {
 	})
 }
 
+// staffTwoFactor refuses staff who haven't turned two-factor on (epic 25.3).
+func (h *handlers) staffTwoFactor(ctx context.Context, userID uuid.UUID) error {
+	if h.deps.MFA == nil {
+		return nil
+	}
+	missing, err := h.deps.MFA.StaffMustEnable(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if missing {
+		return apierr.New(http.StatusForbidden, service.CodeMFARequired,
+			"Turn on two-factor authentication in Security settings before using the admin portal.")
+	}
+	return nil
+}
+
+// adminStepUp asks for a fresh second factor.
+func (h *handlers) adminStepUp(ctx context.Context, userID uuid.UUID) error {
+	if h.deps.MFA == nil {
+		return nil
+	}
+	return h.deps.MFA.RequireStepUp(ctx, userID)
+}
+
+// staffWriteStepUp asks for a fresh second factor before any staff write. The
+// ten minutes a code lasts belong to the account, not to the session that sent
+// it. Drawing an email preview changes nothing, and the editor asks for one as
+// you type.
+func (h *handlers) staffWriteStepUp(r *http.Request, userID uuid.UUID) error {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead ||
+		(strings.Contains(r.URL.Path, "/email-templates/") && strings.HasSuffix(r.URL.Path, "/preview")) {
+		return nil
+	}
+	return h.adminStepUp(r.Context(), userID)
+}
+
+// withStaffTwoFactor guards a route outside the admin portal that staff use too,
+// such as a reviewer reading a data room. Everyone else passes.
+func (h *handlers) withStaffTwoFactor(next func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error) http.HandlerFunc {
+	return withUser(func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+		if err := h.staffTwoFactor(r.Context(), userID); err != nil {
+			return err
+		}
+		return next(w, r, userID)
+	})
+}
+
+// withAdminStepUp guards an admin read that hands out personal documents or
+// lists. Writes are covered by requireAdmin already.
+func (h *handlers) withAdminStepUp(next func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error) http.HandlerFunc {
+	return withUser(func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+		if err := h.adminStepUp(r.Context(), userID); err != nil {
+			return err
+		}
+		return next(w, r, userID)
+	})
+}
+
 // requireAdmin rejects anyone who is not an admin. Role is read from the
 // database, so a demotion takes effect before the access token expires.
 func (h *handlers) requireAdmin(next http.Handler) http.Handler {
@@ -37,13 +97,11 @@ func (h *handlers) requireAdmin(next http.Handler) http.Handler {
 		if err == nil {
 			err = h.deps.Admin.Authorize(r.Context(), userID)
 		}
-		// Admins must have two-factor on before they can act (epic 25.3).
-		if err == nil && h.deps.MFA != nil {
-			var missing bool
-			if missing, err = h.deps.MFA.AdminMustEnable(r.Context(), userID); err == nil && missing {
-				err = apierr.New(http.StatusForbidden, service.CodeMFARequired,
-					"Turn on two-factor authentication in Security settings before using the admin portal.")
-			}
+		if err == nil {
+			err = h.staffTwoFactor(r.Context(), userID)
+		}
+		if err == nil {
+			err = h.staffWriteStepUp(r, userID)
 		}
 		if err != nil {
 			apierr.Write(w, r, err)

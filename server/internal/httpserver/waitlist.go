@@ -18,7 +18,7 @@ func (h *handlers) waitlistPublicRoutes(r chi.Router) {
 func (h *handlers) waitlistAdminRoutes(r chi.Router) {
 	r.Get("/waitlist", withUser(h.adminWaitlist))
 	r.Put("/waitlist", withUser(h.adminSetWaitlist))
-	r.Get("/waitlist/export.csv", withUser(h.adminWaitlistCSV))
+	r.Get("/waitlist/export.csv", h.withAdminStepUp(h.adminWaitlistCSV))
 }
 
 func (h *handlers) waitlistService() (*service.WaitlistService, error) {

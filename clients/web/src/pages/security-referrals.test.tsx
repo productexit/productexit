@@ -16,9 +16,10 @@ describe('security settings', () => {
       http.get('*/api/v1/me/mfa', () =>
         HttpResponse.json({ enabled, recoveryCodesLeft: enabled ? 10 : 0, stepUpFresh: false, adminMustEnableMfa: false, enabledAt: null }),
       ),
-      http.post('*/api/v1/me/mfa/setup', () =>
-        HttpResponse.json({ secret: 'JBSWY3DPEHPK3PXP', otpauthUrl: 'otpauth://totp/x', qrPngBase64: 'iVBORw0KGgo=', issuer: 'Product Exit', accountName: 'a@b.c' }),
-      ),
+      http.post('*/api/v1/me/mfa/setup', async ({ request }) => {
+        expect(await request.json()).toEqual({ password: 'my password' })
+        return HttpResponse.json({ secret: 'JBSWY3DPEHPK3PXP', otpauthUrl: 'otpauth://totp/x', qrPngBase64: 'iVBORw0KGgo=', issuer: 'Product Exit', accountName: 'a@b.c' })
+      }),
       http.post('*/api/v1/me/mfa/confirm', async ({ request }) => {
         const body = (await request.json()) as { code: string }
         if (body.code !== '123456') return HttpResponse.json({ error: { code: 'MFA_INVALID_CODE', message: 'That code didn’t match.' } }, { status: 400 })
@@ -28,7 +29,8 @@ describe('security settings', () => {
     )
     renderApp('/account/security')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Turn on two-factor' }))
+    await user.type(await screen.findByLabelText('Password'), 'my password')
+    await user.click(screen.getByRole('button', { name: 'Turn on two-factor' }))
     expect(await screen.findByAltText('QR code for your authenticator app')).toBeInTheDocument()
     expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Code from your app'), '123456')
@@ -52,6 +54,27 @@ describe('security settings', () => {
     renderApp('/account/security')
     expect(await screen.findByText('Confirm your email before turning on two-factor authentication.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Turn on two-factor' })).toBeDisabled()
+  })
+})
+
+describe('data export', () => {
+  it('sends the password with the request', async () => {
+    const sent: unknown[] = []
+    server.use(
+      signedIn,
+      http.get('*/api/v1/me/signed-documents', () => HttpResponse.json({ documents: [] })),
+      http.post('*/api/v1/me/export', async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'Your password is wrong.' } }, { status: 400 })
+      }),
+    )
+    renderApp('/account/data')
+    const form = await screen.findByRole('form', { name: 'Download a copy' })
+    const user = userEvent.setup()
+    await user.type(within(form).getByLabelText('Password'), 'my password')
+    await user.click(within(form).getByRole('button', { name: 'Request my data' }))
+    expect(await screen.findByText('Your password is wrong.')).toBeInTheDocument()
+    expect(sent).toEqual([{ password: 'my password' }])
   })
 })
 

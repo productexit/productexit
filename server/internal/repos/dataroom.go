@@ -57,6 +57,8 @@ type DataRoomFileRow struct {
 	UploadedBy uuid.UUID
 	CreatedAt  time.Time
 	ReplacedBy *uuid.UUID
+	// FormerOwnerOnly marks what a seller had never shared when they sold.
+	FormerOwnerOnly bool
 }
 
 // DataRoomFolders lists a product's folders in display order.
@@ -82,7 +84,7 @@ func DataRoomFolders(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataR
 // DataRoomFiles lists every version of a product's files, oldest first.
 func DataRoomFiles(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoomFileRow, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, folder_id, name, mime, size_bytes, storage_key, sha256, uploaded_by, created_at, replaced_by
+		SELECT id, folder_id, name, mime, size_bytes, storage_key, sha256, uploaded_by, created_at, replaced_by, former_owner_only
 		FROM data_room_files WHERE product_id = $1 ORDER BY created_at`, productID)
 	if err != nil {
 		return nil, err
@@ -91,7 +93,7 @@ func DataRoomFiles(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoo
 	var out []DataRoomFileRow
 	for rows.Next() {
 		var f DataRoomFileRow
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Mime, &f.Size, &f.StorageKey, &f.SHA256, &f.UploadedBy, &f.CreatedAt, &f.ReplacedBy); err != nil {
+		if err := rows.Scan(&f.ID, &f.FolderID, &f.Name, &f.Mime, &f.Size, &f.StorageKey, &f.SHA256, &f.UploadedBy, &f.CreatedAt, &f.ReplacedBy, &f.FormerOwnerOnly); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -103,9 +105,9 @@ func DataRoomFiles(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRoo
 func DataRoomFileByID(ctx context.Context, db DBTX, fileID uuid.UUID) (DataRoomFileRow, error) {
 	var f DataRoomFileRow
 	err := db.QueryRow(ctx, `
-		SELECT id, folder_id, name, mime, size_bytes, storage_key, sha256, uploaded_by, created_at, replaced_by
+		SELECT id, folder_id, name, mime, size_bytes, storage_key, sha256, uploaded_by, created_at, replaced_by, former_owner_only
 		FROM data_room_files WHERE id = $1`, fileID).
-		Scan(&f.ID, &f.FolderID, &f.Name, &f.Mime, &f.Size, &f.StorageKey, &f.SHA256, &f.UploadedBy, &f.CreatedAt, &f.ReplacedBy)
+		Scan(&f.ID, &f.FolderID, &f.Name, &f.Mime, &f.Size, &f.StorageKey, &f.SHA256, &f.UploadedBy, &f.CreatedAt, &f.ReplacedBy, &f.FormerOwnerOnly)
 	return f, translate(err)
 }
 
@@ -231,7 +233,7 @@ func FolderStorageKeys(ctx context.Context, db DBTX, folderID uuid.UUID) ([]stri
 // CountCurrentFiles counts files that have not been replaced.
 func CountCurrentFiles(ctx context.Context, db DBTX, productID uuid.UUID) (int, error) {
 	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM data_room_files WHERE product_id = $1 AND replaced_by IS NULL`, productID).Scan(&n)
+	err := db.QueryRow(ctx, `SELECT count(*) FROM data_room_files WHERE product_id = $1 AND replaced_by IS NULL AND NOT former_owner_only`, productID).Scan(&n)
 	return n, err
 }
 
@@ -288,6 +290,31 @@ func DataRoomGrants(ctx context.Context, db DBTX, productID uuid.UUID) ([]DataRo
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// KeepUnsharedFiles marks the files a buyer couldn't open while the seller had
+// the room, so that owning the product doesn't open them. Call it as the
+// product changes hands.
+func KeepUnsharedFiles(ctx context.Context, db DBTX, productID, buyerID uuid.UUID) error {
+	_, err := db.Exec(ctx, `
+		UPDATE data_room_files f SET former_owner_only = true
+		  FROM data_room_folders fo
+		 WHERE f.product_id = $1 AND fo.id = f.folder_id
+		   AND (f.replaced_by IS NOT NULL OR ((fo.access_level = 'seller_only' OR (fo.access_level = 'loi' AND NOT EXISTS (
+		            SELECT 1 FROM deals d JOIN listings l ON l.id = d.listing_id
+		             WHERE l.product_id = f.product_id AND d.buyer_id = $2 AND d.dd_ends_at IS NOT NULL)))
+		        AND NOT EXISTS (SELECT 1 FROM data_room_grants g WHERE g.folder_id = fo.id AND g.user_id = $2)))
+		   AND NOT EXISTS (SELECT 1 FROM dd_question_files qf JOIN dd_questions q ON q.id = qf.question_id
+		                    WHERE qf.file_id = f.id AND q.asked_by = $2)`, productID, buyerID)
+	return err
+}
+
+// FolderHasFormerOwnerFiles reports whether a folder holds files only the
+// former owner can open.
+func FolderHasFormerOwnerFiles(ctx context.Context, db DBTX, folderID uuid.UUID) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM data_room_files WHERE folder_id = $1 AND former_owner_only)`, folderID).Scan(&ok)
+	return ok, err
 }
 
 // UserHasGrant reports whether the user was granted this folder.

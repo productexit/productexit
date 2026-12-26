@@ -42,7 +42,7 @@ func newLockedOut(t *testing.T, kyc, sessionOnFile string) lockedOut {
 		_, _ = mfa.pool.Exec(context.Background(), `DELETE FROM mfa_reset_requests WHERE user_id = $1`, l.user)
 	})
 	markEmailVerified(t, mfa, l.user)
-	setup, err := mfa.StartSetup(ctx, l.user)
+	setup, err := mfa.StartSetup(ctx, l.user, "a-long-password")
 	if err != nil {
 		t.Fatal(err)
 	}

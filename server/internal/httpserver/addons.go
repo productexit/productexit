@@ -283,9 +283,15 @@ func (h *handlers) addOnRoutes(r chi.Router) {
 	r.Get("/deals/{dealId}/dd-review", withUser(h.getDDReview))
 	r.Post("/deals/{dealId}/dd-review/consent", withUser(h.consentDDReview))
 	r.Post("/service-requests/{requestId}/cancel", withUser(h.cancelDDReview))
-	r.Get("/service-requests/{requestId}/data-room", withUser(h.reviewerRoom))
-	r.Post("/service-requests/{requestId}/deliverable", withUser(h.uploadDeliverable))
-	r.Get("/service-requests/{requestId}/deliverable", withUser(h.downloadDeliverable))
+	r.Get("/service-requests/{requestId}/data-room", h.withStaffTwoFactor(h.reviewerRoom))
+	r.Post("/service-requests/{requestId}/deliverable", h.withStaffTwoFactor(func(w http.ResponseWriter, r *http.Request, userID uuid.UUID) error {
+		// Only staff can deliver a report, so it is a staff write.
+		if err := h.adminStepUp(r.Context(), userID); err != nil {
+			return err
+		}
+		return h.uploadDeliverable(w, r, userID)
+	}))
+	r.Get("/service-requests/{requestId}/deliverable", h.withStaffTwoFactor(h.downloadDeliverable))
 }
 
 // addOnAdminRoutes are mounted in the staff group (reads) and the admin group (changes).

@@ -59,7 +59,7 @@ func TestSellerNoteSwappedBeforeSigning(t *testing.T) {
 	propose(SellerNoteInput{PrincipalCents: 100_000, RateBps: 1000, TermMonths: 6, Frequency: "monthly"})
 	wantOnlyShownTerms(t, "Seller Name",
 		func(s Signing) Signing { return shownNote(t, pool, seller, dealID, s) },
-		func() { propose(SellerNoteInput{PrincipalCents: 4_400_000, TermMonths: 120, Frequency: "monthly"}) },
+		func() { propose(SellerNoteInput{PrincipalCents: 4_000_000, TermMonths: 120, Frequency: "monthly"}) },
 		func(s Signing) error {
 			err := svc.AcceptSellerNote(ctx, seller, dealID, s)
 			var rows int

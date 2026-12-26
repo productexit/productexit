@@ -81,14 +81,12 @@ type MFASetup struct {
 func (s *MFAService) Status(ctx context.Context, userID uuid.UUID) (MFAStatus, error) {
 	var out MFAStatus
 	row, err := repos.GetMFA(ctx, s.pool, userID)
-	if errors.Is(err, repos.ErrNotFound) {
-		return out, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, repos.ErrNotFound) {
 		return out, err
 	}
-	if row.EnabledAt == nil {
-		return out, nil
+	if err != nil || row.EnabledAt == nil {
+		out.AdminMustEnableMFA, err = s.StaffMustEnable(ctx, userID)
+		return out, err
 	}
 	out.Enabled = true
 	out.EnabledAt = row.EnabledAt
@@ -102,12 +100,20 @@ func (s *MFAService) Status(ctx context.Context, userID uuid.UUID) (MFAStatus, e
 // StartSetup creates a secret the user must confirm with a code. Starting
 // again replaces an unconfirmed secret. The address must already be confirmed,
 // so a pre-registered account cannot put two-factor on before the owner does.
-func (s *MFAService) StartSetup(ctx context.Context, userID uuid.UUID) (MFASetup, error) {
+// It needs the password, so a stolen session can't lock the owner out by
+// enrolling its own device.
+func (s *MFAService) StartSetup(ctx context.Context, userID uuid.UUID, password string) (MFASetup, error) {
 	if err := requireVerifiedEmail(ctx, s.pool, userID); err != nil {
 		return MFASetup{}, err
 	}
 	user, err := repos.GetUserByID(ctx, s.pool, userID)
 	if err != nil {
+		return MFASetup{}, err
+	}
+	if password == "" {
+		return MFASetup{}, errPasswordNeeded
+	}
+	if err := s.auth.checkCurrentPassword(ctx, userID, password, user.PasswordHash, "Password is incorrect."); err != nil {
 		return MFASetup{}, err
 	}
 	key, err := totp.Generate(totp.GenerateOpts{Issuer: mfaIssuer, AccountName: user.Email, Period: 30})
@@ -324,14 +330,23 @@ func (s *MFAService) completeResetIfFresh(ctx context.Context, tx pgx.Tx, userID
 	return nil
 }
 
-// AdminMustEnable reports whether an admin account lacks two-factor, which the
-// admin portal refuses until it is on.
-func (s *MFAService) AdminMustEnable(ctx context.Context, userID uuid.UUID) (bool, error) {
-	on, err := repos.MFAEnabled(ctx, s.pool, userID)
+// RequireStepUp asks for a second factor confirmed in the last ten minutes.
+func (s *MFAService) RequireStepUp(ctx context.Context, userID uuid.UUID) error {
+	return requireStepUp(ctx, s.pool, userID, noAmount)
+}
+
+// StaffMustEnable reports whether a staff account lacks two-factor, which staff
+// routes refuse until it is on. It is false for everyone else.
+func (s *MFAService) StaffMustEnable(ctx context.Context, userID uuid.UUID) (bool, error) {
+	user, err := repos.GetUserByID(ctx, s.pool, userID)
 	if err != nil {
 		return false, err
 	}
-	return !on, nil
+	if user.PlatformRole != "admin" && user.PlatformRole != "support" {
+		return false, nil
+	}
+	on, err := repos.MFAEnabled(ctx, s.pool, userID)
+	return !on, err
 }
 
 // audit writes the change to audit_log inside the caller's transaction.
@@ -432,6 +447,9 @@ func (s *MFAService) checkRecoveryCode(ctx context.Context, tx pgx.Tx, userID uu
 
 // issueRecoveryCodes makes new codes, stores their hashes and returns them.
 func (s *MFAService) issueRecoveryCodes(ctx context.Context, tx pgx.Tx, userID uuid.UUID) ([]string, error) {
+	if err := repos.AllowLongWork(ctx, tx); err != nil { // hashing can wait its turn
+		return nil, err
+	}
 	codes := make([]string, 0, recoveryCodeCount)
 	hashes := make([]string, 0, recoveryCodeCount)
 	for range recoveryCodeCount {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/gate"
 	"github.com/productexit/productexit/server/internal/storage"
 )
 
@@ -23,7 +24,10 @@ func saveImage(ctx context.Context, images *storage.Images, prefix, base string,
 	if !ok {
 		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}
-	data, err := stripImageMetadata(data, ext)
+	data, err := stripImageMetadata(ctx, data, ext)
+	if gate.Busy(err) || ctx.Err() != nil {
+		return "", err
+	}
 	if err != nil {
 		return "", apierr.Validation("Use a JPEG, PNG, or WebP image under 2 MB.")
 	}

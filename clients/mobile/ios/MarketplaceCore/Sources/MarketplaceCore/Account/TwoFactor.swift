@@ -43,7 +43,7 @@ public struct RecoveryCodes: Decodable, Equatable, Sendable, Secret {
     public var text: String { "Product Exit recovery codes\n\n\(codes.joined(separator: "\n"))\n" }
 }
 
-/// Turns two-factor on: a key for the authenticator app, a code from it, then the recovery codes. Make one per screen,
+/// Turns two-factor on: their password, a key for the authenticator app, a code from it, then the recovery codes. Make one per screen,
 /// so that the secrets go when it does.
 @MainActor
 @Observable
@@ -57,6 +57,8 @@ public final class TwoFactorSetup {
     }
 
     public private(set) var step = Step.start
+    /// Theirs, which getting a key takes.
+    public var password = ""
     public var code = "" { didSet { if code != oldValue { problem = nil } } }
     /// What is wrong with the code.
     public private(set) var problem: String?
@@ -70,11 +72,13 @@ public final class TwoFactorSetup {
     /// Gets a key.
     public func start() async {
         guard !isWorking, step == .start else { return }
+        guard !password.isEmpty else { return notice = "Enter your password." }
         isWorking = true
         defer { isWorking = false }
         notice = nil
         do {
-            step = .key(try await api.startTwoFactor())
+            step = .key(try await api.startTwoFactor(password: password))
+            password = ""
         } catch is CancellationError {
         } catch {
             notice = error.userMessage

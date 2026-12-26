@@ -443,7 +443,7 @@ func (s *AnalyticsService) tips(ctx context.Context, productID uuid.UUID, f repo
 }
 
 func (s *AnalyticsService) mrr(ctx context.Context, productID uuid.UUID) (int64, error) {
-	st, err := repos.ProductStats(ctx, s.pool, productID)
+	st, err := repos.ProductStats(ctx, s.pool, productID, false)
 	if err != nil || st.MRRCents == nil {
 		return 0, err
 	}

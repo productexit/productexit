@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { FormError, SubmitButton } from '../components/form'
 import {
   downloadTaxForm,
+  type AdminReward,
   useFlaggedReferrals,
   usePayReward,
   useReferralAction,
@@ -85,7 +86,7 @@ function PayoutSection() {
   )
 }
 
-function PayRow({ reward }: { reward: { id: string; referrerId: string; referrerName: string; dealNumber: number; amountCents: number; currency: string } }) {
+function PayRow({ reward }: { reward: AdminReward }) {
   const pay = usePayReward()
   const [downloadError, setDownloadError] = useState<Error | null>(null)
 
@@ -112,6 +113,10 @@ function PayRow({ reward }: { reward: { id: string; referrerId: string; referrer
       <p className="font-semibold">
         {money(reward.amountCents, reward.currency)} to {reward.referrerName}{' '}
         <span className="font-normal text-slate-500">for SLB-{reward.dealNumber}</span>
+      </p>
+      <p className="mt-1 text-sm text-slate-600">
+        Sale price {money(reward.salePriceCents, reward.currency)}. Success fee received {money(reward.collectedFeeCents, reward.currency)}.
+        {reward.sellerNoteCents > 0 && <> {money(reward.sellerNoteCents, reward.currency)} of the price is paid later on a seller note.</>}
       </p>
       <form onSubmit={onSubmit} className="mt-3 flex flex-wrap items-end gap-3">
         <label className="block text-sm font-medium text-slate-700">

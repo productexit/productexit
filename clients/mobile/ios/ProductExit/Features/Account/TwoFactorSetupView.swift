@@ -23,13 +23,10 @@ struct TwoFactorSetupView: View {
             switch setup.step {
             case .start:
                 FormScreen {
-                    PageTitle("Turn on two-factor")
-                    if let notice = setup.notice {
-                        NoticeView(text: notice)
-                        SubmitButton(title: "Try again", isWorking: setup.isWorking) { Task { await setup.start() } }
-                    } else {
-                        ProgressView("Getting your key")
-                    }
+                    PageTitle("Turn on two-factor", subtitle: "Enter your password first.")
+                    PasswordEntry(text: $setup.password, submit: start)
+                    if let notice = setup.notice { NoticeView(text: notice) }
+                    SubmitButton(title: "Continue", isWorking: setup.isWorking, action: start)
                 }
             case .key(let key):
                 FormScreen { self.key(key) }
@@ -45,8 +42,14 @@ struct TwoFactorSetupView: View {
                 }
             }
         }
-        .task { await setup.start() }
         .onChange(of: setup.step) { AccessibilityNotification.ScreenChanged().post() } // what had the focus has gone
+    }
+
+    private func start() {
+        Task {
+            await setup.start()
+            announce(setup.notice)
+        }
     }
 
     @ViewBuilder
@@ -169,6 +172,22 @@ struct RecoveryCodesView: View {
                 isSharing = false
             }
             .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// Their password, for something a signed-in phone alone isn't enough for.
+struct PasswordEntry: View {
+    @Binding var text: String
+    let submit: () -> Void
+
+    var body: some View {
+        LabeledField("Password", problem: nil) {
+            SecureField("", text: $text)
+                .textContentType(.password)
+                .submitLabel(.done)
+                .onSubmit(submit)
+                .accessibilityLabel(forField: "Password", problem: nil)
         }
     }
 }

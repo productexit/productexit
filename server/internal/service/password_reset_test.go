@@ -175,41 +175,49 @@ func TestPasswordResetSuspendedAfterRequest(t *testing.T) {
 	wantCode(t, f.svc.ConfirmPasswordReset(ctx, tok, "new-long-password"), CodeResetTokenInvalid)
 }
 
-func TestPasswordResetClearsMFA(t *testing.T) {
+// An inbox alone must never get past the second factor.
+func TestPasswordResetKeepsMFA(t *testing.T) {
 	f := newResetFixture(t)
 	ctx := context.Background()
 	t.Cleanup(func() {
 		_, _ = f.svc.pool.Exec(context.Background(), `DELETE FROM mfa_recovery_codes WHERE user_id = $1`, f.id)
 		_, _ = f.svc.pool.Exec(context.Background(), `DELETE FROM user_mfa WHERE user_id = $1`, f.id)
 	})
+	rows := func() (mfa, codes int) {
+		if err := f.svc.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM user_mfa WHERE user_id = $1),
+			(SELECT count(*) FROM mfa_recovery_codes WHERE user_id = $1)`, f.id).Scan(&mfa, &codes); err != nil {
+			t.Fatal(err)
+		}
+		return mfa, codes
+	}
+
+	// A setup nobody confirmed is dropped.
+	if _, err := f.svc.pool.Exec(ctx, `INSERT INTO user_mfa (user_id, totp_secret_enc) VALUES ($1, 'pending')`, f.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ConfirmPasswordReset(ctx, f.request(t, f.email), "new-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.mailWG.Wait() // or the "password changed" notice could follow the next link
+	if mfa, _ := rows(); mfa != 0 {
+		t.Fatal("an unconfirmed setup survived the reset")
+	}
+
 	if _, err := f.svc.pool.Exec(ctx,
 		`INSERT INTO user_mfa (user_id, totp_secret_enc, enabled_at) VALUES ($1, 'sealed-secret', now())`, f.id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.pool.Exec(ctx,
-		`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, 'hash')`, f.id); err != nil {
+	if _, err := f.svc.pool.Exec(ctx, `INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, 'hash')`, f.id); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := f.svc.ConfirmPasswordReset(ctx, f.request(t, f.email), "new-long-password"); err != nil {
+	if err := f.svc.ConfirmPasswordReset(ctx, f.request(t, f.email), "newer-long-password"); err != nil {
 		t.Fatal(err)
 	}
-	var mfaRows, codeRows, audits int
-	if err := f.svc.pool.QueryRow(ctx, `SELECT count(*) FROM user_mfa WHERE user_id = $1`, f.id).Scan(&mfaRows); err != nil {
-		t.Fatal(err)
+	if mfa, codes := rows(); mfa != 1 || codes != 1 {
+		t.Fatalf("mfa rows=%d codes=%d, want both kept", mfa, codes)
 	}
-	if err := f.svc.pool.QueryRow(ctx, `SELECT count(*) FROM mfa_recovery_codes WHERE user_id = $1`, f.id).Scan(&codeRows); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.svc.pool.QueryRow(ctx,
-		`SELECT count(*) FROM audit_log WHERE action = 'mfa.cleared_on_password_reset' AND entity_id = $1`, f.id.String()).Scan(&audits); err != nil {
-		t.Fatal(err)
-	}
-	if mfaRows != 0 || codeRows != 0 || audits != 1 {
-		t.Fatalf("mfa rows=%d codes=%d audit=%d", mfaRows, codeRows, audits)
-	}
-	login, err := f.svc.Login(ctx, f.email, "new-long-password")
-	if err != nil || login.MFARequired || login.AccessToken == "" {
+	login, err := f.svc.Login(ctx, f.email, "newer-long-password")
+	if err != nil || !login.MFARequired || login.AccessToken != "" {
 		t.Fatalf("login after reset = %+v, err %v", login, err)
 	}
 	f.svc.mailWG.Wait()

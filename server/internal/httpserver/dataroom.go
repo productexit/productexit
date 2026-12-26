@@ -37,7 +37,7 @@ func (h *handlers) dataRoomRoutes(r chi.Router) {
 	r.With(h.limitUser("dataroom_user")).Post("/deals/{dealId}/data-room/questions/{questionId}/answer", withUser(h.answerDealQuestion))
 	r.With(h.limitUser("dataroom_user")).Post("/deals/{dealId}/data-room/questions/{questionId}/close", withUser(h.closeDealQuestion))
 
-	r.Get("/data-room/files/{fileId}", withUser(h.dataRoomFile))
+	r.With(h.limitUser("dataroom_read_user")).Get("/data-room/files/{fileId}", h.withStaffTwoFactor(h.dataRoomFile))
 }
 
 func writeRoom(w http.ResponseWriter, room models.DataRoom) {

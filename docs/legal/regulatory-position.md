@@ -15,7 +15,7 @@
 | Escrow.com's own fee | Paid by buyer, seller or split, per `platform_settings.escrow_fee_payer`. | `escrow.go` |
 | Seller note (deferred part of the price) | Buyer pays the seller **directly**, off-platform, on a schedule. Both parties only *confirm* each instalment in the deal room. Escrow covers only the upfront part (`Deal.EscrowCents()`). | `service/deal_structures.go` (`ProposeSellerNote`, `AcceptSellerNote`, `CountersignSellerNote`, `ConfirmInstallment`) |
 | Earnout | Measured from revenue data; paid buyer to seller **directly**; parties confirm. | `deal_structures.go` (`ProposeEarnout`, `measureEarnouts`, `ConfirmMeasurement`) |
-| Fee on a seller note | The success fee on the deferred part is invoiced **to the seller** through Product Exit's own Stripe account after completion, only if `platform_settings.seller_note_fee_billing` is on (off by default). | `deal_structures.go` (`billFeeReceivables`), migration 051 |
+| Fee on a seller note | The whole success fee is collected at closing through Escrow.com, from the part paid then, which must be at least twice the fee. Only notes agreed before that rule have a fee invoiced **to the seller** through Product Exit's own Stripe account after completion, and only if `platform_settings.seller_note_fee_billing` is on (off by default). | `deal_structures.go` (`billFeeReceivables`), migration 051 |
 | Broker-fee invoices | A *paid* invoice (a tax document, not a second charge) for a fee already collected via Escrow.com, only if `broker_fee_invoicing` is on (off). | `service/broker_fee.go` |
 | Subscriptions, listing plans, featuring, add-ons | Users pay Product Exit for its own services through **Stripe Billing**. Product Exit is the merchant. | `service/billing.go`, `internal/stripebilling/` |
 | Referral rewards | 20% (`referral_reward_bps` = 2000) of the success fee on a completed deal by a referred, KYC-verified seller. Held 14 days, then approved. An admin pays it **off-platform** (PayPal, Wise, etc.) and records the reference. | `service/referrals.go` (`PayReward`), `repos/referrals.go` (`CreateRewardForDeal`), migration 046 |
@@ -118,7 +118,7 @@ Option A, with counsel's state list. Engineering, **not built** (each is behind 
 4. Referral rewards are paid from Product Exit's own funds as **Product Exit's expense** (a share of its own fee), not money passed through from a user.
 
 ### Edges for counsel
-- **Seller-note fee invoicing** (`billFeeReceivables`): Product Exit invoices the seller for its own fee. That is its own receivable, so it is not transmission. Counsel to confirm that the fee on deferred consideration is not "brokerage compensation" that changes the licensing analysis.
+- **Seller-note fee invoicing** (`billFeeReceivables`, older notes only): Product Exit invoices the seller for its own fee. That is its own receivable, so it is not transmission. Counsel to confirm that the fee on deferred consideration is not "brokerage compensation" that changes the licensing analysis.
 - **Broker-fee invoices** (`billBrokerFees`) are paid-status documents with no money movement.
 - **Referral rewards** are paid by Product Exit to the referrer, so they are payments, not transmission. Cross-border payouts through PayPal or Wise are those providers' regulated activity.
 - **Proof of funds** uploads are documents only.

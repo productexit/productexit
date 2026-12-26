@@ -90,7 +90,7 @@ func cardFrom(r repos.StudioRow) models.StudioProductCard {
 	items := Readiness(r.Ready)
 	c.ReadyCount, c.ReadyTotal = readyCount(items), requiredCount(items)
 	c.Column = studioColumn(c.Stage, c.ListingStatus)
-	c.DeleteBlockedReason = deleteBlockedReason(r.OfferTotal, r.BidTotal)
+	c.DeleteBlockedReason = deleteBlockedReason(r.OfferTotal, r.BidTotal, r.OnRecord)
 	if c.Column == models.ColumnListed {
 		// Publishing required a complete checklist.
 		c.ReadyCount = c.ReadyTotal
@@ -195,7 +195,7 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 			return p, err
 		}
 	}
-	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID); err != nil {
+	if p.Stats, err = repos.ProductStats(ctx, s.pool, productID, archive); err != nil {
 		return p, err
 	}
 	val := s.valuation
@@ -208,8 +208,10 @@ func (s *StudioService) loadProduct(ctx context.Context, userID, productID uuid.
 		if err := attachChannel(ctx, s.pool, userID, productID, archive, &p); err != nil {
 			return p, err
 		}
-	} else if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
-		return p, err
+	} else if !archive {
+		if p.SuggestedRange, err = val.SuggestedRange(ctx, productID); err != nil {
+			return p, err
+		}
 	}
 	sold, err := repos.ProductSold(ctx, s.pool, productID)
 	if err != nil {
@@ -275,6 +277,9 @@ type CreateProductInput struct {
 	WebsiteURL string   `json:"websiteUrl"`
 }
 
+// maxOwnedProducts bounds the Studio list, which has no pages.
+const maxOwnedProducts = 200
+
 // CreateProduct adds a product to the owner's Studio.
 func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in CreateProductInput) (models.StudioProduct, error) {
 	name, tagline, description := strings.TrimSpace(in.Name), strings.TrimSpace(in.Tagline), strings.TrimSpace(in.Description)
@@ -320,6 +325,11 @@ func (s *StudioService) CreateProduct(ctx context.Context, ownerID uuid.UUID, in
 		return models.StudioProduct{}, err
 	}
 
+	if n, err := repos.CountOwnedProducts(ctx, s.pool, ownerID); err != nil {
+		return models.StudioProduct{}, err
+	} else if n >= maxOwnedProducts {
+		return models.StudioProduct{}, apierr.Conflict("You have the most listings an account can hold. Delete a draft you no longer need first.")
+	}
 	if err := requireCleanText(append([]string{name, tagline, description}, stack...)...); err != nil {
 		return models.StudioProduct{}, err
 	}
@@ -1241,7 +1251,9 @@ func cleanTechStack(stack []string) ([]string, error) {
 
 // deleteBlockedReason explains why a product can't be deleted, or "" if it can.
 // Any offer or bid, even a withdrawn one, is a record the buyer relies on.
-func deleteBlockedReason(offers, bids int) string {
+// So is a conversation, an NDA signature or a report, and a listing staff
+// removed stays for them to review.
+func deleteBlockedReason(offers, bids int, onRecord bool) string {
 	switch {
 	case offers > 0 && bids > 0:
 		return "This listing has offers and bids, so it can't be deleted."
@@ -1249,12 +1261,14 @@ func deleteBlockedReason(offers, bids int) string {
 		return "This listing has offers, so it can't be deleted."
 	case bids > 0:
 		return "This listing has bids, so it can't be deleted."
+	case onRecord:
+		return "This listing has messages, signed NDAs or a report on it, or was removed by Product Exit, so it can't be deleted."
 	}
 	return ""
 }
 
 // DeleteProduct permanently deletes one of the owner's products and its
-// listings. Refused with 409 if anyone has made an offer or bid on it.
+// listings. Refused with 409 once other people have dealt with it (deleteBlockedReason).
 func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uuid.UUID) error {
 	var imgs []models.ProductImage
 	var keys []string
@@ -1270,11 +1284,11 @@ func (s *StudioService) DeleteProduct(ctx context.Context, ownerID, productID uu
 		if _, err := tx.Exec(ctx, `SELECT id FROM listings WHERE product_id = $1 FOR UPDATE`, productID); err != nil {
 			return err
 		}
-		offers, bids, err := repos.ProductActivity(ctx, tx, productID)
+		offers, bids, onRecord, err := repos.ProductActivity(ctx, tx, productID)
 		if err != nil {
 			return err
 		}
-		if reason := deleteBlockedReason(offers, bids); reason != "" {
+		if reason := deleteBlockedReason(offers, bids, onRecord); reason != "" {
 			return apierr.Conflict(reason)
 		}
 		// A boost is a payment record; it keeps the product.

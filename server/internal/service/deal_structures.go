@@ -46,8 +46,9 @@ type DealStructuresService struct {
 	blockPlaceholders bool
 }
 
-// WithBilling lets fees on seller notes be invoiced through Stripe. Invoicing
-// is still off until platform_settings.seller_note_fee_billing is on.
+// WithBilling lets fees on older seller notes be invoiced through Stripe (newer
+// ones have none: escrowFeeCents). It is off until
+// platform_settings.seller_note_fee_billing is on.
 func (s *DealStructuresService) WithBilling(b *BillingService) *DealStructuresService {
 	s.billing = b
 	return s
@@ -232,7 +233,7 @@ func (s *DealStructuresService) ProposeSellerNote(ctx context.Context, buyerID, 
 		if err := noteStillOpen(ctx, tx, d, "A seller note can only be proposed before the deal is funded."); err != nil {
 			return err
 		}
-		if err := validateSellerNote(in, d.AmountCents); err != nil {
+		if err := validateSellerNote(in, d); err != nil {
 			return err
 		}
 		ok, err := repos.ProposeSellerNote(ctx, tx, dealID, buyerID, repos.SellerNoteRow{
@@ -249,9 +250,15 @@ func (s *DealStructuresService) ProposeSellerNote(ctx context.Context, buyerID, 
 	})
 }
 
-func validateSellerNote(in SellerNoteInput, priceCents int64) error {
-	if in.PrincipalCents <= 0 || in.PrincipalCents >= priceCents {
+// validateSellerNote also keeps enough of the price at closing for the whole
+// success fee, which comes out of that part. Twice the fee leaves room for
+// Escrow.com's own fee and still pays the seller something.
+func validateSellerNote(in SellerNoteInput, d models.Deal) error {
+	if in.PrincipalCents <= 0 || in.PrincipalCents >= d.AmountCents {
 		return apierr.Validation("The seller note must be more than $0 and less than the price.")
+	}
+	if atClosing := 2 * feeCents(d.AmountCents, d.FeeBps); d.AmountCents-in.PrincipalCents < atClosing {
+		return apierr.Validation("At least " + moneyIn(atClosing, d.Currency).String() + " of the price has to be paid at closing.")
 	}
 	if in.RateBps < 0 || in.RateBps > 3000 {
 		return apierr.Validation("The interest rate must be between 0% and 30% a year.")
@@ -305,7 +312,7 @@ func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, 
 			return apierr.Conflict("There is no seller note waiting for your answer.")
 		}
 		if err := validateSellerNote(SellerNoteInput{PrincipalCents: n.PrincipalCents, RateBps: n.RateBps,
-			TermMonths: n.TermMonths, Frequency: n.Frequency}, d.AmountCents); err != nil {
+			TermMonths: n.TermMonths, Frequency: n.Frequency}, d); err != nil {
 			return err
 		}
 		c, err := repos.DealLegalFor(ctx, tx, dealID)
@@ -333,9 +340,6 @@ func (s *DealStructuresService) AcceptSellerNote(ctx context.Context, sellerID, 
 			return apierr.Conflict("The seller note changed while you were reading it. Review it again.")
 		}
 		if err := repos.SetUpfront(ctx, tx, dealID, d.AmountCents-n.PrincipalCents); err != nil {
-			return err
-		}
-		if err := repos.RecordFeeReceivable(ctx, tx, dealID, sellerID, feeCents(d.AmountCents, d.FeeBps)-feeCents(d.AmountCents-n.PrincipalCents, d.FeeBps), d.Currency); err != nil {
 			return err
 		}
 		if err := repos.AddAudit(ctx, tx, sellerID, "deal.seller_note_accepted", "deal", dealID,
@@ -889,8 +893,10 @@ func (s *DealStructuresService) Structures(ctx context.Context, userID, dealID u
 		return out, err
 	} else if ok {
 		upfront := d.AmountCents - n.PrincipalCents
-		// The success fee is on the full price. The part on the note is invoiced to the seller once the deal completes.
-		deferred := feeCents(d.AmountCents, d.FeeBps) - feeCents(upfront, d.FeeBps)
+		deferred, err := repos.FeeReceivableCents(ctx, s.pool, dealID)
+		if err != nil {
+			return out, err
+		}
 		sn := &models.SellerNote{PrincipalCents: n.PrincipalCents, RateBps: n.RateBps, TermMonths: n.TermMonths,
 			Frequency: n.Frequency, Status: n.Status, UpfrontCents: upfront, DeferredFeeCents: deferred, AcceptedName: n.AcceptedName,
 			BuyerSignedName: n.BuyerSignedName}

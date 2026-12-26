@@ -8,15 +8,27 @@ import (
 	"unicode"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
-	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+
+	"github.com/productexit/productexit/server/internal/pdfguard"
 )
 
 // Confidential stamps every page with a light diagonal mark and a footer line
 // such as "Confidential · Priya Shah · 24 Nov 2026". Images are not passed here.
-func Confidential(ctx context.Context, pdf []byte, line string) ([]byte, error) {
+func Confidential(ctx context.Context, pdf []byte, line string) (out []byte, err error) {
+	err = pdfguard.Run(ctx, func(ctx context.Context) error {
+		out, err = stamp(ctx, pdf, line)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func stamp(ctx context.Context, pdf []byte, line string) ([]byte, error) {
 	line = oneLine(line)
-	conf := model.NewStatelessConfiguration()
+	conf := pdfguard.Conf()
 	diag, err := api.TextWatermark(ctx, "Confidential", "font:Helvetica, points:48, scale:1 abs, pos:c, rot:45, fillc:#9ca3af, op:0.18", true, false, types.POINTS, conf)
 	if err != nil {
 		return nil, err

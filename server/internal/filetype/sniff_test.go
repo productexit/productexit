@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"testing"
+	"time"
 )
 
 func TestSniff(t *testing.T) {
@@ -73,4 +74,45 @@ func xlsxBytes(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// A zip that lists thousands of compressed content-type parts used to take
+// 21 seconds of CPU.
+func TestZipWithManyContentTypeParts(t *testing.T) {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	body := bytes.Repeat([]byte(" "), 1<<20)
+	for range 500 {
+		f, err := w.Create("[Content_Types].xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if mime, ok := Sniff(b.Bytes()); !ok || mime != ZIP {
+		t.Fatalf("sniffed %q, %v", mime, ok)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("took %v", took)
+	}
+
+	b.Reset()
+	w = zip.NewWriter(&b)
+	for range maxZipEntries + 1 {
+		if _, err := w.CreateRaw(&zip.FileHeader{Name: "a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Sniff(b.Bytes()); ok {
+		t.Fatal("a zip with too many entries was accepted")
+	}
 }

@@ -69,13 +69,21 @@ class DataExportViewModel(
     var notice by mutableStateOf<String?>(null)
         private set
 
+    /** Theirs, which asking takes. */
+    var password by mutableStateOf("")
+
     fun request() {
         if (busy || (step != ExportStep.None && step != ExportStep.Stored)) return
+        if (password.isEmpty()) {
+            notice = "Enter your password."
+            return
+        }
         busy = true
         notice = null
         viewModelScope.launch {
             try {
-                memory.set(account.userId, account.requestExport())
+                memory.set(account.userId, account.requestExport(password))
+                password = ""
                 step = ExportStep.Building
             } catch (e: ApiException) {
                 notice = if (e.code == ErrorCode.RATE_LIMITED) {

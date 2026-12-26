@@ -42,6 +42,12 @@ var Defaults = map[string]Rule{
 	"push_device_remove_user": {120, time.Hour},
 	"dataroom_user":           {60, time.Hour},
 	"listing_report":          {20, 24 * time.Hour},
+	// Opening a file reads it from storage, and stamps a PDF.
+	"dataroom_read_user":  {600, time.Hour},
+	"create_product_user": {30, time.Hour},
+	// Pages, cards and sitemaps drawn for anyone. nginx shows the plain page
+	// when a visitor goes over (clients/web/nginx.conf).
+	"public_page_ip":          {300, time.Minute},
 	"valuation_ip":            {30, time.Hour},
 	"valuation_report_ip":     {10, time.Hour},
 	"github_user":             {60, time.Hour},

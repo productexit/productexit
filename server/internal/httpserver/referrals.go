@@ -181,7 +181,7 @@ func (h *handlers) adminTaxForm(w http.ResponseWriter, r *http.Request, _ uuid.U
 // referralRoutes are the signed-in referral routes.
 func (h *handlers) referralRoutes(r chi.Router) {
 	r.Get("/me/referrals", withUser(h.referralSummary))
-	r.Put("/me/referrals/tax-form", withUser(h.uploadTaxForm))
+	r.Put("/me/referrals/tax-form", h.withAdminStepUp(h.uploadTaxForm))
 }
 
 // adminReferralRoutes are mounted in the admin group.
@@ -191,5 +191,5 @@ func (h *handlers) adminReferralRoutes(r chi.Router) {
 	r.Post("/referrals/{referralId}/clear", withUser(h.adminClearReferral))
 	r.Post("/referrals/{referralId}/void", withUser(h.adminVoidReferral))
 	r.Post("/referral-rewards/{rewardId}/pay", withUser(h.adminPayReward))
-	r.Get("/referrers/{userId}/tax-form", withUser(h.adminTaxForm))
+	r.Get("/referrers/{userId}/tax-form", h.withAdminStepUp(h.adminTaxForm))
 }

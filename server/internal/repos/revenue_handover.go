@@ -52,6 +52,13 @@ func ownerConnectorSQL(m string) string {
 		  AND (os.import_from IS NULL OR ` + m + `.period >= os.import_from))`
 }
 
+// afterSaleMetricSQL is true for a product_metrics row (alias m) that belongs to
+// the buyer alone: from their own connector, or for a month after the sale.
+func afterSaleMetricSQL(m string) string {
+	return `(` + ownerConnectorSQL(m) + ` OR EXISTS (SELECT 1 FROM products ap WHERE ap.id = ` + m + `.product_id
+		AND ap.former_owner_id IS NOT NULL AND ` + m + `.period > date_trunc('month', ap.ownership_transferred_at)::date))`
+}
+
 // RetirableSource is a seller's link that no earnout needs any more.
 type RetirableSource struct {
 	SourceRow

@@ -29,6 +29,15 @@ func CreatePasswordReset(ctx context.Context, db DBTX, userID uuid.UUID, hash st
 	return translate(err)
 }
 
+// PasswordResetUsable reports whether a reset link could still be used. It takes
+// no lock, so the caller must check again with LockPasswordReset.
+func PasswordResetUsable(ctx context.Context, db DBTX, hash string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM password_reset_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now())`, hash).Scan(&ok)
+	return ok, err
+}
+
 // LockPasswordReset loads a reset link by hash with a row lock (use inside a tx).
 func LockPasswordReset(ctx context.Context, db DBTX, hash string) (PasswordResetToken, error) {
 	var t PasswordResetToken

@@ -244,6 +244,14 @@ func InsertUserTask(ctx context.Context, db DBTX, kind string, userID uuid.UUID,
 	return err
 }
 
+// InsertUserTaskOnce is InsertUserTask, unless a task with the same text was
+// opened before, whether or not staff have closed it.
+func InsertUserTaskOnce(ctx context.Context, db DBTX, kind string, userID uuid.UUID, detail string) error {
+	_, err := db.Exec(ctx, `INSERT INTO staff_tasks (kind, user_id, detail) SELECT $1, $2, left($3, 500)
+		WHERE NOT EXISTS (SELECT 1 FROM staff_tasks WHERE kind = $1 AND user_id = $2 AND detail = left($3, 500))`, kind, userID, detail)
+	return err
+}
+
 // InsertBoostTask opens a boost follow-up, unless one of the same kind is
 // still open for that boost.
 func InsertBoostTask(ctx context.Context, db DBTX, kind string, boostID, listingID uuid.UUID, detail string) error {

@@ -140,6 +140,10 @@ const (
 	TaskBoostMetaRejected = "boost_meta_rejected"
 	// A running boost paused for a new ad after the NDA mask changed: staff review it.
 	TaskBoostReview = "boost_review"
+	// An Escrow.com transaction that no longer matches its deal, and a payment
+	// the cardholder disputed.
+	TaskEscrowMismatch = "escrow_mismatch"
+	TaskPaymentDispute = "payment_dispute"
 )
 
 // StaffTask is a manual follow-up, such as a premium review call.

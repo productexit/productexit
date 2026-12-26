@@ -67,10 +67,6 @@ func (s *DealStructuresService) billBrokerFees(ctx context.Context) {
 }
 
 func (s *DealStructuresService) issueBrokerFee(ctx context.Context, client *stripebilling.Client, f repos.BrokerFeeRow) error {
-	fee := feeCents(f.AmountCents, f.FeeBps)
-	if fee <= 0 {
-		return nil
-	}
 	customerID, err := s.billing.ensureCustomer(ctx, client, f.SellerID)
 	if err != nil {
 		return err
@@ -86,7 +82,7 @@ func (s *DealStructuresService) issueBrokerFee(ctx context.Context, client *stri
 	currency := strings.ToLower(f.Currency)
 	invoiceID, _, err := issueFeeInvoice(ctx, client, feeInvoice{
 		kind: "broker_fee", keyPrefix: "broker-fee", dealID: f.DealID, customerID: customerID,
-		amountCents: fee, currency: currency, autoTax: autoTax, description: "Product Exit success fee, deal " + c.Reference,
+		amountCents: f.FeeCents, currency: currency, autoTax: autoTax, description: "Product Exit success fee, deal " + c.Reference,
 		finish: func(id string) error {
 			return client.PayInvoiceOutOfBand(ctx, id, "broker-fee-paid-"+f.DealID.String())
 		},

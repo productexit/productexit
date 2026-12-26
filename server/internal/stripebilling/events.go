@@ -137,3 +137,21 @@ func (e Event) Charge() (Charge, error) {
 	err := json.Unmarshal(e.Object, &c)
 	return c, err
 }
+
+// Dispute is a cardholder's request to their bank for a charge back.
+type Dispute struct {
+	ID            string `json:"id"`
+	PaymentIntent string `json:"payment_intent"`
+	Amount        int64  `json:"amount"`
+	Reason        string `json:"reason"`
+	// Status is won, lost, needs_response or under_review, or the same with a
+	// warning_ prefix for an inquiry that has not taken any money.
+	Status string `json:"status"`
+}
+
+// Dispute decodes a dispute object.
+func (e Event) Dispute() (Dispute, error) {
+	var d Dispute
+	err := json.Unmarshal(e.Object, &d)
+	return d, err
+}

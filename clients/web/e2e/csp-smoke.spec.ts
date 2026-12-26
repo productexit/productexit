@@ -6,8 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 // Smoke test for the Content-Security-Policy (epic 27.1). It loads the main
 // surfaces and fails on any CSP violation the browser reports, so a policy
 // that blocks a script, style, image, frame or request shows up here before
-// it reaches users. The policy is report-only today, and browsers still fire
-// securitypolicyviolation for report-only policies, so this works in both modes.
+// it reaches users. The policy is enforced.
 //
 // Needs the stack from playwright.config.ts with the dev seeds (demo login
 // priya@productexit.invalid). Environment overrides:
@@ -85,6 +84,20 @@ test('marketplace, listing, deal room and Studio load without CSP violations', a
     expect(dealPath, 'the demo user has at least one deal').toBeTruthy()
   }
   await visit(page, dealPath!, violations)
+
+  // PDF previews (attachments, NDAs, the data room) are blob URLs in a frame.
+  await page.evaluate(async () => {
+    const frame = document.createElement('iframe')
+    frame.src = URL.createObjectURL(new Blob(['%PDF-1.4'], { type: 'application/pdf' }))
+    document.body.append(frame)
+    await new Promise((done) => setTimeout(done, 500))
+  })
+  violations.push(...await page.evaluate(() => (window as unknown as { __cspViolations: Violation[] }).__cspViolations))
+
+  // The policy blocks, rather than only reporting.
+  const policy = (await page.request.get('/login')).headers()
+  expect(policy['content-security-policy']).toContain("script-src 'self'")
+  expect(policy['content-security-policy-report-only']).toBeUndefined()
 
   expect(violations, JSON.stringify(violations, null, 2)).toEqual([])
 })

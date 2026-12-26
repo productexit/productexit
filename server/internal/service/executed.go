@@ -109,10 +109,10 @@ func (s *ExecutedDocumentService) generateFor(ctx context.Context, only []uuid.U
 	return done, ctx.Err()
 }
 
-// generateNext claims one document and renders it. The copies, the ready mark
-// and the emails commit together, so each happens once.
+// generateNext claims one document and renders it. The attempt is committed
+// first. The copies, the ready mark and the emails then commit together, so each
+// happens once.
 func (s *ExecutedDocumentService) generateNext(ctx context.Context, only []uuid.UUID) (claimed, completed bool, err error) {
-	var written []string
 	var job repos.ExecutedJob
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
@@ -124,6 +124,20 @@ func (s *ExecutedDocumentService) generateNext(ctx context.Context, only []uuid.
 			return err
 		}
 		claimed = true
+		return repos.StartExecutedAttempt(ctx, tx, job.ID, s.nextAttempt(job))
+	})
+	if err != nil || !claimed {
+		return false, false, err
+	}
+
+	var written []string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if ok, err := repos.LockExecutedJob(ctx, tx, job.ID); err != nil || !ok {
+			return err
+		}
+		if err := repos.AllowLongWork(ctx, tx); err != nil {
+			return err
+		}
 		// A savepoint, so a failure still leaves the transaction able to record it.
 		failure := safego.Call(ctx, "executed document "+job.Kind, func() error {
 			itemCtx, cancel := context.WithTimeout(ctx, executedTimeout)
@@ -148,24 +162,24 @@ func (s *ExecutedDocumentService) generateNext(ctx context.Context, only []uuid.
 		metrics.Fail(ctx, fmt.Errorf("executed document: %w", failure))
 		s.logger.ErrorContext(ctx, "make executed document", "document_id", job.ID, "kind", job.Kind,
 			"attempt", job.Attempts+1, "err", failure)
-		return s.retryLater(ctx, tx, job, failure)
+		return repos.FailExecutedAttempt(ctx, tx, job.ID, truncate(failure.Error(), 500), s.nextAttempt(job))
 	})
 	if err != nil {
-		s.discard(context.WithoutCancel(ctx), written)
-		// The failure may have cost the transaction its connection. Delay the
-		// document anyway, so it can't hold up the ones behind it.
-		if claimed && ctx.Err() == nil {
-			err = errors.Join(err, s.retryLater(ctx, s.pool, job, err))
+		after := context.WithoutCancel(ctx)
+		s.discard(after, written)
+		// A shutdown is not the document's fault. Anything else already waits:
+		// the attempt was committed before the work began.
+		if ctx.Err() != nil {
+			err = errors.Join(err, repos.UndoExecutedAttempt(after, s.pool, job.ID, s.now()))
 		}
-		return claimed, false, err
+		return true, false, err
 	}
-	return claimed, completed, nil
+	return true, completed, nil
 }
 
-// retryLater records a failed attempt and waits longer after each one.
-func (s *ExecutedDocumentService) retryLater(ctx context.Context, db repos.DBTX, job repos.ExecutedJob, failure error) error {
-	delay := min(time.Minute<<min(job.Attempts, 10), executedMaxBackoff)
-	return repos.RetryExecutedJob(ctx, db, job.ID, truncate(failure.Error(), 500), s.now().Add(delay))
+// nextAttempt waits longer after each attempt.
+func (s *ExecutedDocumentService) nextAttempt(job repos.ExecutedJob) time.Time {
+	return s.now().Add(min(time.Minute<<min(job.Attempts, 10), executedMaxBackoff))
 }
 
 // discard removes files written by an attempt that didn't commit.

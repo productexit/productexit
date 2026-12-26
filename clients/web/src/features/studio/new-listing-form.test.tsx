@@ -87,6 +87,7 @@ describe('what are you selling', () => {
     await choose(user, 'YouTube channel')
     for (const label of ['Website', 'Billing model', 'Stage', 'Tech stack']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Media')
+    expect(screen.getByLabelText('Tagline')).toHaveAccessibleDescription(/what the channel covers/)
     await user.type(screen.getByLabelText('Channel name'), 'Quiet Money')
     await user.click(screen.getByRole('button', { name: 'Create listing' }))
     await waitFor(() =>
@@ -108,6 +109,7 @@ describe('what are you selling', () => {
     await user.click(screen.getByRole('button', { name: 'Enter details manually' }))
     expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Finance')
     expect(screen.getByLabelText('Stage')).toHaveValue('post_revenue')
+    expect(screen.getByLabelText('Tagline')).toHaveAccessibleDescription(/what it is and who it’s for/)
     await user.type(screen.getByLabelText('Name'), 'Ledgerly')
     await user.click(screen.getByRole('button', { name: 'Create listing' }))
     await waitFor(() => expect(stats[0]).toMatchObject({ mrrCents: 500_000 }))

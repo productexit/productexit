@@ -14,6 +14,7 @@ import { LinksEditor } from './links-editor'
 import { MediaEditor } from './media-editor'
 import { NdaEditor } from './nda-editor'
 import type { StudioProduct } from './schemas'
+import { TaglineHint } from './tagline-hint'
 
 type Props = { product: StudioProduct; onDone: () => void }
 
@@ -137,7 +138,13 @@ function DetailsEditor({ product, onDone }: Props) {
         {(id) => <input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />}
       </Labeled>
       <Labeled label="Tagline">
-        {(id) => <input id={id} maxLength={160} value={tagline} onChange={(e) => setTagline(e.target.value)} className={inputClass} />}
+        {(id) => (
+          <>
+            <input id={id} maxLength={160} aria-describedby={`${id}-hint`} value={tagline}
+              onChange={(e) => setTagline(e.target.value)} className={inputClass} />
+            <TaglineHint id={`${id}-hint`} channel={channel} />
+          </>
+        )}
       </Labeled>
       {!channel && (
         <Labeled label="Website">

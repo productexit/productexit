@@ -3094,6 +3094,105 @@ paths:
               schema: { $ref: "#/components/schemas/NewsletterOverview" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/weekly-emails:
+    get:
+      summary: When the weekly digest and seller reports go out, and the queued sends (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Both weekly emails and the one-off sends
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WeeklyEmails" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/weekly-emails/{kind}/schedule:
+    put:
+      summary: Set the weekly time of an email, or switch it off (admin only)
+      description: A new time never applies to a moment that has already passed.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/WeeklyEmailKind" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, weekday, hour]
+              properties:
+                enabled: { type: boolean }
+                weekday: { type: integer, minimum: 0, maximum: 6, description: 0 is Sunday }
+                hour: { type: integer, minimum: 0, maximum: 23 }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WeeklyEmails" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/weekly-emails/{kind}/sends:
+    post:
+      summary: Queue one send for a set time (admin only)
+      description: >-
+        The emails are built when the time comes. Each kind goes out at most once a day, so a day (UTC)
+        that already has one, queued or weekly, is refused.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/WeeklyEmailKind" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sendAt]
+              properties:
+                sendAt: { type: string, format: date-time, description: Within the next 90 days }
+      responses:
+        "201":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduledEmail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/weekly-emails/{kind}/test:
+    post:
+      summary: Email the signed-in admin what would go out now (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/WeeklyEmailKind" }]
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sentTo, sample]
+                properties:
+                  sentTo: { type: string, format: email }
+                  sample: { type: boolean, description: True when there was nothing real to show and sample data was used }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/weekly-emails/sends/{sendId}:
+    delete:
+      summary: Cancel a queued send (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: sendId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Cancelled }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/admin/valuation-leads:
     get:
       summary: Valuation calculator leads (admin only)
@@ -6826,6 +6925,11 @@ components:
     DocumentId: { name: documentId, in: path, required: true, schema: { type: string, format: uuid } }
     DisputeId: { name: disputeId, in: path, required: true, schema: { type: string, format: uuid } }
     FlagId: { name: flagId, in: path, required: true, schema: { type: string, format: uuid } }
+    WeeklyEmailKind:
+      name: kind
+      in: path
+      required: true
+      schema: { type: string, enum: [weekly_digest, listing_weekly_report] }
     TemplateKey: { name: key, in: path, required: true, schema: { type: string } }
     ListingId: { name: listingId, in: path, required: true, schema: { type: string, format: uuid } }
     OfferId: { name: offerId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -10442,6 +10546,36 @@ components:
               active: { type: integer }
               waiting: { type: integer, description: Not confirmed yet }
               unsubscribed: { type: integer }
+    WeeklyEmails:
+      type: object
+      required: [emails, sends]
+      properties:
+        emails:
+          type: array
+          items:
+            type: object
+            required: [kind, enabled, weekday, hour, recipients]
+            properties:
+              kind: { type: string, enum: [weekly_digest, listing_weekly_report] }
+              enabled: { type: boolean }
+              weekday: { type: integer, description: 0 is Sunday }
+              hour: { type: integer, description: "In UTC for the digest, in each seller's time zone for reports" }
+              recipients: { type: integer, description: Emails it would send now }
+        sends:
+          type: array
+          description: Queued sends, soonest first, then the latest 10 finished ones
+          items: { $ref: "#/components/schemas/ScheduledEmail" }
+    ScheduledEmail:
+      type: object
+      required: [id, kind, sendAt, status, recipients, note, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [weekly_digest, listing_weekly_report] }
+        sendAt: { type: string, format: date-time }
+        status: { type: string, enum: [scheduled, sent, missed, cancelled], description: sent means its emails were put in the outbox }
+        recipients: { type: integer }
+        note: { type: string, description: "Why nothing, or not everything, was sent" }
+        finishedAt: { type: [string, "null"], format: date-time }
     ValuationLead:
       type: object
       required: [id, email, inputs, result, consentMarketing, createdAt, convertedUserId]

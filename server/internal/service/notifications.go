@@ -293,6 +293,44 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 	return true, repos.MarkEmailSent(ctx, tx, row.ID)
 }
 
+// sendTest emails a user one template with data, laid out as the real one is
+// (footer, HTML part, unsubscribe headers) and marked [Test]. It is sent at
+// once, not through the outbox, so a mail server problem comes back to the caller.
+func (s *NotificationService) sendTest(ctx context.Context, userID uuid.UUID, key string, data map[string]string) (string, error) {
+	def, ok := emailtpl.Lookup(key)
+	if !ok {
+		return "", fmt.Errorf("unknown email template %q", key)
+	}
+	if s.mailer == nil || !s.mailer.Configured() {
+		return "", apierr.Unavailable(emailFailureMessage(mailer.ErrNotConfigured))
+	}
+	u, err := repos.GetUserByID(ctx, s.pool, userID)
+	if err != nil {
+		return "", err
+	}
+	if skip, err := skipSuppressed(ctx, s.pool, u.Email, ""); err != nil {
+		return "", err
+	} else if skip {
+		return "", apierr.Unavailable(emailFailureMessage(ErrSuppressedAddress))
+	}
+	data = maps.Clone(data)
+	data["Name"], data["URL"] = u.DisplayName, s.webOrigin+data["Path"]
+	subject, body, err := renderEmail(ctx, s.pool, key, data)
+	if err != nil {
+		return "", fmt.Errorf("render: %w", err)
+	}
+	subject = "[Test] " + subject
+	footer, headers := s.footer(def, u.ID)
+	if err := s.mailer.SendMessage(ctx, mailer.Message{
+		To: u.Email, Subject: subject, Body: strings.TrimRight(body, "\n") + "\n" + footer, Headers: headers,
+		HTML: emailtpl.HTML(subject, body, footer, data["URL"]),
+	}); err != nil {
+		s.logger.WarnContext(ctx, "test email failed", "template", key, "err", err)
+		return "", apierr.Unavailable(emailFailureMessage(err))
+	}
+	return u.Email, nil
+}
+
 // fillMessage adds what a new_message email shows, read at send time so it
 // reflects what is still unread. It returns a reason to skip when the
 // recipient has caught up, or when either person blocked the other while the

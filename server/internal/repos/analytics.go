@@ -336,6 +336,15 @@ type ReportListing struct {
 	Name, Timezone                 string
 }
 
+// Location is the seller's time zone, or UTC when it isn't a known one.
+func (l ReportListing) Location() *time.Location {
+	loc, err := time.LoadLocation(l.Timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
 // PublishedListingsForReport lists every published listing with its seller's time zone.
 func PublishedListingsForReport(ctx context.Context, db DBTX) ([]ReportListing, error) {
 	rows, err := db.Query(ctx, `

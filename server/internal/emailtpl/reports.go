@@ -1,12 +1,12 @@
 package emailtpl
 
-// ListingWeeklyReport is the Monday summary a seller gets for each published listing.
+// ListingWeeklyReport is the weekly summary a seller gets for each published listing.
 const ListingWeeklyReport = "listing_weekly_report"
 
 func init() {
 	defs = append(defs, Def{
 		Key: ListingWeeklyReport, Name: "Weekly listing report", Category: CategoryReports,
-		Description: "Sent on Mondays (09:00 in the seller's time zone) for each published listing: the past week's views, watchers, inquiries and offers, and one tip. Skipped if they turned off weekly reports.",
+		Description: "Sent weekly, in the seller's time zone, for each published listing: the past week's views, watchers, inquiries and offers, and one tip. Skipped if they turned off weekly reports.",
 		Variables: []Variable{
 			{"Name", "The seller's display name", "Alex Rivera"},
 			{"Listing", "The listing's name", "Acme Analytics"},

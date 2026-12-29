@@ -321,6 +321,10 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	analytics := service.NewAnalyticsService(pool, logger, purposekey.Derive(cfg.JWTSecret, purposekey.AnalyticsSalt), cfg.PublicWebOrigin)
 	go analytics.RunScheduler(closerCtx, time.Hour)
 
+	// Digests and seller reports that an admin queued for a set time.
+	weeklyEmails := service.NewWeeklyEmailService(pool, logger, newsletterSvc, analytics, notifications)
+	go weeklyEmails.RunScheduler(closerCtx, time.Minute)
+
 	// Sellers link Stripe read-only; the importer pulls their metrics daily.
 	revenueSvc := service.NewRevenueService(pool, integrationStore, integrationStore, logger, service.RevenueOptions{
 		StateKey:              purposekey.Derive(cfg.JWTSecret, purposekey.OAuthState),
@@ -366,6 +370,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 			Offers:            offerSvc,
 			Messages:          service.NewMessageService(pool),
 			Notifications:     notifications,
+			WeeklyEmails:      weeklyEmails,
 			Executed:          executed,
 			NDAs:              service.NewNDAService(pool, logger).WithOrigin(cfg.PublicWebOrigin).WithPlaceholderBlock(blockPlaceholders),
 			Studio:            service.NewStudioService(pool).WithImages(images).WithBlobs(blobs).WithValuation(valuationSvc).WithPlaceholderBlock(blockPlaceholders).WithSocial(socialSvc),

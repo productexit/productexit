@@ -30,7 +30,7 @@ The Product Exit team
 		},
 		{
 			Key: WeeklyDigest, Name: "Weekly digest", Category: CategoryDigest,
-			Description: "Monday's email of the week's best new listings, recent sales and one guide. Sent in batches to subscribers and to users who have it on.",
+			Description: "The week's best new listings, recent sales and one guide. Sent weekly, in batches, to subscribers and to users who have it on.",
 			Variables: []Variable{
 				{"Name", "The recipient's display name, or \"there\" for a subscriber without an account", "Alex Rivera"},
 				{"Listings", "This week's new listings with their figures and links", "Acme Analytics: Billing for freelancers\n$25,000 · MRR $1,200\nhttps://productexit.example/listings/acme-12345678"},

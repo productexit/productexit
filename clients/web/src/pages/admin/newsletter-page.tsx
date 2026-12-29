@@ -1,6 +1,7 @@
 import { FormError } from '../../components/form'
 import { Stat } from '../../components/stat'
 import { useNewsletterOverview } from '../../features/newsletter/api'
+import { WeeklyEmailsPanel } from '../../features/newsletter/weekly-emails'
 import { utcDate } from '../../lib/format'
 
 /** The page each signup source stands for. A source without a name here shows as it is stored. */
@@ -16,23 +17,24 @@ const sourceNames: Record<string, string> = {
   empty_category: 'Empty category',
 }
 
-/** Admin: how many people get the weekly digest, and which pages they signed up on. */
+/** Admin: when the digest and the seller reports go out, who gets the digest, and which pages they signed up on. */
 export function AdminNewsletterPage() {
   const overview = useNewsletterOverview()
   const data = overview.data
 
   return (
     <div>
-      <h2 className="text-3xl font-bold tracking-tight">Weekly digest</h2>
+      <h2 className="text-3xl font-bold tracking-tight">Weekly emails</h2>
       <p className="mt-1 text-slate-600">
-        Sent on Mondays to members who have it on and to visitors who confirmed their address. A week with no new listings or sales
-        sends nothing.
+        The digest for buyers and the listing reports for sellers. Choose when they go out by themselves, or queue one for another time.
       </p>
+      <WeeklyEmailsPanel />
+      <h3 className="mt-10 text-xl font-semibold">Digest readers</h3>
       {overview.isPending && <p className="mt-6 text-slate-500" aria-busy="true">Loading…</p>}
       {overview.isLoadingError && <div className="mt-6"><FormError error={overview.error} /></div>}
       {data && (
         <>
-          <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+          <dl className="mt-3 grid gap-4 sm:grid-cols-2">
             <Stat label="Would get the next issue" value={data.nextIssueRecipients} />
             <Stat
               label={data.lastIssue ? `Got the issue of ${utcDate(data.lastIssue.week)}` : 'Last issue'}

@@ -29,7 +29,6 @@ import (
 const (
 	viewRetentionDays   = 30
 	minBenchmarkListing = 10
-	reportHour          = 9
 )
 
 // AnalyticsRanges are the windows the dashboard offers, in days.
@@ -508,37 +507,65 @@ func (s *AnalyticsService) Tick(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// queueWeeklyReports queues each published listing's report once per week,
-// after 09:00 on Monday in the seller's time zone.
+// queueWeeklyReports queues each published listing's report once per week, at
+// the weekly time in the seller's time zone.
 func (s *AnalyticsService) queueWeeklyReports(ctx context.Context, now time.Time) error {
+	schedule, err := loadWeeklySchedule(ctx, s.pool, emailtpl.ListingWeeklyReport)
+	if err != nil || !schedule.Enabled {
+		return err
+	}
 	listings, err := repos.PublishedListingsForReport(ctx, s.pool)
 	if err != nil {
 		return err
 	}
 	return safego.Each(ctx, "weekly report", listings, func(l repos.ReportListing) error {
-		loc, err := time.LoadLocation(l.Timezone)
-		if err != nil {
-			loc = time.UTC
-		}
-		local := now.In(loc)
-		if local.Weekday() != time.Monday || local.Hour() < reportHour {
+		if !schedule.due(now.In(l.Location())) {
 			return nil
 		}
-		dedupe := l.ListingID.String() + ":" + local.Format("2006-01-02")
-		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			if done, err := repos.DigestSentOn(ctx, tx, emailtpl.ListingWeeklyReport+":"+dedupe); err != nil || done {
-				return err
-			}
-			return s.queueReport(ctx, tx, l, dedupe, now)
-		})
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.queueReportOnce(ctx, tx, l, now) })
 	})
 }
 
+// queueReports queues every published listing's report now and returns how many
+// emails that made. A report that fails is left out and the rest still go; the
+// failures come back joined in failed.
+func (s *AnalyticsService) queueReports(ctx context.Context, tx pgx.Tx, now time.Time) (queued int, failed, err error) {
+	listings, err := repos.PublishedListingsForReport(ctx, tx)
+	if err != nil {
+		return 0, nil, err
+	}
+	failed = safego.Each(ctx, "listing report", listings, func(l repos.ReportListing) error {
+		return pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return s.queueReportOnce(ctx, sp, l, now) })
+	})
+	queued, err = repos.EmailsQueuedInTx(ctx, tx, emailtpl.ListingWeeklyReport)
+	return queued, failed, err
+}
+
+// queueReportOnce queues a listing's report unless it had one that day, in the
+// seller's time zone.
+func (s *AnalyticsService) queueReportOnce(ctx context.Context, tx pgx.Tx, l repos.ReportListing, now time.Time) error {
+	dedupe := l.ListingID.String() + ":" + now.In(l.Location()).Format(time.DateOnly)
+	if done, err := repos.DigestSentOn(ctx, tx, emailtpl.ListingWeeklyReport+":"+dedupe); err != nil || done {
+		return err
+	}
+	return s.queueReport(ctx, tx, l, dedupe, now)
+}
+
 func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.ReportListing, dedupe string, now time.Time) error {
-	since := utcDay(now).AddDate(0, 0, -6)
-	series, err := repos.ListingViewSeries(ctx, tx, l.ListingID, since)
+	n, err := s.report(ctx, tx, l, now)
 	if err != nil {
 		return err
+	}
+	n.dedupe = dedupe
+	return enqueue(ctx, tx, n)
+}
+
+// report builds a listing's report for the last seven days.
+func (s *AnalyticsService) report(ctx context.Context, db repos.DBTX, l repos.ReportListing, now time.Time) (notice, error) {
+	since := utcDay(now).AddDate(0, 0, -6)
+	series, err := repos.ListingViewSeries(ctx, db, l.ListingID, since)
+	if err != nil {
+		return notice{}, err
 	}
 	var views, agentViews, visitors int
 	for _, d := range series {
@@ -546,25 +573,25 @@ func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.R
 		agentViews += d.AgentViews
 		visitors += d.UniqueVisitors
 	}
-	c, err := repos.ListingFunnelCounts(ctx, tx, l.ListingID, l.ProductID, since)
+	c, err := repos.ListingFunnelCounts(ctx, db, l.ListingID, l.ProductID, since)
 	if err != nil {
-		return err
+		return notice{}, err
 	}
-	facts, err := repos.ListingTipFacts(ctx, tx, l.ListingID, l.ProductID)
+	facts, err := repos.ListingTipFacts(ctx, db, l.ListingID, l.ProductID)
 	if err != nil {
-		return err
+		return notice{}, err
 	}
 	tips, err := s.tips(ctx, l.ProductID, facts)
 	if err != nil {
-		return err
+		return notice{}, err
 	}
 	tip := "Keep your listing up to date and reply to buyers quickly: both help it sell."
 	if len(tips) > 0 {
 		tip = tips[0].Title + ". " + tips[0].Detail
 	}
 	n := strconv.Itoa
-	return enqueue(ctx, tx, notice{
-		userID: l.SellerID, key: emailtpl.ListingWeeklyReport, dedupe: dedupe,
+	return notice{
+		userID: l.SellerID, key: emailtpl.ListingWeeklyReport,
 		path:  "/studio/listings/" + l.ProductID.String() + "?tab=analytics",
 		title: l.Name + ": weekly report",
 		body:  fmt.Sprintf("%d views, %d new watchers, %d inquiries, %d offers and bids.", views, c.WatchersNew, c.Conversations, c.Offers+c.Bids),
@@ -572,5 +599,5 @@ func (s *AnalyticsService) queueReport(ctx context.Context, tx pgx.Tx, l repos.R
 			"Listing": l.Name, "Views": n(views), "AgentViews": n(agentViews), "Visitors": n(visitors), "Watchers": n(c.Watchers),
 			"NewWatchers": n(c.WatchersNew), "Inquiries": n(c.Conversations), "Offers": n(c.Offers + c.Bids), "Tip": tip,
 		},
-	})
+	}, nil
 }

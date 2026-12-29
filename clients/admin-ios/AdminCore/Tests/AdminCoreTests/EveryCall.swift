@@ -64,6 +64,11 @@ enum EveryCall {
         await call { try await DueDiligenceAPI.assign(c, id: id, assigneeID: id) }
         await call { _ = try await ValuationLeadsAPI.page(c, cursor: nil) }
         await call { _ = try await NewsletterAPI.overview(c) }
+        await call { _ = try await WeeklyEmailsAPI.overview(c) }
+        await call { try await WeeklyEmailsAPI.setSchedule(c, .digest, enabled: true, weekday: 1, hour: 9) }
+        await call { try await WeeklyEmailsAPI.queue(c, .digest, at: .now) }
+        await call { _ = try await WeeklyEmailsAPI.sendTest(c, .digest) }
+        await call { try await WeeklyEmailsAPI.cancel(c, id: id) }
         await call { _ = try await WaitlistAPI.status(c) }
         await call { try await WaitlistAPI.setEnabled(c, true) }
         await call { _ = try await WaitlistAPI.csv(c) }
@@ -120,6 +125,6 @@ enum EveryCall {
         await call { _ = try await APIKeysAPI.issue(c, name: "", owner: "", rateLimit: 1) }
         await call { try await APIKeysAPI.revoke(c, id: id) }
         await call { _ = try await AuditAPI.page(c, filter: AuditFilter(), cursor: nil) }
-        return Set(api.sent.map { "\($0.method) /api/v1\($0.path.replacingOccurrences(of: id, with: "{}"))" })
+        return Set(api.sent.map { "\($0.method) /api/v1\($0.path.replacingOccurrences(of: id, with: "{}").replacingOccurrences(of: "/\(WeeklyEmailKind.digest.rawValue)/", with: "/{}/"))" })
     }
 }

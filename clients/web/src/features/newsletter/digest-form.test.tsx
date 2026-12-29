@@ -99,6 +99,7 @@ describe('admin digest page', () => {
   it('shows reach and signups by page, and an unknown source as stored', async () => {
     server.use(
       http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole: 'admin' } })),
+      http.get('*/api/v1/admin/weekly-emails', () => HttpResponse.json({ emails: [], sends: [] })),
       http.get('*/api/v1/admin/newsletter', () =>
         HttpResponse.json({
           nextIssueRecipients: 42,

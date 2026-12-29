@@ -53,7 +53,7 @@ public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
         case .managedSales: ("Managed sale inquiries", "Seller enquiries, fees and brokers", "briefcase", true)
         case .dueDiligence: ("Assisted due diligence", "Reviewer assignments", "doc.text.magnifyingglass", false)
         case .valuationLeads: ("Valuation leads", "Calculator sign-ups", "function", true)
-        case .newsletter: ("Weekly digest", "Subscribers and where they signed up", "newspaper", true)
+        case .newsletter: ("Weekly emails", "Digest and seller reports: times, tests and signups", "newspaper", true)
         case .waitlist: ("Waitlist", "Launch mode and signups", "hourglass", true)
         case .referrals: ("Referrals", "Flagged referrals and payouts", "person.line.dotted.person", true)
         case .revenue: ("Revenue", "Purchases, refunds, review calls", "dollarsign.circle", true)

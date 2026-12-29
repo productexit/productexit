@@ -89,7 +89,9 @@ describe('waitlist mode', () => {
       }),
     )
     renderApp('/')
-    await userEvent.type(await screen.findByLabelText('Email address'), 'early@example.com')
+    // The homepage, with its own email field, shows until the settings arrive.
+    await screen.findByLabelText('I want to')
+    await userEvent.type(screen.getByLabelText('Email address'), 'early@example.com')
     await userEvent.selectOptions(screen.getByLabelText('I want to'), 'seller')
     await userEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }))
     expect(await screen.findByRole('status')).toHaveTextContent('you are on the list')

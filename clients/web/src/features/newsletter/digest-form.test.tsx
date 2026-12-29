@@ -79,6 +79,15 @@ describe('digest signup on a page', () => {
     expect(screen.queryByRole('form', { name: 'Weekly digest' })).not.toBeInTheDocument()
   })
 
+  it('stays on the homepage for someone signed in', async () => {
+    server.use(signedIn)
+    renderApp('/')
+    // Already there on the first render, so nothing below it moves.
+    expect(screen.getByRole('form', { name: 'Weekly digest' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument())
+    expect(screen.getByRole('form', { name: 'Weekly digest' })).toBeInTheDocument()
+  })
+
   it.each([['/'], ['/listings'], ['/sold'], ['/guides']])('is on %s', async (path) => {
     server.use(http.get('*/api/v1/guides', () => HttpResponse.json({ guides: [] })))
     renderApp(path)

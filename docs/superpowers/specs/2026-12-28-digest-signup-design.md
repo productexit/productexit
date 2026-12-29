@@ -12,7 +12,7 @@
 
 **Rules**
 - Double opt-in stays, for the valuation box too.
-- Signed-in people don't see the forms (they have the setting), nor does anyone in waitlist mode. Help articles have no form.
+- Signed-in people don't see the forms (they have the setting), except the homepage strip, which always shows so the page doesn't flicker, nor does anyone in waitlist mode. Help articles have no form.
 - Cloudflare's bot check loads only when someone starts using an inline form.
 - The valuation box is a new optional field, `subscribeDigest`. Installed apps still send `consentMarketing` for "occasional tips", which isn't consent to a digest. The website now sends `consentMarketing: false`.
 - A digest failure never fails the valuation report.

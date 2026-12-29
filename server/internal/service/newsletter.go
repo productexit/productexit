@@ -60,7 +60,14 @@ func NewNewsletterService(pool *pgxpool.Pool, logger *slog.Logger, m *mailer.Mai
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &NewsletterService{pool: pool, logger: logger, mailer: m, origin: strings.TrimRight(publicOrigin, "/"), guides: shipped}
+	// Help articles (deleting an account, disputes) aren't something to recommend.
+	articles := slices.DeleteFunc(slices.Clone(shipped), func(g guides.Guide) bool { return slices.Contains(g.Tags, "help") })
+	return &NewsletterService{pool: pool, logger: logger, mailer: m, origin: strings.TrimRight(publicOrigin, "/"), guides: articles}
+}
+
+// Overview is the digest's signups and reach. Admin only: the handler checks.
+func (s *NewsletterService) Overview(ctx context.Context) (models.NewsletterOverview, error) {
+	return repos.NewsletterOverview(ctx, s.pool)
 }
 
 // NormalizeNewsletterEmail validates an address and returns it lowercased.

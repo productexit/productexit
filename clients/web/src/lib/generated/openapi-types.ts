@@ -7172,6 +7172,11 @@ export interface paths {
                     "application/json": {
                         email: string;
                         consentMarketing: boolean;
+                        /**
+                         * @description Also email a link that confirms the weekly digest. Missing means no.
+                         * @default false
+                         */
+                        subscribeDigest?: boolean;
                         inputs: components["schemas"]["ValuationInputs"];
                         turnstileToken?: components["schemas"]["TurnstileToken"];
                     };
@@ -7194,6 +7199,44 @@ export interface paths {
                 503: components["responses"]["Error"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/newsletter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Weekly digest signups and reach (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Counts only, no addresses */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NewsletterOverview"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20067,6 +20110,28 @@ export interface components {
             baseMultiple: number;
             /** @description The adjustments that moved the multiple most */
             factors: components["schemas"]["ValuationFactor"][];
+        };
+        NewsletterOverview: {
+            /** @description People the next issue would reach: accounts with the digest on and confirmed subscribers, each once */
+            nextIssueRecipients: number;
+            /** @description The newest issue; null before the first */
+            lastIssue: {
+                /**
+                 * Format: date
+                 * @description The Monday it was for
+                 */
+                week: string;
+                /** @description 0 when there was nothing to send */
+                recipients: number;
+            } | null;
+            /** @description Signups by the page they came from, most active first. Signups never confirmed are deleted after 30 days. */
+            sources: {
+                source: string;
+                active: number;
+                /** @description Not confirmed yet */
+                waiting: number;
+                unsubscribed: number;
+            }[];
         };
         ValuationLead: {
             /** Format: uuid */

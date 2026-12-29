@@ -25,6 +25,32 @@ struct ValuationLeadsView: View {
     }
 }
 
+/// Who gets the weekly digest, and the pages visitors signed up on.
+struct NewsletterView: View {
+    let env: AdminEnvironment
+
+    var body: some View {
+        LoadedScreen("Weekly digest") { [client = env.client] in try await NewsletterAPI.overview(client) } content: { state, _ in
+            ScreenScroll {
+                SectionCard(title: "Reach") {
+                    FactList([
+                        Fact("Would get the next issue", state.nextIssueRecipients.formatted()),
+                        Fact("Last issue", state.lastIssue.map { "\($0.recipients.formatted()) people, \($0.week)" } ?? "None yet"),
+                    ])
+                }
+                SectionCard(title: "Visitor signups by page") {
+                    if state.sources.isEmpty {
+                        Secondary("No visitor has signed up yet.")
+                    } else {
+                        FactList(state.sources.map { Fact($0.name, $0.summary) })
+                        Secondary("Signups that are never confirmed are deleted after 30 days.")
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Waitlist mode, how many joined, and the export.
 struct WaitlistView: View {
     let env: AdminEnvironment

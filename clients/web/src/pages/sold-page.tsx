@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router'
 import { FactList } from '../components/fact-list'
 import { EmptyState } from '../components/empty-state'
 import { useSellAction, valuationAction } from '../features/marketplace/calls-to-action'
+import { DigestPanel } from '../features/newsletter/digest-form'
 import { useCaseStudies, useSoldAggregates, useSoldSales } from '../features/sold/api'
 import { badgeLabels, saleMultiple, salePrice, saleTitle } from '../features/sold/format'
 import type { SoldSale } from '../features/sold/schemas'
@@ -148,6 +149,10 @@ export function SoldPage() {
         <h2 id="reading-heading" className="font-display text-2xl">How to read these figures</h2>
         <FactList facts={soldReading} className="mt-4 text-slate-600" />
       </section>
+
+      <DigestPanel source="sold" title="Follow the market" className="mt-14">
+        New listings, recent sales and one guide, by email every Monday.
+      </DigestPanel>
     </div>
   )
 }

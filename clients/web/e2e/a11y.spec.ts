@@ -85,6 +85,7 @@ const ADMIN_PATHS = [
   '/admin/boosts',
   '/admin/boosts?tab=done',
   '/admin/emails',
+  '/admin/newsletter',
   '/admin/waitlist',
   '/admin/valuation-leads',
   '/admin/case-studies',

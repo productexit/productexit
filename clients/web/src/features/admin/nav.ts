@@ -46,6 +46,7 @@ export const adminNav: AdminNavGroup[] = [
       { to: '/admin/leads', label: 'Managed sale inquiries', hint: 'Seller enquiries, fees and brokers', adminOnly: true },
       { to: '/admin/reviews', label: 'Assisted due diligence', hint: 'Reviewer assignments', adminOnly: false },
       { to: '/admin/valuation-leads', label: 'Valuation leads', hint: 'Calculator sign-ups', adminOnly: true },
+      { to: '/admin/newsletter', label: 'Weekly digest', hint: 'Subscribers and where they signed up', adminOnly: true },
       { to: '/admin/waitlist', label: 'Waitlist', hint: 'Launch mode and signups', adminOnly: true },
       { to: '/admin/referrals', label: 'Referrals', hint: 'Flagged referrals and payouts', adminOnly: true },
     ],

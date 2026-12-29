@@ -34,6 +34,7 @@ import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '..
 import { PlanBadge } from '../features/promotions/badges'
 import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
 import { returnTo } from '../features/auth/return-to'
+import { DigestPanel } from '../features/newsletter/digest-form'
 
 // Categorical order for the language bar, validated with the dataviz script.
 // More than three languages fold into "Other" (the fourth slot).
@@ -742,6 +743,11 @@ export function ListingPage() {
   return (
     <div className="bg-slate-50">
       <ListingView listing={listing.data} />
+      <div className="mx-auto max-w-7xl px-6 pb-16 empty:hidden lg:px-10">
+        <DigestPanel source="listing" title="Not this one?">
+          Get the week’s new listings by email every Monday. No account needed.
+        </DigestPanel>
+      </div>
     </div>
   )
 }

@@ -338,6 +338,7 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/social/{postId}/retry", withUser(h.adminRetrySocialPost))
 					r.Post("/social/{postId}/delete", withUser(h.adminDeleteSocialPost))
 					h.boostAdminRoutes(r)
+					r.Get("/newsletter", withUser(h.adminNewsletter))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))
 					r.Get("/users", withUser(h.listAdminUsers))

@@ -17,6 +17,7 @@ import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listin
 import { NoSupply } from '../features/marketplace/no-supply'
 import { Pagination } from '../features/marketplace/pagination'
 import { listingSortSchema } from '../features/marketplace/schemas'
+import { DigestPanel } from '../features/newsletter/digest-form'
 import { usePublicSettings } from '../features/platform/api'
 import { WaitlistPanel } from '../features/waitlist/waitlist-panel'
 import { SaveSearchButton } from '../features/watch/save-search'
@@ -165,6 +166,9 @@ function Browse({ channelsOn }: { channelsOn: boolean }) {
               </div>
             </section>
           </div>
+          <DigestPanel source="marketplace" title="Don’t see the right one?" className="mt-14">
+            We’ll email you the week’s new listings every Monday. No account needed.
+          </DigestPanel>
         </>
       )}
     </div>

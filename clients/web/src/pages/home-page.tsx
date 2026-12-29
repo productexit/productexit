@@ -2,6 +2,7 @@ import { useState, type ComponentType, type ReactNode, type SVGProps } from 'rea
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { BrowserIcon, BuildingIcon, CheckIcon, CodeIcon, ExtensionIcon, PhoneIcon, VideoIcon } from '../components/icons'
 import { AppDownload } from '../features/app/app-download'
+import { useAuth } from '../features/auth/auth-context'
 import { useDisplayCurrency } from '../features/currency/use-display-currency'
 import { useListingsPage } from '../features/marketplace/api'
 import { BROWSE_PATH, browseUrl } from '../features/marketplace/browse-url'
@@ -13,6 +14,7 @@ import { KindTabs } from '../features/marketplace/kind-tabs'
 import { ListingCard, ListingCardSkeleton } from '../features/marketplace/listing-card'
 import { NoSupply } from '../features/marketplace/no-supply'
 import type { AssetType } from '../features/marketplace/schemas'
+import { DigestForm } from '../features/newsletter/digest-form'
 import { BuyerOnboarding } from '../features/onboarding/panel'
 import { formatBps, usePublicSettings } from '../features/platform/api'
 import { FeaturedStrip } from '../features/promotions/featured-strip'
@@ -38,6 +40,7 @@ export function HomePage() {
   return (
     <>
       <Hero channelsOn={channelsOn} />
+      <Digest />
       <BuyerOnboarding className={`${wrap} py-10`} />
       <Types channelsOn={channelsOn} />
       <FeaturedStrip className={`${wrap} pt-16`} />
@@ -47,6 +50,29 @@ export function HomePage() {
       <AppDownload />
       <Updates />
     </>
+  )
+}
+
+/** The weekly digest signup, for visitors only: a member has the setting in their account. */
+function Digest() {
+  const auth = useAuth()
+  const settings = usePublicSettings()
+  if (auth.status === 'authenticated') return null
+  // Not before the settings say this isn't the waitlist (this can render with
+  // them just before the page does). Its space is kept, so the page below doesn't jump.
+  const ready = auth.status !== 'loading' && settings.data?.waitlistMode === false
+  return (
+    <section aria-labelledby={ready ? 'digest-heading' : undefined} className="min-h-76 bg-brand-600 text-white sm:min-h-58 lg:min-h-36.5">
+      {ready && (
+        <div className={`${wrap} grid grid-cols-[minmax(0,1fr)] items-center gap-x-14 gap-y-5 py-8 lg:grid-cols-[1.25fr_1fr]`}>
+          <div>
+            <h2 id="digest-heading" className="font-display text-2xl sm:text-3xl">New listings in your inbox, every Monday</h2>
+            <p className="mt-1.5 text-brand-100">The week’s listings, recent sales and one guide. No account needed.</p>
+          </div>
+          <DigestForm source="homepage" inline />
+        </div>
+      )}
+    </section>
   )
 }
 

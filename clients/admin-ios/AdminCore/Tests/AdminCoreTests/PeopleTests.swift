@@ -77,6 +77,17 @@ struct PeopleTests {
         #expect(try await ValuationLeadsAPI.page(api.client, cursor: "50").next == nil)
     }
 
+    @Test func newsletter() async throws {
+        let api = FakeAPI(always: """
+        {"nextIssueRecipients":12,"lastIssue":null,"sources":[{"source":"listing","active":3,"waiting":1,"unsubscribed":0},{"source":"new_page","active":0,"waiting":0,"unsubscribed":0}]}
+        """)
+        let overview = try await NewsletterAPI.overview(api.client)
+        #expect(api.sent[0].line == "GET /admin/newsletter")
+        #expect(overview.nextIssueRecipients == 12 && overview.lastIssue == nil)
+        #expect(overview.sources.map(\.name) == ["Listing pages", "new_page"])
+        #expect(overview.sources[0].summary == "3 subscribed, 1 not confirmed, 0 unsubscribed")
+    }
+
     @Test func waitlist() async throws {
         let api = FakeAPI(always: #"{"enabled":true,"count":3}"#)
         #expect(try await WaitlistAPI.status(api.client).count == 3)

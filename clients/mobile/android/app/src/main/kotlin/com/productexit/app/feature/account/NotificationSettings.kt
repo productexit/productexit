@@ -61,7 +61,7 @@ enum class EmailKind(
         { it.notifyWatchlist }, { settings, on -> settings.copy(notifyWatchlist = on) },
     ),
     Reports(
-        "Weekly listing report", "On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip.",
+        "Listing reports and reminders", "On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip. Also one reminder if you leave a draft unfinished.",
         { it.notifyReports }, { settings, on -> settings.copy(notifyReports = on) },
     ),
     Digest(

@@ -17063,7 +17063,7 @@ export interface components {
             notifyMarketing: boolean;
             /** @description Email about watched listings and saved-search alerts. On by default. In-app notifications always arrive. */
             notifyWatchlist: boolean;
-            /** @description Email the weekly report for each published listing (Mondays, 09:00 in your time zone). On by default. */
+            /** @description Email the weekly report for each published listing (Mondays, 09:00 in your time zone), and one reminder about a draft left unfinished. On by default. */
             notifyReports: boolean;
             /** @description Monday's digest of new and sold listings. Until you choose, it is on if you have acted as a buyer. */
             notifyDigest: boolean;

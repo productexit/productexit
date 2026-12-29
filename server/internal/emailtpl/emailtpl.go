@@ -82,7 +82,7 @@ func CategoryLabel(category string) string {
 	case CategoryInvitations:
 		return "listing invitation"
 	case CategoryReports:
-		return "weekly report"
+		return "listing report and reminder"
 	default:
 		return ""
 	}

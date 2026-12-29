@@ -121,7 +121,7 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
   const navigate = useNavigate()
   const report = useEmailValuationReport()
   const [email, setEmail] = useState('')
-  const [consent, setConsent] = useState(false)
+  const [digest, setDigest] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileKey, setTurnstileKey] = useState(0)
   const siteKey = useTurnstileSiteKey()
@@ -131,7 +131,7 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
   function sendReport(e: FormEvent) {
     e.preventDefault()
     report.mutate(
-      { email: email.trim(), consentMarketing: consent, inputs, ...(turnstileToken ? { turnstileToken } : {}) },
+      { email: email.trim(), consentMarketing: false, subscribeDigest: digest, inputs, ...(turnstileToken ? { turnstileToken } : {}) },
       {
         onError: () => {
           setTurnstileToken('')
@@ -194,6 +194,7 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
           {report.isSuccess ? (
             <p role="status" className="mt-3 rounded-lg bg-brand-50 p-3 text-sm text-brand-800">
               Done. The report is on its way to {email.trim()}.
+              {digest && ' Unless you already get the digest, open the link in our other email to start it.'}
             </p>
           ) : (
             <>
@@ -202,8 +203,8 @@ function ResultCard({ result, inputs }: { result: ValuationResult; inputs: Valua
               </label>
               <input id={emailId} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
               <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
-                <input type="checkbox" className="mt-1 accent-brand-600" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                <span>Send me occasional tips and product updates from Product Exit. Optional.</span>
+                <input type="checkbox" className="mt-1 accent-brand-600" checked={digest} onChange={(e) => setDigest(e.target.checked)} />
+                <span>Also send me the weekly digest: new listings, recent sales and one guide every Monday. Optional.</span>
               </label>
               <Turnstile key={turnstileKey} action="valuation_report" onToken={setTurnstileToken} />
               {report.error && (

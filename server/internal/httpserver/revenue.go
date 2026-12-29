@@ -183,10 +183,13 @@ func (h *handlers) calculateValuation(w http.ResponseWriter, r *http.Request) {
 // email and gets the report. This is the only call that stores their inputs.
 func (h *handlers) valuationReport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Email            string           `json:"email"`
-		ConsentMarketing bool             `json:"consentMarketing"`
-		Inputs           valuation.Inputs `json:"inputs"`
-		TurnstileToken   string           `json:"turnstileToken"`
+		Email            string `json:"email"`
+		ConsentMarketing bool   `json:"consentMarketing"`
+		// SubscribeDigest is separate from ConsentMarketing, which installed
+		// apps send for "occasional tips": that isn't asking for the digest.
+		SubscribeDigest bool             `json:"subscribeDigest"`
+		Inputs          valuation.Inputs `json:"inputs"`
+		TurnstileToken  string           `json:"turnstileToken"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		apierr.Write(w, r, err)
@@ -201,7 +204,29 @@ func (h *handlers) valuationReport(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
+	if req.SubscribeDigest {
+		h.subscribeFromValuation(r, req.Email)
+	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"result": res})
+}
+
+// subscribeFromValuation emails the digest's confirmation link. The report has
+// been accepted by now, so a failure here is logged and never returned.
+func (h *handlers) subscribeFromValuation(r *http.Request, rawEmail string) {
+	svc, err := h.newsletterService()
+	var email string
+	if err == nil {
+		email, err = service.NormalizeNewsletterEmail(rawEmail)
+	}
+	if err == nil {
+		err = h.checkLimit(r, "newsletter_email", email)
+	}
+	if err == nil {
+		err = svc.Subscribe(r.Context(), email, "valuation")
+	}
+	if err != nil {
+		h.deps.Logger.WarnContext(r.Context(), "digest signup from the valuation report failed", "err", err)
+	}
 }
 
 // adminValuationLeads serves GET /api/v1/admin/valuation-leads.

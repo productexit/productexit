@@ -2,9 +2,11 @@ package repos
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/productexit/productexit/server/internal/models"
 )
@@ -145,22 +147,26 @@ type DigestQueue struct {
 	PerMinute int
 }
 
-// QueueDigest writes an outbox row for every account that wants the digest and
-// every active subscriber without such an account, staggered into batches.
-func QueueDigest(ctx context.Context, db DBTX, q DigestQueue) (int, error) {
-	tag, err := db.Exec(ctx, `
-		WITH accounts AS (
+// digestRecipientsSQL is the CTEs behind who an issue goes to: every account that
+// wants the digest, and every active subscriber without such an account.
+const digestRecipientsSQL = `accounts AS (
 			SELECT users.id, lower(users.email) AS email FROM users
 			WHERE users.email_verified_at IS NOT NULL AND users.suspended_at IS NULL AND users.deleted_at IS NULL
 			  AND users.email_suppressed_at IS NULL
-			  AND `+digestWantedSQL+`
+			  AND ` + digestWantedSQL + `
 		), recipients AS (
 			SELECT id AS user_id, NULL::uuid AS subscriber_id, id::text AS key FROM accounts
 			UNION ALL
 			SELECT NULL, s.id, 's-' || s.id::text FROM newsletter_subscribers s
 			WHERE s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL AND s.suppressed_at IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.email = s.email)
-		), numbered AS (
+		)`
+
+// QueueDigest writes an outbox row for every account that wants the digest and
+// every active subscriber without such an account, staggered into batches.
+func QueueDigest(ctx context.Context, db DBTX, q DigestQueue) (int, error) {
+	tag, err := db.Exec(ctx, `
+		WITH `+digestRecipientsSQL+`, numbered AS (
 			SELECT *, row_number() OVER (ORDER BY key) - 1 AS n FROM recipients
 		)
 		INSERT INTO email_outbox (user_id, subscriber_id, template_key, data, dedupe_key, send_after)
@@ -179,4 +185,39 @@ func QueueDigest(ctx context.Context, db DBTX, q DigestQueue) (int, error) {
 func SetDigestRecipients(ctx context.Context, db DBTX, week string, n int) error {
 	_, err := db.Exec(ctx, `UPDATE newsletter_issues SET recipients = $2 WHERE week = $1::date`, week, n)
 	return err
+}
+
+// NewsletterOverview counts the digest's signups by where they came from, who
+// the next issue would reach, and the last issue sent, if any.
+func NewsletterOverview(ctx context.Context, db DBTX) (models.NewsletterOverview, error) {
+	out := models.NewsletterOverview{Sources: []models.NewsletterSource{}}
+	if err := db.QueryRow(ctx, `WITH `+digestRecipientsSQL+` SELECT count(*)::int FROM recipients`).Scan(&out.NextIssueRecipients); err != nil {
+		return out, err
+	}
+	var last models.NewsletterIssue
+	err := db.QueryRow(ctx, `SELECT week::text, recipients FROM newsletter_issues ORDER BY week DESC LIMIT 1`).Scan(&last.Week, &last.Recipients)
+	switch {
+	case err == nil:
+		out.LastIssue = &last
+	case !errors.Is(err, pgx.ErrNoRows):
+		return out, err
+	}
+	rows, err := db.Query(ctx, `
+		SELECT source,
+		       (count(*) FILTER (WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND suppressed_at IS NULL))::int AS active,
+		       (count(*) FILTER (WHERE confirmed_at IS NULL AND unsubscribed_at IS NULL))::int,
+		       (count(*) FILTER (WHERE unsubscribed_at IS NOT NULL))::int
+		FROM newsletter_subscribers GROUP BY source ORDER BY active DESC, source`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s models.NewsletterSource
+		if err := rows.Scan(&s.Source, &s.Active, &s.Waiting, &s.Unsubscribed); err != nil {
+			return out, err
+		}
+		out.Sources = append(out.Sources, s)
+	}
+	return out, rows.Err()
 }

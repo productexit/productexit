@@ -61,6 +61,7 @@ struct LiveTests {
         _ = await read("leads") { try await ManagedSalesAPI.leads(c, status: nil) }
         _ = await read("due diligence") { try await DueDiligenceAPI.list(c, status: nil) }
         _ = await read("valuation leads") { try await ValuationLeadsAPI.page(c, cursor: nil).items }
+        _ = await read("newsletter") { try await NewsletterAPI.overview(c) }
         _ = await read("waitlist") { try await WaitlistAPI.status(c) }
         _ = await read("waitlist csv") { try await WaitlistAPI.csv(c) }
         _ = await read("referrals") { try await ReferralsAPI.flagged(c) }

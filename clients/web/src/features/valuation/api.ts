@@ -13,7 +13,7 @@ export function useCalculateValuation() {
 /** Email the report. This is the only call that stores the inputs. */
 export function useEmailValuationReport() {
   return useMutation({
-    mutationFn: async (input: { email: string; consentMarketing: boolean; inputs: ValuationInputs; turnstileToken?: string }) =>
+    mutationFn: async (input: { email: string; consentMarketing: boolean; subscribeDigest: boolean; inputs: ValuationInputs; turnstileToken?: string }) =>
       (await apiFetch('/api/v1/valuation/report', valuationResponseSchema, { method: 'POST', body: input })).result,
   })
 }

@@ -63,6 +63,7 @@ enum EveryCall {
         await call { _ = try await DueDiligenceAPI.list(c, status: nil) }
         await call { try await DueDiligenceAPI.assign(c, id: id, assigneeID: id) }
         await call { _ = try await ValuationLeadsAPI.page(c, cursor: nil) }
+        await call { _ = try await NewsletterAPI.overview(c) }
         await call { _ = try await WaitlistAPI.status(c) }
         await call { try await WaitlistAPI.setEnabled(c, true) }
         await call { _ = try await WaitlistAPI.csv(c) }

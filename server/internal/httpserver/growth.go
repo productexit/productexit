@@ -21,6 +21,20 @@ func (h *handlers) newsletterRoutes(r chi.Router) {
 	r.With(h.limitIP("newsletter_token_ip")).Post("/newsletter/confirm", h.confirmNewsletter)
 }
 
+// adminNewsletter serves GET /api/v1/admin/newsletter.
+func (h *handlers) adminNewsletter(w http.ResponseWriter, r *http.Request, _ uuid.UUID) error {
+	svc, err := h.newsletterService()
+	if err != nil {
+		return err
+	}
+	out, err := svc.Overview(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
 func (h *handlers) newsletterService() (*service.NewsletterService, error) {
 	if h.deps.Newsletter == nil {
 		return nil, apierr.Unavailable("The newsletter is not configured.")

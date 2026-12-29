@@ -64,6 +64,7 @@ const AdminBillingReportPage = lazyPage(() => import('./pages/admin/billing-repo
 const AdminEmailsPage = lazyPage(() => import('./pages/admin/emails-page').then((m) => m.AdminEmailsPage))
 const AdminValuationLeadsPage = lazyPage(() => import('./pages/admin/valuation-leads-page').then((m) => m.AdminValuationLeadsPage))
 const AdminReferralsPage = lazyPage(() => import('./pages/admin-referrals-page').then((m) => m.AdminReferralsPage))
+const AdminNewsletterPage = lazyPage(() => import('./pages/admin/newsletter-page').then((m) => m.AdminNewsletterPage))
 const AdminWaitlistPage = lazyPage(() => import('./pages/admin/waitlist-page').then((m) => m.AdminWaitlistPage))
 const AdminLeadsPage = lazyPage(() => import('./pages/admin-leads-page').then((m) => m.AdminLeadsPage))
 const AdminManagedPage = lazyPage(() => import('./pages/admin-managed-page').then((m) => m.AdminManagedPage))
@@ -196,6 +197,7 @@ export function App() {
               <Route path="settings" element={<RequireAdmin><AdminSettingsPage /></RequireAdmin>} />
               <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
               <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+              <Route path="newsletter" element={<RequireAdmin><AdminNewsletterPage /></RequireAdmin>} />
               <Route path="waitlist" element={<RequireAdmin><AdminWaitlistPage /></RequireAdmin>} />
               <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />
               <Route path="referrals" element={<RequireAdmin><AdminReferralsPage /></RequireAdmin>} />

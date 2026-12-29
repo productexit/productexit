@@ -203,7 +203,10 @@ func newsletterFixture(t *testing.T) (*NewsletterService, *mailertest.Server) {
 	env := mapSettings{"SMTP_HOST": smtp.Host, "SMTP_PORT": smtp.Port, "EMAIL_FROM": "no-reply@productexit.test"}
 	m := mailer.New(env)
 	return NewNewsletterService(pool, slog.New(slog.DiscardHandler), m, "https://productexit.test",
-		[]guides.Guide{{Slug: "how-escrow-works", Title: "How escrow works", Description: "Escrow in short."}}), smtp
+		[]guides.Guide{
+			{Slug: "how-escrow-works", Title: "How escrow works", Description: "Escrow in short.", Tags: []string{"escrow"}},
+			{Slug: "deleting-your-account", Title: "Deleting your account", Description: "How to leave.", Tags: []string{"help", "account"}},
+		}), smtp
 }
 
 func TestNewsletterDoubleOptInAndDigest(t *testing.T) {
@@ -313,6 +316,54 @@ func TestNewsletterDoubleOptInAndDigest(t *testing.T) {
 	if sub, _ = repos.GetSubscriber(ctx, pool, email); sub.Active() {
 		t.Fatal("should be unsubscribed")
 	}
+}
+
+func TestDigestNeverRecommendsHelpArticles(t *testing.T) {
+	shipped := []guides.Guide{{Slug: "disputes", Tags: []string{"help"}}, {Slug: "how-escrow-works", Tags: []string{"escrow"}}}
+	news := NewNewsletterService(nil, nil, nil, "https://productexit.test", shipped)
+	if len(news.guides) != 1 || news.guides[0].Slug != "how-escrow-works" {
+		t.Fatalf("guides: %+v", news.guides)
+	}
+	if shipped[0].Slug != "disputes" || shipped[1].Slug != "how-escrow-works" {
+		t.Fatal("the caller's list is shared with /guides and must not change")
+	}
+}
+
+func TestNewsletterOverview(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	news := NewNewsletterService(pool, nil, nil, "https://productexit.test", nil)
+	source := "t-" + uuid.NewString()[:8]
+	before, err := news.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := buyerWithProfile(t, pool, "Has an account too")
+	cleanupUsers(t, pool, reader)
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM newsletter_subscribers WHERE source = $1`, source) })
+	exec(t, pool, `INSERT INTO newsletter_subscribers (email, source, confirmed_at, unsubscribed_at, suppressed_at, suppressed_reason)
+		SELECT lower(email), $1, now(), NULL::timestamptz, NULL::timestamptz, NULL FROM users WHERE id = $2
+		UNION ALL SELECT 'active-' || $1 || '@example.com', $1, now(), NULL, NULL, NULL
+		UNION ALL SELECT 'waiting-' || $1 || '@example.com', $1, NULL, NULL, NULL, NULL
+		UNION ALL SELECT 'left-' || $1 || '@example.com', $1, now(), now(), NULL, NULL
+		UNION ALL SELECT 'bounced-' || $1 || '@example.com', $1, now(), NULL, now(), 'hard_bounce'`, source, reader)
+	after, err := news.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The account holder who also signed up is one person.
+	if got := after.NextIssueRecipients - before.NextIssueRecipients; got != 2 {
+		t.Fatalf("reach grew by %d, want 2", got)
+	}
+	for _, s := range after.Sources {
+		if s.Source == source {
+			if s.Active != 2 || s.Waiting != 1 || s.Unsubscribed != 1 {
+				t.Fatalf("counts: %+v", s)
+			}
+			return
+		}
+	}
+	t.Fatal("source missing")
 }
 
 func TestDigestSettingDefault(t *testing.T) {

@@ -51,6 +51,7 @@ private struct SectionScreen: View {
         case .managedSales: ManagedSalesView(env: env, focusID: focusID)
         case .dueDiligence: DueDiligenceView(env: env, focusID: focusID)
         case .valuationLeads: ValuationLeadsView(env: env)
+        case .newsletter: NewsletterView(env: env)
         case .waitlist: WaitlistView(env: env)
         case .referrals: ReferralsView(env: env, focusID: focusID)
         case .kpis: KPIsView(env: env)

@@ -3066,6 +3066,7 @@ paths:
               properties:
                 email: { type: string }
                 consentMarketing: { type: boolean }
+                subscribeDigest: { type: boolean, default: false, description: Also email a link that confirms the weekly digest. Missing means no. }
                 inputs: { $ref: "#/components/schemas/ValuationInputs" }
                 turnstileToken: { $ref: "#/components/schemas/TurnstileToken" }
       responses:
@@ -3081,6 +3082,18 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/newsletter:
+    get:
+      summary: Weekly digest signups and reach (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Counts only, no addresses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewsletterOverview" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/valuation-leads:
     get:
       summary: Valuation calculator leads (admin only)
@@ -10404,6 +10417,31 @@ components:
         multipleProfit: { type: [number, "null"], description: Middle value over annual profit; null when profit isn't positive }
         baseMultiple: { type: number }
         factors: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/ValuationFactor" }, description: The adjustments that moved the multiple most }
+    NewsletterOverview:
+      type: object
+      required: [nextIssueRecipients, lastIssue, sources]
+      properties:
+        nextIssueRecipients: { type: integer, description: "People the next issue would reach: accounts with the digest on and confirmed subscribers, each once" }
+        lastIssue:
+          description: The newest issue; null before the first
+          oneOf:
+            - type: object
+              required: [week, recipients]
+              properties:
+                week: { type: string, format: date, description: The Monday it was for }
+                recipients: { type: integer, description: 0 when there was nothing to send }
+            - type: "null"
+        sources:
+          type: array
+          description: Signups by the page they came from, most active first. Signups never confirmed are deleted after 30 days.
+          items:
+            type: object
+            required: [source, active, waiting, unsubscribed]
+            properties:
+              source: { type: string }
+              active: { type: integer }
+              waiting: { type: integer, description: Not confirmed yet }
+              unsubscribed: { type: integer }
     ValuationLead:
       type: object
       required: [id, email, inputs, result, consentMarketing, createdAt, convertedUserId]

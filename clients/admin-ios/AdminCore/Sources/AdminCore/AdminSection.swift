@@ -21,7 +21,7 @@ public enum AdminGroup: CaseIterable, Identifiable, Sendable {
         switch self {
         case .overview: [.kpis]
         case .moderation: [.listings, .disputes, .messageReports, .reviewReports, .proofOfFunds, .channelReviews]
-        case .people: [.accounts, .managedSales, .dueDiligence, .valuationLeads, .waitlist, .referrals]
+        case .people: [.accounts, .managedSales, .dueDiligence, .valuationLeads, .newsletter, .waitlist, .referrals]
         case .billing: [.revenue, .catalog, .boosts]
         case .content: [.emails, .legal, .successStories, .categories, .social]
         case .platform: [.settings, .integrations, .apiKeys, .audit]
@@ -33,7 +33,7 @@ public enum AdminGroup: CaseIterable, Identifiable, Sendable {
 public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
     case kpis
     case listings, disputes, messageReports, reviewReports, proofOfFunds, channelReviews
-    case accounts, managedSales, dueDiligence, valuationLeads, waitlist, referrals
+    case accounts, managedSales, dueDiligence, valuationLeads, newsletter, waitlist, referrals
     case revenue, catalog, boosts
     case emails, legal, successStories, categories, social
     case settings, integrations, apiKeys, audit
@@ -53,6 +53,7 @@ public enum AdminSection: String, CaseIterable, Identifiable, Sendable {
         case .managedSales: ("Managed sale inquiries", "Seller enquiries, fees and brokers", "briefcase", true)
         case .dueDiligence: ("Assisted due diligence", "Reviewer assignments", "doc.text.magnifyingglass", false)
         case .valuationLeads: ("Valuation leads", "Calculator sign-ups", "function", true)
+        case .newsletter: ("Weekly digest", "Subscribers and where they signed up", "newspaper", true)
         case .waitlist: ("Waitlist", "Launch mode and signups", "hourglass", true)
         case .referrals: ("Referrals", "Flagged referrals and payouts", "person.line.dotted.person", true)
         case .revenue: ("Revenue", "Purchases, refunds, review calls", "dollarsign.circle", true)

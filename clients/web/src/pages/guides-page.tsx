@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { DigestPanel } from '../features/newsletter/digest-form'
 import { useGuides } from '../features/sold/api'
 import { shortDate } from '../lib/format'
 
@@ -34,6 +35,9 @@ export function GuidesPage() {
           ))}
         </ul>
       )}
+      <DigestPanel source="guide" title="Get a guide by email" className="mt-14">
+        One guide and the week’s new listings, every Monday.
+      </DigestPanel>
     </div>
   )
 }

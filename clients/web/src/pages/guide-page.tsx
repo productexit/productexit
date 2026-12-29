@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router'
+import { DigestPanel } from '../features/newsletter/digest-form'
 import { useGuide } from '../features/sold/api'
 import { GuideMarkdown } from '../features/sold/guide-markdown'
 import { shortDate } from '../lib/format'
@@ -25,6 +26,12 @@ export function GuidePage() {
       <div className="mt-8">
         <GuideMarkdown source={g.body} />
       </div>
+      {/* Not under a help article: its reader has a problem to solve. */}
+      {!g.tags.includes('help') && (
+        <DigestPanel source="guide" title="Get the next one by email" className="mt-14">
+          One guide and the week’s new listings, every Monday.
+        </DigestPanel>
+      )}
     </article>
   )
 }

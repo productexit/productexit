@@ -93,10 +93,10 @@ describe('valuation calculator', () => {
     expect(reports).toHaveLength(0)
 
     await user.type(screen.getByLabelText('Email'), 'founder@example.com')
-    await user.click(screen.getByRole('checkbox', { name: /occasional tips/ }))
+    await user.click(screen.getByRole('checkbox', { name: /weekly digest/ }))
     await user.click(screen.getByRole('button', { name: 'Email me the report' }))
-    expect(await screen.findByText(/on its way to founder@example.com/)).toBeInTheDocument()
-    expect(reports[0]).toMatchObject({ email: 'founder@example.com', consentMarketing: true, inputs: { mrrCents: 400_000 } })
+    expect(await screen.findByText(/on its way to founder@example.com/)).toHaveTextContent('open the link in our other email')
+    expect(reports[0]).toMatchObject({ email: 'founder@example.com', consentMarketing: false, subscribeDigest: true, inputs: { mrrCents: 400_000 } })
 
     clearPrefill()
     await user.click(screen.getByRole('button', { name: 'List your SaaS' }))

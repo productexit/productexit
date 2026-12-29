@@ -196,6 +196,7 @@ func TestIntegrationsNeverExposeSecrets(t *testing.T) {
 	}
 	if key == nil || pkg == nil {
 		t.Fatal("settings missing from the list")
+		return // for staticcheck, which can miss that Fatal ends the test
 	}
 	if !key.Set || key.Source != integrations.SourceDatabase || key.Value != "" || key.Hint != "••••9876" {
 		t.Fatalf("secret entry = %+v", *key)

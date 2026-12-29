@@ -7243,6 +7243,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/weekly-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When the weekly digest and seller reports go out, and the queued sends (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Both weekly emails and the one-off sends */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WeeklyEmails"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/weekly-emails/{kind}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the weekly time of an email, or switch it off (admin only)
+         * @description A new time never applies to a moment that has already passed.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: components["parameters"]["WeeklyEmailKind"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                        /** @description 0 is Sunday */
+                        weekday: number;
+                        hour: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WeeklyEmails"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/weekly-emails/{kind}/sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue one send for a set time (admin only)
+         * @description The emails are built when the time comes. Each kind goes out at most once a day, so a day (UTC) that already has one, queued or weekly, is refused.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: components["parameters"]["WeeklyEmailKind"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description Within the next 90 days
+                         */
+                        sendAt: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Queued */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ScheduledEmail"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/weekly-emails/{kind}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email the signed-in admin what would go out now (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: components["parameters"]["WeeklyEmailKind"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Sent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: email */
+                            sentTo: string;
+                            /** @description True when there was nothing real to show and sample data was used */
+                            sample: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/weekly-emails/sends/{sendId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a queued send (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sendId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Cancelled */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/valuation-leads": {
         parameters: {
             query?: never;
@@ -20133,6 +20368,39 @@ export interface components {
                 unsubscribed: number;
             }[];
         };
+        WeeklyEmails: {
+            emails: {
+                /** @enum {string} */
+                kind: "weekly_digest" | "listing_weekly_report";
+                enabled: boolean;
+                /** @description 0 is Sunday */
+                weekday: number;
+                /** @description In UTC for the digest, in each seller's time zone for reports */
+                hour: number;
+                /** @description Emails it would send now */
+                recipients: number;
+            }[];
+            /** @description Queued sends, soonest first, then the latest 10 finished ones */
+            sends: components["schemas"]["ScheduledEmail"][];
+        };
+        ScheduledEmail: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "weekly_digest" | "listing_weekly_report";
+            /** Format: date-time */
+            sendAt: string;
+            /**
+             * @description sent means its emails were put in the outbox
+             * @enum {string}
+             */
+            status: "scheduled" | "sent" | "missed" | "cancelled";
+            recipients: number;
+            /** @description Why nothing, or not everything, was sent */
+            note: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+        };
         ValuationLead: {
             /** Format: uuid */
             id: string;
@@ -20241,6 +20509,7 @@ export interface components {
         DocumentId: string;
         DisputeId: string;
         FlagId: string;
+        WeeklyEmailKind: "weekly_digest" | "listing_weekly_report";
         TemplateKey: string;
         ListingId: string;
         OfferId: string;

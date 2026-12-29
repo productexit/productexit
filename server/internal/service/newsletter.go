@@ -36,7 +36,6 @@ const (
 	unconfirmedKeepFor   = 30 * 24 * time.Hour
 	weeklyDigestListings = 10
 	weeklyDigestSales    = 5
-	defaultDigestHourUTC = 9
 	defaultDigestPerMin  = 100
 )
 
@@ -156,8 +155,8 @@ func (s *NewsletterService) Confirm(ctx context.Context, token string) error {
 	})
 }
 
-// RunScheduler queues the Monday digest. Every instance runs it; the issue row
-// makes each week's digest happen once.
+// RunScheduler queues the digest at its weekly time. Every instance runs it; the
+// issue row makes each digest happen once.
 func (s *NewsletterService) RunScheduler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -202,55 +201,71 @@ func intSetting(ctx context.Context, db repos.DBTX, key string, fallback, lo, hi
 	return v, nil
 }
 
-// QueueWeeklyDigest queues this week's digest if it is Monday past the digest
-// hour (UTC) and it hasn't been queued, and returns how many emails it queued.
-// A week with no new listings and no new sales sends nothing.
+// QueueWeeklyDigest queues the digest once its weekly time (UTC) has come, if
+// it is switched on and none went out that day, and returns how many emails it
+// queued. A week with no new listings and no new sales sends nothing.
 func (s *NewsletterService) QueueWeeklyDigest(ctx context.Context, now time.Time) (int, error) {
-	utc := now.UTC()
-	hour, err := intSetting(ctx, s.pool, "digest_hour_utc", defaultDigestHourUTC, 0, 23)
-	if err != nil {
+	schedule, err := loadWeeklySchedule(ctx, s.pool, emailtpl.WeeklyDigest)
+	if err != nil || !schedule.due(now.UTC()) {
 		return 0, err
 	}
-	if utc.Weekday() != time.Monday || utc.Hour() < hour {
-		return 0, nil
-	}
-	week := utc.Format("2006-01-02")
 	queued := 0
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		fresh, err := repos.ClaimDigestIssue(ctx, tx, week, now)
-		if err != nil || !fresh {
-			return err
-		}
-		// Cover what happened since the last issue, but never more than two weeks.
-		since := now.AddDate(0, 0, -7)
-		prev, err := repos.PreviousDigestCutoff(ctx, tx, week)
-		if err != nil {
-			return err
-		}
-		if prev != nil && prev.After(now.AddDate(0, 0, -14)) {
-			since = *prev
-		}
-		data, empty, err := s.digestData(ctx, tx, utc, since, now)
-		if err != nil || empty {
-			return err
-		}
-		raw, err := json.Marshal(data)
-		if err != nil {
-			return err
-		}
-		perMinute, err := intSetting(ctx, tx, "digest_batch_per_minute", defaultDigestPerMin, 1, 10000)
-		if err != nil {
-			return err
-		}
-		queued, err = repos.QueueDigest(ctx, tx, repos.DigestQueue{
-			TemplateKey: emailtpl.WeeklyDigest, Week: week, Data: raw, Start: now, PerMinute: perMinute,
-		})
-		if err != nil {
-			return err
-		}
-		return repos.SetDigestRecipients(ctx, tx, week, queued)
+		var err error
+		queued, _, err = s.queueIssue(ctx, tx, now)
+		return err
 	})
 	return queued, err
+}
+
+// queueIssue queues an issue as of now. An issue is keyed by its UTC date, so
+// at most one goes out a day. note says why when nothing was queued.
+func (s *NewsletterService) queueIssue(ctx context.Context, tx pgx.Tx, now time.Time) (queued int, note string, err error) {
+	date := now.UTC().Format(time.DateOnly)
+	fresh, err := repos.ClaimDigestIssue(ctx, tx, date, now)
+	if err != nil {
+		return 0, "", err
+	}
+	if !fresh {
+		return 0, "A digest had already gone out that day.", nil
+	}
+	data, empty, err := s.issueData(ctx, tx, now)
+	if err != nil {
+		return 0, "", err
+	}
+	if empty {
+		return 0, "There were no new listings or sales to send.", nil
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return 0, "", err
+	}
+	perMinute, err := intSetting(ctx, tx, "digest_batch_per_minute", defaultDigestPerMin, 1, 10000)
+	if err != nil {
+		return 0, "", err
+	}
+	queued, err = repos.QueueDigest(ctx, tx, repos.DigestQueue{
+		TemplateKey: emailtpl.WeeklyDigest, Week: date, Data: raw, Start: now, PerMinute: perMinute,
+	})
+	if err != nil {
+		return 0, "", err
+	}
+	return queued, "", repos.SetDigestRecipients(ctx, tx, date, queued)
+}
+
+// issueData is what an issue sent now would hold: what happened since the last
+// issue, but never more than two weeks. empty means there is nothing to send.
+func (s *NewsletterService) issueData(ctx context.Context, db repos.DBTX, now time.Time) (data map[string]string, empty bool, err error) {
+	utc := now.UTC()
+	since := now.AddDate(0, 0, -7)
+	prev, err := repos.PreviousDigestCutoff(ctx, db, utc.Format(time.DateOnly))
+	if err != nil {
+		return nil, false, err
+	}
+	if prev != nil && prev.After(now.AddDate(0, 0, -14)) {
+		since = *prev
+	}
+	return s.digestData(ctx, db, utc, since, now)
 }
 
 // digestData builds the issue everyone receives, from the anonymous view only.

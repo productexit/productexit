@@ -135,6 +135,7 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	}
 	if mine == nil {
 		t.Fatal("completed deal's fee is not due for billing")
+		return // for staticcheck, which can miss that Fatal ends the test
 	}
 	client := stripebilling.New("sk_test_fee", stripeSrv.URL+"/v1")
 	if err := svc.billFee(ctx, client, *mine); err != nil {

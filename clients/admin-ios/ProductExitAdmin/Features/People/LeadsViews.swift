@@ -25,28 +25,130 @@ struct ValuationLeadsView: View {
     }
 }
 
-/// Who gets the weekly digest, and the pages visitors signed up on.
+/// When the digest and the seller reports go out, who gets the digest, and the pages visitors signed up on.
 struct NewsletterView: View {
     let env: AdminEnvironment
+    @State private var editing: WeeklyEmail?
+    @State private var queuing: WeeklyEmail?
+    @State private var tested: [WeeklyEmailKind: String] = [:]
+    @State private var confirmation: Confirmation?
+
+    private struct Values: Sendable {
+        let reach: NewsletterOverview
+        let weekly: WeeklyEmails
+    }
 
     var body: some View {
-        LoadedScreen("Weekly digest") { [client = env.client] in try await NewsletterAPI.overview(client) } content: { state, _ in
+        LoadedScreen("Weekly emails") { [client = env.client] in
+            async let reach = NewsletterAPI.overview(client)
+            async let weekly = WeeklyEmailsAPI.overview(client)
+            return try await Values(reach: reach, weekly: weekly)
+        } content: { (state: Values, reload) in
             ScreenScroll {
-                SectionCard(title: "Reach") {
+                ForEach(state.weekly.emails.filter { $0.kind != .unknown }) { email in card(email) }
+                if !state.weekly.sends.isEmpty {
+                    SectionCard(title: "Queued and recent") {
+                        ForEach(state.weekly.sends) { send in row(send) }
+                    }
+                }
+                SectionCard(title: "Digest readers") {
                     FactList([
-                        Fact("Would get the next issue", state.nextIssueRecipients.formatted()),
-                        Fact("Last issue", state.lastIssue.map { "\($0.recipients.formatted()) people, \($0.week)" } ?? "None yet"),
+                        Fact("Would get the next issue", state.reach.nextIssueRecipients.formatted()),
+                        Fact("Last issue", state.reach.lastIssue.map { "\($0.recipients.formatted()) people, \($0.week)" } ?? "None yet"),
                     ])
                 }
                 SectionCard(title: "Visitor signups by page") {
-                    if state.sources.isEmpty {
+                    if state.reach.sources.isEmpty {
                         Secondary("No visitor has signed up yet.")
                     } else {
-                        FactList(state.sources.map { Fact($0.name, $0.summary) })
+                        FactList(state.reach.sources.map { Fact($0.name, $0.summary) })
                         Secondary("Signups that are never confirmed are deleted after 30 days.")
                     }
                 }
             }
+            .sheet(item: $editing) { WeeklyTimeEditor(client: env.client, email: $0, reload: reload) }
+            .sheet(item: $queuing) { QueueEmailEditor(client: env.client, email: $0, reload: reload) }
+            .confirmation($confirmation, reload: reload)
+        }
+    }
+
+    private func card(_ email: WeeklyEmail) -> some View {
+        SectionCard(title: email.kind.title) {
+            FactList([Fact("Every week", email.time), Fact("Would go out now", email.recipients.formatted())])
+            Button("Change weekly time") { editing = email }.buttonStyle(.brand(.outline))
+            Button("Queue one") { queuing = email }.buttonStyle(.brand(.outline))
+            ActionButton("Send me a test") { tested[email.kind] = try await WeeklyEmailsAPI.sendTest(env.client, email.kind) }
+            if let result = tested[email.kind] { Notice(result, tone: .good) }
+        }
+    }
+
+    private func row(_ send: ScheduledEmail) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(send.kind.title).font(.pe(16, .semibold)).foregroundStyle(Color.peInk)
+            Secondary("\(send.sendAt.moment). \(send.result)")
+            if !send.note.isEmpty { Secondary(send.note) }
+            if send.canCancel {
+                Button("Cancel…") {
+                    confirmation = Confirmation(title: "Cancel this send?", message: "\(send.kind.title), \(send.sendAt.moment).", button: "Cancel it", isDestructive: true) { _ in
+                        try await WeeklyEmailsAPI.cancel(env.client, id: send.id)
+                    }
+                }
+                .buttonStyle(.brand(.outline))
+            }
+        }
+    }
+}
+
+private struct WeeklyTimeEditor: View {
+    let client: APIClient
+    let email: WeeklyEmail
+    let reload: Reload
+    @State private var enabled: Bool
+    @State private var weekday: Int
+    @State private var hour: Int
+
+    init(client: APIClient, email: WeeklyEmail, reload: @escaping Reload) {
+        self.client = client
+        self.email = email
+        self.reload = reload
+        _enabled = State(initialValue: email.enabled)
+        _weekday = State(initialValue: email.weekday)
+        _hour = State(initialValue: email.hour)
+    }
+
+    var body: some View {
+        EditorScreen(
+            title: email.kind.title, isDirty: enabled != email.enabled || weekday != email.weekday || hour != email.hour,
+            save: { try await WeeklyEmailsAPI.setSchedule(client, email.kind, enabled: enabled, weekday: weekday, hour: hour) },
+            reload: reload
+        ) {
+            Toggle("Send it every week", isOn: $enabled).tint(.brandFill)
+            if enabled {
+                Picker("Day", selection: $weekday) { ForEach(0..<7, id: \.self) { Text(WeeklyEmail.weekdays[$0]) } }
+                Picker("Time", selection: $hour) { ForEach(0..<24, id: \.self) { Text(WeeklyEmail.hourLabel($0)) } }
+                Secondary(email.kind == .digest ? "In UTC." : "In each seller’s own time zone.")
+            }
+            if email.kind == .digest, !enabled || weekday != 1 {
+                Notice("The signup forms on the site tell visitors that the digest comes every Monday.", tone: .warning)
+            }
+        }
+    }
+}
+
+private struct QueueEmailEditor: View {
+    let client: APIClient
+    let email: WeeklyEmail
+    let reload: Reload
+    @State private var sendAt = Date.now.addingTimeInterval(3600)
+
+    var body: some View {
+        EditorScreen(
+            title: "Queue \(email.kind.title.lowercased())", saveTitle: "Queue", isDirty: false, savesUnchanged: true,
+            save: { try await WeeklyEmailsAPI.queue(client, email.kind, at: sendAt) },
+            reload: reload
+        ) {
+            DatePicker("Date and time", selection: $sendAt, in: Date.now...)
+            Secondary("Built when it goes out, so it has that day’s figures. At most one a day.")
         }
     }
 }

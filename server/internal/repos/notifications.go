@@ -145,7 +145,7 @@ func ClaimDueEmail(ctx context.Context, db DBTX, only []uuid.UUID) (OutboxEmail,
 		LEFT JOIN users u ON u.id = o.user_id
 		LEFT JOIN newsletter_subscribers s ON s.id = o.subscriber_id
 		WHERE o.status = 'pending' AND o.send_after <= now()
-		  AND (cardinality($1::uuid[]) = 0 OR o.user_id = ANY($1) OR o.subscriber_id = ANY($1))
+		  AND (COALESCE(cardinality($1::uuid[]), 0) = 0 OR o.user_id = ANY($1) OR o.subscriber_id = ANY($1))
 		ORDER BY o.send_after
 		LIMIT 1
 		FOR UPDATE OF o SKIP LOCKED`, only).

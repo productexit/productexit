@@ -307,6 +307,7 @@ func TestLegalPublishCheck(t *testing.T) {
 	err := legalPublishCheck(body)
 	if err == nil {
 		t.Fatal("an unfinished document must be refused")
+		return // for staticcheck, which can miss that Fatal ends the test
 	}
 	if err.Code != CodeLegalHasPlaceholders || err.Status != 409 {
 		t.Fatalf("code = %s %d", err.Code, err.Status)

@@ -66,6 +66,9 @@ func TestEveryLoopCountsItsErrors(t *testing.T) {
 		"newsletter_scheduler": func(ctx context.Context) {
 			NewNewsletterService(pool, logger, nil, "", nil).RunScheduler(ctx, every)
 		},
+		"scheduled_emails": func(ctx context.Context) {
+			NewWeeklyEmailService(pool, logger, nil, nil, nil).RunScheduler(ctx, every)
+		},
 		"escrow_syncer":         func(ctx context.Context) { escrow.RunSyncer(ctx, every) },
 		"watch_scheduler":       func(ctx context.Context) { NewWatchService(pool, logger, "").RunScheduler(ctx, every) },
 		"offer_expirer":         func(ctx context.Context) { offers.RunExpirer(ctx, logger, every) },

@@ -73,6 +73,7 @@ type Deps struct {
 	Guides         *service.GuideService
 	Reviews        *service.ReviewService
 	Newsletter     *service.NewsletterService
+	WeeklyEmails   *service.WeeklyEmailService
 	Teams          *service.TeamService
 	Waitlist       *service.WaitlistService
 	Matching       *service.MatchingService
@@ -339,6 +340,11 @@ func NewHandler(d Deps) http.Handler {
 					r.Post("/social/{postId}/delete", withUser(h.adminDeleteSocialPost))
 					h.boostAdminRoutes(r)
 					r.Get("/newsletter", withUser(h.adminNewsletter))
+					r.Get("/weekly-emails", withUser(h.adminWeeklyEmails))
+					r.Put("/weekly-emails/{kind}/schedule", withUser(h.adminSetWeeklySchedule))
+					r.Post("/weekly-emails/{kind}/sends", withUser(h.adminScheduleEmail))
+					r.Post("/weekly-emails/{kind}/test", withUser(h.adminTestWeeklyEmail))
+					r.Delete("/weekly-emails/sends/{sendId}", withUser(h.adminCancelScheduledEmail))
 					r.Get("/valuation-leads", withUser(h.adminValuationLeads))
 					r.Get("/audit", withUser(h.listAuditLog))
 					r.Get("/users", withUser(h.listAdminUsers))

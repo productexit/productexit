@@ -88,6 +88,21 @@ struct PeopleTests {
         #expect(overview.sources[0].summary == "3 subscribed, 1 not confirmed, 0 unsubscribed")
     }
 
+    @Test func weeklyEmails() async throws {
+        let api = FakeAPI(always: """
+        {"emails":[{"kind":"weekly_digest","enabled":true,"weekday":1,"hour":9,"recipients":4},{"kind":"new_kind","enabled":false,"weekday":0,"hour":0,"recipients":0}],
+         "sends":[{"id":"s","kind":"listing_weekly_report","sendAt":"2027-01-06T15:00:00Z","status":"scheduled","recipients":0,"note":"","finishedAt":null},
+          {"id":"t","kind":"weekly_digest","sendAt":"2027-01-01T15:00:00Z","status":"sent","recipients":1,"note":"","finishedAt":"2027-01-01T15:00:00Z"}]}
+        """)
+        let state = try await WeeklyEmailsAPI.overview(api.client)
+        #expect(state.emails.map(\.kind) == [.digest, .unknown])
+        #expect(state.emails.map(\.time) == ["Mondays at 9:00 AM UTC", "Off"])
+        #expect(state.sends.map(\.canCancel) == [true, false])
+        #expect(state.sends.map(\.result) == ["Queued", "Sent, 1 email"])
+        try await WeeklyEmailsAPI.setSchedule(api.client, .reports, enabled: false, weekday: 3, hour: 14)
+        #expect(api.sent.last?.line == "PUT /admin/weekly-emails/listing_weekly_report/schedule")
+    }
+
     @Test func waitlist() async throws {
         let api = FakeAPI(always: #"{"enabled":true,"count":3}"#)
         #expect(try await WaitlistAPI.status(api.client).count == 3)

@@ -189,7 +189,7 @@ Check each item on the droplet before launch. Items stored in the database (Admi
 - [ ] `billing_automatic_tax`, `broker_fee_invoicing`, `seller_note_fee_billing` [all false] (F-20, F-21)
 - [ ] `rate_limits` overrides, especially `signup_ip`. `password_breach_check` [default true].
 - [ ] `waitlist_mode` for the soft-launch period (F-5)
-- [ ] `referral_hold_days`, `review_window_days`, `review_publish_after_days`, `billing_grace_days`, `digest_hour_utc`, `digest_batch_per_minute`
+- [ ] `referral_hold_days`, `review_window_days`, `review_publish_after_days`, `billing_grace_days`, `digest_batch_per_minute`, and the weekly email times (Admin → Weekly emails)
 - [ ] Legal: counsel versions published (L-1, L-9). Read the fees page against live prices and settings.
 
 **People and process**

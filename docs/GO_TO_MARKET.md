@@ -196,7 +196,7 @@ We have the tools; the job is to write good copy and watch the numbers.
 | Matchmaking invitations | Push good listings to qualified buyers | Invite → NDA or message |
 | Valuation report email | Convert calculator users to sellers | Lead → listing within 90 days |
 
-**Write onboarding nudges** for the gaps (copy changes, not new features): a seller who signs up but hasn't connected a revenue source after 3 days; a draft not published after 7 days; a buyer with no saved search after 1 day.
+**Write onboarding nudges** for the gaps (copy changes, not new features): a seller who signs up but hasn't connected a revenue source after 3 days; a buyer with no saved search after 1 day. (Built: one reminder about a draft left unfinished for 5 days, `draft_reminder`.)
 
 ### 3.7 Paid acquisition (small and measured)
 

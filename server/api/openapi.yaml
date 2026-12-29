@@ -7766,7 +7766,7 @@ components:
           description: Email about watched listings and saved-search alerts. On by default. In-app notifications always arrive.
         notifyReports:
           type: boolean
-          description: Email the weekly report for each published listing (Mondays, 09:00 in your time zone). On by default.
+          description: Email the weekly report for each published listing (Mondays, 09:00 in your time zone), and one reminder about a draft left unfinished. On by default.
         notifyDigest:
           type: boolean
           description: Monday's digest of new and sold listings. Until you choose, it is on if you have acted as a buyer.

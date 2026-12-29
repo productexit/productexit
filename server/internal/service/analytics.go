@@ -466,8 +466,8 @@ func ownerTraffic(ctx context.Context, db repos.DBTX, ownerID uuid.UUID) (map[uu
 
 // ---- scheduled work ----
 
-// RunScheduler rolls views up, prunes old rows and queues weekly reports until
-// ctx is cancelled. Every instance runs it; the work is idempotent.
+// RunScheduler rolls views up, prunes old rows and queues weekly reports and
+// draft reminders until ctx is cancelled. Every instance runs it; the work is idempotent.
 func (s *AnalyticsService) RunScheduler(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -498,10 +498,14 @@ func (s *AnalyticsService) Tick(ctx context.Context, now time.Time) error {
 	if _, err := repos.PruneListingViews(ctx, s.pool, today.AddDate(0, 0, -s.retention)); err != nil {
 		return fmt.Errorf("prune views: %w", err)
 	}
+	var errs []error
 	if err := s.queueWeeklyReports(ctx, now); err != nil {
-		return fmt.Errorf("weekly reports: %w", err)
+		errs = append(errs, fmt.Errorf("weekly reports: %w", err))
 	}
-	return nil
+	if err := s.queueDraftReminders(ctx, now); err != nil {
+		errs = append(errs, fmt.Errorf("draft reminders: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 // queueWeeklyReports queues each published listing's report once per week,

@@ -414,7 +414,7 @@ var (
 		"price_confirmed_at", "handover_signed_at", "handover_signed_name",
 		"ends_at", "current_bid_cents", "bid_count", "high_bidder_id",
 		"removed_at", "removal_reason", "removed_by", "suspension_removed_at", "review_note", "submitted_at",
-		"public_at", "public_matched_at", "matches_computed_at",
+		"public_at", "public_matched_at", "matches_computed_at", "draft_reminded_at",
 		// One plan entitlement pays for one listing.
 		"plan", "plan_entitlement_id", "plan_fee_bps", "plan_homepage_days", "homepage_until", "requested_plan", "plan_refund_due_at",
 		// Staff agree managed-sale terms per listing.

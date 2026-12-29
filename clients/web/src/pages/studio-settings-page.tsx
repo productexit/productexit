@@ -112,8 +112,8 @@ function NotificationsForm({ settings }: { settings: AccountSettings }) {
           <Preference
             checked={draft.notifyReports}
             onChange={() => toggle('notifyReports')}
-            label="Weekly listing report"
-            detail="On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip."
+            label="Listing reports and reminders"
+            detail="On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip. Also one reminder if you leave a draft unfinished."
           />
           <Preference
             checked={draft.notifyDigest}

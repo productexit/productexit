@@ -37,7 +37,7 @@ public enum EmailKind: CaseIterable, Identifiable, Sendable {
         case .deals: "Deal progress"
         case .messages: "Messages"
         case .watchlist: "Watchlist and saved searches"
-        case .reports: "Weekly listing report"
+        case .reports: "Listing reports and reminders"
         case .digest: "Weekly digest"
         case .marketing: "Product updates"
         }
@@ -50,7 +50,7 @@ public enum EmailKind: CaseIterable, Identifiable, Sendable {
         case .deals: "Agreements to sign, funding, handover steps, inspection and completion."
         case .messages: "One email when you have unread messages, about 10 minutes after the first. Skipped if you read them first."
         case .watchlist: "Changes to listings you watch (at most one email an hour) and new listings that match your saved searches."
-        case .reports: "On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip."
+        case .reports: "On Mondays, how each published listing did: views, watchers, inquiries and offers, and a tip. Also one reminder if you leave a draft unfinished."
         case .digest: "On Mondays, the best new listings, recent sales and one guide."
         case .marketing: "News about new Product Exit features. Off unless you turn it on."
         }

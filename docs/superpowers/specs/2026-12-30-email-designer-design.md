@@ -20,7 +20,7 @@ The admin Email page is one column of 80+ templates with the editor inside the l
 ## Must never happen
 
 - An email that can't be sent because of a design edit. A stored design or email that fails to render falls back to the built-in one, as text edits do today.
-- A person's typed text (names, listing names, messages) becoming markup or a link's address.
+- A person's typed text (names, listing names, messages) becoming markup, or an address hidden behind other words. A web address inside a value still becomes a link that shows the address itself, as today: the digest and the alert emails depend on it.
 - An unsubscribe link removed from an email that has one today, or a security notice an admin can hide.
 
 ## Approaches
@@ -50,7 +50,7 @@ One design applies to every email. Settings:
 - Button corners and content corners; header alignment.
 - Extra footer text, shown above the preference and unsubscribe links. Those links are always added by the sender.
 
-The built-in design is today's look, so nothing changes until someone edits it. Colors are checked as hex. The page warns, without blocking, when text contrast is under 4.5:1. Preview uses any email, chosen from a menu. Save, test to me, and restore the default.
+The built-in design is today's look. Colors are checked as hex. The page warns, without blocking, when text contrast is under 4.5:1. Preview uses any email, chosen from a menu. Save, test to me, and restore the default.
 
 **Emails sent as text only today.** Password reset, address confirmation, sign-in and two-factor notices, suspension, team invitations, valuation reports and newsletter confirmation go out with no HTML part. They get one, so the design really does cover every email.
 
@@ -71,9 +71,13 @@ The built-in design is today's look, so nothing changes until someone edits it. 
 - Placeholders work in every text field. A button or link address is `https://` text or a placeholder that holds a link.
 - Blocks are reordered with drag and with Move up / Move down buttons, so the keyboard works.
 - At most 50 blocks an email.
-- **Existing emails open as blocks without a migration.** Text, built-in or already edited, is converted on read: a paragraph becomes a text block and a paragraph that is only the action link becomes a button. Nothing is stored until someone saves. An untouched email keeps its wording.
+- **Existing emails open as blocks without a migration.** Text, built-in or already edited, is converted on read: a paragraph becomes a text block. The action link becomes a button, whether it stands alone or follows a line such as "Full analytics:" (that line stays as text). Nothing is stored until someone saves.
+- **An untouched email** keeps its wording, and its plain-text version stays exactly as it is today. Its HTML changes in one way: about 70 emails that show a bare link get a button instead.
+- The line "Or paste this link into your browser" is a setting of the button block: on for converted emails, off for new buttons.
+- **Emails with template logic** (`{{if}}`, `{{range}}`, `{{with}}`; the boost results email, and any edit that uses it) are not split. The whole body opens as one text block and works as before.
 - **Plain text is derived from the blocks** and always sent beside the HTML. It is also written to the existing `body` column, so an older release, after a rollback, still sends the right words.
-- `admin_security_alert` keeps its fixed text and takes the shared design.
+- `admin_security_alert` keeps its fixed text and always uses the built-in design, so no color choice can hide it. The other security emails can be edited, as today.
+- The preference and unsubscribe links pick a dark or light color by themselves, so they are readable on any background.
 - Uploaded images are public, at an unguessable permanent address on our site, PNG, JPEG or GIF, 1 MB at most. They are never deleted by an edit, because sent emails still point at them. SVG is refused: Gmail doesn't show it. The store badges therefore need PNG copies of the official artwork.
 
 ## Weekly listing report
@@ -98,7 +102,7 @@ Rules:
 
 ## Constraints
 
-- **The admin iPhone app in use sends only `subject` and `body`.** Responses keep every field it reads. It may still save an email that has no saved blocks. For one that has them, that save is refused with a message to edit it on the website, so an old app can't flatten a design.
+- **The admin iPhone app in use sends only `subject` and `body`.** Responses keep every field it reads. It may still save an email that is plain text. For one made of blocks, saved or built in (the weekly report), that save is refused with a message to edit it on the website, so an old app can't flatten a design.
 - Admin only, with two-factor and a fresh code for writes, like the page today. Previews need no fresh code. Saves, resets and uploads are audited.
 - HTML is made on the server only, with inline styles and table layout, for Gmail, Apple Mail and Outlook. The website never builds email HTML.
 - `openapi.yaml` and the generated types change with the endpoints. New migration, 110.

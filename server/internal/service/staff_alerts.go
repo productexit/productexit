@@ -135,6 +135,16 @@ func alertSuccessFee(ctx context.Context, tx repos.DBTX, dealID uuid.UUID) error
 	return alertMoney(ctx, tx, "Success fee", moneyIn(cents, currency))
 }
 
+// noteFeePaid marks an older seller note's fee paid by its invoice and tells
+// admins. It matches nothing for other invoices.
+func noteFeePaid(ctx context.Context, tx repos.DBTX, invoiceID string) error {
+	cents, currency, err := repos.MarkFeePaidByInvoice(ctx, tx, invoiceID)
+	if err != nil || cents <= 0 {
+		return err
+	}
+	return alertMoney(ctx, tx, "Success fee", moneyIn(cents, currency))
+}
+
 // --- Settings ---
 
 // StaffAlertChange is what the admin app saves; a field left out stays as it was.

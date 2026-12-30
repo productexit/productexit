@@ -146,6 +146,21 @@ struct PushRegistrationTests {
         #expect(!push.isExplaining)
     }
 
+    /// Such as staff who turn two-factor on after the first try, or a lost connection.
+    @Test func aRefusedPhoneIsTriedAgainOnComingBack() async {
+        server[devices] = HTTPResponse(status: 403)
+        let (_, push) = await signedInWithPush()
+        #expect(push.registrationFailed && store.account == nil && system.registered == 1)
+
+        server[devices] = HTTPResponse(status: 204)
+        await push.refreshPermission()
+        #expect(system.registered == 2)
+        await push.received(token: tokenBytes)
+        #expect(!push.registrationFailed && store.account?.userID == "u1")
+        await push.refreshPermission()
+        #expect(system.registered == 2)
+    }
+
     @Test func productionBuildsSayProduction() async {
         system.current = .allowed
         let push = registration(await server.signedIn(), environment: .production)

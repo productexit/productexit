@@ -179,6 +179,8 @@ public struct PushDevicesAPI: Sendable {
 @Observable
 public final class PushRegistration {
     public private(set) var permission = PushPermission.notDetermined
+    /// The server didn't take this phone, so nothing reaches it. `refreshPermission()` tries again.
+    public private(set) var registrationFailed = false
     /// Show why, then call `accept()` or `decline()`.
     public var isExplaining = false
     /// A tap waiting for `takeTap()`.
@@ -230,6 +232,7 @@ public final class PushRegistration {
             // Also when the server ended it (expired, suspended): nothing of theirs stays on screen.
             lastUser = nil
             registeringFor = nil
+            registrationFailed = false
             registered = nil
             if store.account != nil { forgetAccount() }
         case .signedIn(let user):
@@ -283,8 +286,13 @@ public final class PushRegistration {
         registering = put
         let sent: Void? = await put.value
         if registering == put { registering = nil }
-        // Asked again at the next launch or sign-in when it failed; dropped when they left meanwhile.
-        guard sent != nil, session.user?.id == user else { return }
+        guard session.user?.id == user else { return } // they left meanwhile
+        registrationFailed = sent == nil
+        guard sent != nil else {
+            // So that coming back to the app tries again.
+            registeringFor = nil
+            return
+        }
         registered = (token, user)
         if store.account?.userID != user { store.account = PushAccount(userID: user, since: now()) }
     }

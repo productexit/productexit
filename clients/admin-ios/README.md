@@ -51,7 +51,8 @@ Inbox (`AdminRoute(alertLink:role:)`).
 - Signing needs Push Notifications on the App ID `com.productexit.admin`. Xcode's automatic signing turns it on with
   `-allowProvisioningUpdates`; a free Apple account can't have it.
 - The server needs `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_PRIVATE_KEY` in Integrations, the ones the marketplace app uses.
-  The key must cover the whole team, not only the marketplace app's topic, and be from the team that signs this app.
+  The key must be from the team that signs this app, cover all its topics, and work for
+  sandbox as well as production (the portal's key list shows both). "Product Exit Push" does.
 
 ## Commands
 

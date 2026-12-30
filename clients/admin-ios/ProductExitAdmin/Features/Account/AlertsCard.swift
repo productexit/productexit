@@ -29,6 +29,10 @@ struct AlertsCard: View {
                 }
                 .buttonStyle(.brand(.outline))
             case .allowed:
+                if push.registrationFailed {
+                    Notice("The server didn't accept this phone, so no alerts reach it.", tone: .warning)
+                    Button("Try again") { Task { await push.refreshPermission() } }.buttonStyle(.brand(.outline))
+                }
                 AlertSwitches(env: env)
             }
         }
@@ -37,6 +41,7 @@ struct AlertsCard: View {
 
 private struct AlertSwitches: View {
     private let env: AdminEnvironment
+    @Environment(PushRegistration.self) private var push
     @State private var loader: Loader<StaffAlertSettings>
     /// What was switched here, on top of what was loaded.
     @State private var changed: [StaffAlertKind: Bool] = [:]
@@ -55,7 +60,13 @@ private struct AlertSwitches: View {
             case .loading: ProgressView().frame(maxWidth: .infinity)
             case .failed(let message):
                 ErrorText(message)
-                Button("Try again") { Task { await loader.load() } }.buttonStyle(.brand(.outline))
+                Button("Try again") {
+                    Task {
+                        await loader.load()
+                        await push.refreshPermission() // what stopped the settings may have stopped the phone too
+                    }
+                }
+                .buttonStyle(.brand(.outline))
             case .loaded(let settings):
                 ForEach(StaffAlertKind.visible(to: env.role)) { kind in
                     Toggle(isOn: Binding { changed[kind] ?? settings[kind] } set: { save(kind, $0, was: changed[kind] ?? settings[kind]) }) {

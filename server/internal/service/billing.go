@@ -735,7 +735,7 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 // invoicePaid extends a subscription's entitlement to the end of the period the invoice paid for.
 func (s *BillingService) invoicePaid(ctx context.Context, tx pgx.Tx, inv stripebilling.Invoice) error {
 	// A seller note's fee is invoiced by DealStructuresService (epic 28.2). This matches nothing for other invoices.
-	if _, err := repos.MarkFeePaidByInvoice(ctx, tx, inv.ID); err != nil {
+	if err := noteFeePaid(ctx, tx, inv.ID); err != nil {
 		return err
 	}
 	subID := inv.SubscriptionID()

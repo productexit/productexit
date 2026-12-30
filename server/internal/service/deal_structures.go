@@ -1092,8 +1092,7 @@ func (s *DealStructuresService) billFee(ctx context.Context, client *stripebilli
 		return err
 	}
 	// Paid before it was recorded here, so the webhook found nothing to mark.
-	_, err = repos.MarkFeePaidByInvoice(ctx, s.pool, invoiceID)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return noteFeePaid(ctx, tx, invoiceID) })
 }
 
 // feeInvoiceDays is how long the seller has to pay the fee invoice.

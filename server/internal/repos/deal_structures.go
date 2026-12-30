@@ -507,15 +507,17 @@ func MarkFeeBilled(ctx context.Context, db DBTX, dealID uuid.UUID, invoiceID str
 }
 
 // MarkFeePaidByInvoice marks a fee paid when its Stripe invoice is paid. It
-// matches nothing for other invoices, so it is safe to call for every one.
-func MarkFeePaidByInvoice(ctx context.Context, db DBTX, invoiceID string) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE deal_fee_receivables
+// matches nothing for other invoices, so it is safe to call for every one. It
+// returns the fee, or 0 when nothing changed.
+func MarkFeePaidByInvoice(ctx context.Context, db DBTX, invoiceID string) (cents int64, currency string, err error) {
+	err = db.QueryRow(ctx, `UPDATE deal_fee_receivables
 		SET status = 'paid', paid_at = now()
-		WHERE stripe_invoice_id = $1 AND status = 'billed'`, invoiceID)
-	if err != nil {
-		return false, err
+		WHERE stripe_invoice_id = $1 AND status = 'billed'
+		RETURNING amount_cents, currency`, invoiceID).Scan(&cents, &currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", nil
 	}
-	return tag.RowsAffected() == 1, nil
+	return cents, currency, err
 }
 
 // DealLegalContext is what the generated Legal documents need.

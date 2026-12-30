@@ -36,8 +36,8 @@ struct MainTabs: View {
     private func openTappedAlert() {
         guard let arrival = push.takeArrival() else { return }
         tab = .inbox
-        guard let link = arrival.link, let route = AdminRoute(alertLink: link, role: env.role), inboxPath.last != route else { return }
-        inboxPath.append(route)
+        guard let link = arrival.link, let route = AdminRoute(alertLink: link, role: env.role) else { return }
+        if inboxPath.last == route { changes.alertTapped() } else { inboxPath.append(route) }
     }
 }
 

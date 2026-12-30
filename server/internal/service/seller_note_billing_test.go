@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/escrowcom"
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/stripebilling"
 )
@@ -150,6 +152,8 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 		t.Fatalf("receivable after billing: %q, %v", status, err)
 	}
 
+	admin, _ := newPushFixture(t).staffPhone(t, models.RoleAdmin)
+
 	// The seller pays the invoice: the Stripe webhook marks the fee paid.
 	body := `{"id":"evt_fee_` + uuid.NewString() + `","type":"invoice.paid","data":{"object":{"id":"in_test_fee","object":"invoice"}}}`
 	if err := billing.HandleWebhook(ctx, []byte(body), ""); err != nil {
@@ -157,6 +161,9 @@ func TestSellerNoteCountersignGatesEscrowAndBillsTheFee(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, `SELECT status FROM deal_fee_receivables WHERE deal_id = $1`, dealID).Scan(&status); err != nil || status != "paid" {
 		t.Fatalf("receivable after payment: %q, %v", status, err)
+	}
+	if got := queued(t, pool, admin, alertRevenueLink); !slices.Contains(got, "Success fee: $200") {
+		t.Fatalf("admins were told %v", got)
 	}
 }
 

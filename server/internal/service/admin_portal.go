@@ -355,6 +355,7 @@ func renderEmail(ctx context.Context, db repos.DBTX, key string, data map[string
 	if key == emailtpl.AdminSecurityAlert {
 		return emailtpl.Render(def.Subject, def.Body, data) // never an edit: see SaveEmailTemplate
 	}
+	data = def.Fill(data)
 	stored, err := repos.GetEmailTemplate(ctx, db, key)
 	if err == nil {
 		if subject, body, rerr := emailtpl.Render(stored.Subject, stored.Body, data); rerr == nil {

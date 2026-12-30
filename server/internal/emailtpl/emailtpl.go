@@ -112,7 +112,31 @@ type Def struct {
 	// Always sends the email whatever the preference says: it needs the
 	// recipient to act, or reports something they must know.
 	Always bool
+	// Optional names placeholders that queued emails may lack, because they
+	// were added after those emails were queued, or that are often empty.
+	Optional []string
 }
+
+// Fill returns data with every missing optional placeholder set to "".
+func (d Def) Fill(data map[string]string) map[string]string {
+	out := maps.Clone(data)
+	if out == nil {
+		out = map[string]string{}
+	}
+	for _, k := range d.Optional {
+		if _, ok := out[k]; !ok {
+			out[k] = ""
+		}
+	}
+	return out
+}
+
+// The phone apps' store pages. The website has the same addresses in
+// features/app/app-download.tsx.
+const (
+	AppStoreURL   = "https://apps.apple.com/app/id6850508304"
+	GooglePlayURL = "https://play.google.com/store/apps/details?id=com.productexit.app"
+)
 
 const (
 	MaxSubjectLen = 200

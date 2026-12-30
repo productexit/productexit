@@ -1,4 +1,5 @@
-import { Link } from 'react-router'
+import { useEffect, useRef } from 'react'
+import { Link, useLocation } from 'react-router'
 import { FormError } from '../../components/form'
 import { longDate, promotionLastDay } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
@@ -13,13 +14,24 @@ export function FeatureCard({ product }: { product: StudioProduct }) {
   const promotion = usePromotion(product.id)
   const checkout = useCheckout()
   const data = promotion.data
+  const heading = useRef<HTMLHeadingElement>(null)
+  const linked = useLocation().hash === '#feature'
+  const shown = product.listing?.status === 'published' && !!data
+
+  // The weekly report links here. The card loads after the page, so the browser can't find the anchor itself.
+  useEffect(() => {
+    if (!linked || !shown) return
+    heading.current?.scrollIntoView?.({ block: 'center' })
+    heading.current?.focus({ preventScroll: true })
+  }, [linked, shown])
+
   if (product.listing?.status !== 'published' || !data) return null
   const { boosts, featuredFrom, featuredUntil, homepageUntil, adminFeature } = data
   const isAdmin = auth.status === 'authenticated' && auth.user.platformRole === 'admin'
 
   return (
-    <section aria-labelledby="feature-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
-      <h2 id="feature-heading" className="text-xl font-bold tracking-tight">Feature this listing</h2>
+    <section id="feature" aria-labelledby="feature-heading" className="rounded-2xl border border-slate-200 bg-white p-7">
+      <h2 id="feature-heading" ref={heading} tabIndex={-1} className="outline-none text-xl font-bold tracking-tight">Feature this listing</h2>
       <p className="mt-1 text-[15px] text-slate-600">
         Featured listings appear, labelled, in a strip above the marketplace and their category. The strip shows six at a time and takes turns.
       </p>

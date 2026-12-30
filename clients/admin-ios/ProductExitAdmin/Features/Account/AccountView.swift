@@ -19,6 +19,7 @@ struct AccountView: View {
             }
             .card()
             .accessibilityElement(children: .combine)
+            AlertsCard(env: env)
             Button("Sign out") {
                 RecentSearches(userID: user.id).clear()
                 DocumentButton.discardAll()

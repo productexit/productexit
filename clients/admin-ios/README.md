@@ -7,7 +7,7 @@ It does everything the web admin portal (`/admin`) does, in four tabs:
 - **Inbox:** everything waiting for staff, oldest first.
 - **Search:** accounts and listings from one box.
 - **Browse:** every section of the portal, under the web's group names. Touch and hold one to pin it.
-- **Account:** profile and sign-out.
+- **Account:** profile, push alerts and sign-out.
 
 Support staff see only what they may open; the server enforces it. The API client, sign-in, the two-factor prompt and
 shared UI come from [ProductExitKit](../shared/ProductExitKit/README.md).
@@ -38,6 +38,20 @@ Sign in as `priya@productexit.invalid` / `productexit-demo`, the dev admin. Turn
 | "You're offline" or "Couldn't reach Product Exit" | Wrong address, different Wi-Fi, or local network access refused. Open `http://your-mac.local:8080/health/ready` in Safari on the phone |
 | "This app is for Product Exit staff" | The account isn't support or admin |
 | The app stops at launch | `PE_DEBUG_API_BASE_URL` isn't a local address. The Xcode console says why |
+
+## Push alerts
+
+The server pushes signups, new listings, flags and (admins only) money; see "Staff alerts" in `AGENTS.md`. Account >
+Alerts asks iOS for permission and has a switch for each. A tap opens the account, the listing or Revenue on top of the
+Inbox (`AdminRoute(alertLink:role:)`).
+
+- The rules for the device token are `PushRegistration`'s, in ProductExitKit.
+- An app installed from Xcode gets Apple's **sandbox** tokens, in Release builds too, so the app reads which from its own
+  provisioning profile (`PushEnvironment.ofThisInstall`).
+- Signing needs Push Notifications on the App ID `com.productexit.admin`. Xcode's automatic signing turns it on with
+  `-allowProvisioningUpdates`; a free Apple account can't have it.
+- The server needs `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_PRIVATE_KEY` in Integrations, the ones the marketplace app uses.
+  The key must cover the whole team, not only the marketplace app's topic, and be from the team that signs this app.
 
 ## Commands
 

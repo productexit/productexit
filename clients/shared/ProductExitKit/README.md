@@ -1,6 +1,7 @@
 # ProductExitKit
 
-What the two Product Exit iOS apps share: the API client, sign-in and session handling, money, and a little UI.
+What the two Product Exit iOS apps share: the API client, sign-in and session handling, push registration, money, and a
+little UI.
 Swift 6, iOS 18 (and macOS 15, only so the tests run without a device). No dependencies.
 
 ```sh

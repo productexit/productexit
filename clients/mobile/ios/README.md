@@ -134,8 +134,8 @@ change. Then tap the link in a real email; typing it into Safari's address bar n
 ## Push notifications
 
 The server sends them (see `AGENTS.md`, push notifications): a fixed title per kind, the unread count as the badge, and the
-notification's `link` and `id`. `PushRegistration` (MarketplaceCore) holds the rules and `PushDelegate` (App) passes iOS's
-calls to it.
+notification's `link` and `id`. `PushRegistration` holds the rules and `PushDelegate` passes iOS's
+calls to it; both are in ProductExitKit, shared with the admin app.
 
 - **Asking.** Never at launch. After a first offer, NDA signature, bid, message sent or watch, call
   `await push.offerAfterAction()` (`@Environment(PushRegistration.self)`): it shows one sentence on what is sent, then

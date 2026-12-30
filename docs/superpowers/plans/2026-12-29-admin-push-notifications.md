@@ -48,7 +48,7 @@
 
 **Files:** Create `ProductExitKit/Push/PushRegistration.swift`, `Push/PushDelegate.swift`. Reduce MarketplaceCore's `PushRegistration.swift` to what needs `AppLink`; delete the marketplace app's copies.
 
-**Produces:** `PushRegistration(…, app: PushApp = .marketplace)`, `takePush() -> PushTap??`-free API `openTap() -> PushArrival?` (`link: String?`, `id: String?`, both nil when it isn't theirs), `PushEnvironment.ofProfile(_ data: Data?)`.
+**Produces:** `PushRegistration(…, app: PushApp = .marketplace)`, `openTap() -> PushArrival?` (`link: String?`, `id: String?`, both nil when it isn't theirs), `PushEnvironment.ofProfile(_ data: Data?)`.
 
 - [ ] Tests: the admin app sends `"app": "admin"`, the marketplace sends no `app`; a development profile is sandbox, none is production.
 - [ ] Fail, implement, pass; MarketplaceCore tests pass; both apps compile; commit.

@@ -119,6 +119,7 @@ var Defs = []Def{
 	{Key: "APNS_TEAM_ID", Group: "apns", Label: "Team ID", Help: "The 10-character Apple Developer team ID"},
 	{Key: "APNS_PRIVATE_KEY", Group: "apns", Label: "Private key", Help: "The .p8 file, pasted on one line with \\n for line breaks (or base64 of the file)", Secret: true},
 	{Key: "APNS_TOPIC", Group: "apns", Label: "Topic", Help: "The app's bundle ID. Defaults to com.productexit.app"},
+	{Key: "APNS_ADMIN_TOPIC", Group: "apns", Label: "Admin app topic", Help: "The admin app's bundle ID. Defaults to com.productexit.admin"},
 
 	{Key: "STORAGE_DRIVER", Group: "storage", Label: "Driver", Help: "local or s3. Defaults to local. s3 stores images, data-room files and exports in one bucket (avatars/, logos/, product-images/, og/). Switching does not copy objects"},
 	{Key: "PLAUSIBLE_API_BASE", Group: "plausible", Label: "API base URL", Help: "Defaults to https://plausible.io. Set it for a self-hosted Plausible instance; the Stats API v2 query endpoint is <base>/api/v2/query", URL: true, Hosts: []string{"plausible.io"}},

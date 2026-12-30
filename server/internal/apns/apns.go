@@ -39,8 +39,11 @@ const (
 	ProductionBase = "https://api.push.apple.com"
 )
 
-// DefaultTopic is the app's bundle id.
-const DefaultTopic = "com.productexit.app"
+// DefaultTopic is the marketplace app's bundle id, DefaultAdminTopic the admin app's.
+const (
+	DefaultTopic      = "com.productexit.app"
+	DefaultAdminTopic = "com.productexit.admin"
+)
 
 // tokenLifetime is how long one provider token is reused. Apple refuses a
 // token older than an hour and one refreshed more than every 20 minutes.
@@ -108,6 +111,7 @@ type Options struct {
 type Device struct {
 	Token       string
 	Environment string // Sandbox or Production
+	Topic       string // the app's bundle id; the client's topic when empty
 }
 
 // Payload is an alert: a title only (no body), the badge, and the app's data.
@@ -228,7 +232,11 @@ func (c *Client) Send(ctx context.Context, d Device, p Payload) error {
 		return errors.New("apns: invalid device token")
 	}
 	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-topic", c.cfg.Topic)
+	topic := d.Topic
+	if topic == "" {
+		topic = c.cfg.Topic
+	}
+	req.Header.Set("apns-topic", topic)
 	req.Header.Set("apns-push-type", "alert")
 	req.Header.Set("apns-priority", "10")
 	req.Header.Set("apns-expiration", strconv.FormatInt(c.now().Add(expiry).Unix(), 10))

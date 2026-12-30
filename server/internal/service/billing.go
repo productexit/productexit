@@ -720,6 +720,10 @@ func (s *BillingService) fulfil(ctx context.Context, tx pgx.Tx, sess stripebilli
 	}); err != nil {
 		return err
 	}
+	paid := moneyIn(max(sess.AmountTotal, 0), strings.ToUpper(sess.Currency))
+	if err := alertPurchase(ctx, tx, product, paid); err != nil {
+		return err
+	}
 	if err := listingPlanGranted(ctx, tx, ent, entID, product); err != nil {
 		return err
 	}
@@ -762,7 +766,11 @@ func (s *BillingService) invoicePaid(ctx context.Context, tx pgx.Tx, inv stripeb
 	if err != nil {
 		return err
 	}
-	return repos.InsertRenewalPurchase(ctx, tx, ent, inv.ID, inv.AmountPaid, inv.Currency, inv.PaymentIntent)
+	fresh, err := repos.InsertRenewalPurchase(ctx, tx, ent, inv.ID, inv.AmountPaid, inv.Currency, inv.PaymentIntent)
+	if err != nil || !fresh {
+		return err
+	}
+	return alertInvoice(ctx, tx, inv.BillingReason, moneyIn(inv.AmountPaid, strings.ToUpper(inv.Currency)))
 }
 
 // subscriptionChanged keeps the entitlement in step with the subscription: its end follows the paid

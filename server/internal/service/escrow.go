@@ -739,6 +739,9 @@ func (s *EscrowService) markReleased(ctx context.Context, tx pgx.Tx, d models.De
 	}); err != nil {
 		return err
 	}
+	if err := alertSuccessFee(ctx, tx, d.ID); err != nil {
+		return err
+	}
 	return notifyReviewRequest(ctx, tx, d.ID, now)
 }
 

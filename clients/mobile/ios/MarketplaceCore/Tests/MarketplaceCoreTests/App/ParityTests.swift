@@ -16,6 +16,8 @@ import Testing
         case website
         /// The app reaches it through an address the server sends, never one it builds.
         case byAddress
+        /// Never in the app: for the staff app.
+        case staff
 
         var description: String {
             switch self {
@@ -24,6 +26,7 @@ import Testing
             case .five: "stage 5"
             case .website: "website only"
             case .byAddress: "by address"
+            case .staff: "staff app"
             }
         }
     }
@@ -37,6 +40,7 @@ import Testing
         "/api/v1/auth/password": (.website, "the website's; the app sends its refresh token itself to POST /me/password, which keeps its session (AGENTS.md)"),
         "/api/v1/boosts/survey": (.website, "a page the server shows from a link in the boost email"),
         "/api/v1/email/unsubscribe": (.website, "a page the server shows from a link in an email"),
+        "/api/v1/me/staff-alerts": (.staff, "push alerts in the admin app (clients/admin-ios)"),
         "/api/v1/me/background-check": (.five, "background checks are stage 5 (spec)"),
         "/api/v1/avatars/{userId}": (.byAddress, "answers carry avatarUrl; ImageAddress loads it"),
         "/api/v1/logos/{productId}": (.byAddress, "answers carry logoUrl; ProductLogo loads it"),

@@ -310,13 +310,13 @@ func EntitlementExists(ctx context.Context, db DBTX, id uuid.UUID) (uuid.UUID, e
 }
 
 // InsertRenewalPurchase records a later subscription invoice. A replay is ignored.
-func InsertRenewalPurchase(ctx context.Context, db DBTX, e models.Entitlement, invoiceID string, amountCents int64, currency, paymentIntent string) error {
-	_, err := db.Exec(ctx, `
+func InsertRenewalPurchase(ctx context.Context, db DBTX, e models.Entitlement, invoiceID string, amountCents int64, currency, paymentIntent string) (bool, error) {
+	tag, err := db.Exec(ctx, `
 		INSERT INTO billing_purchases (user_id, product_key, subject_type, subject_id, status, amount_cents, currency,
 			stripe_invoice_id, stripe_payment_intent, entitlement_id, paid_at)
 		VALUES ($1, $2, $3, $4, 'paid', $5, $6, $7, $8, $9, now()) ON CONFLICT (stripe_invoice_id) DO NOTHING`,
 		e.UserID, e.ProductKey, e.SubjectType, e.SubjectID, amountCents, currency, invoiceID, paymentIntent, e.ID)
-	return err
+	return tag.RowsAffected() == 1, err
 }
 
 // LinkFirstInvoice attaches the first invoice's payment to the purchase made by Checkout,

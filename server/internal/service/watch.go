@@ -760,5 +760,8 @@ func listingWentLive(ctx context.Context, tx repos.DBTX, listingID uuid.UUID) er
 	if err := matchSavedSearches(ctx, tx, listingID); err != nil {
 		return err
 	}
-	return computeBuyerMatches(ctx, tx, listingID)
+	if err := computeBuyerMatches(ctx, tx, listingID); err != nil {
+		return err
+	}
+	return alertListingLive(ctx, tx, listingID)
 }

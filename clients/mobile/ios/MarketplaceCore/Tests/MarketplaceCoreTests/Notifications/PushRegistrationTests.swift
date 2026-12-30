@@ -1,7 +1,7 @@
 import Foundation
-import ProductExitKit
 import Testing
 @testable import MarketplaceCore
+@testable import ProductExitKit
 
 private let devices = "/api/v1/me/push-devices"
 private let tokenBytes = Data([0xAB, 0x01, 0xFF, 0x10])
@@ -144,6 +144,21 @@ struct PushRegistrationTests {
         let push = registration(session)
         await push.offerAfterAction()
         #expect(!push.isExplaining)
+    }
+
+    /// Such as staff who turn two-factor on after the first try, or a lost connection.
+    @Test func aRefusedPhoneIsTriedAgainOnComingBack() async {
+        server[devices] = HTTPResponse(status: 403)
+        let (_, push) = await signedInWithPush()
+        #expect(push.registrationFailed && store.account == nil && system.registered == 1)
+
+        server[devices] = HTTPResponse(status: 204)
+        await push.refreshPermission()
+        #expect(system.registered == 2)
+        await push.received(token: tokenBytes)
+        #expect(!push.registrationFailed && store.account?.userID == "u1")
+        await push.refreshPermission()
+        #expect(system.registered == 2)
     }
 
     @Test func productionBuildsSayProduction() async {
@@ -342,7 +357,7 @@ struct PushRegistrationTests {
     /// The `async` form lets Swift call iOS's completion handler off the main thread, where UIKit ends the app
     /// ("Call must be made on main thread"): every tap on a notification crashed.
     @Test func aTapIsAnsweredThroughTheCompletionHandler() throws {
-        let file = repository.appending(path: "clients/mobile/ios/ProductExit/App/PushDelegate.swift")
+        let file = repository.appending(path: "clients/shared/ProductExitKit/Sources/ProductExitKit/Push/PushDelegate.swift")
         let source = try String(contentsOf: file, encoding: .utf8)
         let start = try #require(source.range(of: "didReceive response: UNNotificationResponse"))
         let signature = source[start.lowerBound...].prefix { $0 != "{" }

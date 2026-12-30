@@ -4862,7 +4862,7 @@ export interface paths {
         get?: never;
         /**
          * Register the iPhone app's device for push notifications
-         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Pushes go only while the account has a live session (signed in and not expired), so a phone whose session ended gets nothing until the person signs in again. An account keeps at most 10 devices: registering another removes the least recently used. Password reset, suspension, a replayed refresh token and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment; 429 RATE_LIMITED over 30 calls an hour (DELETE has its own, looser limit).
+         * @description Idempotent. A token another account registered moves to the caller, so a phone that switches account only hears about the one signed in; a token APNs reported gone is live again. New notifications are then pushed with a fixed title per kind (never names, amounts or message text), the unread count as the badge, and the notification's link and id. More than three at once become one "You have N updates" push. Kinds whose email preference the caller turned off, product news, the digest and seller reports are not pushed. Pushes go only while the account has a live session (signed in and not expired), so a phone whose session ended gets nothing until the person signs in again. An account keeps at most 10 devices for each app: registering another removes the least recently used. `app: admin` registers the staff app instead, which gets only staff alerts (/me/staff-alerts); it needs a staff account (403 FORBIDDEN) with two-factor on (403 MFA_REQUIRED). Password reset, suspension, a replayed refresh token and deletion remove every device of the account. 400 VALIDATION_FAILED for a token that isn't hex or an unknown environment; 429 RATE_LIMITED over 30 calls an hour (DELETE has its own, looser limit).
          */
         put: {
             parameters: {
@@ -4881,6 +4881,11 @@ export interface paths {
                          * @enum {string}
                          */
                         environment: "sandbox" | "production";
+                        /**
+                         * @default marketplace
+                         * @enum {string}
+                         */
+                        app?: "marketplace" | "admin";
                     };
                 };
             };
@@ -4894,6 +4899,7 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
                 429: components["responses"]["Error"];
             };
         };
@@ -4940,6 +4946,82 @@ export interface paths {
                 429: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/staff-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which push alerts the caller gets in the staff app
+         * @description For staff with two-factor on; everything is on until they choose. Alerts cover new accounts, listings going live, flagged listings and money (admins only, whatever `revenue` says). They show on a locked screen, so they never name a person, and a listing whose NDA hides its identity gets a generic name. They aren't in /me/notifications.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaffAlertSettings"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        /**
+         * Choose which push alerts the staff app gets
+         * @description A field left out stays as it was. Not under /admin, whose writes ask for a fresh two-factor code.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        signups?: boolean;
+                        listings?: boolean;
+                        flags?: boolean;
+                        revenue?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The settings now */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StaffAlertSettings"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -16499,6 +16581,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        StaffAlertSettings: {
+            signups: boolean;
+            listings: boolean;
+            flags: boolean;
+            revenue: boolean;
+        };
         /** @enum {string} */
         DeclineReason: "price" | "category" | "revenue" | "tech" | "not_buying" | "other";
         TeamInvite: {

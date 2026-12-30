@@ -61,7 +61,7 @@ func flagRiskyListing(ctx context.Context, db repos.DBTX, listingID uuid.UUID) e
 		return err
 	}
 	add := func(reason, detail string) error {
-		_, err := repos.InsertListingFlag(ctx, db, listingID, "system", reason, detail, nil)
+		_, err := flagListing(ctx, db, listingID, "system", reason, detail, nil)
 		return err
 	}
 	// A channel has no MRR and no domain step, so those rules don't apply to it.

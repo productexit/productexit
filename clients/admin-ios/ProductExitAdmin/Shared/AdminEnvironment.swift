@@ -29,6 +29,10 @@ struct AdminEnvironment {
 final class ChangeLog {
     private(set) var count = 0
     func record() { count += 1 }
+
+    /// Alerts tapped for the screen already open, which then loads again.
+    private(set) var alerts = 0
+    func alertTapped() { alerts += 1 }
 }
 
 typealias Reload = @MainActor () async -> Void

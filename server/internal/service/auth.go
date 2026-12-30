@@ -271,6 +271,9 @@ func (s *AuthService) SignupWith(ctx context.Context, in SignupInput) (Session, 
 		if err := repos.LinkValuationLeads(ctx, tx, user.ID, user.Email); err != nil {
 			return err
 		}
+		if err := alertSignup(ctx, tx, user.ID); err != nil {
+			return err
+		}
 		sess, err = s.issue(ctx, tx, user)
 		return err
 	})

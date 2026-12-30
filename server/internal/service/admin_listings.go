@@ -496,7 +496,7 @@ func (s *ListingService) ReportListing(ctx context.Context, userID, listingID uu
 		if l.SellerID == userID {
 			return apierr.Forbidden("You can't report your own listing.")
 		}
-		added, err := repos.InsertListingFlag(ctx, tx, listingID, "user", reason, detail, &userID)
+		added, err := flagListing(ctx, tx, listingID, "user", reason, detail, &userID)
 		if err != nil {
 			return err
 		}

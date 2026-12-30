@@ -241,6 +241,17 @@ func NewPushService(pool *pgxpool.Pool, logger *slog.Logger, settings Settings) 
 	return s
 }
 
+// topic is the APNs topic of an app; empty means the client's own.
+func (s *PushService) topic(app string) string {
+	if app != repos.AppAdmin {
+		return ""
+	}
+	if t := strings.TrimSpace(s.settings.Get("APNS_ADMIN_TOPIC")); t != "" {
+		return t
+	}
+	return apns.DefaultAdminTopic
+}
+
 // WithAPNsOptions points the client somewhere else (tests: a fake APNs).
 func (s *PushService) WithAPNsOptions(opt apns.Options) *PushService {
 	s.opts = opt
@@ -251,6 +262,22 @@ func (s *PushService) WithAPNsOptions(opt apns.Options) *PushService {
 // moves to the caller, so a phone that switches account only hears about the
 // one signed in.
 func (s *PushService) Register(ctx context.Context, userID uuid.UUID, token, environment string) error {
+	return s.RegisterFor(ctx, userID, token, environment, repos.AppMarketplace)
+}
+
+// RegisterFor is Register for one of the apps. Only staff can register the
+// admin app.
+func (s *PushService) RegisterFor(ctx context.Context, userID uuid.UUID, token, environment, app string) error {
+	switch app {
+	case "", repos.AppMarketplace: // the marketplace app doesn't say which it is
+		app = repos.AppMarketplace
+	case repos.AppAdmin:
+		if err := s.requireStaff(ctx, userID); err != nil {
+			return err
+		}
+	default:
+		return apierr.Validation("app must be marketplace or admin.")
+	}
 	token = strings.ToLower(strings.TrimSpace(token))
 	if !deviceTokenRE.MatchString(token) {
 		return apierr.Validation("token must be the APNs device token in hex.")
@@ -259,7 +286,7 @@ func (s *PushService) Register(ctx context.Context, userID uuid.UUID, token, env
 		return apierr.Validation("environment must be sandbox or production.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return repos.RegisterPushDevice(ctx, tx, userID, token, environment, pushMaxDevices)
+		return repos.RegisterPushDevice(ctx, tx, userID, token, environment, app, pushMaxDevices)
 	})
 }
 
@@ -282,6 +309,12 @@ func (s *PushService) RunSender(ctx context.Context, interval time.Duration) {
 					s.logger.ErrorContext(ctx, "send push notifications", "err", err)
 				} else if n > 0 {
 					s.logger.InfoContext(ctx, "sent push notifications", "count", n)
+				}
+			})
+			safego.Run(ctx, "staff alert sender", func() {
+				if _, err := s.sendStaffAlerts(ctx, nil); err != nil && ctx.Err() == nil {
+					metrics.Fail(ctx, err)
+					s.logger.ErrorContext(ctx, "send staff alerts", "err", err)
 				}
 			})
 		})
@@ -420,7 +453,7 @@ func (s *PushService) sendToUser(ctx context.Context, client *apns.Client, userI
 	if err != nil || len(ns) == 0 {
 		return 0, err
 	}
-	devices, err := repos.LivePushDevices(ctx, s.pool, []uuid.UUID{userID})
+	devices, err := repos.LivePushDevices(ctx, s.pool, []uuid.UUID{userID}, repos.AppMarketplace)
 	if err != nil || len(devices[userID]) == 0 {
 		return 0, err
 	}
@@ -494,7 +527,7 @@ func pushPayloads(ns []repos.PushNotification, badge int) []apns.Payload {
 // once. A database error is a plain failure, never retried. Refused
 // credentials end the tick.
 func (s *PushService) sendToDevice(ctx context.Context, client *apns.Client, d repos.PushDevice, payloads []apns.Payload, tick *pushTick) (sent int) {
-	device := apns.Device{Token: d.Token, Environment: d.Environment}
+	device := apns.Device{Token: d.Token, Environment: d.Environment, Topic: s.topic(d.App)}
 	// The phone may have signed in to another account, or this one signed
 	// out, since the devices were read: never send there. Checked before the
 	// first try and again before the retry.

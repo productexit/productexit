@@ -49,6 +49,7 @@ struct StaffListScreen<Item: Identifiable & Sendable, Filters: View, Row: View>:
             if let error = search.reloadError { ReloadErrorBanner(message: error) }
         }
         .screenTitle(title)
+        .onChange(of: changes.alerts) { Task { await search.reload() } }
         .task(id: Key(text: text, scope: scope)) {
             await search.show(text, scope: scope, fetch: fetch)
             // Back from a screen that changed something.

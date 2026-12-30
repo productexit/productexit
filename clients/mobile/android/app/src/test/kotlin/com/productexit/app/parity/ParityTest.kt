@@ -11,12 +11,13 @@ import java.io.File
  * the app, or is on the list below with why not. The iPhone app has the same test (`ParityTests.swift`).
  */
 class ParityTest {
-    enum class Why { Deals, Selling, Purchases, Website, ByAddress, Push }
+    enum class Why { Deals, Selling, Purchases, Website, ByAddress, Push, Staff }
 
     /** The endpoints a buyer can reach that the app doesn't call, by path as `openapi.yaml` has it. */
     private val notCalled = mapOf(
         "/api/v1/me/push-devices" to (Why.Push to "the server sends through Apple only; Android push is a later version"),
         "/api/v1/me/push-devices/{token}" to (Why.Push to "as above"),
+        "/api/v1/me/staff-alerts" to (Why.Staff to "push alerts in the admin iPhone app"),
         "/health" to (Why.Website to "for the load balancer and monitoring"),
         "/health/ready" to (Why.Website to "for deploys and monitoring"),
         "/api/v1/auth/password-reset/confirm" to (Why.Website to "the link in a reset email opens the website"),

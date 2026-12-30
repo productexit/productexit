@@ -132,7 +132,7 @@ func suspendMarketActivity(ctx context.Context, tx pgx.Tx, actorID, userID uuid.
 	for _, d := range deals {
 		detail := "The " + d.Role + "'s account was suspended. Deal " + d.ID.String() + " (" + d.Status +
 			") was left open: contact the other party and handle it through disputes."
-		if _, err := repos.InsertListingFlag(ctx, tx, d.ListingID, "system", partySuspendedFlag, detail, nil); err != nil {
+		if _, err := flagListing(ctx, tx, d.ListingID, "system", partySuspendedFlag, detail, nil); err != nil {
 			return c, err
 		}
 		c.FlaggedDeals++

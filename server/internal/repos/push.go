@@ -13,7 +13,18 @@ type PushDevice struct {
 	UserID      uuid.UUID
 	Token       string
 	Environment string
+	App         string // AppMarketplace or AppAdmin
 }
+
+// The apps a device token can belong to.
+const (
+	AppMarketplace = "marketplace"
+	AppAdmin       = "admin"
+)
+
+// deviceAppSQL is true when account u may use the app device d belongs to:
+// anyone the marketplace's, only staff the admin one.
+const deviceAppSQL = `(d.app = 'marketplace' OR (` + staffAlertableSQL + `))`
 
 // PushNotification is a notification the push sender claimed.
 type PushNotification struct {
@@ -38,29 +49,30 @@ const pushableUserSQL = `u.suspended_at IS NULL AND u.deleted_at IS NULL AND u.d
 
 // RegisterPushDevice stores a device token for the user. A token another
 // account had moves to this one, and a disabled token is live again. The user
-// keeps at most max devices: beyond that, disabled ones go first, then the
+// keeps at most max devices for each app: beyond that, disabled ones go first, then the
 // least recently used; the device being registered always stays.
 // Run it in a transaction (the cap is kept under a per-user lock).
-func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, environment string, max int) error {
+func RegisterPushDevice(ctx context.Context, db DBTX, userID uuid.UUID, token, environment, app string, max int) error {
 	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('push_devices:' || $1::text))`, userID); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx, `
-		INSERT INTO push_devices (user_id, token, environment, last_used_at) VALUES ($1, $2, $3, now())
+		INSERT INTO push_devices (user_id, token, environment, app, last_used_at) VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (token) DO UPDATE SET
 		    user_id = EXCLUDED.user_id,
 		    environment = EXCLUDED.environment,
+		    app = EXCLUDED.app,
 		    created_at = CASE WHEN push_devices.user_id = EXCLUDED.user_id THEN push_devices.created_at ELSE now() END,
 		    last_used_at = now(),
-		    disabled_at = NULL`, userID, token, environment)
+		    disabled_at = NULL`, userID, token, environment, app)
 	if err != nil {
 		return err
 	}
 	_, err = db.Exec(ctx, `
 		DELETE FROM push_devices WHERE id IN (
-		    SELECT id FROM push_devices WHERE user_id = $1
+		    SELECT id FROM push_devices WHERE user_id = $1 AND app = $4
 		    ORDER BY token = $3 DESC, disabled_at IS NULL DESC, last_used_at DESC NULLS LAST, created_at DESC, id
-		    OFFSET $2)`, userID, max, token)
+		    OFFSET $2)`, userID, max, token, app)
 	return err
 }
 
@@ -90,7 +102,7 @@ func MarkUnpushableNotifications(ctx context.Context, db DBTX, only []uuid.UUID,
 		    WHERE n.pushed_at IS NULL AND `+pushScopeSQL+`
 		      AND (n.created_at < $2 OR n.read_at IS NOT NULL OR NOT EXISTS (
 		          SELECT 1 FROM push_devices d JOIN users u ON u.id = d.user_id
-		          WHERE d.user_id = n.user_id AND d.disabled_at IS NULL AND `+pushableUserSQL+`))
+		          WHERE d.user_id = n.user_id AND d.app = 'marketplace' AND d.disabled_at IS NULL AND `+pushableUserSQL+`))
 		    LIMIT $3
 		    FOR UPDATE OF n SKIP LOCKED)`, nullableIDs(only), staleBefore, limit)
 	return tag.RowsAffected(), err
@@ -136,13 +148,14 @@ func ReleasePushNotifications(ctx context.Context, db DBTX, ids []uuid.UUID) err
 	return err
 }
 
-// LivePushDevices returns the live devices of the users who may get pushes.
-func LivePushDevices(ctx context.Context, db DBTX, users []uuid.UUID) (map[uuid.UUID][]PushDevice, error) {
+// LivePushDevices returns the users' live devices with this app, for those who
+// may get pushes there.
+func LivePushDevices(ctx context.Context, db DBTX, users []uuid.UUID, app string) (map[uuid.UUID][]PushDevice, error) {
 	rows, err := db.Query(ctx, `
-		SELECT d.id, d.user_id, d.token, d.environment
+		SELECT d.id, d.user_id, d.token, d.environment, d.app
 		FROM push_devices d JOIN users u ON u.id = d.user_id
-		WHERE d.user_id = ANY($1) AND d.disabled_at IS NULL AND `+pushableUserSQL+`
-		ORDER BY d.created_at, d.id`, users)
+		WHERE d.user_id = ANY($1) AND d.app = $2 AND d.disabled_at IS NULL AND `+pushableUserSQL+` AND `+deviceAppSQL+`
+		ORDER BY d.created_at, d.id`, users, app)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +163,7 @@ func LivePushDevices(ctx context.Context, db DBTX, users []uuid.UUID) (map[uuid.
 	out := map[uuid.UUID][]PushDevice{}
 	for rows.Next() {
 		var d PushDevice
-		if err := rows.Scan(&d.ID, &d.UserID, &d.Token, &d.Environment); err != nil {
+		if err := rows.Scan(&d.ID, &d.UserID, &d.Token, &d.Environment, &d.App); err != nil {
 			return nil, err
 		}
 		out[d.UserID] = append(out[d.UserID], d)
@@ -165,7 +178,7 @@ func PushDeviceStillLive(ctx context.Context, db DBTX, deviceID, userID uuid.UUI
 	var ok bool
 	err := db.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM push_devices d JOIN users u ON u.id = d.user_id
-		               WHERE d.id = $1 AND d.user_id = $2 AND d.disabled_at IS NULL AND `+pushableUserSQL+`)`,
+		               WHERE d.id = $1 AND d.user_id = $2 AND d.disabled_at IS NULL AND `+pushableUserSQL+` AND `+deviceAppSQL+`)`,
 		deviceID, userID).Scan(&ok)
 	return ok, err
 }

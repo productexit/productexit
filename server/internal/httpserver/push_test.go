@@ -98,6 +98,59 @@ func TestPushDeviceEndpoints(t *testing.T) {
 	}
 }
 
+func TestStaffAlertEndpoints(t *testing.T) {
+	pool := newUnsubscribePool(t)
+	signer := auth.NewSigner("0123456789abcdef0123456789abcdef", 15*time.Minute)
+	authSvc, err := service.NewAuthService(pool, signer, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewHandler(Deps{
+		Logger: logger, DB: pool, Auth: authSvc, Signer: signer, PublicWebOrigin: "http://localhost:5173",
+		Push: service.NewPushService(pool, logger, noSettings{}), MFA: service.NewMFAService(pool, authSvc, nil),
+	})
+	member, noCode, admin := insertOptionalUser(t, pool, "Member"), insertOptionalUser(t, pool, "New admin"), insertOptionalUser(t, pool, "Admin")
+	execOptional(t, pool, `UPDATE users SET platform_role = 'admin' WHERE id = ANY($1)`, []uuid.UUID{noCode, admin})
+	// No recent code: neither registering nor a switch asks for one.
+	execOptional(t, pool, `INSERT INTO user_mfa (user_id, totp_secret_enc, enabled_at) VALUES ($1, 'x', now())`, admin)
+	t.Cleanup(func() { execOptional(t, pool, `DELETE FROM user_mfa WHERE user_id = $1`, admin) })
+	const alerts, devices = "/api/v1/me/staff-alerts", "/api/v1/me/push-devices"
+	device := func(app string) string {
+		return `{"token":"` + strings.Repeat("e1", 32) + `","environment":"sandbox"` + app + `}`
+	}
+	t.Cleanup(func() { execOptional(t, pool, `DELETE FROM push_devices WHERE token = $1`, strings.Repeat("e1", 32)) })
+	for _, c := range []struct {
+		who                uuid.UUID
+		method, path, body string
+		want               int
+		answer             string
+	}{
+		{member, http.MethodGet, alerts, "", http.StatusForbidden, "FORBIDDEN"},
+		{member, http.MethodPut, alerts, `{"signups":false}`, http.StatusForbidden, "FORBIDDEN"},
+		{member, http.MethodPut, devices, device(`,"app":"admin"`), http.StatusForbidden, "FORBIDDEN"},
+		{noCode, http.MethodGet, alerts, "", http.StatusForbidden, "MFA_REQUIRED"},
+		{noCode, http.MethodPut, devices, device(`,"app":"admin"`), http.StatusForbidden, "MFA_REQUIRED"},
+		{noCode, http.MethodPut, devices, device(""), http.StatusNoContent, ""}, // the marketplace app, as before
+		{admin, http.MethodPut, devices, device(`,"app":"admin"`), http.StatusNoContent, ""},
+		{admin, http.MethodGet, alerts, "", http.StatusOK, `{"signups":true,"listings":true,"flags":true,"revenue":true}`},
+		{admin, http.MethodPut, alerts, `{"signups":false}`, http.StatusOK, `{"signups":false,"listings":true,"flags":true,"revenue":true}`},
+		{admin, http.MethodPut, alerts, `{"revenue":false}`, http.StatusOK, `{"signups":false,"listings":true,"flags":true,"revenue":false}`},
+	} {
+		access, _, err := signer.Sign(c.who, "x@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Header = http.Header{"Authorization": {"Bearer " + access}, "Content-Type": {"application/json"}}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want || !strings.Contains(rec.Body.String(), c.answer) {
+			t.Errorf("%s %s %s = %d %s, want %d %s", c.method, c.path, c.body, rec.Code, rec.Body, c.want, c.answer)
+		}
+	}
+}
+
 func TestPushDeviceRoutesAreRateLimited(t *testing.T) {
 	if _, ok := ratelimit.Defaults["push_device_user"]; !ok {
 		t.Fatal("no push_device_user rule")

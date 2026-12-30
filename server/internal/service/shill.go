@@ -58,7 +58,7 @@ func notePossibleShill(ctx context.Context, db repos.DBTX, action, kind string, 
 		return nil
 	}
 	detail := "Possible shill " + kind + " (" + strings.Join(flags, ", ") + "). Allowed so a shared office address or company domain is not a hard block."
-	if _, err := repos.InsertListingFlag(ctx, db, listingID, "system", shillFlagReason, detail, nil); err != nil {
+	if _, err := flagListing(ctx, db, listingID, "system", shillFlagReason, detail, nil); err != nil {
 		return err
 	}
 	data := map[string]any{

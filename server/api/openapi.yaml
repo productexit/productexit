@@ -2101,7 +2101,10 @@ paths:
         are not pushed. Pushes go only while the account has a live session
         (signed in and not expired), so a phone whose session ended gets
         nothing until the person signs in again. An account keeps at most 10
-        devices: registering another removes the least recently used.
+        devices for each app: registering another removes the least recently used.
+        `app: admin` registers the staff app instead, which gets only staff
+        alerts (/me/staff-alerts); it needs a staff account (403 FORBIDDEN)
+        with two-factor on (403 MFA_REQUIRED).
         Password reset, suspension, a replayed refresh token and deletion
         remove every device of the account. 400 VALIDATION_FAILED for a token
         that isn't hex or an unknown environment; 429 RATE_LIMITED over 30
@@ -2121,10 +2124,12 @@ paths:
                   type: string
                   enum: [sandbox, production]
                   description: sandbox for development builds, production for TestFlight and the App Store
+                app: { type: string, enum: [marketplace, admin], default: marketplace }
       responses:
         "204": { description: Registered }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
   /api/v1/me/push-devices/{token}:
     delete:
@@ -2141,6 +2146,51 @@ paths:
         "204": { description: Not registered to the caller }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+  /api/v1/me/staff-alerts:
+    get:
+      summary: Which push alerts the caller gets in the staff app
+      description: >
+        For staff with two-factor on; everything is on until they choose.
+        Alerts cover new accounts, listings going live, flagged listings and
+        money (admins only, whatever `revenue` says). They show on a locked
+        screen, so they never name a person, and a listing whose NDA hides its
+        identity gets a generic name. They aren't in /me/notifications.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffAlertSettings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Choose which push alerts the staff app gets
+      description: >
+        A field left out stays as it was. Not under /admin, whose writes ask
+        for a fresh two-factor code.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                signups: { type: boolean }
+                listings: { type: boolean }
+                flags: { type: boolean }
+                revenue: { type: boolean }
+      responses:
+        "200":
+          description: The settings now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffAlertSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/me/conversations:
     get:
       summary: The caller's inbox, newest activity first
@@ -7024,6 +7074,14 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
   schemas:
+    StaffAlertSettings:
+      type: object
+      required: [signups, listings, flags, revenue]
+      properties:
+        signups: { type: boolean }
+        listings: { type: boolean }
+        flags: { type: boolean }
+        revenue: { type: boolean }
     DeclineReason:
       type: string
       enum: [price, category, revenue, tech, not_buying, other]

@@ -32,6 +32,7 @@ struct LoadedScreen<Value: Sendable, Content: View>: View {
     private let content: (Value, @escaping Reload) -> Content
     private let key: AnyHashable?
     private let load: @Sendable () async throws -> Value
+    @Environment(ChangeLog.self) private var changes
     @State private var source: Source
     @State private var loader: Loader<StaffResult<Value>>
 
@@ -82,6 +83,7 @@ struct LoadedScreen<Value: Sendable, Content: View>: View {
             source.load = load
             Task { await loader.load() }
         }
+        .onChange(of: changes.alerts) { if refreshesOnReturn { Task { await loader.load() } } }
         .task { if refreshesOnReturn { await loader.load() } else { await loader.loadIfNeeded() } }
     }
 }

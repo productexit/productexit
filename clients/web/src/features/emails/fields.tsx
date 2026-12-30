@@ -105,7 +105,7 @@ export function NumberField({ label, value, min = 0, max, placeholder, onChange 
   onChange: (value: number) => void
 }) {
   return (
-    <label className="text-sm font-medium text-slate-700">
+    <label className="block max-w-full text-sm font-medium text-slate-700">
       {label}
       <input
         type="number"
@@ -127,7 +127,7 @@ export function SelectField({ label, value, options, onChange }: {
   onChange: (value: string) => void
 }) {
   return (
-    <label className="text-sm font-medium text-slate-700">
+    <label className="block max-w-full text-sm font-medium text-slate-700">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={`${control} mt-1 max-w-full`}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

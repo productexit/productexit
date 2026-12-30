@@ -45,7 +45,7 @@ export function AdminEmailsPage() {
           {tab === 'design' && <DesignEditor templates={query.data.templates} />}
           {tab === 'templates' && (
             <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-              <div className={`lg:sticky lg:top-4 ${key ? 'hidden lg:block' : ''}`}><TemplateList templates={query.data.templates} /></div>
+              <div className={`lg:sticky lg:top-22 ${key ? 'hidden lg:block' : ''}`}><TemplateList templates={query.data.templates} /></div>
               <div className={key ? '' : 'hidden lg:block'}>
                 {key && <Link to="/admin/emails" className="mb-3 inline-block font-semibold text-brand-700 hover:underline lg:hidden">← All emails</Link>}
                 {template ? (

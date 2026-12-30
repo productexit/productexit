@@ -21,10 +21,10 @@ export function EmailPreviewPane({ preview }: { preview: Preview }) {
         </div>
         <span className="text-sm text-slate-500">{updating ? 'Updating…' : 'Sample data'}</span>
       </div>
-      <div className="p-3 empty:hidden">{error && <FormError error={error} />}</div>
+      {error && <div className="px-3 pt-3"><FormError error={error} /></div>}
       {data && (
         <>
-          <p className="px-4 pb-3 text-sm"><span className="text-slate-500">Subject: </span><span className="font-semibold">{data.subject}</span></p>
+          <p className="px-4 py-3 text-sm"><span className="text-slate-500">Subject: </span><span className="font-semibold">{data.subject}</span></p>
           {view === 'text' ? (
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so the keyboard must reach it
             <pre tabIndex={0} aria-label="Plain text version" role="region" className="max-h-[44rem] overflow-auto border-t border-slate-100 p-4 font-sans text-sm whitespace-pre-wrap">{data.body}</pre>

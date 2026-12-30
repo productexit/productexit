@@ -14,7 +14,7 @@ export function SplitPane({ editor, preview }: { editor: ReactNode; preview: Rea
       </div>
       <div className="mt-4 grid items-start gap-6 min-[1400px]:grid-cols-2">
         <div className={`min-w-0 ${shown === 'edit' ? '' : 'hidden min-[1400px]:block'}`}>{editor}</div>
-        <div className={`min-w-0 min-[1400px]:sticky min-[1400px]:top-4 ${shown === 'preview' ? '' : 'hidden min-[1400px]:block'}`}>{preview}</div>
+        <div className={`min-w-0 min-[1400px]:sticky min-[1400px]:top-22 ${shown === 'preview' ? '' : 'hidden min-[1400px]:block'}`}>{preview}</div>
       </div>
     </>
   )

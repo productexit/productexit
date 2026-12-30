@@ -51,6 +51,6 @@ func TestSecurityAlertCannotBeEdited(t *testing.T) {
 	pool := newTestPool(t)
 	admin := newStaff(t, pool, models.RoleAdmin)
 	cleanupUsers(t, pool, admin)
-	_, err := NewAdminService(pool).SaveEmailTemplate(t.Context(), admin, emailtpl.AdminSecurityAlert, "Hi", "Nothing to see")
+	_, err := NewAdminService(pool).SaveEmailTemplate(t.Context(), admin, emailtpl.AdminSecurityAlert, emailtpl.Content{Subject: "Hi", Body: "Nothing to see"})
 	wantCode(t, err, "CONFLICT")
 }

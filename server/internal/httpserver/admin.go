@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/apierr"
+	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/repos"
 	"github.com/productexit/productexit/server/internal/service"
@@ -61,7 +63,7 @@ func (h *handlers) adminStepUp(ctx context.Context, userID uuid.UUID) error {
 // you type.
 func (h *handlers) staffWriteStepUp(r *http.Request, userID uuid.UUID) error {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead ||
-		(strings.Contains(r.URL.Path, "/email-templates/") && strings.HasSuffix(r.URL.Path, "/preview")) {
+		((strings.Contains(r.URL.Path, "/email-templates/") || strings.Contains(r.URL.Path, "/email-design/")) && strings.HasSuffix(r.URL.Path, "/preview")) {
 		return nil
 	}
 	return h.adminStepUp(r.Context(), userID)
@@ -337,6 +339,12 @@ func (h *handlers) listEmailTemplates(w http.ResponseWriter, r *http.Request, ac
 type emailTemplateBody struct {
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	// Blocks is missing when the admin iPhone app edits an email as text.
+	Blocks []emailtpl.Block `json:"blocks"`
+}
+
+func (b emailTemplateBody) content() emailtpl.Content {
+	return emailtpl.Content{Subject: b.Subject, Body: b.Body, Blocks: b.Blocks}
 }
 
 func (h *handlers) saveEmailTemplate(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
@@ -344,7 +352,7 @@ func (h *handlers) saveEmailTemplate(w http.ResponseWriter, r *http.Request, act
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
-	t, err := h.deps.Admin.SaveEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	t, err := h.deps.Admin.SaveEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.content())
 	if err != nil {
 		return err
 	}
@@ -366,7 +374,7 @@ func (h *handlers) previewEmailTemplate(w http.ResponseWriter, r *http.Request, 
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
-	p, err := h.deps.Admin.PreviewEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	p, err := h.deps.Admin.PreviewEmailTemplate(r.Context(), actorID, chi.URLParam(r, "key"), req.content())
 	if err != nil {
 		return err
 	}
@@ -379,10 +387,103 @@ func (h *handlers) testEmailTemplate(w http.ResponseWriter, r *http.Request, act
 	if err := decodeJSON(w, r, &req); err != nil {
 		return err
 	}
-	res, err := h.deps.Admin.SendTestEmail(r.Context(), actorID, chi.URLParam(r, "key"), req.Subject, req.Body)
+	res, err := h.deps.Admin.SendTestEmail(r.Context(), actorID, chi.URLParam(r, "key"), req.content())
 	if err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, res)
 	return nil
+}
+
+func (h *handlers) getEmailDesign(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	return writeDesign(w)(h.deps.Admin.EmailDesign(r.Context(), actorID))
+}
+
+func (h *handlers) resetEmailDesign(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	return writeDesign(w)(h.deps.Admin.ResetEmailDesign(r.Context(), actorID))
+}
+
+type emailDesignBody struct {
+	Design emailtpl.Design `json:"design"`
+	// Key is the email to show the design on; not used when saving.
+	Key string `json:"key"`
+}
+
+func (h *handlers) saveEmailDesign(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailDesignBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	return writeDesign(w)(h.deps.Admin.SaveEmailDesign(r.Context(), actorID, req.Design))
+}
+
+func (h *handlers) previewEmailDesign(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailDesignBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	p, err := h.deps.Admin.PreviewEmailDesign(r.Context(), actorID, req.Design, req.Key)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, p)
+	return nil
+}
+
+func (h *handlers) testEmailDesign(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	var req emailDesignBody
+	if err := decodeJSON(w, r, &req); err != nil {
+		return err
+	}
+	res, err := h.deps.Admin.SendDesignTest(r.Context(), actorID, req.Design, req.Key)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+// writeDesign writes an email design, or passes the error on.
+func writeDesign(w http.ResponseWriter) func(models.EmailDesignView, error) error {
+	return func(v models.EmailDesignView, err error) error {
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, v)
+		return nil
+	}
+}
+
+func (h *handlers) uploadEmailImage(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) error {
+	const problem = "Use a PNG, JPEG or GIF image under 1 MB."
+	r.Body = http.MaxBytesReader(w, r.Body, service.MaxEmailImageBytes+4096)
+	if err := r.ParseMultipartForm(service.MaxEmailImageBytes); err != nil {
+		return apierr.Validation(problem)
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		return apierr.Validation("Choose an image to upload.")
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return apierr.Validation(problem)
+	}
+	u, err := h.deps.Admin.UploadEmailImage(r.Context(), actorID, data)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": u})
+	return nil
+}
+
+// emailImage serves an image used in emails. Mail programs load it with no
+// session, and it never changes.
+func (h *handlers) emailImage(w http.ResponseWriter, r *http.Request) {
+	body, contentType, err := h.deps.Admin.OpenEmailImage(r.Context(), chi.URLParam(r, "name"))
+	if err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	serveImage(w, r, body, contentType, "public, max-age=31536000, immutable", "image")
 }

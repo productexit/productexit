@@ -5514,6 +5514,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/email-images/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An image used in emails
+         * @description Public, because mail programs load it without a session; the name is not guessable.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description PNG, JPEG or GIF */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                        "image/jpeg": string;
+                        "image/gif": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/checkr": {
         parameters: {
             query?: never;
@@ -8294,6 +8338,238 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/email-design": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The look every email shares (admin only) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Design */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailDesignView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        /** Change the look of every email (admin only) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailDesignEdit"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailDesignView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** Go back to the built-in design (admin only) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Reset */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailDesignView"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-design/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show one email in an unsaved design (admin only) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailDesignEdit"];
+                };
+            };
+            responses: {
+                /** @description Rendered */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EmailPreview"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-design/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email the signed-in admin one email in an unsaved design */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailDesignEdit"];
+                };
+            };
+            responses: {
+                /** @description Sent */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: email */
+                            sentTo: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/email-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an image for emails (admin only)
+         * @description PNG, JPEG or GIF, 1 MB at most. It is public and kept for good, because emails already sent still show it.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            url: string;
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/email-deliveries": {
         parameters: {
             query?: never;
@@ -8391,8 +8667,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Edit an email's subject and body (admin only)
-         * @description Placeholders look like {{.Name}}. Unknown placeholders are rejected.
+         * Edit an email's subject and layout (admin only)
+         * @description Placeholders look like {{.Name}}. Unknown placeholders are rejected. Without `blocks` only the text is saved, and an email that has its own layout answers `409 EMAIL_HAS_BLOCKS` (the admin iPhone app sends text).
          */
         put: {
             parameters: {
@@ -8422,6 +8698,7 @@ export interface paths {
                 401: components["responses"]["Error"];
                 403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
             };
         };
         post?: never;
@@ -17097,6 +17374,14 @@ export interface components {
             key: string;
             name: string;
             description: string;
+            /** @description The heading it is listed under. */
+            group: string;
+            /** @description The layout. An email that is only text has the layout it is sent with. */
+            blocks: components["schemas"]["EmailBlock"][];
+            defaultBlocks: components["schemas"]["EmailBlock"][];
+            /** @description The email has its own layout, saved or built in. A save without `blocks` is refused. */
+            blocksSaved: boolean;
+            editable: boolean;
             variables: {
                 name: string;
                 help: string;
@@ -17162,11 +17447,84 @@ export interface components {
         };
         EmailTemplateEdit: {
             subject: string;
+            /** @description The text. Ignored when `blocks` is given: the text version is made from them. */
             body: string;
+            blocks?: components["schemas"]["EmailBlock"][];
         };
         EmailPreview: {
             subject: string;
             body: string;
+            html: string;
+        };
+        /** @description One piece of an email. Which fields count depends on `type`. An empty color or no size means the design's own. */
+        EmailBlock: {
+            /** @enum {string} */
+            type: "heading" | "text" | "button" | "image" | "stats" | "box" | "apps" | "divider" | "spacer";
+            /** @description Text blocks take **bold**, *italic*, [label](address) and lines that start with "- ". */
+            text?: string;
+            label?: string;
+            /** @description A web address, or a placeholder that holds one. */
+            url?: string;
+            /** @description An address from POST /admin/email-images. */
+            src?: string;
+            alt?: string;
+            /** @enum {string} */
+            align?: "" | "left" | "center" | "right";
+            color?: string;
+            textColor?: string;
+            borderColor?: string;
+            size?: number;
+            width?: number;
+            height?: number;
+            spaceAbove?: number;
+            spaceBelow?: number;
+            full?: boolean;
+            /** @description Show the address below the button. */
+            paste?: boolean;
+            /** @description Leave the block out while this placeholder is empty. */
+            showIf?: string;
+            stats?: {
+                value: string;
+                label: string;
+            }[];
+            /** @description What a box holds: heading, text, button and image. */
+            blocks?: components["schemas"]["EmailBlock"][];
+        };
+        EmailDesign: {
+            /** @description Empty shows the name as text. */
+            logoUrl: string;
+            logoAlt: string;
+            logoWidth: number;
+            /** @enum {string} */
+            headerAlign: "left" | "center" | "right";
+            pageColor: string;
+            contentColor: string;
+            headerColor: string;
+            headerTextColor: string;
+            textColor: string;
+            linkColor: string;
+            buttonColor: string;
+            buttonTextColor: string;
+            font: string;
+            buttonRadius: number;
+            contentRadius: number;
+            footerText: string;
+        };
+        EmailDesignView: {
+            design: components["schemas"]["EmailDesign"];
+            defaultDesign: components["schemas"]["EmailDesign"];
+            fonts: {
+                key: string;
+                label: string;
+            }[];
+            customized: boolean;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        EmailDesignEdit: {
+            design: components["schemas"]["EmailDesign"];
+            /** @description The email to show the design on. Not used when saving. */
+            key?: string;
         };
         AdminUserList: {
             users: components["schemas"]["AdminUser"][];

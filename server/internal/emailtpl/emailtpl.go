@@ -106,6 +106,8 @@ type Def struct {
 	Variables   []Variable
 	Subject     string
 	Body        string
+	// Blocks is the built-in layout. Nil means it follows from Body.
+	Blocks []Block
 	// Category is the preference this email respects. Empty for account and
 	// security emails, which aren't optional.
 	Category string

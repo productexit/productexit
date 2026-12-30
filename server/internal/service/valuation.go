@@ -112,11 +112,7 @@ func (s *ValuationService) sendReport(ctx context.Context, email string, in valu
 			logSkippedSuppressed(ctx, emailtpl.ValuationReport, uuid.Nil)
 			return
 		}
-		subject, body, err := renderEmail(ctx, s.pool, emailtpl.ValuationReport, data)
-		if err == nil {
-			err = s.mailer.Send(ctx, email, subject, body)
-		}
-		if err != nil {
+		if err := sendComposed(ctx, s.pool, s.mailer, s.origin, email, emailtpl.ValuationReport, data); err != nil {
 			metrics.Fail(ctx, fmt.Errorf("valuation report email: %w", err))
 			slog.ErrorContext(ctx, "valuation report email failed", "err", err)
 		}

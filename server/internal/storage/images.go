@@ -18,6 +18,9 @@ const (
 	// PrefixAds holds boost ad creatives: ads/<boost id>/<format>-<hash>.png,
 	// content-addressed, so an object never changes once written.
 	PrefixAds = "ads"
+	// PrefixEmailImages holds images used in emails. They are never deleted:
+	// emails already sent still show them.
+	PrefixEmailImages = "email-images"
 )
 
 // imageExts are the extensions a profile or listing image can have. A replacement deletes the
@@ -174,7 +177,7 @@ func adKeyValid(key string) error {
 
 func knownPrefix(prefix string) bool {
 	switch prefix {
-	case PrefixAvatars, PrefixLogos, PrefixProductImages, PrefixOG:
+	case PrefixAvatars, PrefixLogos, PrefixProductImages, PrefixOG, PrefixEmailImages:
 		return true
 	default:
 		return false

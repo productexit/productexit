@@ -176,11 +176,7 @@ func (s *AuthService) sendAsync(ctx context.Context, user models.User, key strin
 			logSkippedSuppressed(ctx, key, user.ID)
 			return
 		}
-		subject, body, err := renderEmail(ctx, s.pool, key, data)
-		if err == nil {
-			err = s.mailer.Send(ctx, user.Email, subject, body)
-		}
-		if err != nil {
+		if err := sendComposed(ctx, s.pool, s.mailer, s.webOrigin, user.Email, key, data); err != nil {
 			metrics.Fail(ctx, fmt.Errorf("auth email %s: %w", key, err))
 			slog.ErrorContext(ctx, "auth email failed", "template", key, "user_id", user.ID, "err", err)
 		}

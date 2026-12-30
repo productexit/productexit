@@ -339,12 +339,14 @@ func TestReportOffersFeaturing(t *testing.T) {
 	exec(t, pool, `INSERT INTO listing_promotions (listing_id, created_by, end_rule) VALUES ($1, $2, 'until_sold')`, listing, seller)
 	hidden("promoted by an admin")
 	exec(t, pool, `DELETE FROM listing_promotions WHERE listing_id = $1`, listing)
+	addCatalog(t, pool, key+"_plan", "Premium", "one_time", "usd", "", "price_xp", `{"subject": "listing"}`, 100, true)
 	var ent uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, source)
-		VALUES ($1, 'listing_plan_premium', 'listing', $2, 'admin') RETURNING id`, seller, product).Scan(&ent); err == nil {
-		exec(t, pool, `UPDATE listings SET plan = 'premium', plan_entitlement_id = $2, homepage_until = now() + interval '3 days' WHERE id = $1`, listing, ent)
-		hidden("a plan's homepage days")
-	} else {
+		VALUES ($1, $3, 'listing', $2, 'admin') RETURNING id`, seller, product, key+"_plan").Scan(&ent); err != nil {
 		t.Fatal(err)
 	}
+	exec(t, pool, `UPDATE listings SET plan = 'premium', plan_entitlement_id = $2, homepage_until = now() + interval '3 days' WHERE id = $1`, listing, ent)
+	hidden("a plan's homepage days")
+	exec(t, pool, `UPDATE listings SET plan = 'basic', plan_entitlement_id = NULL, homepage_until = NULL WHERE id = $1`, listing)
+	exec(t, pool, `DELETE FROM entitlements WHERE id = $1`, ent)
 }

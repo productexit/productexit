@@ -272,17 +272,16 @@ func (s *NotificationService) deliver(ctx context.Context, tx pgx.Tx, row repos.
 		files = append(files, copies...)
 	}
 
-	subject, body, err := renderEmail(ctx, tx, row.TemplateKey, data)
-	if err != nil {
-		return fail(fmt.Errorf("render: %w", err))
-	}
 	footer, headers := s.footer(def, row.UserID)
 	if row.SubscriberID != nil {
 		footer, headers = s.subscriberFooter(*row.SubscriberID)
 	}
+	r, err := composeEmail(ctx, tx, s.webOrigin, row.TemplateKey, data, footer)
+	if err != nil {
+		return fail(fmt.Errorf("render: %w", err))
+	}
 	err = s.mailer.SendMessage(ctx, mailer.Message{
-		To: row.Email, Subject: subject, Body: strings.TrimRight(body, "\n") + "\n" + footer, Files: files, Headers: headers,
-		HTML: emailtpl.HTML(subject, body, footer, data["URL"]),
+		To: row.Email, Subject: r.Subject, Body: r.Text, HTML: r.HTML, Files: files, Headers: headers,
 	})
 	switch {
 	case errors.Is(err, mailer.ErrNotConfigured):
@@ -315,15 +314,13 @@ func (s *NotificationService) sendTest(ctx context.Context, userID uuid.UUID, ke
 	}
 	data = maps.Clone(data)
 	data["Name"], data["URL"] = u.DisplayName, s.webOrigin+data["Path"]
-	subject, body, err := renderEmail(ctx, s.pool, key, data)
+	footer, headers := s.footer(def, u.ID)
+	r, err := composeEmail(ctx, s.pool, s.webOrigin, key, data, footer)
 	if err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
-	subject = "[Test] " + subject
-	footer, headers := s.footer(def, u.ID)
 	if err := s.mailer.SendMessage(ctx, mailer.Message{
-		To: u.Email, Subject: subject, Body: strings.TrimRight(body, "\n") + "\n" + footer, Headers: headers,
-		HTML: emailtpl.HTML(subject, body, footer, data["URL"]),
+		To: u.Email, Subject: "[Test] " + r.Subject, Body: r.Text, HTML: r.HTML, Headers: headers,
 	}); err != nil {
 		s.logger.WarnContext(ctx, "test email failed", "template", key, "err", err)
 		return "", apierr.Unavailable(emailFailureMessage(err))

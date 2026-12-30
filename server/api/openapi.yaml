@@ -2354,6 +2354,19 @@ paths:
             image/png: { schema: { type: string, format: binary } }
             image/webp: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/email-images/{name}:
+    get:
+      summary: An image used in emails
+      description: Public, because mail programs load it without a session; the name is not guessable.
+      parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: PNG, JPEG or GIF
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/webhooks/checkr:
     post:
       summary: Checkr webhook
@@ -3605,6 +3618,109 @@ paths:
               schema: { $ref: "#/components/schemas/EmailTemplateList" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-design:
+    get:
+      summary: The look every email shares (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Design
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailDesignView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Change the look of every email (admin only)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailDesignEdit" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailDesignView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Go back to the built-in design (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Reset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailDesignView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-design/preview:
+    post:
+      summary: Show one email in an unsaved design (admin only)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailDesignEdit" }
+      responses:
+        "200":
+          description: Rendered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailPreview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-design/test:
+    post:
+      summary: Email the signed-in admin one email in an unsaved design
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailDesignEdit" }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema: { type: object, required: [sentTo], properties: { sentTo: { type: string, format: email } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/email-images:
+    post:
+      summary: Upload an image for emails (admin only)
+      description: PNG, JPEG or GIF, 1 MB at most. It is public and kept for good, because emails already sent still show it.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { type: object, required: [url], properties: { url: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/email-deliveries:
     get:
       summary: Recent email deliveries from the outbox, with status and error (admin only)
@@ -3646,8 +3762,11 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/email-templates/{key}:
     put:
-      summary: Edit an email's subject and body (admin only)
-      description: Placeholders look like {{.Name}}. Unknown placeholders are rejected.
+      summary: Edit an email's subject and layout (admin only)
+      description: >
+        Placeholders look like {{.Name}}. Unknown placeholders are rejected.
+        Without `blocks` only the text is saved, and an email that has its own
+        layout answers `409 EMAIL_HAS_BLOCKS` (the admin iPhone app sends text).
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/TemplateKey" }]
       requestBody:
@@ -3665,6 +3784,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
     delete:
       summary: Restore an email's built-in text (admin only)
       security: [{ bearerAuth: [] }]
@@ -7603,11 +7723,16 @@ components:
         storageKeyDedicated: { type: boolean }
     EmailTemplate:
       type: object
-      required: [key, name, description, variables, subject, body, defaultSubject, defaultBody, customized, updatedAt]
+      required: [key, name, description, group, variables, subject, body, blocks, defaultSubject, defaultBody, defaultBlocks, blocksSaved, editable, customized, updatedAt]
       properties:
         key: { type: string }
         name: { type: string }
         description: { type: string }
+        group: { type: string, description: "The heading it is listed under." }
+        blocks: { type: array, items: { $ref: "#/components/schemas/EmailBlock" }, description: "The layout. An email that is only text has the layout it is sent with." }
+        defaultBlocks: { type: array, items: { $ref: "#/components/schemas/EmailBlock" } }
+        blocksSaved: { type: boolean, description: "The email has its own layout, saved or built in. A save without `blocks` is refused." }
+        editable: { type: boolean }
         variables:
           type: array
           items:
@@ -7676,11 +7801,83 @@ components:
       required: [subject, body]
       properties:
         subject: { type: string, maxLength: 200 }
-        body: { type: string, maxLength: 10000 }
+        body: { type: string, maxLength: 10000, description: "The text. Ignored when `blocks` is given: the text version is made from them." }
+        blocks: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/EmailBlock" } }
     EmailPreview:
       type: object
-      required: [subject, body]
-      properties: { subject: { type: string }, body: { type: string } }
+      required: [subject, body, html]
+      properties: { subject: { type: string }, body: { type: string }, html: { type: string } }
+    EmailBlock:
+      type: object
+      description: One piece of an email. Which fields count depends on `type`. An empty color or no size means the design's own.
+      required: [type]
+      properties:
+        type: { type: string, enum: [heading, text, button, image, stats, box, apps, divider, spacer] }
+        text: { type: string, description: "Text blocks take **bold**, *italic*, [label](address) and lines that start with \"- \"." }
+        label: { type: string }
+        url: { type: string, description: "A web address, or a placeholder that holds one." }
+        src: { type: string, description: "An address from POST /admin/email-images." }
+        alt: { type: string }
+        align: { type: string, enum: ["", left, center, right] }
+        color: { type: string }
+        textColor: { type: string }
+        borderColor: { type: string }
+        size: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+        spaceAbove: { type: integer }
+        spaceBelow: { type: integer }
+        full: { type: boolean }
+        paste: { type: boolean, description: "Show the address below the button." }
+        showIf: { type: string, description: "Leave the block out while this placeholder is empty." }
+        stats:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            required: [value, label]
+            properties: { value: { type: string }, label: { type: string } }
+        blocks: { type: array, items: { $ref: "#/components/schemas/EmailBlock" }, description: "What a box holds: heading, text, button and image." }
+    EmailDesign:
+      type: object
+      required: [logoUrl, logoAlt, logoWidth, headerAlign, pageColor, contentColor, headerColor, headerTextColor, textColor, linkColor, buttonColor, buttonTextColor, font, buttonRadius, contentRadius, footerText]
+      properties:
+        logoUrl: { type: string, description: "Empty shows the name as text." }
+        logoAlt: { type: string }
+        logoWidth: { type: integer, minimum: 40, maximum: 552 }
+        headerAlign: { type: string, enum: [left, center, right] }
+        pageColor: { type: string }
+        contentColor: { type: string }
+        headerColor: { type: string }
+        headerTextColor: { type: string }
+        textColor: { type: string }
+        linkColor: { type: string }
+        buttonColor: { type: string }
+        buttonTextColor: { type: string }
+        font: { type: string }
+        buttonRadius: { type: integer, minimum: 0, maximum: 40 }
+        contentRadius: { type: integer, minimum: 0, maximum: 40 }
+        footerText: { type: string, maxLength: 1000 }
+    EmailDesignView:
+      type: object
+      required: [design, defaultDesign, fonts, customized, updatedAt]
+      properties:
+        design: { $ref: "#/components/schemas/EmailDesign" }
+        defaultDesign: { $ref: "#/components/schemas/EmailDesign" }
+        fonts:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties: { key: { type: string }, label: { type: string } }
+        customized: { type: boolean }
+        updatedAt: { type: [string, "null"], format: date-time }
+    EmailDesignEdit:
+      type: object
+      required: [design]
+      properties:
+        design: { $ref: "#/components/schemas/EmailDesign" }
+        key: { type: string, description: "The email to show the design on. Not used when saving." }
     AdminUserList:
       type: object
       required: [users, total]

@@ -53,6 +53,9 @@ func TestStaffRoutesNeedTwoFactor(t *testing.T) {
 		if role == "admin" {
 			for _, w := range [][2]string{
 				{http.MethodPut, "/api/v1/admin/integrations"},
+				{http.MethodPut, "/api/v1/admin/email-design"},
+				{http.MethodPost, "/api/v1/admin/email-design/test"},
+				{http.MethodPost, "/api/v1/admin/email-images"},
 				{http.MethodPatch, "/api/v1/admin/users/" + id.String()},
 				{http.MethodPost, "/api/v1/admin/users/" + id.String() + "/suspend"},
 				{http.MethodGet, "/api/v1/admin/waitlist/export.csv"},
@@ -63,6 +66,7 @@ func TestStaffRoutesNeedTwoFactor(t *testing.T) {
 			}
 			check("no fresh code", http.MethodGet, "/api/v1/admin/users", "")
 			check("no fresh code", http.MethodPost, "/api/v1/admin/email-templates/account_suspended/preview", "")
+			check("no fresh code", http.MethodPost, "/api/v1/admin/email-design/preview", "")
 		}
 		execOptional(t, pool, `UPDATE user_mfa SET step_up_at = now() WHERE user_id = $1`, id)
 		check("fresh code", http.MethodPost, note, "")

@@ -472,6 +472,9 @@ func (s *AdminService) EmailTemplates(ctx context.Context, actorID uuid.UUID) (m
 	for _, d := range emailtpl.All() {
 		out.Templates = append(out.Templates, templateView(d, stored[d.Key]))
 	}
+	slices.SortStableFunc(out.Templates, func(a, b models.EmailTemplateView) int {
+		return slices.Index(emailtpl.Groups, a.Group) - slices.Index(emailtpl.Groups, b.Group)
+	})
 	return out, nil
 }
 

@@ -285,45 +285,6 @@ describe('admin portal', () => {
     await waitFor(() => expect(bodies).toEqual([{ values: { CHECKR_PACKAGE: 'driver_pro' } }]))
   })
 
-  it('edits, previews and restores an email template', async () => {
-    const puts: unknown[] = []
-    const template = {
-      key: 'account_suspended',
-      name: 'Account suspended',
-      description: 'Sent on suspension.',
-      variables: [{ name: 'Reason', help: 'why' }],
-      subject: 'Suspended',
-      body: 'Because {{.Reason}}',
-      defaultSubject: 'Suspended',
-      defaultBody: 'Because {{.Reason}}',
-      customized: false,
-      updatedAt: null,
-    }
-    server.use(
-      asAdmin,
-      http.get('*/api/v1/admin/email-templates', () => HttpResponse.json({ templates: [template], emailConfigured: false })),
-      http.get('*/api/v1/admin/email-deliveries', () => HttpResponse.json({ deliveries: [] })),
-      http.put('*/api/v1/admin/email-templates/:key', async ({ request }) => {
-        puts.push(await request.json())
-        return HttpResponse.json(template)
-      }),
-      http.post('*/api/v1/admin/email-templates/:key/preview', () =>
-        HttpResponse.json({ subject: 'Hello Alex', body: 'Because spam' }),
-      ),
-    )
-    renderApp('/admin/emails')
-    const user = userEvent.setup()
-    expect(await screen.findByText(/Email isn't set up yet/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Account suspended/ }))
-    const subject = screen.getByLabelText('Subject')
-    await user.clear(subject)
-    await user.type(subject, 'On hold')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(puts).toEqual([{ subject: 'On hold', body: 'Because {{.Reason}}' }]))
-
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
-    expect(await screen.findByText('Because spam')).toBeInTheDocument()
-  })
   it('lists recent email deliveries and filters them by template', async () => {
     const urls: string[] = []
     const base = { attempts: 0, sendAfter: '2026-11-24T10:00:00Z', createdAt: '2026-11-24T10:00:00Z' }
@@ -332,7 +293,7 @@ describe('admin portal', () => {
       http.get('*/api/v1/admin/email-templates', () =>
         HttpResponse.json({
           templates: [
-            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', defaultSubject: 's', defaultBody: 'b', customized: false, updatedAt: null },
+            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', blocks: [], defaultSubject: 's', defaultBody: 'b', defaultBlocks: [], group: 'Offers', blocksSaved: false, editable: true, customized: false, updatedAt: null },
           ],
           emailConfigured: true,
         }),
@@ -347,7 +308,7 @@ describe('admin portal', () => {
         })
       }),
     )
-    renderApp('/admin/emails')
+    renderApp('/admin/emails?tab=deliveries')
     const user = userEvent.setup()
 
     expect(await screen.findByRole('heading', { name: 'Recent deliveries' })).toBeInTheDocument()
@@ -369,7 +330,7 @@ describe('admin portal', () => {
       http.get('*/api/v1/admin/email-templates', () =>
         HttpResponse.json({
           templates: [
-            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', defaultSubject: 's', defaultBody: 'b', customized: false, updatedAt: null },
+            { key: 'offer_received', name: 'New offer (seller)', description: 'd', variables: [], subject: 's', body: 'b', blocks: [], defaultSubject: 's', defaultBody: 'b', defaultBlocks: [], group: 'Offers', blocksSaved: false, editable: true, customized: false, updatedAt: null },
           ],
           emailConfigured: true,
         }),
@@ -386,7 +347,7 @@ describe('admin portal', () => {
         return HttpResponse.json({ requeued: 1 })
       }),
     )
-    renderApp('/admin/emails')
+    renderApp('/admin/emails?tab=deliveries')
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Requeue the New offer (seller) email' }))

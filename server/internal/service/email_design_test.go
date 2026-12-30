@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/gif"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 
@@ -208,7 +209,7 @@ func TestDirectEmailsHaveAnHTMLPart(t *testing.T) {
 
 func TestEveryTemplateHasAGroup(t *testing.T) {
 	for _, d := range emailtpl.All() {
-		if d.Group() == "" {
+		if !slices.Contains(emailtpl.Groups, d.Group()) {
 			t.Errorf("%s has no group: add it to groups.go", d.Key)
 		}
 	}

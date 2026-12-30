@@ -297,3 +297,27 @@ func TestWeeklyReportBlocks(t *testing.T) {
 		t.Fatalf("no offer, yet: %s", r.Text)
 	}
 }
+
+// A box has its own background, so the design's colors may not be readable on it.
+func TestBoxTextStaysReadable(t *testing.T) {
+	d, _ := Lookup(ListingWeeklyReport)
+	dark := DefaultDesign()
+	dark.ContentColor, dark.TextColor, dark.LinkColor = "#101010", "#ffffff", "#ffff99"
+	box := Block{Type: BlockBox, Color: "#eef4fb", Blocks: []Block{
+		{Type: BlockHeading, Text: "In the box"}, {Type: BlockText, Text: "See https://a.example"}, {Type: BlockText, Text: "Mine", Color: "#ff0000"}}}
+	r, err := Compose(d, Content{Subject: "s", Blocks: []Block{{Type: BlockHeading, Text: "Outside"}, box}}, dark, d.Samples(), "", testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(r.HTML, `bgcolor="#eef4fb"`)
+	outside, inside := r.HTML[:at], r.HTML[at:]
+	if !strings.Contains(outside, "color:#ffffff;\">Outside") {
+		t.Error("the design's text color was lost outside the box")
+	}
+	if strings.Contains(inside, "color:#ffffff") || strings.Contains(inside, "#ffff99") {
+		t.Errorf("unreadable colors in the box: %s", inside)
+	}
+	if !strings.Contains(inside, "color:#ff0000") {
+		t.Error("a color chosen for the block itself must stand")
+	}
+}

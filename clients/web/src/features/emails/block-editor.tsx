@@ -11,7 +11,8 @@ export function BlockEditor({ items, variables, nested = false, onChange }: {
   items: Item[]
   variables: EmailVariable[]
   nested?: boolean
-  onChange: (items: Item[]) => void
+  /** Takes a change to make to the newest blocks, so a slow upload can't bring old ones back. */
+  onChange: (change: (now: Item[]) => Item[]) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -28,11 +29,13 @@ export function BlockEditor({ items, variables, nested = false, onChange }: {
   const move = (from: number, to: number, focus?: string) => {
     const item = items[from]
     if (!item || to < 0 || to >= items.length || from === to) return
-    const next = items.filter((_, i) => i !== from)
-    next.splice(to, 0, item)
     focusNext.current = focus ?? null
     setSaid(`${blockName(item.block.type)} is now ${to + 1} of ${items.length}`)
-    onChange(next)
+    onChange((now) => {
+      const next = now.filter((x) => x.id !== item.id)
+      next.splice(to, 0, item)
+      return next
+    })
   }
 
   const remove = (at: number) => {
@@ -41,7 +44,7 @@ export function BlockEditor({ items, variables, nested = false, onChange }: {
     const neighbor = items[at + 1] ?? items[at - 1]
     focusNext.current = neighbor ? `${neighbor.id}-toggle` : `${id}-add`
     setSaid(`${blockName(item.block.type)} deleted`)
-    onChange(items.filter((_, i) => i !== at))
+    onChange((now) => now.filter((x) => x.id !== item.id))
   }
 
   const add = (type: BlockType) => {
@@ -49,7 +52,7 @@ export function BlockEditor({ items, variables, nested = false, onChange }: {
     setOpen(item.id)
     setSaid(`${blockName(type)} added`)
     focusNext.current = `${item.id}-toggle`
-    onChange([...items, item])
+    onChange((now) => [...now, item])
   }
 
   return (
@@ -108,12 +111,12 @@ export function BlockEditor({ items, variables, nested = false, onChange }: {
               {expanded && (
                 <div className="space-y-4 border-t border-slate-100 p-4">
                   {item.block.type === 'box' && (
-                    <BlockEditor nested items={item.items} variables={variables} onChange={(inner) => onChange(items.map((x) => (x.id === item.id ? { ...x, items: inner } : x)))} />
+                    <BlockEditor nested items={item.items} variables={variables} onChange={(change) => onChange((now) => now.map((x) => (x.id === item.id ? { ...x, items: change(x.items) } : x)))} />
                   )}
                   <BlockFields
                     block={item.block}
                     variables={variables}
-                    onChange={(change) => onChange(items.map((x) => (x.id === item.id ? { ...x, block: { ...x.block, ...change } } : x)))}
+                    onChange={(change) => onChange((now) => now.map((x) => (x.id === item.id ? { ...x, block: { ...x.block, ...change } } : x)))}
                   />
                 </div>
               )}

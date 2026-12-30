@@ -268,11 +268,15 @@ func (r renderer) block(b Block) (string, error) {
 	case BlockStats:
 		return r.stats(b)
 	case BlockBox:
-		inner, err := r.blocks(b.Blocks)
+		bg, radius := colorOr(b.Color, r.design.PageColor), px(r.design.ContentRadius)
+		// The design's colors are chosen for the email's background, not the box's.
+		in := r
+		in.design.ContentColor = bg
+		in.design.TextColor, in.design.LinkColor = readable(r.design.TextColor, bg), readable(r.design.LinkColor, bg)
+		inner, err := in.blocks(b.Blocks)
 		if err != nil || inner == "" {
 			return "", err
 		}
-		bg, radius := colorOr(b.Color, r.design.PageColor), px(r.design.ContentRadius)
 		return tableOpen + ` bgcolor="` + bg + `" style="background:` + bg + `;border:1px solid ` + colorOr(b.BorderColor, bg) + `;border-radius:` + radius +
 			`;border-collapse:separate;"><tr><td style="padding:20px;">` + tableOpen + `>` + inner + `</table></td></tr></table>`, nil
 	case BlockApps:

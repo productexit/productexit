@@ -492,8 +492,8 @@ func templateView(d emailtpl.Def, stored repos.EmailTemplate) models.EmailTempla
 		v.Variables = append(v.Variables, models.EmailVariable{Name: p.Name, Help: p.Help})
 	}
 	if stored.Key != "" {
-		content.Subject, content.Body, content.Blocks = stored.Subject, stored.Body, nil
-		if c, err := storedContent(stored); err == nil {
+		// Blocks this release can't read are sent as the built-in email, so that is what shows.
+		if c, err := storedContent(stored); err == nil && emailtpl.KnownBlocks(c.Blocks) {
 			content = c
 		}
 		v.Customized = true

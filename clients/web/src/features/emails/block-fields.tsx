@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { CheckField, ColorField, ImageField, NumberField, SelectField, TokenField } from './fields'
 import { alignments, type Item } from './items'
 import type { EmailVariable } from './schemas'
@@ -32,6 +32,7 @@ export function BlockFields(props: Props) {
 }
 
 function TypeFields({ block, variables, onChange }: Props): ReactNode {
+  const id = useId()
   const align = <SelectField label="Align" value={block.align ?? 'left'} options={alignments} onChange={(v) => onChange({ align: v === 'left' ? '' : v })} />
   const color = (label: string, key: 'color' | 'textColor' | 'borderColor') => (
     <ColorField label={label} clearable value={block[key] ?? ''} onChange={(v) => onChange({ [key]: v })} />
@@ -86,12 +87,15 @@ function TypeFields({ block, variables, onChange }: Props): ReactNode {
               <TokenField label={`Value ${i + 1}`} value={s.value} variables={variables} onChange={(value) => set(i, { value })} />
               <TokenField label={`Label ${i + 1}`} value={s.label} variables={[]} onChange={(label) => set(i, { label })} />
               {stats.length > 1 && (
-                <button type="button" aria-label={`Remove figure ${i + 1}`} onClick={() => onChange({ stats: stats.filter((_, at) => at !== i) })} className="text-sm font-semibold text-red-700 hover:underline">Remove</button>
+                <button type="button" aria-label={`Remove figure ${i + 1}`} onClick={() => {
+                  onChange({ stats: stats.filter((_, at) => at !== i) })
+                  requestAnimationFrame(() => document.getElementById(`${id}-add`)?.focus())
+                }} className="text-sm font-semibold text-red-700 hover:underline">Remove</button>
               )}
             </fieldset>
           ))}
           {stats.length < 4 && (
-            <button type="button" onClick={() => onChange({ stats: [...stats, { value: '0', label: 'Label' }] })} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50">Add a figure</button>
+            <button type="button" id={`${id}-add`} onClick={() => onChange({ stats: [...stats, { value: '0', label: 'Label' }] })} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50">Add a figure</button>
           )}
           <div className={row}>{size}{color('Background', 'color')}{color('Figure color', 'textColor')}{color('Border', 'borderColor')}</div>
         </>

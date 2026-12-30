@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FormError } from '../../components/form'
 import { longDate } from '../../lib/format'
 import { useResetEmailTemplate, useSaveEmailTemplate, useSendTestEmail, useTemplatePreview } from './api'
@@ -16,6 +16,9 @@ const outline = 'rounded-lg border border-slate-300 bg-white px-4 py-2 font-semi
 export function TemplateEditor({ template }: { template: EmailTemplate }) {
   const [subject, setSubject] = useState(template.subject)
   const [items, setItems] = useState(() => toItems(template.blocks))
+  // Restore default goes away once it has worked, so focus moves to the result.
+  const results = useRef<HTMLDivElement>(null)
+  const showResult = () => requestAnimationFrame(() => results.current?.focus())
   const save = useSaveEmailTemplate()
   const reset = useResetEmailTemplate()
   const test = useSendTestEmail()
@@ -66,7 +69,7 @@ export function TemplateEditor({ template }: { template: EmailTemplate }) {
                       onClick={() => {
                         if (reset.isPending || !window.confirm('Restore the built-in version of this email? Your edits are lost.')) return
                         save.reset()
-                        reset.mutate(template.key, { onSuccess: (restored) => { setSubject(restored.subject); setItems(toItems(restored.blocks)) } })
+                        reset.mutate(template.key, { onSuccess: (restored) => { setSubject(restored.subject); setItems(toItems(restored.blocks)); showResult() } })
                       }}
                       className="rounded-lg px-4 py-2 font-semibold text-slate-700 hover:bg-slate-100"
                     >
@@ -74,10 +77,12 @@ export function TemplateEditor({ template }: { template: EmailTemplate }) {
                     </button>
                   )}
                 </div>
-                <FormError error={save.error ?? test.error ?? reset.error} />
-                {save.isSuccess && !changed && <p role="status" className="text-sm text-green-700">Saved</p>}
-                {reset.isSuccess && !template.customized && !changed && <p role="status" className="text-sm text-green-700">Restored</p>}
-                {test.isSuccess && <p role="status" className="text-sm text-green-700">Test sent to {test.data.sentTo}</p>}
+                <div ref={results} tabIndex={-1} className="space-y-2 outline-none empty:hidden">
+                  <FormError error={save.error ?? test.error ?? reset.error} />
+                  {save.isSuccess && !changed && <p role="status" className="text-sm text-green-700">Saved</p>}
+                  {reset.isSuccess && !template.customized && !changed && <p role="status" className="text-sm text-green-700">Restored</p>}
+                  {test.isSuccess && <p role="status" className="text-sm text-green-700">Test sent to {test.data.sentTo}</p>}
+                </div>
               </div>
             </div>
           )

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import { testSession, testUser } from '../../test/mocks/handlers'
 import { server } from '../../test/mocks/server'
 import { renderApp } from '../../test/render'
 import { contrastRatio } from './contrast'
+import { useUnsavedGuard } from './use-unsaved-guard'
 import type { Block, EmailDesign, EmailTemplate } from './schemas'
 
 const asAdmin = http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ ...testSession, user: { ...testUser, platformRole: 'admin' } }))
@@ -160,6 +161,68 @@ describe('emails', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Plain text' }))
     expect(screen.getByText('text of An offer12')).toBeInTheDocument()
+  })
+
+  it('keeps edits made while an image uploads, even with its block closed', async () => {
+    const saves = useEmails([template({ blocks: [{ type: 'image' }, { type: 'text', text: 'Words' }] })])
+    let finish = () => {}
+    // jsdom's FormData can't be sent, so answer the upload before it is.
+    const realFetch = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).includes('/admin/email-images')) return realFetch(input, init)
+      await new Promise<void>((resolve) => (finish = resolve))
+      return Response.json({ url: 'https://x.example/api/v1/email-images/a.png' })
+    })
+    renderApp('/admin/emails/offer_received')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Image/ }))
+    await user.upload(screen.getByLabelText('Image file'), new File(['x'], 'a.png', { type: 'image/png' }))
+    await user.type(screen.getByLabelText(/^Description, for people/), 'A chart')
+    await user.click(screen.getByRole('button', { name: 'Add Divider' }))
+    finish()
+    await new Promise((r) => setTimeout(r, 100))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0]).toMatchObject({
+      blocks: [{ type: 'image', src: 'https://x.example/api/v1/email-images/a.png', alt: 'A chart' }, { type: 'text', text: 'Words' }, { type: 'divider' }],
+    })
+  })
+
+  it('keeps keyboard focus when a button removes itself', async () => {
+    useEmails([template({ customized: true, blocks: [{ type: 'heading', text: 'Hello', color: '#ff0000' }] })])
+    server.use(http.delete('*/api/v1/admin/email-templates/:key', () => HttpResponse.json(template())))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderApp('/admin/emails/offer_received')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Heading/ }))
+    await user.click(screen.getByRole('button', { name: 'Use the design’s color: Color' }))
+    expect(screen.getByLabelText('Color')).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Restore default' }))
+    await waitFor(() => expect(screen.getByText('Restored').parentElement).toHaveFocus())
+  })
+
+  it('asks before the Back button throws changes away', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {})
+    window.history.replaceState({ idx: 3 }, '')
+    const router = vi.fn()
+    window.addEventListener('popstate', router)
+    const { rerender, unmount } = renderHook(({ unsaved }) => useUnsavedGuard(unsaved), { initialProps: { unsaved: true } })
+    const back = () => window.dispatchEvent(new PopStateEvent('popstate', { state: { idx: 2 } }))
+    back()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(go).toHaveBeenCalledWith(1)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { idx: 3 } })) // the return itself
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    back()
+    expect(router).toHaveBeenCalledTimes(1)
+    rerender({ unsaved: false })
+    back()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    unmount()
+    window.removeEventListener('popstate', router)
   })
 
   it('shows but does not edit the security alert', async () => {

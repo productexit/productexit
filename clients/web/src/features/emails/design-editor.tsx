@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FormError } from '../../components/form'
 import { useDesignPreview, useEmailDesign, useResetEmailDesign, useSaveEmailDesign, useSendDesignTest } from './api'
 import { contrastRatio } from './contrast'
@@ -44,6 +44,10 @@ function Editor({ view, templates }: { view: EmailDesignView; templates: EmailTe
   const [design, setDesign] = useState(view.design)
   const editable = templates.filter((t) => t.editable)
   const [shown, setShown] = useState(() => (editable.find((t) => t.key === 'listing_weekly_report') ?? editable[0])?.key ?? '')
+  // Restore default goes away once it has worked, so focus moves to the result.
+  const name = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const showResult = () => requestAnimationFrame(() => results.current?.focus())
   const save = useSaveEmailDesign()
   const reset = useResetEmailDesign()
   const test = useSendDesignTest()
@@ -69,11 +73,11 @@ function Editor({ view, templates }: { view: EmailDesignView; templates: EmailTe
             <div className="clear-both space-y-4">
               <ImageField label="Logo" src={design.logoUrl} onChange={(logoUrl) => set({ logoUrl })} />
               {design.logoUrl && (
-                <button type="button" onClick={() => set({ logoUrl: '' })} className="text-sm font-semibold text-brand-700 hover:underline">Use the name as text instead</button>
+                <button type="button" onClick={() => { set({ logoUrl: '' }); name.current?.focus() }} className="text-sm font-semibold text-brand-700 hover:underline">Use the name as text instead</button>
               )}
               <label className="block text-sm font-medium text-slate-700">
                 Name, or the logo’s description
-                <input value={design.logoAlt} maxLength={200} onChange={(e) => set({ logoAlt: e.target.value })} className={`${control} mt-1 w-full`} />
+                <input ref={name} value={design.logoAlt} maxLength={200} onChange={(e) => set({ logoAlt: e.target.value })} className={`${control} mt-1 w-full`} />
               </label>
               <div className="flex flex-wrap gap-4">
                 <NumberField label="Logo width" min={40} max={552} value={design.logoWidth} onChange={(logoWidth) => set({ logoWidth })} />
@@ -126,7 +130,7 @@ function Editor({ view, templates }: { view: EmailDesignView; templates: EmailTe
                   onClick={() => {
                     if (reset.isPending || !window.confirm('Restore the built-in design for every email?')) return
                     save.reset()
-                    reset.mutate(undefined, { onSuccess: (v) => setDesign(v.design) })
+                    reset.mutate(undefined, { onSuccess: (v) => { setDesign(v.design); showResult() } })
                   }}
                   className="rounded-lg px-4 py-2 font-semibold text-slate-700 hover:bg-slate-100"
                 >
@@ -134,10 +138,12 @@ function Editor({ view, templates }: { view: EmailDesignView; templates: EmailTe
                 </button>
               )}
             </div>
-            <FormError error={save.error ?? test.error ?? reset.error} />
-            {save.isSuccess && !changed && <p role="status" className="text-sm text-green-700">Saved. Every email uses it now.</p>}
-            {reset.isSuccess && !view.customized && !changed && <p role="status" className="text-sm text-green-700">Restored</p>}
-            {test.isSuccess && <p role="status" className="text-sm text-green-700">Test sent to {test.data.sentTo}</p>}
+            <div ref={results} tabIndex={-1} className="space-y-2 outline-none empty:hidden">
+              <FormError error={save.error ?? test.error ?? reset.error} />
+              {save.isSuccess && !changed && <p role="status" className="text-sm text-green-700">Saved. Every email uses it now.</p>}
+              {reset.isSuccess && !view.customized && !changed && <p role="status" className="text-sm text-green-700">Restored</p>}
+              {test.isSuccess && <p role="status" className="text-sm text-green-700">Test sent to {test.data.sentTo}</p>}
+            </div>
           </div>
         </div>
       }

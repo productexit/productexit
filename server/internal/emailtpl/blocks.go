@@ -314,3 +314,20 @@ func (d Def) has(name string) bool {
 	}
 	return false
 }
+
+// KnownBlocks reports whether this release can draw every block. A newer
+// release may have stored a type this one doesn't have.
+func KnownBlocks(blocks []Block) bool {
+	for _, b := range blocks {
+		switch b.Type {
+		case BlockHeading, BlockText, BlockButton, BlockImage, BlockStats, BlockApps, BlockDivider, BlockSpacer:
+		case BlockBox:
+			if !KnownBlocks(b.Blocks) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

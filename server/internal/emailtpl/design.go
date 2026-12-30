@@ -149,3 +149,16 @@ func footerColor(bg string) string {
 	}
 	return "#000000"
 }
+
+// readable is c, or dark or white text when c can't be read on bg.
+func readable(c, bg string) string {
+	const dark, light = "#1a1a1a", "#ffffff"
+	switch {
+	case contrast(c, bg) >= 4.5:
+		return c
+	case contrast(dark, bg) >= contrast(light, bg):
+		return dark
+	default:
+		return light
+	}
+}

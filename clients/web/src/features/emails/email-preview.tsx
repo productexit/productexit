@@ -31,7 +31,8 @@ export function EmailPreviewPane({ preview }: { preview: Preview }) {
           ) : (
             <div className="overflow-hidden rounded-b-2xl bg-slate-100">
               {/* An empty sandbox: no scripts, forms or navigation, whatever the email holds. */}
-              <iframe title="Email preview" sandbox="" srcDoc={data.html} className={`mx-auto block h-[44rem] max-w-full bg-white ${view === 'phone' ? 'w-[375px]' : 'w-full'}`} />
+              {/* A new frame per version: changing one's content would add a step to the Back button. */}
+              <iframe key={data.html} title="Email preview" sandbox="" srcDoc={data.html} className={`mx-auto block h-[44rem] max-w-full bg-white ${view === 'phone' ? 'w-[375px]' : 'w-full'}`} />
             </div>
           )}
         </>

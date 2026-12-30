@@ -88,7 +88,10 @@ export function ColorField({ label, value, fallback = '#ffffff', clearable = fal
         />
         <input id={id} value={value} maxLength={7} placeholder={clearable ? 'Design color' : '#1f3a5f'} onChange={(e) => onChange(e.target.value)} className={`${control} w-32 font-mono text-sm`} />
         {clearable && value && (
-          <button type="button" aria-label={`Use the design’s color: ${label}`} onClick={() => onChange('')} className="text-sm font-semibold text-brand-700 hover:underline">Clear</button>
+          <button type="button" aria-label={`Use the design’s color: ${label}`} onClick={() => {
+            onChange('')
+            document.getElementById(id)?.focus() // this button goes away
+          }} className="text-sm font-semibold text-brand-700 hover:underline">Clear</button>
         )}
       </div>
     </div>
@@ -160,7 +163,8 @@ export function ImageField({ label, src, onChange }: { label: string; src: strin
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) upload.mutate(file, { onSuccess: onChange })
+          // Not mutate's own onSuccess: that is dropped if the block is closed before the upload ends.
+          if (file) void upload.mutateAsync(file).then(onChange, () => {})
         }}
         className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-solid file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:font-semibold"
       />

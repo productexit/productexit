@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/gif"
 	"image/png"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/productexit/productexit/server/internal/emailtpl"
+	"github.com/productexit/productexit/server/internal/models"
 	"github.com/productexit/productexit/server/internal/storage"
 )
 
@@ -211,6 +213,26 @@ func TestEveryTemplateHasAGroup(t *testing.T) {
 	for _, d := range emailtpl.All() {
 		if !slices.Contains(emailtpl.Groups, d.Group()) {
 			t.Errorf("%s has no group: add it to groups.go", d.Key)
+		}
+	}
+}
+
+// A block type from a newer release must not stop the page that can remove it.
+func TestUnknownStoredBlocksAreListedAsBuiltIn(t *testing.T) {
+	s, admin := designFixture(t)
+	ctx := context.Background()
+	const key = emailtpl.PasswordChanged
+	def, _ := emailtpl.Lookup(key)
+	for _, blocks := range []string{`[{"type": "hologram"}]`, `[{"type": "box", "blocks": [{"type": "hologram"}]}]`, `{"a": 1}`} {
+		exec(t, s.pool, `INSERT INTO email_templates (key, subject, body, blocks, updated_by) VALUES ($1, 'Edited', 'Edited', $2::jsonb, $3)
+			ON CONFLICT (key) DO UPDATE SET blocks = EXCLUDED.blocks`, key, blocks, admin)
+		list, err := s.EmailTemplates(ctx, admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(list.Templates, func(v models.EmailTemplateView) bool { return v.Key == key })
+		if v := list.Templates[at]; v.Subject != def.Subject || v.Body != def.Body || !v.Customized || strings.Contains(fmt.Sprint(v.Blocks), "hologram") {
+			t.Errorf("%s: listed as %+v", blocks, v)
 		}
 	}
 }

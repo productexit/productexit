@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -39,6 +39,20 @@ const prefill: ValuationInputs = {
 }
 
 afterEach(() => sessionStorage.clear())
+
+describe('billing model', () => {
+  it('lists a free product with no billing', async () => {
+    const { user, created } = open()
+    await choose(user, 'Other software')
+    await user.type(screen.getByLabelText('Name'), 'Kitbox')
+    await user.type(screen.getByRole('combobox', { name: 'Category' }), 'productivity{Enter}')
+    const billing = screen.getByLabelText('Billing model')
+    expect(within(billing).getByRole('option', { name: 'One-time purchase' })).toBeInTheDocument()
+    await user.selectOptions(billing, 'None (free)')
+    await user.click(screen.getByRole('button', { name: 'Create listing' }))
+    await waitFor(() => expect(created[0]).toMatchObject({ billingModel: 'none' }))
+  })
+})
 
 describe('what are you selling', () => {
   it('offers each kind with a hint, and no channels while they are off', async () => {

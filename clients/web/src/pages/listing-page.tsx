@@ -29,7 +29,7 @@ import { EarlyAccessNotice, MetricsExport } from '../features/membership/listing
 import { NdaPanel } from '../features/nda/nda-panel'
 import { ListingDataRoom } from '../features/dataroom/room'
 import type { ListingDetail, RevenueSource, Verification } from '../features/listing/schemas'
-import { assetTypeLabel, billingModelLabel, categoryLabel, stageLabel } from '../features/marketplace/labels'
+import { assetTypeLabel, billingModelPhrase, categoryLabel, stageLabel } from '../features/marketplace/labels'
 import { BuyerRequirementsNotice, FirstOfferNudge, RequirementFailure } from '../features/buyers/requirements'
 import { PlanBadge } from '../features/promotions/badges'
 import { UnverifiedDomainBadge } from '../features/studio/domain-badge'
@@ -439,7 +439,7 @@ function ListingView({ listing }: { listing: ListingDetail }) {
             {!listing.viewer?.isSeller && <WatchButton listingId={listing.id} name={listing.name} />}
           </div>
           <p className="mt-3 text-lg text-slate-600">
-            {listing.tagline} {channel ? 'Listed' : `${billingModelLabel(listing.billingModel)} billing · listed`} {timeAgo(listing.publishedAt)}.
+            {listing.tagline} {channel ? 'Listed' : `${billingModelPhrase(listing.billingModel)} · listed`} {timeAgo(listing.publishedAt)}.
           </p>
         </div>
         {listing.viewer?.isSeller && listing.viewer.productId && (

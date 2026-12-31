@@ -52,10 +52,12 @@ const (
 	BillingSubscription = "subscription"
 	BillingUsageBased   = "usage_based"
 	BillingSeatBased    = "seat_based"
+	BillingOneTime      = "one_time"
+	BillingNone         = "none" // free to use
 )
 
 // BillingModels lists every valid billing model.
-var BillingModels = []string{BillingSubscription, BillingUsageBased, BillingSeatBased}
+var BillingModels = []string{BillingSubscription, BillingUsageBased, BillingSeatBased, BillingOneTime, BillingNone}
 
 // Product stages.
 const (

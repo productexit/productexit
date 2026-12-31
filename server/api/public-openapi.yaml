@@ -18,7 +18,7 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 100 } }
         - { name: category, in: query, description: Repeat for several, schema: { type: array, items: { type: string } } }
-        - { name: billingModel, in: query, schema: { type: array, items: { type: string, enum: [subscription, usage_based, seat_based] } } }
+        - { name: billingModel, in: query, schema: { type: array, items: { type: string, enum: [subscription, usage_based, seat_based, one_time, none] } } }
         - { name: stage, in: query, schema: { type: string, enum: [pre_revenue, post_revenue] } }
         - { name: listingType, in: query, schema: { type: string, enum: [fixed_price, auction] } }
         - { name: techStack, in: query, schema: { type: array, items: { type: string } } }
@@ -110,7 +110,7 @@ components:
         tagline: { type: string }
         category: { type: string }
         assetType: { type: string, enum: [web_app, mobile_app, browser_extension, api, company, social_channel, other], description: What is being sold }
-        billingModel: { type: string, enum: [subscription, usage_based, seat_based], description: Has no meaning for a social_channel }
+        billingModel: { type: string, enum: [subscription, usage_based, seat_based, one_time, none], description: Has no meaning for a social_channel }
         stage: { type: string, enum: [pre_revenue, post_revenue] }
         techStack: { type: array, items: { type: string } }
         listingType: { type: string, enum: [fixed_price, auction] }

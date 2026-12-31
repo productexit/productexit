@@ -70,13 +70,15 @@ class ListingContent(
     /** "Subscription billing · listed 6 days ago." */
     val subtitle: String = run {
         val billing = when (d.billingModel) {
-            "subscription" -> "Subscription"
-            "usage_based" -> "Usage-based"
-            "seat_based" -> "Seat-based"
+            "subscription" -> "Subscription billing"
+            "usage_based" -> "Usage-based billing"
+            "seat_based" -> "Seat-based billing"
+            "one_time" -> "One-time purchase"
+            "none" -> "Free, no billing"
             else -> null
         }.takeIf { !isChannel }
         val listed = "listed ${say.ago(d.publishedAt)}."
-        if (billing != null) "$billing billing · $listed" else listed.replaceFirstChar(Char::uppercase)
+        if (billing != null) "$billing · $listed" else listed.replaceFirstChar(Char::uppercase)
     }
 
     /** The heart and the report, for anyone but the seller. */

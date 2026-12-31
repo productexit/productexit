@@ -29,10 +29,13 @@ public enum BillingModel: String, ServerEnum {
     case subscription
     case usageBased = "usage_based"
     case seatBased = "seat_based"
+    case oneTime = "one_time"
+    /// Free to use. Not called `none`, which reads as a missing optional.
+    case free = "none"
     case unknown
 
     /// What can be filtered by, in the website's order.
-    public static let choices: [BillingModel] = [.subscription, .usageBased, .seatBased]
+    public static let choices: [BillingModel] = [.subscription, .usageBased, .seatBased, .oneTime, .free]
 
     /// Nil for a value this app doesn't know.
     public var label: String? {
@@ -40,6 +43,18 @@ public enum BillingModel: String, ServerEnum {
         case .subscription: "Subscription"
         case .usageBased: "Usage-based"
         case .seatBased: "Seat-based"
+        case .oneTime: "One-time purchase"
+        case .free: "None (free)"
+        case .unknown: nil
+        }
+    }
+
+    /// How a product charges, in a sentence, as on the website. Nil for a value this app doesn't know.
+    public var phrase: String? {
+        switch self {
+        case .subscription, .usageBased, .seatBased: label.map { "\($0) billing" }
+        case .oneTime: label
+        case .free: "Free, no billing"
         case .unknown: nil
         }
     }

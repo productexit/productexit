@@ -48,7 +48,7 @@ object BuyerChoices {
         "government", "healthcare", "hospitality", "human_resources", "insurance", "legal", "logistics", "manufacturing",
         "marketing", "media", "nonprofit", "productivity", "professional_services", "real_estate", "retail", "security", "other",
     )
-    val businessModels = listOf("subscription", "usage_based", "seat_based")
+    val businessModels = listOf("subscription", "usage_based", "seat_based", "one_time", "none")
 
     /** "food_and_beverage" is "Food & beverage", as on the website. */
     fun category(wire: String): String =
@@ -58,6 +58,8 @@ object BuyerChoices {
         "subscription" -> "Subscription"
         "usage_based" -> "Usage-based"
         "seat_based" -> "Seat-based"
+        "one_time" -> "One-time purchase"
+        "none" -> "None (free)"
         else -> category(wire)
     }
 }

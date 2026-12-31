@@ -542,6 +542,8 @@ func TestListingFacts(t *testing.T) {
 			"<li>Tech stack: Swift, &lt;b&gt;Kotlin&lt;/b&gt;</li>", "<li>Downloads: 1,200 (self-reported)</li>",
 			"<h2>What&#39;s included</h2><ul><li>Source code</li><li>App Store listing</li></ul>",
 		}, []string{"MRR", "<b>"}},
+		{"free product", with(func(d *models.ListingDetail) { d.BillingModel = "none" }), []string{"<li>Billing: None (free)</li>"}, nil},
+		{"sold once", with(func(d *models.ListingDetail) { d.BillingModel = "one_time" }), []string{"<li>Billing: One-time purchase</li>"}, nil},
 		{"nothing optional", with(func(d *models.ListingDetail) {
 			d.TechStack, d.Inclusions, d.Traction, d.AgeMonths = nil, nil, nil, 0
 		}), []string{"Type: Mobile app"}, []string{"Tech stack", "included", "Age:", "Downloads"}},

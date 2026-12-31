@@ -8258,7 +8258,7 @@ components:
         - other
     BillingModel:
       type: string
-      enum: [subscription, usage_based, seat_based]
+      enum: [subscription, usage_based, seat_based, one_time, none]
     Stage:
       type: string
       enum: [pre_revenue, post_revenue]

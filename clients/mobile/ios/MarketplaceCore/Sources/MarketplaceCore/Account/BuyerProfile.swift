@@ -31,7 +31,7 @@ public enum BuyerChoices {
         "government", "healthcare", "hospitality", "human_resources", "insurance", "legal", "logistics", "manufacturing",
         "marketing", "media", "nonprofit", "productivity", "professional_services", "real_estate", "retail", "security", "other",
     ]
-    public static let businessModels = ["subscription", "usage_based", "seat_based"]
+    public static let businessModels = ["subscription", "usage_based", "seat_based", "one_time", "none"]
 
     /// "food_and_beverage" is "Food & beverage", as on the website.
     public static func label(category: String) -> String {
@@ -44,6 +44,8 @@ public enum BuyerChoices {
         case "subscription": "Subscription"
         case "usage_based": "Usage-based"
         case "seat_based": "Seat-based"
+        case "one_time": "One-time purchase"
+        case "none": "None (free)"
         default: label(category: model)
         }
     }

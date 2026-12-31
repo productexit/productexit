@@ -27,6 +27,8 @@ enum class BillingModel(val wire: String, val label: String) {
     Subscription("subscription", "Subscription"),
     UsageBased("usage_based", "Usage-based"),
     SeatBased("seat_based", "Seat-based"),
+    OneTime("one_time", "One-time purchase"),
+    Free("none", "None (free)"),
 }
 
 val ListingType.label: String

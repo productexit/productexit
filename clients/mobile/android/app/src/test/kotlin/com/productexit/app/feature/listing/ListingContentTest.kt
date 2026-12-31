@@ -409,6 +409,12 @@ class ListingContentTest {
     }
 
     @Test
+    fun `a product without recurring billing says so`() {
+        assertEquals("Free, no billing · listed 7 days ago.", page("fixed-buyer") { put("billingModel", "none") }.subtitle)
+        assertEquals("One-time purchase · listed 7 days ago.", page("fixed-buyer") { put("billingModel", "one_time") }.subtitle)
+    }
+
+    @Test
     fun `values this version doesn't know still open the page`() {
         val page = page("fixed-buyer") {
             put("status", "paused")

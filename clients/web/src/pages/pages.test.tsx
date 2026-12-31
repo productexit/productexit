@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -1074,6 +1074,50 @@ describe('auctions', () => {
     expect(slider).toHaveAttribute('min', '50000')
     expect(slider).toHaveAttribute('step', '50000')
     expect(screen.getByText('No revenue yet, so price on traction and the code. You set the price; buyers can still make offers.')).toBeInTheDocument()
+  })
+
+  it('takes an exact asking price that the slider cannot reach, and keeps focus in the field', async () => {
+    let asking = 900_000
+    const draft = () => {
+      const p = studioProduct()
+      return HttpResponse.json({ product: { ...p, listing: { ...p.listing!, askingPriceCents: asking } } })
+    }
+    server.use(signedIn, http.get('*/api/v1/studio/products/:id', draft))
+    const puts = captureBody('put', '*/api/v1/studio/products/:id/listing', () => {
+      asking = 890_000
+      return draft()
+    })
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+    const field = await screen.findByLabelText('Asking price')
+    expect(field).toHaveValue('9000')
+    await user.clear(field)
+    await user.type(field, '8,900{Enter}')
+    await waitFor(() => expect(puts[0]).toEqual({ askingPriceCents: 890_000 }))
+    await waitFor(() => expect(field).toHaveValue('8900'))
+    expect(field).toHaveFocus()
+    expect(screen.getByLabelText('Drag to set a price')).toHaveAttribute('aria-valuetext', '$8,900')
+  })
+
+  it('moves the asking price field with the slider', async () => {
+    server.use(signedIn)
+    renderApp(`/studio/listings/${productId}`)
+    fireEvent.change(await screen.findByLabelText('Drag to set a price'), { target: { value: '950000' } })
+    expect(screen.getByLabelText('Asking price')).toHaveValue('9500')
+  })
+
+  it('says so when a typed price cannot be read, and saves nothing', async () => {
+    server.use(signedIn)
+    const puts = captureBody('put', '*/api/v1/studio/products/:id/listing', () => HttpResponse.json({ product: studioProduct() }))
+    renderApp(`/studio/listings/${productId}`)
+    const user = userEvent.setup()
+    const field = await screen.findByLabelText('Asking price')
+    await user.clear(field)
+    await user.type(field, '8.900')
+    await user.tab()
+    expect(field).toBeInvalid()
+    expect(field).toHaveAccessibleDescription(/Enter a price, for example 9,500 or 9,500.50/)
+    expect(puts).toEqual([])
   })
 
   it('lets a seller switch a draft to an auction', async () => {

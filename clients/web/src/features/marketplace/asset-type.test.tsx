@@ -50,6 +50,24 @@ describe('asset type filter', () => {
   })
 })
 
+describe('billing model', () => {
+  it('filters by free and one-time products', () => {
+    const filters = readFilters(new URLSearchParams('billing=none&billing=one_time&billing=barter'))
+    expect(filters.billingModels).toEqual(['none', 'one_time'])
+    expect(new URLSearchParams(toApiQuery(filters, 24)).getAll('billingModel')).toEqual(['none', 'one_time'])
+    expect(fromSavedQuery(toSavedQuery(filters))).toEqual(filters)
+  })
+
+  it.each([
+    ['none', /Free, no billing · listed/],
+    ['one_time', /One-time purchase · listed/],
+    ['subscription', /Subscription billing · listed/],
+  ])('says how a %s product charges on its page', async (billingModel, text) => {
+    page(listingDetail(null, { billingModel }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+})
+
 describe('listing cards', () => {
   it('names the type unless it is a web app', async () => {
     card({ assetType: 'mobile_app' })

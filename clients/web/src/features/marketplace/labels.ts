@@ -2,7 +2,7 @@ import { assetTypeSchema, categorySchema, type AssetType, type BillingModel, typ
 
 export const categories: readonly Category[] = categorySchema.options
 
-export const billingModels: readonly BillingModel[] = ['subscription', 'usage_based', 'seat_based']
+export const billingModels: readonly BillingModel[] = ['subscription', 'usage_based', 'seat_based', 'one_time', 'none']
 
 export const listingSorts: readonly ListingSort[] = ['newest', 'price_asc', 'price_desc', 'mrr_desc', 'ending_soon', 'profit_desc', 'growth_desc']
 
@@ -97,6 +97,28 @@ export function billingModelLabel(model: BillingModel): string {
       return 'Usage-based'
     case 'seat_based':
       return 'Seat-based'
+    case 'one_time':
+      return 'One-time purchase'
+    case 'none':
+      return 'None (free)'
+    default: {
+      const exhaustive: never = model
+      return exhaustive
+    }
+  }
+}
+
+/** How a product charges, in a sentence: "Subscription billing", "One-time purchase", "Free, no billing". */
+export function billingModelPhrase(model: BillingModel): string {
+  switch (model) {
+    case 'subscription':
+    case 'usage_based':
+    case 'seat_based':
+      return `${billingModelLabel(model)} billing`
+    case 'one_time':
+      return billingModelLabel(model)
+    case 'none':
+      return 'Free, no billing'
     default: {
       const exhaustive: never = model
       return exhaustive

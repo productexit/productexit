@@ -325,6 +325,48 @@ func (s *PromotionService) Featured(ctx context.Context, category string) ([]mod
 	return cards, nil
 }
 
+// featuredOptions are the featured placements on sale, shortest first.
+func featuredOptions(catalog []models.BillingProduct) []models.BoostOption {
+	var out []models.BoostOption
+	for _, p := range catalog {
+		if p.IsFeatured() && p.Active && p.Synced && p.DurationDays() > 0 {
+			out = append(out, models.BoostOption{
+				ProductKey: p.Key, Name: p.Name, Days: p.DurationDays(), AmountCents: p.AmountCents, Currency: p.Currency,
+			})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b models.BoostOption) int { return a.Days - b.Days })
+	return out
+}
+
+// featureOffer is the shortest featured placement to offer a listing's seller,
+// or nil when none is on sale or the listing is featured already: by a
+// placement (also one still to start), its plan's homepage days or an admin.
+func featureOffer(ctx context.Context, db repos.DBTX, productID, listingID uuid.UUID, now time.Time) (*models.BoostOption, error) {
+	catalog, err := repos.ListBillingProducts(ctx, db, true)
+	if err != nil {
+		return nil, err
+	}
+	options := featuredOptions(catalog)
+	if len(options) == 0 {
+		return nil, nil
+	}
+	if _, until, err := repos.FeaturedWindow(ctx, db, productID); err != nil || until != nil {
+		return nil, err
+	}
+	if promo, err := repos.GetListingPromotion(ctx, db, listingID); err != nil || (promo != nil && promo.Active) {
+		return nil, err
+	}
+	plan, err := repos.GetListingPlan(ctx, db, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if plan.HomepageUntil != nil && plan.HomepageUntil.After(now) && plan.Plan != models.PlanBasic {
+		return nil, nil
+	}
+	return &options[0], nil
+}
+
 // Studio is the plan and featuring panel of one of the seller's products.
 func (s *PromotionService) Studio(ctx context.Context, ownerID, productID uuid.UUID) (models.StudioPromotion, error) {
 	out := models.StudioPromotion{Plan: models.PlanBasic, Plans: []models.PlanOption{}, Boosts: []models.BoostOption{}}
@@ -406,14 +448,7 @@ func (s *PromotionService) Studio(ctx context.Context, ownerID, productID uuid.U
 		o.Available = o.Available || o.Paid
 		out.Plans = append(out.Plans, o)
 	}
-	for _, p := range catalog {
-		if p.IsFeatured() && p.Active && p.Synced && p.DurationDays() > 0 {
-			out.Boosts = append(out.Boosts, models.BoostOption{
-				ProductKey: p.Key, Name: p.Name, Days: p.DurationDays(), AmountCents: p.AmountCents, Currency: p.Currency,
-			})
-		}
-	}
-	slices.SortFunc(out.Boosts, func(a, b models.BoostOption) int { return a.Days - b.Days })
+	out.Boosts = append(out.Boosts, featuredOptions(catalog)...)
 	out.FeaturedFrom, out.FeaturedUntil, err = repos.FeaturedWindow(ctx, s.pool, productID)
 	return out, err
 }

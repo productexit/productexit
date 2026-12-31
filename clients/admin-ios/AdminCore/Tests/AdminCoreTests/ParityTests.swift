@@ -10,6 +10,12 @@ struct ParityTests {
         "POST /api/v1/admin/users/{}/mfa/reset", "POST /api/v1/admin/deals/agreements/reissue", "POST /api/v1/admin/service-requests/{}/cancel",
     ]
 
+    /// Designing emails needs a wide screen and a live preview, so it is done on the web. The app edits the text of the others.
+    private static let webOnly: Set<String> = [
+        "GET /api/v1/admin/email-design", "PUT /api/v1/admin/email-design", "DELETE /api/v1/admin/email-design",
+        "POST /api/v1/admin/email-design/preview", "POST /api/v1/admin/email-design/test", "POST /api/v1/admin/email-images",
+    ]
+
     private static func swift(in folder: String) throws -> String {
         let files = FileManager.default.enumerator(at: root.appending(path: folder), includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         #expect(files.count > 10)
@@ -33,9 +39,9 @@ struct ParityTests {
     @Test func everyAdminEndpointIsCalled() async throws {
         let contract = try Self.contract()
         #expect(contract.count > 100)
-        #expect(Self.excluded.isSubset(of: contract))
+        #expect(Self.excluded.union(Self.webOnly).isSubset(of: contract))
         let called = try await EveryCall.record()
-        let missing = contract.subtracting(called).subtracting(Self.excluded)
+        let missing = contract.subtracting(called).subtracting(Self.excluded).subtracting(Self.webOnly)
         #expect(missing.isEmpty, "Not in the app: \(missing.sorted())")
         let unknown = called.filter { $0.contains("/admin/") }.subtracting(contract)
         #expect(unknown.isEmpty, "Not in the API: \(unknown.sorted())")

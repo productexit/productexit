@@ -31,6 +31,8 @@ type AdminService struct {
 	store        *integrations.Store
 	dedicatedKey bool
 	mailer       *mailer.Mailer
+	images       *storage.Images // pictures in emails
+	webOrigin    string
 	deals        *DealService
 	documents    storage.Store  // executed copies, for disputes
 	alerts       sync.WaitGroup // security notices being sent (tests wait on it)

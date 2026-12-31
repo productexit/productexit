@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/productexit/productexit/server/internal/emailtpl"
 	"github.com/productexit/productexit/server/internal/integrations"
 	"github.com/productexit/productexit/server/internal/mailer"
 	"github.com/productexit/productexit/server/internal/mailer/mailertest"
@@ -239,14 +240,14 @@ func TestEmailTemplateEditing(t *testing.T) {
 	f := newPortalFixture(t)
 	ctx := context.Background()
 
-	_, err := f.admin.SaveEmailTemplate(ctx, f.userID, "account_suspended", "s", "b")
+	_, err := f.admin.SaveEmailTemplate(ctx, f.userID, "account_suspended", emailtpl.Content{Subject: "s", Body: "b"})
 	wantCode(t, err, "FORBIDDEN")
-	_, err = f.admin.SaveEmailTemplate(ctx, f.adminID, "nope", "s", "b")
+	_, err = f.admin.SaveEmailTemplate(ctx, f.adminID, "nope", emailtpl.Content{Subject: "s", Body: "b"})
 	wantCode(t, err, "NOT_FOUND")
-	_, err = f.admin.SaveEmailTemplate(ctx, f.adminID, "account_suspended", "s", "Hi {{.Nickname}}")
+	_, err = f.admin.SaveEmailTemplate(ctx, f.adminID, "account_suspended", emailtpl.Content{Subject: "s", Body: "Hi {{.Nickname}}"})
 	wantCode(t, err, "VALIDATION_FAILED")
 
-	saved, err := f.admin.SaveEmailTemplate(ctx, f.adminID, "account_suspended", "Account on hold, {{.Name}}", "Reason given: {{.Reason}}")
+	saved, err := f.admin.SaveEmailTemplate(ctx, f.adminID, "account_suspended", emailtpl.Content{Subject: "Account on hold, {{.Name}}", Body: "Reason given: {{.Reason}}"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestEmailTemplateEditing(t *testing.T) {
 		t.Fatalf("edited template not used: %q", msgs)
 	}
 
-	preview, err := f.admin.PreviewEmailTemplate(ctx, f.adminID, "account_suspended", "Hi {{.Name}}", "Because: {{.Reason}}")
+	preview, err := f.admin.PreviewEmailTemplate(ctx, f.adminID, "account_suspended", emailtpl.Content{Subject: "Hi {{.Name}}", Body: "Because: {{.Reason}}"})
 	if err != nil || preview.Subject != "Hi Alex Rivera" {
 		t.Fatalf("preview = %+v, %v", preview, err)
 	}
@@ -273,7 +274,7 @@ func TestEmailTemplateEditing(t *testing.T) {
 	}
 
 	before := len(f.smtp.Messages())
-	res, err := f.admin.SendTestEmail(ctx, f.adminID, "account_reinstated", "Test {{.Name}}", "Hello {{.Name}}")
+	res, err := f.admin.SendTestEmail(ctx, f.adminID, "account_reinstated", emailtpl.Content{Subject: "Test {{.Name}}", Body: "Hello {{.Name}}"})
 	if err != nil {
 		t.Fatal(err)
 	}

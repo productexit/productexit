@@ -25,10 +25,12 @@ export function AdminLayout() {
   // The menu folds away on small screens; it closes again whenever the page changes.
   const [menu, setMenu] = useState<{ open: boolean; at: string }>({ open: false, at: pathname })
   const open = menu.open && menu.at === pathname
+  // The email editor stands beside its list and its preview, so it gets a wider page.
+  const width = pathname.startsWith('/admin/emails') ? 'max-w-[110rem]' : 'max-w-7xl'
 
   return (
     <div className="bg-slate-50">
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-8 lg:flex-row lg:gap-10 lg:px-10">
+      <div className={`mx-auto flex ${width} flex-col gap-6 px-6 py-8 lg:flex-row lg:gap-10 lg:px-10`}>
         <aside className="shrink-0 lg:w-56">
           <div className="flex items-center justify-between">
             <Link to="/admin" className="font-display text-3xl">Admin</Link>

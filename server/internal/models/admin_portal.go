@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/productexit/productexit/server/internal/emailtpl"
+)
 
 // SuspensionResult is the outcome of suspending or reinstating an account.
 // The state change always happens; the email can fail separately.
@@ -50,16 +54,26 @@ type EmailVariable struct {
 
 // EmailTemplateView is one email with its default and current text.
 type EmailTemplateView struct {
-	Key            string          `json:"key"`
-	Name           string          `json:"name"`
-	Description    string          `json:"description"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Group is the heading it is listed under.
+	Group          string          `json:"group"`
 	Variables      []EmailVariable `json:"variables"`
 	Subject        string          `json:"subject"`
 	Body           string          `json:"body"`
 	DefaultSubject string          `json:"defaultSubject"`
 	DefaultBody    string          `json:"defaultBody"`
-	Customized     bool            `json:"customized"`
-	UpdatedAt      *time.Time      `json:"updatedAt"`
+	// Blocks is the layout. For an email that is only text, it is the layout
+	// it is sent with.
+	Blocks        []emailtpl.Block `json:"blocks"`
+	DefaultBlocks []emailtpl.Block `json:"defaultBlocks"`
+	// BlocksSaved means Blocks is its own layout, saved or built in, so a
+	// save without blocks is refused.
+	BlocksSaved bool       `json:"blocksSaved"`
+	Editable    bool       `json:"editable"`
+	Customized  bool       `json:"customized"`
+	UpdatedAt   *time.Time `json:"updatedAt"`
 }
 
 // EmailTemplateList is every email, plus whether sending is set up.
@@ -72,6 +86,22 @@ type EmailTemplateList struct {
 type EmailPreview struct {
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	HTML    string `json:"html"`
+}
+
+// EmailFont is a typeface emails can use.
+type EmailFont struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// EmailDesignView is the shared look of every email.
+type EmailDesignView struct {
+	Design        emailtpl.Design `json:"design"`
+	DefaultDesign emailtpl.Design `json:"defaultDesign"`
+	Fonts         []EmailFont     `json:"fonts"`
+	Customized    bool            `json:"customized"`
+	UpdatedAt     *time.Time      `json:"updatedAt"`
 }
 
 // TestEmailResult says where a test email went.

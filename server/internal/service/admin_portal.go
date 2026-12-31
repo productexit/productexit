@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -332,39 +334,7 @@ func (s *AdminService) sendTemplate(ctx context.Context, to, key string, data ma
 		logSkippedSuppressed(ctx, key, uuid.Nil)
 		return ErrSuppressedAddress
 	}
-	subject, body, err := s.renderTemplate(ctx, key, data)
-	if err != nil {
-		return err
-	}
-	return s.mailer.Send(ctx, to, subject, body)
-}
-
-// renderTemplate uses the stored override when there is one, else the default.
-func (s *AdminService) renderTemplate(ctx context.Context, key string, data map[string]string) (string, string, error) {
-	return renderEmail(ctx, s.pool, key, data)
-}
-
-// renderEmail renders the stored override of a template when there is one,
-// else the default. A stored override that no longer renders falls back to the
-// default so a bad edit can't stop a notice from going out.
-func renderEmail(ctx context.Context, db repos.DBTX, key string, data map[string]string) (string, string, error) {
-	def, ok := emailtpl.Lookup(key)
-	if !ok {
-		return "", "", fmt.Errorf("unknown email template %q", key)
-	}
-	if key == emailtpl.AdminSecurityAlert {
-		return emailtpl.Render(def.Subject, def.Body, data) // never an edit: see SaveEmailTemplate
-	}
-	stored, err := repos.GetEmailTemplate(ctx, db, key)
-	if err == nil {
-		if subject, body, rerr := emailtpl.Render(stored.Subject, stored.Body, data); rerr == nil {
-			return subject, body, nil
-		}
-		slog.WarnContext(ctx, "stored email template failed to render; using default", "template", key)
-	} else if !errors.Is(err, repos.ErrNotFound) {
-		return "", "", err
-	}
-	return emailtpl.Render(def.Subject, def.Body, data)
+	return sendComposed(ctx, s.pool, s.mailer, s.webOrigin, to, key, data)
 }
 
 // Integrations lists every editable setting. Secret values are masked.
@@ -502,27 +472,45 @@ func (s *AdminService) EmailTemplates(ctx context.Context, actorID uuid.UUID) (m
 	for _, d := range emailtpl.All() {
 		out.Templates = append(out.Templates, templateView(d, stored[d.Key]))
 	}
+	slices.SortStableFunc(out.Templates, func(a, b models.EmailTemplateView) int {
+		return slices.Index(emailtpl.Groups, a.Group) - slices.Index(emailtpl.Groups, b.Group)
+	})
 	return out, nil
 }
 
 func templateView(d emailtpl.Def, stored repos.EmailTemplate) models.EmailTemplateView {
+	content := d.Content()
 	v := models.EmailTemplateView{
-		Key: d.Key, Name: d.Name, Description: d.Description,
+		Key: d.Key, Name: d.Name, Description: d.Description, Group: d.Group(),
 		Variables:      make([]models.EmailVariable, 0, len(d.Variables)),
-		Subject:        d.Subject,
-		Body:           d.Body,
 		DefaultSubject: d.Subject,
 		DefaultBody:    d.Body,
+		DefaultBlocks:  layout(content),
+		Editable:       d.Key != emailtpl.AdminSecurityAlert,
 	}
 	for _, p := range d.Variables {
 		v.Variables = append(v.Variables, models.EmailVariable{Name: p.Name, Help: p.Help})
 	}
 	if stored.Key != "" {
-		v.Subject, v.Body, v.Customized = stored.Subject, stored.Body, true
+		// Blocks this release can't read are sent as the built-in email, so that is what shows.
+		if c, err := storedContent(stored); err == nil && emailtpl.KnownBlocks(c.Blocks) {
+			content = c
+		}
+		v.Customized = true
 		t := stored.UpdatedAt
 		v.UpdatedAt = &t
 	}
+	v.Subject, v.Body, v.Blocks, v.BlocksSaved = content.Subject, content.Body, layout(content), content.Blocks != nil
 	return v
+}
+
+// layout is an email's blocks. One that is only text opens as the blocks it
+// would be sent as.
+func layout(c emailtpl.Content) []emailtpl.Block {
+	if c.Blocks != nil {
+		return c.Blocks
+	}
+	return emailtpl.BlocksFromText(c.Body)
 }
 
 func (s *AdminService) templateDef(key string) (emailtpl.Def, error) {
@@ -533,8 +521,9 @@ func (s *AdminService) templateDef(key string) (emailtpl.Def, error) {
 	return def, nil
 }
 
-// SaveEmailTemplate stores an edited subject and body.
-func (s *AdminService) SaveEmailTemplate(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.EmailTemplateView, error) {
+// SaveEmailTemplate stores an edited email. Without blocks it is the admin
+// iPhone app saving text, which can't replace a layout it doesn't know about.
+func (s *AdminService) SaveEmailTemplate(ctx context.Context, actorID uuid.UUID, key string, c emailtpl.Content) (models.EmailTemplateView, error) {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return models.EmailTemplateView{}, err
 	}
@@ -545,12 +534,28 @@ func (s *AdminService) SaveEmailTemplate(ctx context.Context, actorID uuid.UUID,
 	if key == emailtpl.AdminSecurityAlert {
 		return models.EmailTemplateView{}, apierr.Conflict("This email can't be edited, so nobody can hide a security change from the other admins.")
 	}
-	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)+"\n"
-	if err := def.Validate(subject, body); err != nil {
+	c.Subject, c.Body = strings.TrimSpace(c.Subject), strings.TrimSpace(c.Body)+"\n"
+	if err := def.ValidateContent(c, s.webOrigin); err != nil {
 		return models.EmailTemplateView{}, err
 	}
+	var blocks []byte
+	if c.Blocks != nil {
+		c.Body = emailtpl.TextTemplate(c.Blocks)
+		if blocks, err = json.Marshal(c.Blocks); err != nil {
+			return models.EmailTemplateView{}, err
+		}
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := repos.SaveEmailTemplate(ctx, tx, actorID, key, subject, body); err != nil {
+		if blocks == nil {
+			current, err := repos.GetEmailTemplate(ctx, tx, key)
+			if err != nil && !errors.Is(err, repos.ErrNotFound) {
+				return err
+			}
+			if len(current.Blocks) > 0 || (current.Key == "" && def.Blocks != nil) {
+				return apierr.New(http.StatusConflict, CodeEmailHasBlocks, "This email is made of blocks. Edit it on the website, at /admin/emails.")
+			}
+		}
+		if err := repos.SaveEmailTemplate(ctx, tx, actorID, key, c.Subject, c.Body, blocks); err != nil {
 			return err
 		}
 		return repos.AddAudit(ctx, tx, actorID, "email_template.updated", "email_template", actorID, map[string]any{"key": key})
@@ -586,8 +591,8 @@ func (s *AdminService) ResetEmailTemplate(ctx context.Context, actorID uuid.UUID
 	return templateView(def, repos.EmailTemplate{}), nil
 }
 
-// PreviewEmailTemplate renders unsaved text with sample data.
-func (s *AdminService) PreviewEmailTemplate(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.EmailPreview, error) {
+// PreviewEmailTemplate renders an unsaved email with sample data, in the shared design.
+func (s *AdminService) PreviewEmailTemplate(ctx context.Context, actorID uuid.UUID, key string, c emailtpl.Content) (models.EmailPreview, error) {
 	if err := s.Authorize(ctx, actorID); err != nil {
 		return models.EmailPreview{}, err
 	}
@@ -595,41 +600,27 @@ func (s *AdminService) PreviewEmailTemplate(ctx context.Context, actorID uuid.UU
 	if err != nil {
 		return models.EmailPreview{}, err
 	}
-	if err := def.Validate(subject, body); err != nil {
+	if err := def.ValidateContent(c, s.webOrigin); err != nil {
 		return models.EmailPreview{}, err
 	}
-	rs, rb, err := emailtpl.Render(subject, body, def.Samples())
+	design, err := loadEmailDesign(ctx, s.pool)
 	if err != nil {
-		return models.EmailPreview{}, apierr.Validation("The template could not be rendered.")
+		return models.EmailPreview{}, err
 	}
-	return models.EmailPreview{Subject: rs, Body: rb}, nil
+	return s.previewEmail(def, c, design)
 }
 
-// SendTestEmail sends unsaved text, filled with sample data, to the admin.
-func (s *AdminService) SendTestEmail(ctx context.Context, actorID uuid.UUID, key, subject, body string) (models.TestEmailResult, error) {
-	preview, err := s.PreviewEmailTemplate(ctx, actorID, key, subject, body)
+// SendTestEmail sends an unsaved email, filled with sample data, to the admin.
+func (s *AdminService) SendTestEmail(ctx context.Context, actorID uuid.UUID, key string, c emailtpl.Content) (models.TestEmailResult, error) {
+	p, err := s.PreviewEmailTemplate(ctx, actorID, key, c)
 	if err != nil {
 		return models.TestEmailResult{}, err
 	}
-	actor, err := repos.GetUserByID(ctx, s.pool, actorID)
-	if err != nil {
-		return models.TestEmailResult{}, err
-	}
-	if s.mailer == nil || !s.mailer.Configured() {
-		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(mailer.ErrNotConfigured))
-	}
-	if skip, err := skipSuppressed(ctx, s.pool, actor.Email, ""); err != nil {
-		return models.TestEmailResult{}, err
-	} else if skip {
-		logSkippedSuppressed(ctx, key, actor.ID)
-		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(ErrSuppressedAddress))
-	}
-	if err := s.mailer.Send(ctx, actor.Email, "[Test] "+preview.Subject, preview.Body); err != nil {
-		slog.WarnContext(ctx, "test email failed", "err", err)
-		return models.TestEmailResult{}, apierr.Unavailable(emailFailureMessage(err))
-	}
-	return models.TestEmailResult{SentTo: actor.Email}, nil
+	return s.sendPreview(ctx, actorID, key, p)
 }
+
+// CodeEmailHasBlocks refuses a text-only save of an email laid out in blocks.
+const CodeEmailHasBlocks = "EMAIL_HAS_BLOCKS"
 
 // emailDeliveryLimit is how many recent emails the portal lists.
 const emailDeliveryLimit = 100

@@ -146,12 +146,13 @@ type EmailTemplate struct {
 	Key       string
 	Subject   string
 	Body      string
+	Blocks    []byte // JSON; nil when the layout follows from Body
 	UpdatedAt time.Time
 }
 
 // ListEmailTemplates returns every stored override.
 func ListEmailTemplates(ctx context.Context, db DBTX) (map[string]EmailTemplate, error) {
-	rows, err := db.Query(ctx, `SELECT key, subject, body, updated_at FROM email_templates`)
+	rows, err := db.Query(ctx, `SELECT key, subject, body, blocks, updated_at FROM email_templates`)
 	if err != nil {
 		return nil, translate(err)
 	}
@@ -159,7 +160,7 @@ func ListEmailTemplates(ctx context.Context, db DBTX) (map[string]EmailTemplate,
 	out := map[string]EmailTemplate{}
 	for rows.Next() {
 		var t EmailTemplate
-		if err := rows.Scan(&t.Key, &t.Subject, &t.Body, &t.UpdatedAt); err != nil {
+		if err := rows.Scan(&t.Key, &t.Subject, &t.Body, &t.Blocks, &t.UpdatedAt); err != nil {
 			return nil, translate(err)
 		}
 		out[t.Key] = t
@@ -170,18 +171,18 @@ func ListEmailTemplates(ctx context.Context, db DBTX) (map[string]EmailTemplate,
 // GetEmailTemplate returns one stored override, or ErrNotFound.
 func GetEmailTemplate(ctx context.Context, db DBTX, key string) (EmailTemplate, error) {
 	var t EmailTemplate
-	err := db.QueryRow(ctx, `SELECT key, subject, body, updated_at FROM email_templates WHERE key = $1`, key).
-		Scan(&t.Key, &t.Subject, &t.Body, &t.UpdatedAt)
+	err := db.QueryRow(ctx, `SELECT key, subject, body, blocks, updated_at FROM email_templates WHERE key = $1`, key).
+		Scan(&t.Key, &t.Subject, &t.Body, &t.Blocks, &t.UpdatedAt)
 	return t, translate(err)
 }
 
 // SaveEmailTemplate stores an override.
-func SaveEmailTemplate(ctx context.Context, db DBTX, actorID uuid.UUID, key, subject, body string) error {
+func SaveEmailTemplate(ctx context.Context, db DBTX, actorID uuid.UUID, key, subject, body string, blocks []byte) error {
 	_, err := db.Exec(ctx, `
-		INSERT INTO email_templates (key, subject, body, updated_by, updated_at)
-		VALUES ($1, $2, $3, $4, now())
-		ON CONFLICT (key) DO UPDATE SET subject = $2, body = $3, updated_by = $4, updated_at = now()`,
-		key, subject, body, actorID)
+		INSERT INTO email_templates (key, subject, body, updated_by, blocks, updated_at)
+		VALUES ($1, $2, $3, $4, $5, now())
+		ON CONFLICT (key) DO UPDATE SET subject = $2, body = $3, updated_by = $4, blocks = $5, updated_at = now()`,
+		key, subject, body, actorID, blocks)
 	return err
 }
 

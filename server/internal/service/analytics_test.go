@@ -297,3 +297,56 @@ func TestWeeklyReportIsQueuedOnce(t *testing.T) {
 		t.Fatalf("a seller who opted out gets a skipped row: %+v", rows)
 	}
 }
+
+func TestReportOffersFeaturing(t *testing.T) {
+	s := newAnalytics(t)
+	pool, ctx := s.pool, context.Background()
+	seller := newUser(t, pool, "Seller")
+	cleanupUsers(t, pool, seller)
+	listing := publishedListing(t, pool, seller, "published")
+	product := productOf(t, s, listing)
+	report := func() map[string]string {
+		t.Helper()
+		n, err := s.report(ctx, pool, repos.ReportListing{ListingID: listing, ProductID: product, SellerID: seller, Name: "Msgtest"}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n.data
+	}
+	hidden := func(why string) {
+		t.Helper()
+		if d := report(); d["FeaturePrice"] != "" || d["FeatureDays"] != "" || d["FeatureURL"] != "" {
+			t.Fatalf("%s: the report must not offer featuring: %v", why, d)
+		}
+	}
+	hidden("nothing on sale")
+	key := "tst_" + uuid.NewString()[:8]
+	addCatalog(t, pool, key+"_none", "Unsynced", "one_time", "usd", "", "", `{"subject": "listing", "grants": "featured", "duration_days": 3}`, 100, true)
+	hidden("not synced to Stripe")
+	addCatalog(t, pool, key+"_30", "Month", "one_time", "usd", "", "price_x30", `{"subject": "listing", "grants": "featured", "duration_days": 30}`, 2999, true)
+	addCatalog(t, pool, key, "Week", "one_time", "usd", "", "price_x7", `{"subject": "listing", "grants": "featured", "duration_days": 7}`, 999, true)
+	d := report()
+	if d["FeaturePrice"] != "$9.99" || d["FeatureDays"] != "7" || d["FeatureURL"] != "https://productexit.test/studio/listings/"+product.String()+"#feature" {
+		t.Fatalf("offer = %q %q %q", d["FeaturePrice"], d["FeatureDays"], d["FeatureURL"])
+	}
+
+	for why, starts := range map[string]string{"featured now": "now() - interval '1 day'", "featured soon": "now() + interval '1 day'"} {
+		exec(t, pool, `INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, source, starts_at, ends_at)
+			VALUES ($1, $2, 'listing', $3, 'admin', `+starts+`, now() + interval '8 days')`, seller, key, product)
+		hidden(why)
+		exec(t, pool, `DELETE FROM entitlements WHERE product_key = $1`, key)
+	}
+	exec(t, pool, `INSERT INTO listing_promotions (listing_id, created_by, end_rule) VALUES ($1, $2, 'until_sold')`, listing, seller)
+	hidden("promoted by an admin")
+	exec(t, pool, `DELETE FROM listing_promotions WHERE listing_id = $1`, listing)
+	addCatalog(t, pool, key+"_plan", "Premium", "one_time", "usd", "", "price_xp", `{"subject": "listing"}`, 100, true)
+	var ent uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO entitlements (user_id, product_key, subject_type, subject_id, source)
+		VALUES ($1, $3, 'listing', $2, 'admin') RETURNING id`, seller, product, key+"_plan").Scan(&ent); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE listings SET plan = 'premium', plan_entitlement_id = $2, homepage_until = now() + interval '3 days' WHERE id = $1`, listing, ent)
+	hidden("a plan's homepage days")
+	exec(t, pool, `UPDATE listings SET plan = 'basic', plan_entitlement_id = NULL, homepage_until = NULL WHERE id = $1`, listing)
+	exec(t, pool, `DELETE FROM entitlements WHERE id = $1`, ent)
+}

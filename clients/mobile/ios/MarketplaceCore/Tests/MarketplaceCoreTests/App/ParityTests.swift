@@ -45,6 +45,7 @@ import Testing
         "/api/v1/avatars/{userId}": (.byAddress, "answers carry avatarUrl; ImageAddress loads it"),
         "/api/v1/logos/{productId}": (.byAddress, "answers carry logoUrl; ProductLogo loads it"),
         "/api/v1/product-images/{imageId}": (.byAddress, "answers carry each gallery image's url"),
+        "/api/v1/email-images/{name}": (.byAddress, "pictures in emails, loaded by mail programs"),
         "/api/v1/nda/template": (.four, "the seller's NDA settings in Studio"),
         "/api/v1/billing/products": (.five, "the catalog: in-app purchase or the website"),
         "/api/v1/billing/checkout": (.five, "Stripe Checkout"),

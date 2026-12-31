@@ -42,3 +42,33 @@ func TestValidateRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestOldQueuedReportRenders(t *testing.T) {
+	def, _ := Lookup(ListingWeeklyReport)
+	data := def.Samples()
+	for _, k := range []string{"FeaturePrice", "FeatureDays", "FeatureURL"} {
+		if data[k] == "" {
+			t.Fatalf("%s has no sample", k)
+		}
+	}
+	_, body, err := Render(def.Subject, def.Body, def.Fill(data))
+	if err != nil || !strings.Contains(body, "front page") || !strings.Contains(body, data["FeaturePrice"]) || !strings.Contains(body, data["FeatureURL"]) {
+		t.Fatalf("with an offer: %v\n%s", err, body)
+	}
+	// Reports queued before featuring was offered don't have its placeholders.
+	for _, k := range []string{"FeaturePrice", "FeatureDays", "FeatureURL"} {
+		delete(data, k)
+	}
+	_, body, err = Render(def.Subject, def.Body, def.Fill(data))
+	if err != nil || strings.Contains(body, "front page") {
+		t.Fatalf("without one: %v\n%s", err, body)
+	}
+	if !strings.Contains(body, AppStoreURL) || !strings.Contains(body, GooglePlayURL) {
+		t.Fatalf("no app links:\n%s", body)
+	}
+	// Any other missing placeholder is still an error.
+	delete(data, "Views")
+	if _, _, err := Render(def.Subject, def.Body, def.Fill(data)); err == nil {
+		t.Fatal("a missing required placeholder must fail")
+	}
+}

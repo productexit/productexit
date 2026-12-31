@@ -196,7 +196,7 @@ export function App() {
               <Route path="kpis" element={<RequireAdmin><AdminKpisPage /></RequireAdmin>} />
               <Route path="settings" element={<RequireAdmin><AdminSettingsPage /></RequireAdmin>} />
               <Route path="billing" element={<RequireAdmin><AdminBillingReportPage /></RequireAdmin>} />
-              <Route path="emails" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
+              <Route path="emails/:key?" element={<RequireAdmin><AdminEmailsPage /></RequireAdmin>} />
               <Route path="newsletter" element={<RequireAdmin><AdminNewsletterPage /></RequireAdmin>} />
               <Route path="waitlist" element={<RequireAdmin><AdminWaitlistPage /></RequireAdmin>} />
               <Route path="valuation-leads" element={<RequireAdmin><AdminValuationLeadsPage /></RequireAdmin>} />

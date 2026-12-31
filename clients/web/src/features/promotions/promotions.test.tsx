@@ -224,4 +224,14 @@ describe('promotions', () => {
     expect(within(card).getByText(/listings on our Facebook Page, using only/)).toBeInTheDocument()
     expect(within(card).queryByText(/X account/)).not.toBeInTheDocument()
   })
+
+  it('opens at the feature card from the weekly report', async () => {
+    server.use(
+      signedIn,
+      http.get('*/api/v1/studio/products/:id', () => HttpResponse.json({ product: listedProduct() })),
+      http.get('*/api/v1/studio/products/:id/promotion', () => HttpResponse.json({ ...noPromotion, boosts: [] })),
+    )
+    renderApp(`/studio/listings/${productId}#feature`)
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Feature this listing' })).toHaveFocus())
+  })
 })

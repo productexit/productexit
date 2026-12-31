@@ -196,12 +196,9 @@ func (s *TeamService) sendInvitation(ctx context.Context, email, inviter, link s
 			logSkippedSuppressed(ctx, emailtpl.TeamInvitation, uuid.Nil)
 			return
 		}
-		subject, body, err := renderEmail(ctx, s.pool, emailtpl.TeamInvitation, map[string]string{
+		err := sendComposed(ctx, s.pool, s.mailer, s.origin, email, emailtpl.TeamInvitation, map[string]string{
 			"Inviter": inviter, "URL": link, "Days": strconv.Itoa(int(teamInviteTTL / (24 * time.Hour))),
 		})
-		if err == nil {
-			err = s.mailer.Send(ctx, email, subject, body)
-		}
 		if err != nil {
 			metrics.Fail(ctx, fmt.Errorf("team invitation email: %w", err))
 			s.logger.ErrorContext(ctx, "team invitation email failed", "err", err)

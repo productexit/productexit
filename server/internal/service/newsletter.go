@@ -122,12 +122,9 @@ func (s *NewsletterService) sendConfirmation(ctx context.Context, email, link st
 			logSkippedSuppressed(ctx, emailtpl.NewsletterConfirm, uuid.Nil)
 			return
 		}
-		subject, body, err := renderEmail(ctx, s.pool, emailtpl.NewsletterConfirm, map[string]string{
+		err := sendComposed(ctx, s.pool, s.mailer, s.origin, email, emailtpl.NewsletterConfirm, map[string]string{
 			"URL": link, "Hours": strconv.Itoa(int(newsletterConfirmTTL / time.Hour)),
 		})
-		if err == nil {
-			err = s.mailer.Send(ctx, email, subject, body)
-		}
 		if err != nil {
 			metrics.Fail(ctx, fmt.Errorf("newsletter confirmation email: %w", err))
 			s.logger.ErrorContext(ctx, "newsletter confirmation email failed", "err", err)

@@ -29,6 +29,7 @@ class ParityTest {
         "/api/v1/avatars/{userId}" to (Why.ByAddress to "answers carry avatarUrl; the app loads that"),
         "/api/v1/logos/{productId}" to (Why.ByAddress to "answers carry logoUrl; the app loads that"),
         "/api/v1/product-images/{imageId}" to (Why.ByAddress to "answers carry each gallery image's url"),
+        "/api/v1/email-images/{name}" to (Why.ByAddress to "pictures in emails, loaded by mail programs"),
         "/api/v1/nda/template" to (Why.Selling to "the seller's NDA settings in Studio"),
         "/api/v1/billing/products" to (Why.Purchases to "the catalog: in-app purchase or the website"),
         "/api/v1/billing/checkout" to (Why.Purchases to "Stripe Checkout"),

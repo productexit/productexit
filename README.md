@@ -34,11 +34,3 @@ make web                                 # Vite on :5173 (proxies /api to :8080)
 | `make lint` | `go vet`, golangci-lint, ESLint, `tsc` |
 | `make openapi` | Regenerate web types from `server/api/openapi.yaml` |
 | `make build` | Build the API binary and the web bundle |
-
-## Layout
-
-```
-server/        Go API (cmd/server, internal/*, migrations/, api/openapi.yaml)
-clients/web/   React SPA
-docs/          Architecture and design docs
-```

@@ -54,6 +54,7 @@ type AnalyticsService struct {
 	logger    *slog.Logger
 	secret    []byte
 	ownHost   string
+	origin    string
 	retention int
 }
 
@@ -64,7 +65,7 @@ func NewAnalyticsService(pool *pgxpool.Pool, logger *slog.Logger, secret, webOri
 	if u, err := url.Parse(webOrigin); err == nil {
 		host = strings.ToLower(u.Hostname())
 	}
-	return &AnalyticsService{pool: pool, logger: logger, secret: []byte(secret), ownHost: host, retention: viewRetentionDays}
+	return &AnalyticsService{pool: pool, logger: logger, secret: []byte(secret), ownHost: host, origin: strings.TrimSuffix(webOrigin, "/"), retention: viewRetentionDays}
 }
 
 // ---- recording ----
@@ -590,6 +591,15 @@ func (s *AnalyticsService) report(ctx context.Context, db repos.DBTX, l repos.Re
 		tip = tips[0].Title + ". " + tips[0].Detail
 	}
 	n := strconv.Itoa
+	offer, err := featureOffer(ctx, db, l.ProductID, l.ListingID, now)
+	if err != nil {
+		return notice{}, err
+	}
+	var price, days, featureURL string
+	if offer != nil {
+		price, days = moneyIn(offer.AmountCents, strings.ToUpper(offer.Currency)).String(), n(offer.Days)
+		featureURL = s.origin + "/studio/listings/" + l.ProductID.String() + "#feature"
+	}
 	return notice{
 		userID: l.SellerID, key: emailtpl.ListingWeeklyReport,
 		path:  "/studio/listings/" + l.ProductID.String() + "?tab=analytics",
@@ -598,6 +608,7 @@ func (s *AnalyticsService) report(ctx context.Context, db repos.DBTX, l repos.Re
 		data: map[string]string{
 			"Listing": l.Name, "Views": n(views), "AgentViews": n(agentViews), "Visitors": n(visitors), "Watchers": n(c.Watchers),
 			"NewWatchers": n(c.WatchersNew), "Inquiries": n(c.Conversations), "Offers": n(c.Offers + c.Bids), "Tip": tip,
+			"FeaturePrice": price, "FeatureDays": days, "FeatureURL": featureURL,
 		},
 	}, nil
 }

@@ -85,6 +85,9 @@ const ADMIN_PATHS = [
   '/admin/boosts',
   '/admin/boosts?tab=done',
   '/admin/emails',
+  '/admin/emails/listing_weekly_report',
+  '/admin/emails?tab=design',
+  '/admin/emails?tab=deliveries',
   '/admin/newsletter',
   '/admin/waitlist',
   '/admin/valuation-leads',
@@ -121,6 +124,44 @@ test('a11y admin portal @a11y', async ({ browser, baseURL }) => {
       await expect(page).toHaveURL(pattern)
       await scan(page, page.url())
     }
+  } finally {
+    await page.context().close()
+  }
+})
+
+test('a11y admin email editor: Back asks before unsaved changes are lost @a11y', async ({ browser, baseURL }) => {
+  const page = await adminPage(browser, baseURL)
+  try {
+    let leave = false
+    let asked = 0
+    page.on('dialog', (d) => {
+      asked++
+      void (leave ? d.accept() : d.dismiss())
+    })
+    await page.goto('/admin/emails')
+    await page.getByRole('link', { name: 'Weekly listing report' }).click()
+    const subject = page.getByLabel('Subject', { exact: true })
+    const preview = page.getByTitle('Email preview')
+    await expect(preview).toBeAttached()
+    const entries = await page.evaluate(() => history.length)
+    for (const words of ['One', 'Two']) {
+      const shown = page.waitForResponse((r) => r.url().endsWith('/preview') && (r.request().postData() ?? '').includes(`"${words}"`))
+      await subject.fill(words)
+      await shown
+      await expect(preview).toHaveAttribute('srcdoc', new RegExp(`<title>${words}</title>`))
+    }
+    // A new preview must not become a page to go Back through.
+    expect(await page.evaluate(() => history.length)).toBe(entries)
+    for (const times of [1, 2]) {
+      await page.evaluate(() => history.back())
+      await expect.poll(() => asked).toBe(times)
+      await expect(page).toHaveURL(/listing_weekly_report$/)
+      await expect(subject).toHaveValue('Two')
+    }
+    leave = true
+    await page.evaluate(() => history.back())
+    await expect(page).toHaveURL(/\/admin\/emails$/)
+    await expect(subject).toHaveCount(0)
   } finally {
     await page.context().close()
   }

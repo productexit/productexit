@@ -126,6 +126,7 @@ func Run(ctx context.Context, migrations fs.FS, openAPISpec []byte) error {
 	// and image keys keep a prefix. Switching drivers does not copy objects.
 	blobs := storage.New(storage.DirBeside(cfg.AvatarDir), integrationStore)
 	images := storage.NewImages(cfg.AvatarDir, integrationStore)
+	adminSvc.WithEmailSite(images, cfg.PublicWebOrigin)
 	accountSvc := service.NewAccountService(pool, authSvc, blobs, cfg.AvatarDir, cfg.PublicWebOrigin).WithImages(images)
 	referralSvc := service.NewReferralService(pool, cfg.PublicWebOrigin)
 	authSvc.WithMailer(appMailer, cfg.PublicWebOrigin)

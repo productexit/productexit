@@ -18,18 +18,32 @@ function MoneyField({
   hint,
   currency,
   cents,
+  shown = cents,
   onCommit,
 }: {
   label: string
   hint?: ReactNode
   currency: string
+  /** The saved amount: committing it again does nothing. */
   cents: number | null
+  /** What the field shows until someone types, when that isn't the saved amount (the slider moved). */
+  shown?: number | null
   onCommit: (cents: number) => void
 }) {
   const id = useId()
-  const [text, setText] = useState(centsToText(cents))
+  const [text, setText] = useState(centsToText(shown))
+  const [invalid, setInvalid] = useState(false)
+  // Follows the amount in place: remounting the field would drop the focus of someone who pressed Enter.
+  const [followed, setFollowed] = useState(shown)
+  if (followed !== shown) {
+    setFollowed(shown)
+    setText(centsToText(shown))
+    setInvalid(false)
+  }
   const commit = () => {
+    if (text === '' && cents === null) return
     const next = moneyTextToCents(text)
+    setInvalid(next === null)
     if (next !== null && next !== cents) onCommit(next)
   }
   return (
@@ -38,13 +52,18 @@ function MoneyField({
       <div className="relative mt-1">
         <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{currencySymbol(currency)}</span>
         <input id={id} inputMode="decimal" autoComplete="off" value={text} className={`${inputClass} ${symbolPadding(currency)}`}
-          aria-describedby={hint ? `${id}-hint` : undefined}
-          onChange={(e) => setText(moneyKeystrokes(e.target.value))}
+          aria-invalid={invalid}
+          aria-describedby={[invalid && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined}
+          onChange={(e) => {
+            setText(moneyKeystrokes(e.target.value))
+            setInvalid(false)
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
           }} />
       </div>
+      {invalid && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-700">Enter a price, for example 9,500 or 9,500.50.</p>}
       {hint && <p id={`${id}-hint`} className="mt-1 text-sm text-slate-500">{hint}</p>}
     </div>
   )
@@ -91,8 +110,13 @@ export function PriceCard({ product }: { product: StudioProduct }) {
   const type: ListingType = listing?.listingType ?? 'fixed_price'
   const saved = listing?.askingPriceCents ?? product.suggestedPriceCents
   const currency = listing?.currency ?? 'USD'
-  // The parent keys this card on the saved listing, so a save resets the drafts.
+  // The slider's position, which starts again from the saved price whenever that changes.
   const [price, setPrice] = useState(saved)
+  const [lastSaved, setLastSaved] = useState(saved)
+  if (lastSaved !== saved) {
+    setLastSaved(saved)
+    setPrice(saved)
+  }
   const sliderId = useId()
   const durationId = useId()
   const loiId = useId()
@@ -155,7 +179,11 @@ export function PriceCard({ product }: { product: StudioProduct }) {
           {annual && <p className="mt-2 font-mono text-sm text-slate-600">≈ {(price / annual).toFixed(1)}× annualized revenue</p>}
           {editable ? (
             <>
-              <label htmlFor={sliderId} className="mt-6 block text-[15px] text-slate-600">Drag to set a price</label>
+              <div className="mt-6">
+                <MoneyField label="Asking price" currency={currency} cents={saved} shown={price}
+                  onCommit={(c) => update.mutate({ askingPriceCents: c })} />
+              </div>
+              <label htmlFor={sliderId} className="mt-5 block text-[15px] text-slate-600">Drag to set a price</label>
               <input id={sliderId} type="range" min={min} max={max} step={STEP} value={Math.min(Math.max(price, min), max)}
                 onChange={(e) => setPrice(Number(e.target.value))} onPointerUp={savePrice} onKeyUp={savePrice} onBlur={savePrice}
                 aria-valuetext={money(price, currency)} className="mt-3 w-full accent-brand-600" />

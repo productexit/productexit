@@ -17893,7 +17893,7 @@ export interface components {
          */
         Category: "agriculture" | "construction" | "developer_tools" | "ecommerce" | "education" | "energy" | "finance" | "food_and_beverage" | "government" | "healthcare" | "hospitality" | "human_resources" | "insurance" | "legal" | "logistics" | "manufacturing" | "marketing" | "media" | "nonprofit" | "productivity" | "professional_services" | "real_estate" | "retail" | "security" | "other";
         /** @enum {string} */
-        BillingModel: "subscription" | "usage_based" | "seat_based";
+        BillingModel: "subscription" | "usage_based" | "seat_based" | "one_time" | "none";
         /** @enum {string} */
         Stage: "pre_revenue" | "post_revenue";
         /**

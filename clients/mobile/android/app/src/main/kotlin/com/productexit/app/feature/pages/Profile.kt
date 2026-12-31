@@ -87,6 +87,8 @@ data class PublicBuyer(
                 "subscription" -> "Subscription"
                 "usage_based" -> "Usage-based"
                 "seat_based" -> "Seat-based"
+                "one_time" -> "One-time purchase"
+                "none" -> "None (free)"
                 else -> words(it)
             }
         }.ifEmpty { null }

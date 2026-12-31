@@ -71,6 +71,13 @@ extension ListingSections {
         #expect(header.canWatch)
     }
 
+    @Test func aProductWithoutRecurringBillingSaysSo() throws {
+        let free = try sections("fixed-buyer") { $0["billingModel"] = "none" }
+        #expect(free.header?.subtitle == "Free, no billing · listed 7 days ago.")
+        let once = try sections("fixed-buyer") { $0["billingModel"] = "one_time" }
+        #expect(once.header?.subtitle == "One-time purchase · listed 7 days ago.")
+    }
+
     @Test func auctionsAddBidsAndEarlyAccessSaysWhen() throws {
         let auction = try sections("auction-anon")
         #expect(auction.ids.contains("bidHistory"))

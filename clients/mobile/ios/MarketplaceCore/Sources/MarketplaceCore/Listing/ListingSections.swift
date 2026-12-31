@@ -168,9 +168,9 @@ public struct ListingSections: Sendable {
             if !isChannel, d.domainUnverified { badges.append(.unverifiedDomain) }
             self.badges = badges
             tagline = d.tagline
-            let billing = isChannel ? nil : d.billingModel.label
+            let billing = isChannel ? nil : d.billingModel.phrase
             let listed = "listed \(Format.timeAgo(d.publishedAt, now: now))"
-            subtitle = (billing.map { "\($0) billing · \(listed)" } ?? listed.prefix(1).uppercased() + listed.dropFirst()) + "."
+            subtitle = (billing.map { "\($0) · \(listed)" } ?? listed.prefix(1).uppercased() + listed.dropFirst()) + "."
             logoPath = d.logoUrl
             canWatch = d.viewer?.isSeller != true
         }

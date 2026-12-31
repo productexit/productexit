@@ -37,7 +37,7 @@ export type AssetType = z.infer<typeof assetTypeSchema>
 
 export const channelPlatformSchema = z.enum(['youtube'])
 
-export const billingModelSchema = z.enum(['subscription', 'usage_based', 'seat_based'])
+export const billingModelSchema = z.enum(['subscription', 'usage_based', 'seat_based', 'one_time', 'none'])
 export type BillingModel = z.infer<typeof billingModelSchema>
 
 export const stageSchema = z.enum(['pre_revenue', 'post_revenue'])

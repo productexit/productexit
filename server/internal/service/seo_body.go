@@ -234,6 +234,10 @@ func billingText(model string) string {
 		return "Usage-based"
 	case models.BillingSeatBased:
 		return "Seat-based"
+	case models.BillingOneTime:
+		return "One-time purchase"
+	case models.BillingNone:
+		return "None (free)"
 	}
 	return ""
 }

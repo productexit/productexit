@@ -580,7 +580,7 @@ function ProductDetail({ id }: { id: string }) {
         {listed && ((p.listing?.status === 'published' && p.listing.listingType === 'fixed_price') || (p.listing?.status === 'ended' && p.offers.length > 0)) && <OffersCard product={p} />}
         {p.listing?.status === 'published' && <MatchesCard productId={p.id} />}
         <PriceCard
-          key={[p.listing?.listingType, p.listing?.askingPriceCents ?? p.suggestedPriceCents, p.listing?.reservePriceCents, p.listing?.auctionDays].join('-')}
+          key={[p.id, p.listing?.listingType].join('-')}
           product={p}
         />
         {!channel && p.listing && <SaleTypesCard productId={p.id} current={p.listing.saleTypesAccepted} locked={p.listing.status === 'sold'} />}

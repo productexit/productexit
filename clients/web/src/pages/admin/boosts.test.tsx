@@ -69,7 +69,7 @@ describe('admin boosts', () => {
     expect(screen.getByText('$200.00 lifetime budget (USD)')).toBeInTheDocument()
     expect(screen.getByText(/utm_campaign=boost-60000000/)).toBeInTheDocument()
     expect(screen.getByText(/Left out because they are sanctioned: RU/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3))
+    await waitFor(() => expect(within(screen.getByRole('main')).getAllByRole('img')).toHaveLength(3))
 
     await user.click(screen.getByRole('button', { name: 'Copy Website URL' }))
     await expect(navigator.clipboard.readText()).resolves.toContain('?src=boost')

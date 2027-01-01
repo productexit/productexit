@@ -207,6 +207,20 @@ export function Layout() {
             </li>
           </ul>
           <SocialAccounts />
+          {/* The image host is allowed in security-headers.conf (img-src). */}
+          <a
+            href="https://programmerneeds.com/tools/product-exit?utm_source=maker-site&utm_medium=badge&utm_campaign=product-exit"
+            target="_blank"
+            rel="noopener"
+          >
+            <img
+              src="https://programmerneeds.com/api/badge/product-exit?v=10"
+              alt="Find Product Exit on ProgrammerNeeds"
+              width="220"
+              height="54"
+              loading="lazy"
+            />
+          </a>
           <p className="w-full text-xs">{STORE_TRADEMARKS}</p>
         </div>
       </footer>

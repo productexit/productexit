@@ -52,6 +52,8 @@ Buyers read many listings and decide in the first minute whether to read on. Lea
 
 If you would rather not show the product's name or financials to everyone, you can put the listing behind an NDA. Buyers see a summary, sign the built-in NDA or your own, and you approve who gets the full details.
 
+Where you list matters too: marketplaces differ in what they charge and what they accept. [Where to sell your SaaS or software business](/guides/where-to-sell-your-saas) compares them.
+
 ## 6. Talk to buyers
 
 Expect questions before offers. Answer them quickly and in writing: a slow seller makes buyers wonder what is wrong. Typical questions cover where customers come from, what breaks, how much time the product takes each week, and why revenue moved in a particular month.

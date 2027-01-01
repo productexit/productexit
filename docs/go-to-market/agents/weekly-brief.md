@@ -12,11 +12,11 @@ Runs weekly, Monday 08:30 (America/Boise), after the other agents. Read `README.
 
 ## 2. Which runs happened
 
-Expected, each with a title that starts with today's date: `seller-scout leads`, `outreach-drafter sellers`, `outreach-drafter follow-ups` (the brief expects a follow-ups file every week, even an empty one) and `buyer-scout buyers`. Also expected: one `content-writer pr` dated within the last 14 days. A file from last week does not satisfy this week's expectation.
+Expected, each with a title that starts with today's date: `seller-scout leads`, `outreach-drafter sellers`, `outreach-drafter follow-ups` (the brief expects a follow-ups file every week, even an empty one) and `buyer-scout buyers`. Also expected: one `content-writer pr` dated within the last 7 days. A file from last week does not satisfy this week's expectation.
 
 `failed_runs` lists, separated by `; `:
 
-- each agent with a `<today> <agent> FAILED` file (content writer: within 14 days), with its reason (for example `buyer-scout: sheet timeout`);
+- each agent with a `<today> <agent> FAILED` file (content writer: within 7 days), with its reason (for example `buyer-scout: sheet timeout`);
 - each expected file that is missing, as `<agent>: no run` (or `outreach-drafter: no follow-ups file`);
 - each agent whose file has a `RUN NOTES` row naming a failed source, as `<agent>: <source> failed`.
 

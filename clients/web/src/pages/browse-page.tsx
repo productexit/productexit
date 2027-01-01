@@ -71,6 +71,8 @@ function Browse({ channelsOn }: { channelsOn: boolean }) {
   // Settled empty results only: not while loading, failing, or with a bad price range.
   const settled = !invalidRange && listings.isSuccess && !listings.isPlaceholderData
   if (settled && page > 1 && items.length === 0) return <Navigate to={browseUrl(readFromUrl, Math.max(1, Math.min(pages, page - 1)))} replace />
+  // A filtered view with nothing in it isn't worth a search result (Google calls it a soft 404).
+  const emptyView = settled && total === 0 && params.size > 0
   const noSupply = settled && listingsEmptyKind(filters, items.length) === 'no_supply'
 
   const boundsCurrency = filters.currency ?? 'USD'
@@ -81,6 +83,7 @@ function Browse({ channelsOn }: { channelsOn: boolean }) {
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-10 lg:px-10 lg:py-14">
+      {emptyView && <meta name="robots" content="noindex" />}
       <h1 className="font-display text-4xl sm:text-5xl">{heading(kind, channels)}</h1>
       {noSupply ? <NoSupply /> : (
         <>

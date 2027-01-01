@@ -126,7 +126,7 @@ Channels are ranked by expected return for us. Spend time in this order.
 
 Already built: server-rendered meta for every listing, category pages (`/c/<category>`), sold pages (`/sold`), profile pages, guides (`server/content/guides`), the sitemap and OG images.
 
-**Content plan.** Two pieces a week, each aimed at a search with buying or selling intent:
+**Content plan.** One guide a week, each aimed at a search with buying or selling intent. The dated list is `docs/go-to-market/agents/guide-plan.md`; these are the clusters it draws on:
 
 | Cluster | Example articles | Who it reaches |
 |---|---|---|

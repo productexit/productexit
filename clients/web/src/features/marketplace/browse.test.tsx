@@ -142,6 +142,21 @@ describe('browse page', () => {
     expect(await screen.findByText('3 listings')).toHaveFocus()
   })
 
+  it('keeps an empty filtered view out of search, and only that', async () => {
+    const robots = () => document.head.querySelector('meta[name="robots"]')
+    manyListings(0)
+    const empty = renderApp('/listings?type=api')
+    await screen.findByText('No listings match these filters.')
+    expect(robots()).toHaveAttribute('content', 'noindex')
+    empty.unmount()
+    expect(robots()).toBeNull()
+
+    manyListings(3)
+    renderApp('/listings?type=api')
+    await screen.findByText('3 listings')
+    expect(robots()).toBeNull()
+  })
+
   it('invites the first channel seller when none are listed', async () => {
     channelsOn()
     manyListings(0)

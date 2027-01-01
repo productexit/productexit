@@ -300,9 +300,9 @@ var fixedPages = map[string]fixedPage{
 		desc:    "Estimate what your SaaS or software business could sell for from a few numbers. Free, with no sign-up.",
 	},
 	"/pricing": {
-		title:   "Buyer plans",
-		heading: "Buyer plans",
-		desc:    "Browsing and making offers on software businesses are free. Pro is for buyers who want to move first.",
+		title:   "Pricing: seller fees and buyer plans",
+		heading: "Pricing",
+		desc:    "Listing is free, and sellers pay a success fee only when a sale closes. Browsing and making offers are free, and Pro is for buyers who want to move first.",
 	},
 	"/newsletter": {
 		title:   "The weekly digest of software businesses for sale",
@@ -643,29 +643,47 @@ var legalTitles = map[string]string{
 }
 
 // legalMeta covers /legal/<kind> and /legal/<kind>/v/<version>, for a version
-// that was published.
+// that was published. The version in force has one address, /legal/<kind>, which
+// its numbered page names as canonical; other versions stay out of search.
 func (s *SEOService) legalMeta(ctx context.Context, path string) (pageMeta, error) {
 	parts := strings.Split(strings.TrimPrefix(path, "/legal/"), "/")
 	title, ok := legalTitles[parts[0]]
+	version := 0 // the one in force
 	switch {
 	case !ok || (len(parts) != 1 && (len(parts) != 3 || parts[1] != "v")):
 		return notFoundMeta(path), nil
 	case len(parts) == 3:
 		n, err := strconv.ParseInt(parts[2], 10, 32)
-		if err != nil || strconv.FormatInt(n, 10) != parts[2] {
+		if err != nil || n < 1 || strconv.FormatInt(n, 10) != parts[2] {
 			return notFoundMeta(path), nil
 		}
-		_, err = repos.LegalVersion(ctx, s.pool, strings.ReplaceAll(parts[0], "-", "_"), int(n))
-		if errors.Is(err, repos.ErrNotFound) {
-			return notFoundMeta(path), nil
-		}
-		if err != nil {
-			return pageMeta{}, err
+		version = int(n)
+	}
+	m := pageMeta{
+		Status: http.StatusOK, Title: title + " · Product Exit", Description: title + " for Product Exit, the marketplace for software businesses.", Path: path,
+	}
+	if parts[0] == "fees" {
+		m.Title = "Fees for buyers and sellers · Product Exit"
+		m.Description = "What it costs to buy or sell on Product Exit: the success fee, who pays the Escrow.com fee, and the price of optional extras."
+	}
+	doc, err := NewLegalService(s.pool).Get(ctx, parts[0], version)
+	switch {
+	case errors.Is(err, errLegalNotFound) && version == 0:
+		return m, nil
+	case errors.Is(err, errLegalNotFound):
+		return notFoundMeta(path), nil
+	case err != nil:
+		return pageMeta{}, err
+	}
+	if version != 0 {
+		if doc.Current {
+			m.Path = "/legal/" + parts[0]
+		} else {
+			m.NoIndex = true
 		}
 	}
-	return pageMeta{
-		Status: http.StatusOK, Title: title + " · Product Exit", Description: title + " for Product Exit, the marketplace for software businesses.", Path: path,
-	}, nil
+	m.BodyHTML, err = legalBody(doc)
+	return m, err
 }
 
 func clip(s string, max int) string {

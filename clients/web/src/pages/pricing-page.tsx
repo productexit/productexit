@@ -35,8 +35,10 @@ export function PricingPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">
-      <h1 className="font-display text-4xl">Buyer plans</h1>
-      <p className="mt-2 text-slate-600">Browsing and making offers are free. Pro is for buyers who want to move first.</p>
+      <h1 className="font-display text-4xl">Pricing</h1>
+      <p className="mt-2 text-slate-600">
+        Listing is free, and sellers pay a success fee only when a sale closes. Browsing and making offers are free, and Pro is for buyers who want to move first.
+      </p>
       {settings.isLoadingError ? (
         <p role="alert" className="mt-8 text-red-700">{settings.error.message}</p>
       ) : !settings.data ? (

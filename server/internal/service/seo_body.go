@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -99,7 +100,7 @@ func (s *SEOService) homeMeta(ctx context.Context) (pageMeta, error) {
 	b.WriteString("</ul><h2>More</h2><ul>")
 	for _, l := range [][2]string{
 		{"/listings", "All listings"}, {salePagesRoot, "Software businesses for sale"}, {"/sold", "Recently sold"}, {"/guides", "Guides"}, {"/valuation", "Valuation calculator"},
-		{"/pricing", "Buyer plans"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"}, {"/about", "About"},
+		{"/pricing", "Pricing"}, {"/legal/fees", "Fees"}, {"/newsletter", "Weekly digest"}, {"/help", "Help"}, {"/about", "About"},
 	} {
 		b.WriteString("<li>" + linkHTML(l[0], l[1]) + "</li>")
 	}
@@ -279,5 +280,16 @@ func guideBody(g guides.Guide) (string, error) {
 	if err := guideHTML.Convert([]byte(g.Body), &b); err != nil {
 		return "", err
 	}
+	return b.String(), nil
+}
+
+// legalBody is a legal document as its page shows it, placeholders filled in.
+// The text starts with its own heading.
+func legalBody(d models.LegalDocument) (string, error) {
+	var b strings.Builder
+	if err := guideHTML.Convert([]byte(d.Body), &b); err != nil {
+		return "", err
+	}
+	b.WriteString(textHTML("p", "Version "+strconv.Itoa(d.Version)+", effective "+d.EffectiveAt.UTC().Format("January 2, 2006")))
 	return b.String(), nil
 }

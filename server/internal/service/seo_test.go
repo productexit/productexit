@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -353,7 +354,7 @@ func TestSEOFixedPages(t *testing.T) {
 	}
 	for path, title := range map[string]string{
 		"/valuation":  "What is my SaaS worth? Free valuation calculator · Product Exit",
-		"/pricing":    "Buyer plans · Product Exit",
+		"/pricing":    "Pricing: seller fees and buyer plans · Product Exit",
 		"/newsletter": "The weekly digest of software businesses for sale · Product Exit",
 		"/help":       "Help for buyers and sellers · Product Exit",
 	} {
@@ -377,6 +378,52 @@ func TestSEOFixedPages(t *testing.T) {
 		}
 		if !strings.Contains(static, "<loc>https://productexit.test"+path+"</loc>") {
 			t.Errorf("the static sitemap lacks %s", path)
+		}
+	}
+}
+
+// Crawlers get the legal text itself. The version in force has one address, and
+// earlier versions stay out of search.
+func TestSEOLegalPages(t *testing.T) {
+	ctx := context.Background()
+	pool := newTestPool(t)
+	seo := newSEO(t, pool)
+	for _, kind := range []string{"terms", "privacy", "fees", "acceptable-use", "cookies"} {
+		doc, err := NewLegalService(pool).Get(ctx, kind, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canonical := `<link rel="canonical" href="https://productexit.test/legal/` + kind + `" />`
+		for _, path := range []string{"/legal/" + kind, "/legal/" + kind + "/v/" + strconv.Itoa(doc.Version)} {
+			page, err := seo.Render(ctx, path)
+			if err != nil || page.Status != 200 {
+				t.Fatalf("%s: %v %d", path, err, page.Status)
+			}
+			if !strings.Contains(page.HTML, canonical) || strings.Contains(page.HTML, "noindex") {
+				t.Errorf("%s should be indexable at /legal/%s", path, kind)
+			}
+			_, text, _ := strings.Cut(page.HTML, `<main id="page-text">`)
+			if strings.Count(text, "<h1") != 1 || !strings.Contains(text, "Version "+strconv.Itoa(doc.Version)+", effective ") || strings.Contains(text, "{{") {
+				t.Errorf("%s lacks the document's text:\n%s", path, text)
+			}
+		}
+		for _, v := range doc.Versions {
+			if v.Version == doc.Version {
+				continue
+			}
+			page, err := seo.Render(ctx, "/legal/"+kind+"/v/"+strconv.Itoa(v.Version))
+			if err != nil || page.Status != 200 || !strings.Contains(page.HTML, "noindex") {
+				t.Errorf("%s version %d: %v %d, want a noindex page", kind, v.Version, err, page.Status)
+			}
+		}
+	}
+	fees, err := seo.Render(ctx, "/legal/fees")
+	if err != nil || !strings.Contains(fees.HTML, "1.5%") {
+		t.Errorf("the fees page lacks the success fee: %v", err)
+	}
+	for _, path := range []string{"/legal/terms/v/999", "/legal/terms/v/0", "/legal/nonsense"} {
+		if page, err := seo.Render(ctx, path); err != nil || page.Status != 404 {
+			t.Errorf("%s: %v %d, want 404", path, err, page.Status)
 		}
 	}
 }
